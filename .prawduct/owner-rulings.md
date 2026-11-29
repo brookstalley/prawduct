@@ -727,6 +727,10 @@ three determinism patterns and the uncacheable-tests advisory) is merged.
 2. File the close-line clear-verdict observer's blind spot as a bug and fix it: it scores a `YOUR TURN · DO NOT
    CLEAR` close as a slip when a review or suite is running in the background, which the check cannot see. Fix it
    before #1044's keep/narrow/retire decision reads that data.
+   **Withdrawn the same session, before any build: the ask's premise was the agent's error.** The check counts
+   harness background work as at risk only while the forward notes are empty, by design, per the 2026-11-18
+   ruling that background agents survive a clear. So the sampled closes it flagged contradict that ruling; the
+   check is not blind. Nothing was filed or built. The question goes back to the owner reframed.
 3. Reorder the queue: cut v3.11.0, then #1170 and the native-review token-cost measurement (before #1130's stop
    around 2026-12-10), then #1261 with #1268, then #1260. This replaces the 2026-11-26 evening order's #1261 → #1260.
 4. The testament-cache causes (#1225): fix the top three later, after the items above; none declared expected.
