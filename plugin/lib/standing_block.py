@@ -108,6 +108,42 @@ CLEAR_VERDICT_REASONS: tuple[str, ...] = tuple(
     handed_over_reason(d) for d in HANDED_OVER_DISPOSITIONS
 )
 
+#: What the user is told when a handed-over turn says ``DO NOT CLEAR`` and the
+#: hook saw background work beside written forward notes. A clear stops no
+#: background agent (owner ruling 2026-11-18), so the notes decide it, and only
+#: the reader can judge whether they describe that work.
+CLEAR_VERDICT_NOTE_BACKGROUND = (
+    "Prawduct: this turn says DO NOT CLEAR, but a clear does not stop the background work "
+    "that is running, and `.prawduct/.handoff-notes.md` is written. If the notes say what "
+    "that work is doing and why, a clear is safe: its result arrives in the next session."
+)
+
+#: The same, when nothing the hook can see is running. It cannot see an agent's
+#: finished output that nobody has read, so that is named as the notes' job.
+CLEAR_VERDICT_NOTE_NOTHING_RUNNING = (
+    "Prawduct: this turn says DO NOT CLEAR, but no review or background task is running. "
+    "If `.prawduct/.handoff-notes.md` holds what the turn found, what comes next and any "
+    "agent result not yet read, a clear is safe."
+)
+
+
+def clear_verdict_note(work_live: "bool | None", work_in_flight: bool) -> "str | None":
+    """The one line the USER is shown when the clear-verdict check fires, or
+    ``None`` when no true line exists.
+
+    The owner's rule (2026-11-29): when the forward notes are enough to pick the
+    work up once it lands, the close should say ``SAFE TO CLEAR``. The Stop hook
+    cannot reach the model without starting a turn, so the person reading the
+    close is told instead. ``work_live`` is the clear observation's verdict
+    (``_clear_observations``). Only a confident ``False`` gets a line: ``None``
+    means the hook could not tell, and ``True`` means a clear really would lose
+    something, so "a clear is safe" would be false there. ``work_in_flight`` is
+    whether harness background work was running.
+    """
+    if work_live is not False:
+        return None
+    return CLEAR_VERDICT_NOTE_BACKGROUND if work_in_flight else CLEAR_VERDICT_NOTE_NOTHING_RUNNING
+
 #: Every label the close uses, in the order the close states them.
 ALL_LABELS: tuple[str, ...] = (*DISPOSITION_LABELS, *CLEAR_LABELS)
 

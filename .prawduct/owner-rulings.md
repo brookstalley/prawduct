@@ -741,3 +741,11 @@ background work when it lands, the agent should say so" — answering how to han
 the fleet in four days, against the 2026-11-18 ruling): show the agent a one-line reminder when the check
 fires, without blocking. When the notes are enough to pick the work up once it lands, the close says so and
 reads `SAFE TO CLEAR`. Lands in the Stop hook's clear-verdict path and `methodology/session-hygiene.md`.
+
+**2026-11-29 (close line, delivery).** "B sems risky if it goes stale" — on how the 2026-11-29 close-line ruling
+reaches the agent. The prompt-time reminder (option B: a marker the Stop hook leaves, read by a new
+UserPromptSubmit hook on the next prompt) is not built: carried state can outlive the close it describes.
+Landed as option A, the subset of B that carries no state: the owner's sentence goes in the session digest's
+closing rule and `methodology/session-hygiene.md`, and a firing clear-verdict check shows the USER a one-line
+note. The fleet's clear-verdict rate after the release is the falsifier; a delivery channel is revisited only
+if it does not drop.

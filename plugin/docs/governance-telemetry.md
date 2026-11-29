@@ -186,7 +186,9 @@ worktrees get deleted.
   through `append_stop_observation`, carrying the same `reason` and `observed`
   a block of that check would. `clear-verdict` (#1044), `clear-reason`
   (#1131) and `close-pointer` (owner ruling 2026-11-11, asks come last) are the three such checks; no Stop
-  gate blocks on the close's wording.
+  gate blocks on the close's wording. A `clear-verdict` firing whose `work_live` is `false` also shows the
+  user one line (`standing_block.clear_verdict_note`, owner ruling 2026-11-29): a clear is safe if the
+  forward notes carry the work. It records nothing more; the fact is unchanged.
   `stats` scores these with the block verdict
   rules and reports them as *observed only*, never as Stops blocked or guard
   refusals.

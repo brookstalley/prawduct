@@ -153,6 +153,75 @@ def _observed_fact(repo: Path, gate: str) -> dict:
     return fact
 
 
+def _system_messages(out: str) -> list[str]:
+    """The user-facing notes an exit-0 Stop printed (`host.emit_stop_advisory`)."""
+    found = []
+    for line in out.splitlines():
+        try:
+            payload = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and "systemMessage" in payload:
+            found.append(payload["systemMessage"])
+    return found
+
+
+class TestTheClearVerdictNoteToTheUser:
+    """Owner ruling 2026-11-29: when the hold protects nothing the hook can see,
+    the person reading the close is told a clear is safe if the notes carry the
+    work. Every branch of the note is pinned, including the two that print none."""
+
+    def test_the_note_has_one_line_per_state_and_none_where_it_would_be_false(self):
+        from lib import standing_block as sb
+
+        assert sb.clear_verdict_note(False, True) == sb.CLEAR_VERDICT_NOTE_BACKGROUND
+        assert sb.clear_verdict_note(False, False) == sb.CLEAR_VERDICT_NOTE_NOTHING_RUNNING
+        assert sb.clear_verdict_note(True, True) is None  # a clear would lose something
+        assert sb.clear_verdict_note(None, False) is None  # the hook could not tell
+        assert "background work" in sb.CLEAR_VERDICT_NOTE_BACKGROUND
+        assert "no review or background task is running" in sb.CLEAR_VERDICT_NOTE_NOTHING_RUNNING
+
+    def test_nothing_running_tells_the_user(self, tmp_path, capsys):
+        from lib import standing_block as sb
+
+        repo = _repo(tmp_path)
+        assert _stop(repo, ASK_DNC_TURN) == 0
+        assert sb.CLEAR_VERDICT_NOTE_NOTHING_RUNNING in _system_messages(capsys.readouterr().out)
+
+    def test_background_work_the_notes_carry_tells_the_user(self, tmp_path, capsys):
+        from lib import standing_block as sb
+
+        repo = _repo(tmp_path)
+        (repo / ".prawduct" / ".handoff-notes.md").write_text(
+            "# notes\ndelegate in ../wt-a: porting the parser, so chunk 3 can land\n")
+        stop_input = {
+            "last_assistant_message": ASK_DNC_TURN,
+            "background_tasks": [{"id": "t1", "description": "delegate"}],
+        }
+        assert _hook.cmd_stop(repo, stop_input) == 0
+        assert sb.CLEAR_VERDICT_NOTE_BACKGROUND in _system_messages(capsys.readouterr().out)
+
+    def test_a_live_review_gets_no_note(self, tmp_path, capsys):
+        """`COMPLETE` beside a live review is recorded, but a clear would lose the
+        review, so telling the user a clear is safe would be false."""
+        from lib import critic_marker, standing_block as sb
+
+        repo = _repo(tmp_path)
+        assert critic_marker.write_marker(repo / ".prawduct")
+        assert _stop(repo, _block("COMPLETE", "DO NOT CLEAR")) == 0
+        messages = _system_messages(capsys.readouterr().out)
+        assert not any(sb.CLEAR_VERDICT_NOTE_BACKGROUND in m or sb.CLEAR_VERDICT_NOTE_NOTHING_RUNNING in m
+                       for m in messages)
+
+    def test_a_coherent_close_gets_no_note(self, tmp_path, capsys):
+        from lib import standing_block as sb
+
+        repo = _repo(tmp_path)
+        assert _stop(repo, SAFE_TURN) == 0
+        out = capsys.readouterr().out
+        assert sb.CLEAR_VERDICT_NOTE_NOTHING_RUNNING not in out and sb.CLEAR_VERDICT_NOTE_BACKGROUND not in out
+
+
 class TestAClearGateRecordsWhyItFired:
     """The clear checks record which check fired and what the hook could see,
     so `stats` can tell a catch from a slip without any turn text. Both

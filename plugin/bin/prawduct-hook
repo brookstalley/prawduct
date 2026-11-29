@@ -3249,7 +3249,8 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     that hands the session over (``YOUR TURN`` / ``COMPLETE``) while saying
     ``DO NOT CLEAR`` (``clear-verdict``,
     ``lib/gates.turn_contradicts_its_verdict``) — ``YOUR TURN`` only when no
-    work a clear would kill is observed — a ``SAFE TO CLEAR`` whose reason
+    work a clear would kill is observed, and the user is shown
+    ``standing_block.clear_verdict_note`` when it saw nothing at risk — a ``SAFE TO CLEAR`` whose reason
     is the turn itself (``clear-reason``, ``lib/gates.turn_self_citation``),
     and, under any disposition, a close whose reason points at the turn by
     position (``close-pointer``, ``lib/gates.turn_positional_pointer``).
@@ -3347,6 +3348,14 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             reason=standing_block.handed_over_reason(handed_over),
             observed=handed_over_observed,
         )
+        # The person reading the close is told when the hold protects nothing
+        # the hook can see (owner ruling 2026-11-29). Stop cannot reach the model
+        # without starting a turn, so the agent learns the rule from the digest.
+        clear_note = standing_block.clear_verdict_note(
+            handed_over_observed.get(evidence.OBSERVED_WORK_LIVE), defer_active
+        )
+        if clear_note:
+            stop_advisories.append(clear_note)
     # The other way a clear verdict misleads: `SAFE TO CLEAR` whose reason is
     # the turn itself, which is exactly what a clear deletes. Recorded, not
     # blocked, as the pair check above is (#1131): a block cost every such
