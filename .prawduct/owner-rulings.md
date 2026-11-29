@@ -767,3 +767,6 @@ the owner's choice, no longer only the agent's inference.
    admits R-5 cleanly, the standard holds: the regression anchor is `[[R-1, R-6], [R-2, R-4]]` and R-5 is
    recorded as a known miss.
 Lands in the design document and #1170's build.
+
+**2026-11-29 (#1170, merge).** "yes PR and merge" — open `fix/1170-duplicate-groups` into `develop` and
+merge it, then close #1170 and advance prawduct-live to the merged `develop`.
