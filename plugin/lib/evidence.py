@@ -60,11 +60,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import clock
+from . import entropy
 from . import gitstate
 
 SCHEMA_VERSION = 1
@@ -585,7 +585,7 @@ def append_guard_refusal(
     runs once per dispatch, so a fresh id per firing counts dispatches; a gate
     is re-asked several times a session about an unchanged repo, so the same id
     per *observation* is what counts events. With a key, the id is a digest of
-    ``(guard, dedupe_key)`` — no timestamp, no uuid — and the second
+    ``(guard, dedupe_key)`` — no timestamp, no random token — and the second
     observation of the same event appends nothing at all, so the store does not
     grow a line per poll. (``verdict_cache``'s key leaves ``guard-refusal``
     lines out — ``read_facts``'s ``coverage_fingerprint`` — so a firing never
@@ -657,7 +657,7 @@ def _append_guard_fact(project_dir, guard, body, dedupe_key, known_facts) -> dic
     fact_id = "guard-{}-{}-{}".format(
         guard.strip(),
         clock.now().strftime("%Y%m%dT%H%M%SZ"),
-        uuid.uuid4().hex[:8],
+        entropy.token_hex(8),
     )
     # `guard` LAST, not first: the id was minted from the parameter, so a body
     # carrying its own "guard" key must not win — a record whose grouping key
@@ -709,7 +709,7 @@ def append_test_run(project_dir: Path, body: dict) -> dict:
         return {"status": "error", "reason": "a test-run fact needs a tree"}
     fact_id = "test-run-{}-{}".format(
         clock.now().strftime("%Y%m%dT%H%M%SZ"),
-        uuid.uuid4().hex[:8],
+        entropy.token_hex(8),
     )
     return append_fact(project_dir, "test-run", fact_id, body)
 
@@ -836,7 +836,7 @@ def append_stop_block(
     correct whether or not its record lands.
     """
     stop_id = "{}-{}".format(
-        clock.now().strftime("%Y%m%dT%H%M%SZ"), uuid.uuid4().hex[:8]
+        clock.now().strftime("%Y%m%dT%H%M%SZ"), entropy.token_hex(8)
     )
     results = []
     for gate in gates:
@@ -900,7 +900,7 @@ def append_session_start(project_dir: Path) -> dict:
     rates this fact exists for need only that a session began, so the
     SessionStart payload's ``source`` (``startup`` or ``clear``) is not read."""
     fact_id = "session-start-{}-{}".format(
-        clock.now().strftime("%Y%m%dT%H%M%SZ"), uuid.uuid4().hex[:8]
+        clock.now().strftime("%Y%m%dT%H%M%SZ"), entropy.token_hex(8)
     )
     return append_fact(project_dir, "session-start", fact_id, {})
 
@@ -1740,7 +1740,8 @@ def _report_run_start_ns(report: Path) -> "tuple[int | None, str]":
 
 
 def tree_diff(
-    project_dir: Path, tree_a: str, tree_b: str, paths: "list[str] | None" = None
+    project_dir: Path, tree_a: str, tree_b: str, paths: "list[str] | None" = None,
+    *, renames: bool = True,
 ) -> "list[str] | None":
     """Paths changed between two tree objects (``git diff --name-only``),
     or ``None`` when the diff cannot be computed (missing object, git
@@ -1748,6 +1749,13 @@ def tree_diff(
     contract. This is the diff the gates inject into the algebra and the
     dispatch side uses for its ``files_changed`` snapshot, so the recorded
     set and the composed edge-validity check agree by construction.
+
+    ``renames=False`` passes ``--no-renames``, so a renamed file lists both its
+    old and its new path; by default git's rename detection lists only the new
+    one. A relaxation asking whether a path set touches a risk surface wants it
+    off (``gates.fix_tail_deferral``), or a surface renamed away goes unseen.
+    The default stays on because the recorded ``files_changed`` snapshots and
+    the algebra's edge check were all taken with it, and must keep agreeing.
 
     ``paths`` narrows the question to a pathspec: *do these two trees differ on
     THESE files?* Asked of a whole tree the answer costs a full tree walk; asked
@@ -1774,9 +1782,9 @@ def tree_diff(
       Handed back as a pathspec that string matches nothing on disk, git
       reports no difference over a file it never compared, and a caller reading
       emptiness as agreement gets a fail-OPEN. ``-c core.quotepath=false`` is
-      NOT sufficient: a name containing ``"`` or ``\\`` stays quoted regardless
-      (pinned in ``tests/test_record_lint.py``), so only ``-z`` closes it. Same
-      reasoning, same fix as :func:`tree_entries`.
+      NOT sufficient: a name containing ``"`` or ``\\`` stays quoted regardless.
+      A line reader decodes it with ``gitstate.unquote_git_path``; this one takes
+      ``-z``, which needs no decoding. Same reasoning, same fix as :func:`tree_entries`.
     - ``:(literal)`` on each pathspec, because pathspecs are wildmatch patterns
       and real filenames carry glob metacharacters (``app/[id]/page.tsx`` is an
       ordinary route convention). Measured rather than assumed (2026-08-13):
@@ -1801,7 +1809,9 @@ def tree_diff(
             return None
     pathspec = ["--", *(f":(literal){p}" for p in paths)] if paths else []
     rc, out, _err = run_git(
-        project_dir, "diff", "--name-only", "-z", tree_a, tree_b, *pathspec
+        project_dir, "diff", "--name-only", "-z", *([] if renames else ["--no-renames"]),
+        tree_a, tree_b, *pathspec,
+        strip=False,
     )
     if rc != 0:
         return None
@@ -1970,7 +1980,7 @@ def tree_entries(project_dir: Path, tree: str) -> "list[tuple[str, str, str]] | 
     if not gitstate.is_object_id(tree):
         _attribute_bad_tree(tree)
         return None
-    rc, out, _err = run_git(project_dir, "ls-tree", "-r", "-z", "--full-tree", tree)
+    rc, out, _err = run_git(project_dir, "ls-tree", "-r", "-z", "--full-tree", tree, strip=False)
     if rc != 0:
         return None
     entries: list[tuple[str, str, str]] = []

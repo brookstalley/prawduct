@@ -304,6 +304,8 @@ def diagnose_fix_churn(
     base_tree: str,
     merge_base: str,
     verdict_fn,
+    *,
+    tip: str = "HEAD",
 ) -> "dict | None":
     """Detect the gap a builder dug for themselves: **the whole uncovered span**
     is a review of this branch, plus edits confined to files that review's own
@@ -375,7 +377,14 @@ def diagnose_fix_churn(
     manufactures the false success it was meant to prevent."* ``None`` means
     the diagnosis ran and this is not churn; ``unavailable`` means it could not
     run, which the caller says out loud so a control that never fires can be
-    told apart from one that never ran. Never raises — *given* its arguments:
+    told apart from one that never ran.
+
+    ``tip`` is the commit the span ends at, ``HEAD`` for a gate. The release's
+    boundary-coverage op asks about a branch already merged, whose tip is the
+    merge's second parent (``gates.fix_tail_deferral``): the lineage filters
+    then place the anchor on THAT branch, between the merge-base and its tip.
+
+    Never raises — *given* its arguments:
     ``verdict_fn`` is required, deliberately, so that omitting it is a
     ``TypeError`` at the call site rather than the silent slow path this
     diagnosis cannot afford (see the comment at its call).
@@ -401,7 +410,7 @@ def diagnose_fix_churn(
         if not fact_head_tree or not head_commit or fact_head_tree == head_tree:
             continue
         anc_rc, _, anc_err = evidence.run_git(
-            project_dir, "merge-base", "--is-ancestor", head_commit, "HEAD"
+            project_dir, "merge-base", "--is-ancestor", head_commit, tip
         )
         if anc_rc not in (0, 1):
             # rc 1 is a clean "not an ancestor" — another branch's fact, and
@@ -422,7 +431,7 @@ def diagnose_fix_churn(
         if mb_rc == 1 or head_commit.startswith(merge_base) or merge_base.startswith(head_commit):
             continue
         rc, distance, err = evidence.run_git(
-            project_dir, "rev-list", "--count", f"{head_commit}..HEAD"
+            project_dir, "rev-list", "--count", f"{head_commit}..{tip}"
         )
         if rc != 0 or not distance.isdigit():
             degraded = degraded or f"distance to HEAD unresolvable ({err.strip()[:80]})"
@@ -514,9 +523,10 @@ def classify_transfer(transfer: "dict | None") -> str:
     or ``"unknown"`` (any other status).
 
     One function rather than a comparison at each call site because the
-    decision has several readers — the Stop gate, the PR gate's verdict and the
-    PR gate's rendered remedy — and a new status must land on the DENY side at
-    every one of them. ``"unknown"`` is that side: it neither grants nor renders
+    decision has several readers — :func:`gates.base_advance_transfer`, the one
+    decision function the PR gate, the Stop gate and the release's
+    boundary-coverage op call, and the PR gate's rendered remedy — and a new
+    status must land on the DENY side at every one of them. ``"unknown"`` is that side: it neither grants nor renders
     a remedy, because :func:`gates.transfer_remedy` reads fields only a
     ``match`` or an ``unavailable`` carries, and an unmeasured status is not a
     near miss a suite run fixes.
@@ -1072,13 +1082,15 @@ def _uncommitted_paths(
     from . import evidence  # noqa: PLC0415 -- lazy, as this module's other evidence imports are
 
     rc, out, err = evidence.run_git(
-        project_dir, "diff", "--name-only", "--no-renames", "-z", "HEAD"
+        project_dir, "diff", "--name-only", "--no-renames", "-z", "HEAD",
+        strip=False,
     )
     if rc != 0:
         return f"uncommitted paths unreadable ({err.strip()[:80]})"
     tracked = [p for p in out.split("\0") if p]
     rc, out, err = evidence.run_git(
-        project_dir, "ls-files", "--others", "--exclude-standard", "-z"
+        project_dir, "ls-files", "--others", "--exclude-standard", "-z",
+        strip=False,
     )
     if rc != 0:
         return f"untracked paths unreadable ({err.strip()[:80]})"
@@ -1086,6 +1098,7 @@ def _uncommitted_paths(
     rc, out, err = evidence.run_git(
         project_dir, "diff", "--cached", "--name-only", "--no-renames",
         "--diff-filter=D", "-z", "HEAD",
+        strip=False,
     )
     if rc != 0:
         return f"index deletions unreadable ({err.strip()[:80]})"
@@ -1806,7 +1819,8 @@ def _coverage_changed_files(project_dir: Path, base: str) -> list[str]:
     )
     if proc.returncode != 0:
         raise RuntimeError(f"git diff failed: {proc.stderr.strip()}")
-    files = {line.strip() for line in proc.stdout.splitlines() if line.strip()}
+    from . import gitstate  # noqa: PLC0415 — lazy keeps this module's import DAG light
+    files = set(gitstate.git_path_lines(proc.stdout))
 
     proc2 = subprocess.run(
         ["git", "ls-files", "--others", "--exclude-standard"],
@@ -1817,7 +1831,7 @@ def _coverage_changed_files(project_dir: Path, base: str) -> list[str]:
         timeout=30,
     )
     if proc2.returncode == 0:
-        files.update(line.strip() for line in proc2.stdout.splitlines() if line.strip())
+        files.update(gitstate.git_path_lines(proc2.stdout))
     return sorted(files)
 
 
@@ -1860,7 +1874,8 @@ def _pr_diff_is_doc_only(project_dir: Path) -> tuple[bool, str]:
     if proc.returncode != 0:
         return False, f"git-failed: git diff {base}...HEAD failed: {proc.stderr.strip()}"
 
-    files = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    from . import gitstate  # noqa: PLC0415 — lazy keeps this module's import DAG light
+    files = gitstate.git_path_lines(proc.stdout)
     if not files:
         return False, f"empty-diff: no files changed in {base}...HEAD"
 
@@ -2239,7 +2254,8 @@ def check_change_log_entry(project_dir: Path) -> int:
         )
         return 1
 
-    files = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    from . import gitstate  # noqa: PLC0415 — lazy keeps this module's import DAG light
+    files = gitstate.git_path_lines(proc.stdout)
     # THE predicate, shared with `check-pr-doc-only` (CRT-5D8Q). This used to be
     # an inline `not f.endswith(".md")`, which is a FOURTH classifier that the
     # CRT-5D8Q consolidation never folded in — so the two gates at the same PR
@@ -2465,7 +2481,7 @@ def _working_tree_paths(project_dir: Path) -> "tuple[list[str] | None, str | Non
     from . import gitstate  # noqa: PLC0415 — lazy keeps this module's import DAG light
 
     paths: set[str] = set()
-    for line in status_output.splitlines():
+    for line in status_output.split("\n"):
         parsed = gitstate.parse_porcelain_line(line)
         if parsed is None:
             continue

@@ -575,3 +575,162 @@ designs for each land in their build plans (`build-plan-tripwire-disabled.md`,
 3. The next release is **v3.10.0**, a minor, because test-determinism adds a boundary-blocking
    class a consumer's PR can meet. All release-pending scopes ship; the cut follows
    `.prawduct/runbooks/cut-and-publish-a-plugin-release.md`.
+
+**2026-11-25.** "when done also be sure ../prawduct-live is on this release" — after the v3.10.0 cut,
+`../prawduct-live` (the machine plugin every governed repo here runs) is moved onto the `v3.10.0`
+tag, detached, rather than onto `develop`.
+
+**2026-11-25.** "yes to all of your recommendations" — answering four asks on the #1247 cluster:
+1. #1232 is built in two steps. Chunks 01-02 of `build-plan-boundary-review-per-release.md` first; then
+   `prawduct-hook check-boundary-coverage --json` runs in `~/source/discodon` (the repo #1222/#1223's figures
+   came from; the run writes only its tree-key memo there), and its per-merge counts decide go/no-go on
+   Chunks 03-06.
+2. The NFR amendment text in that plan's Goals (decision 1) is confirmed as written: recorded beneath the
+   stage-keyed clause in `nonfunctional-requirements.md`, the clause keeping its ratified words. A
+   `boundary_review: per_release` repo runs the boundary review for derived-eligible work once per release
+   batch; it is moved, not skipped; a blocker-free fix tail may merge as a deferral to the release check,
+   never as coverage.
+3. That plan's decisions 2-5 as recommended: the release anchor is whichever sits nearer the base's tip of
+   (A) the newest first-parent commit adding a `.prawduct/releases/` file and (B) the oldest first-parent
+   commit containing the newest version tag reachable from the base; a single-parent base commit whose
+   judgeable changes are all declared `release_version_files:` reads `release-bookkeeping`, counted covered;
+   the eligibility bound is 10 judgeable files, a constant beside `SHORT_PLAN_MAX_CHUNKS`, not a key; the
+   fix-tail deferral applies to any PR in a per_release repo whose tail meets `diagnose_fix_churn`'s
+   conditions and touches no risk surface.
+4. #1247's six decisions in `documentation/issues/1247-design.md` as recommended: a per-repo
+   `chunk_review: per_chunk | per_plan` key, default `per_chunk`; `per_plan` keeps the risk-surface
+   condition; under `per_plan` a chunk declaring `Critic mode:` is a keystone that alone owes its review;
+   `per_release` eligibility stays fixed at three chunks independent of `chunk_review`; #1247's ask 3 gets no
+   new mechanism (test-impact reuse is #1096/#1088; #367 stands). #1247 stays open at stage design (effort
+   M, impact S), built after #1232's Chunk 04.
+
+**2026-11-26.** "Yes to all recommendations" — answering four asks:
+1. #1232 Chunks 03-06 of `build-plan-boundary-review-per-release.md` are built (go). The pay test ran read-only on
+   `~/source/discodon`'s ledger and git history (2026-10-23 on: 67 releases, 281 PR merges into develop, 110
+   `cumulative` rounds / 17.0 h, 154 `verify-resolutions` / 11.3 h; re-derive with
+   `documentation/issues/1247-measure/measure.py` and `git for-each-ref refs/tags`), not by running the op there.
+2. Decision 2's tag candidate (B) of that plan changes: the anchor's tag candidate is the oldest first-parent commit of
+   the base containing the merge-base of the base and the newest version tag, so a release tagged on a merge commit the
+   base never sees (discodon: `v2.22.0` on `main`) anchors on the develop commit it released. Where the tag is reachable
+   from the base, the answer is unchanged. Candidate (A) and "the nearer to the tip wins" stand.
+3. PR #1251 (`fix/ci-pr-dedupe` → `develop`) is merged.
+4. #1250: a merge the PR gate passed by base-advance transfer counts as covered at the release, as its own class
+   `pr-transferred`. This extends the 2026-11-24 "covered" definition, whose text stands: the transfer requires the
+   branch's diff byte-identical to the reviewed span, a base advance touching none of its files, and a suite run that met
+   the merged tree, and the release op reads the PR gate's recorded grant before re-deciding.
+
+**2026-11-26, later.** "yes agreed with your recs, let's do it" — answering two asks:
+1. A release batch review (`span: release`, #1232) is never charged to `review_round_budget` and takes no scope's
+   boundary slot (`critic_consolidate._cadence_round_ids`). This widens the 2026-11-23 ruling's item 2, whose
+   not-counted set was a chunk's first full review and a scope's first boundary review. Why: it is the release's own
+   step, not a round on any scope; charging it would leave `--force` the only route past a held `per_release`
+   release, and a re-run is owed only when new merges land (fixes clear through `verify-resolutions`). Recorded as
+   M2 in `build-plan-boundary-review-per-release.md`; key doc `review_round_budget` updated.
+2. PR #1252 (#1250, `fix/boundary-coverage-transfer` → `develop`) is merged, ahead of #1232's PR, so #1232's PR does
+   not carry it.
+
+**2026-11-26 (doctor/janitor).** "can you figure out why agents say they cant run doctor and/or janitor and need the
+human to do it, and fix so agents can run both?" — an agent may invoke both skills, not only a human typing the
+command. Janitor's `disable-model-invocation: true` (85753fda) is lifted by removing the grants that made it
+necessary (an interpreter pre-approved for a model-invoked skill reaches every op an allow-list withholds), not by
+exempting it; doctor runs the repairs it offers on the owner's yes instead of handing the command to the owner.
+Owner judgments (norm ratification, which plans are done, delegation policy) stay the owner's.
+
+**2026-11-26 (round-4 review asks).** "yes to your recommendations" — answering two asks:
+1. #1232 R-4 (rev at f2512df9): a release entry whose changes are all back to the release span's starting content
+   (merged, then fully reverted before the release) is credited covered under its own named class, not owed a
+   review. Why: nothing of it ships, so nothing is left unread — the batch rule's own condition 2 reasoning (a file
+   back at the interval's base content needs no reading), applied to the whole entry. Recorded beneath the
+   2026-11-25 amendment ("the boundary review is moved, not skipped"), whose words stand: what is moved is the
+   review of what ships. The alternative (dispatching an empty-subject release review) was declined as a full
+   boundary review that reads nothing.
+2. The critic-reviewer agent's `git -C * <verb> *` grants, which also admit `git -C <dir> -c alias.x='!cmd' x`, stay
+   as a recorded reach exemption (later moot: the reach rails retired with "what was over-built" below; `_REACH_EXEMPT` in `tests/test_backlog_skill_metadata.py`, branch
+   `fix/agent-runnable-doctor-janitor`): the agent is dispatched only by the Critic under a no-execution contract,
+   and narrowing it means redesigning the `git -C <dir>` form its own tests require.
+
+**2026-11-26 (design stance).** "trying to close an open set makes no sense. Don't do that. We have to assume good faith
+by humans and competence by models." Defenses whose premise is a human acting in bad faith (bypassing a gate to hide
+work, rewriting a version file into a command) or a model ignoring its instructions (self-invoking a skill to reach an
+op it was not asked to run) are not built, and an enumerated list is never extended toward completeness of an open set
+(every spelling a prefix grant can reach). `allowed-tools` exists to cut prompts for a competent model; it is not a
+security boundary. What stays: guards against accidents and real failure modes (crashes, git errors, stale state),
+and a confirmation before an irreversible, outward-facing act the person asked for.
+
+**2026-11-26 (what was over-built).** "Yes to all recommendations" — applying the design-stance ruling above:
+1. The grant-reach rails retire (the must-prompt probe set, its witnesses, exemption tables and controls, and the
+   semantic irreversible-op rail of 85753fda). Kept: `test_every_instructed_command_is_granted` (a skill can run what
+   it instructs) and one literal check that no skill grants `backlog import|merge|file-upstream` by name.
+2. The grant narrowings that only added prompts are reverted: janitor's `python3 *`, `npm *`, `git *`; pr's `git *`;
+   runbook's `find *`; onboard's `git -C` grants. Janitor stays model-invocable and doctor runs its repairs on the
+   owner's yes.
+3. #1232's merged-branch-blocker route retires (W2's entry trees in the batch rule, M12's owed blockers in the verify
+   roll-call, f2512df9, R-2, native 2), as do the version-shape checks on declared version files (bare and json/toml).
+   A release batch review settles its own findings only. This narrows the 2026-11-25 NFR amendment's "BLOCKING
+   findings clear only through `verify-resolutions`, at either point": the PR point stands; the release no longer
+   re-checks a merge the owner made over a blocker.
+4. The Critic's review protocol gains a severity rule: a finding whose failure needs a human acting in bad faith or a
+   model ignoring its instructions is an observation at most, never a warning. Its own change, off `develop`.
+
+**2026-11-26 (test cacheability).** "yes to all" — answering three asks:
+1. `plugin/docs/test-determinism.md` gains the patterns this repo's own cache work (#1226) proved and never shipped:
+   tests that run the product's own CLI as a subprocess (run it in-process), tool children that read ambient state
+   (one helper that isolates and dates them), production code reading the clock or randomness directly (one
+   replaceable owner), and declaring a test uncacheable on purpose. The testament cacheability advisory names each
+   cause's remedy pattern. One change off `develop`; no new mechanical detectors (the design-stance ruling).
+2. This repo fixes its own two largest remaining blockers (evidence-id randomness; the subprocess hook runner) and
+   measures the gain, as a separate change.
+3. An issue on testament proposes a `testament guide cacheable` page, its exact text shown to the owner before it
+   is posted.
+   **2026-11-26, later:** "yes post" — filed as brookstalley/testament#1013.
+
+**2026-11-26 (later).** "yes PR and merge" — PR #1255 (`fix/critic-good-faith-severity` → `develop`, the Critic's good-faith
+severity cap) is merged.
+
+**2026-11-26 (later).** "yes to all recs" — PR #1254 (`fix/agent-runnable-doctor-janitor` → `develop`, agents can run doctor
+and janitor; grant-reach rails retired) is merged.
+
+**2026-11-26 (afternoon).** "Yes to all recommendations", answering two asks on PR #1258 (#1232):
+1. Merge PR #1258 (`feature/boundary-review-per-release` → `develop`).
+2. Keep every inferred design call in the build plan (M10–M21), M15's second clause included. That clause
+   relaxes the release gate: an entry whose read diff brought no judgeable file onto the base is `reverted`
+   and covered without a review, because nothing of it ships. It is owner-confirmed now, no longer only the
+   builder's call.
+
+**2026-11-26 (late afternoon).** "Yep merge and keep all three and delete merged and dismiss oversized advisory":
+1. Merge PR #1259 (`fix/fork-project-dir` → `develop`, #1253).
+2. Keep its three named decisions: `--project-dir` goes after the subcommand; a subdirectory is refused rather
+   than walked up to its toplevel; every `--project-dir` refusal exits 1, not 2.
+3. Delete the merged local branches `git-tidy` lists, and dismiss the oversized-build-plan advisory: the plan is
+   archived at the next release, which is when its size stops being paid.
+
+**2026-11-26 (evening).** "Yes to your recommendations", answering two asks:
+1. Finish the two unfinished branches (`docs/test-cacheability-patterns`, then `chore/testament-cache-dogfood`):
+   sync develop, run the suite, run the cumulative Critic, open a PR for each. Then #1257, then #1261 and #1260.
+2. Reap this repo's stale agent worktrees, keeping the one that held the dogfood branch until it lands.
+
+**2026-11-26 (evening, later).** "Yes yes merge": PR #1264 (`docs/test-cacheability-patterns` → `develop`, the
+three determinism patterns and the uncacheable-tests advisory) is merged.
+
+**2026-11-26 (evening, later still).** "Yes to your recommendation": PR #1265 (`chore/testament-cache-dogfood` →
+`develop`, one owner for id randomness and the hook's mock-git tests in-process) is merged.
+
+**2026-11-26 (night).** "Yes pr merge and record", answering two asks on PR #1267 (#1257):
+1. Merge PR #1267 (`fix/git-quotepath` → `develop`).
+2. Keep the build plan's three design decisions, owner-confirmed now, no longer only the builder's call:
+   git's quoting is decoded by one function in `lib/gitstate.py` rather than every read moving to `-z`;
+   `gitstate.worktree_records` is left raw, because git prints worktree paths unquoted; and there is no
+   single `gitstate` read function, because the lint holds every name read to the decoder.
+
+**2026-11-29.** "yes to all recommendations", answering four asks after a fleet orientation:
+1. Triage the upstream report #1266 (git-tidy advisory counts vs an empty dry run) now.
+2. File the close-line clear-verdict observer's blind spot as a bug and fix it: it scores a `YOUR TURN · DO NOT
+   CLEAR` close as a slip when a review or suite is running in the background, which the check cannot see. Fix it
+   before #1044's keep/narrow/retire decision reads that data.
+   **Withdrawn the same session, before any build: the ask's premise was the agent's error.** The check counts
+   harness background work as at risk only while the forward notes are empty, by design, per the 2026-11-18
+   ruling that background agents survive a clear. So the sampled closes it flagged contradict that ruling; the
+   check is not blind. Nothing was filed or built. The question goes back to the owner reframed.
+3. Reorder the queue: cut v3.11.0, then #1170 and the native-review token-cost measurement (before #1130's stop
+   around 2026-12-10), then #1261 with #1268, then #1260. This replaces the 2026-11-26 evening order's #1261 → #1260.
+4. The testament-cache causes (#1225): fix the top three later, after the items above; none declared expected.

@@ -53,7 +53,8 @@ tells Claude to say so and give the install command.
 
 Other commands you may need:
 
-- `/prawduct:doctor` health-checks an onboarded repo and gives the fix for each problem.
+- `/prawduct:doctor` health-checks an onboarded repo, proposes the fix for each problem, and runs
+  it once you say yes.
 - `/prawduct:repo-disable` turns prawduct off in one repo, for the whole team or just you. To turn
   it back on, set `"prawduct@prawduct": true` under `enabledPlugins` in the settings file it
   wrote, or use Claude Code's `/plugin` menu. In a repo that commits prawduct's tripwire hook, each
@@ -88,7 +89,9 @@ decides the task is too small to bother. So hooks enforce the parts that matter:
 - At the end of a turn, the Stop hook blocks if code was built against a plan with no Critic
   review, or code changed with no reflection.
 - `/prawduct:pr` opens a PR only when Critic reviews cover everything on the branch, and checks
-  the description against the repo's own PR template.
+  the description against the repo's own PR template. A repo that sets `boundary_review:
+  per_release` moves that whole-branch review to the release, which refuses until one review on
+  the integration branch has read the work that merged without it.
 - `/prawduct:janitor` catches the slow drift no single review sees: stale docs and tests, code on
   old patterns, dead branches.
 

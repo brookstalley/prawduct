@@ -964,6 +964,134 @@ def suite_vouches_for_tree(
     return False, why_not + (f"; {stored_reason}" if stored_reason else "")
 
 
+def branch_run_vouching(
+    project_dir: Path, target_tree: str, commits: "frozenset[str]"
+) -> "tuple[bool, str]":
+    """Did a suite run recorded for a BRANCH meet its tip ``target_tree``?
+
+    :func:`suite_vouches_for_tree` asks on behalf of a checkout: this
+    worktree's own record answers first, and a void one (a record attempt in
+    flight, or one that died) denies every tree, by design, because it is the
+    checkout's newest word. A reader asking about a branch that already merged
+    (the release's boundary-coverage op) is not asking about its checkout, so
+    that record must neither answer nor deny here.
+
+    The candidates are the store's ``test-run`` facts recorded at one of the
+    branch's ``commits`` or on ``target_tree`` itself, newest first, and each is
+    asked :func:`_tree_met`, the tolerance the PR gate's own check gives: a run
+    whose tree differs from the tip only in paths that cannot change a test
+    outcome (a records-only commit after the run) met it. The first that met
+    decides, as in :func:`_store_run_vouching`: green vouches, anything
+    :func:`run_refusal` refuses denies, and "cannot tell" denies a refused run
+    and proves nothing for a green one. Runs are clone-local (``test-run`` is
+    not a transported kind), so a denial may mean the run was recorded in
+    another clone. Returns ``(vouches, reason)``."""
+    read = evidence.read_facts(project_dir)
+    if read.get("status") == "empty":
+        return False, "this clone's evidence store records no suite run"
+    precheck = _store_precheck(read)
+    if precheck is not None:
+        return False, f"evidence store not consulted: {precheck[1]}"
+    candidates = []
+    for fact in evidence.facts_of_kind(read, "test-run"):
+        body = fact.get("body")
+        if not isinstance(body, dict) or body.get("narrowed") is True:
+            continue  # attribution only, as in _store_run_vouching
+        tree, head = body.get("tree"), body.get("head")
+        if not isinstance(tree, str) or not tree:
+            continue
+        if tree == target_tree or (isinstance(head, str) and head in commits):
+            candidates.append(fact)
+    candidates.sort(key=lambda f: f.get("ts") if isinstance(f.get("ts"), str) else "", reverse=True)
+    seen: set = set()
+    base: "coverage.IntegrationBase | None" = None
+    for fact in candidates:
+        body = fact["body"]
+        if body["tree"] in seen:
+            continue
+        seen.add(body["tree"])
+        if base is None:
+            base = coverage.integration_base(project_dir)
+        met, why = _tree_met(project_dir, body["tree"], target_tree, base=base)
+        refusal = run_refusal(body)
+        if met is None:
+            met = bool(refusal)
+        if not met:
+            continue
+        actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+        where = f"on {actor['branch']}" if isinstance(actor.get("branch"), str) else "for the branch"
+        if refusal:
+            return False, f"the newest run recorded {where} that met its tip is refused: {refusal}"
+        return True, f"a run recorded {where} at {fact.get('ts') or '(unknown)'} (evidence store): {why}"
+    return False, "no suite run recorded for the branch in this clone's evidence store met its tip"
+
+
+#: :func:`base_advance_transfer`'s decisions. Only ``granted`` grants.
+TRANSFER_GRANTED = "granted"
+#: The diagnosis matched (conditions 1 and 2) and no suite run met the tree.
+TRANSFER_SUITE_STALE = "suite-stale"
+#: The diagnosis did not match; ``kind`` says how (``absent``, ``unavailable``,
+#: ``unknown``).
+TRANSFER_DENIED = "denied"
+
+
+def base_advance_transfer(
+    project_dir: Path,
+    facts: "list[dict]",
+    base_tree: str,
+    head_tree: str,
+    diff_fn,
+    verdict_fn,
+    *,
+    suite_tree: "str | None",
+    suite_branch: "frozenset[str] | None" = None,
+) -> dict:
+    """Does the span ``base_tree`` → ``head_tree``, uncovered by composition,
+    transfer across a base advance? The one decision function every reader of
+    the transfer calls: the PR gate (:func:`_branch_coverage`), the Stop gate
+    (:func:`_merge_base_verdict`), and the release's boundary-coverage op,
+    which calls it only when it finds no grant either gate recorded for the
+    merged span (:func:`recorded_transfer_grant`). A later re-decision can still
+    differ from the gate's: its evidence is this clone's store, and grants and
+    suite runs are clone-local.
+
+    Conditions 1 and 2 are :func:`coverage.diagnose_base_advance_transfer`'s,
+    read through :func:`coverage.classify_transfer`. Condition 3 is asked about
+    ``suite_tree``, the tree the caller vouches for. A gate asks
+    :func:`suite_vouches_for_tree` on behalf of its checkout (``None`` is the
+    working tree, the Stop gate's target); ``suite_tree`` is keyword-only with
+    no default for the reason that function states, that the callers do not
+    agree on the tree. A reader asking about a merged branch also passes the
+    branch's commits as ``suite_branch``, and condition 3 is then
+    :func:`branch_run_vouching`, which never reads the caller's own record.
+
+    Records nothing: a caller that is an authority records the grant
+    (:func:`record_transfer_grant`), and advice does not. Returns ``decision``
+    (``TRANSFER_GRANTED`` / ``TRANSFER_SUITE_STALE`` / ``TRANSFER_DENIED``),
+    ``kind`` (the classification), ``transfer`` (the diagnosis, ``None`` when
+    no prior span exists) and ``tests_reason`` (the suite's answer, ``None``
+    when the diagnosis did not match).
+    """
+    transfer = coverage.diagnose_base_advance_transfer(
+        project_dir, facts, base_tree, head_tree, diff_fn, verdict_fn
+    )
+    # Every transfer decision reads `coverage.classify_transfer`, so no reader
+    # can read one status two ways; anything but `match` lands on the deny side.
+    kind = coverage.classify_transfer(transfer)
+    if kind != "match":
+        return {"decision": TRANSFER_DENIED, "kind": kind, "transfer": transfer, "tests_reason": None}
+    if suite_branch is not None and suite_tree is not None:
+        tests_ok, tests_reason = branch_run_vouching(project_dir, suite_tree, suite_branch)
+    else:
+        tests_ok, tests_reason = suite_vouches_for_tree(project_dir, suite_tree)
+    return {
+        "decision": TRANSFER_GRANTED if tests_ok else TRANSFER_SUITE_STALE,
+        "kind": kind,
+        "transfer": transfer,
+        "tests_reason": tests_reason,
+    }
+
+
 def _read_session_start(prawduct_dir: Path) -> str:
     """Content of the ``.session-start`` marker, or ``""`` when the marker is
     missing or unreadable. Used by the test-evidence freshness check
@@ -1430,7 +1558,7 @@ def _session_untracked_paths(
         return []
     session_new = set(gitstate._get_session_changed_files(project_dir, current))
     paths: list[str] = []
-    for line in current.splitlines():
+    for line in current.split("\n"):
         if not line.startswith("??"):
             continue
         parsed = gitstate.parse_porcelain_line(line)
@@ -1524,7 +1652,7 @@ def session_work_span(
     # `-z` for the same reason `evidence.tree_diff` uses it: `--name-only`
     # honours `core.quotepath`, so a non-ASCII filename comes back C-quoted and
     # would be classified on a spelling that is not the path.
-    rc, out, _err = evidence.run_git(project_dir, "diff", "--name-only", "-z", base)
+    rc, out, _err = evidence.run_git(project_dir, "diff", "--name-only", "-z", base, strip=False)
     if rc != 0:
         return _span(porcelain, "porcelain")
     changed = [p for p in out.split("\0") if p]
@@ -1651,6 +1779,7 @@ def _paths_per_commit(
     rc, out, _err = evidence.run_git(
         project_dir, "diff-tree", "--stdin", "--name-only", "-z", *flags,
         input="\n".join(shas) + "\n",
+        strip=False,
     )
     if rc != 0:
         return None
@@ -1981,11 +2110,12 @@ def _session_authored_paths(
         rc, out, _err = evidence.run_git(
             project_dir, "diff-tree", "--stdin", "--no-commit-id", "--name-only", "-z",
             *flags, input="\n".join(shas) + "\n",
+            strip=False,
         )
         if rc != 0:
             return _cannot_tell("the session's commits could not be diffed")
         authored.update(p for p in out.split("\0") if p)
-    rc, out, _err = evidence.run_git(project_dir, "diff", "--name-only", "-z", "HEAD")
+    rc, out, _err = evidence.run_git(project_dir, "diff", "--name-only", "-z", "HEAD", strip=False)
     if rc != 0:
         return _cannot_tell("the working tree could not be diffed against HEAD")
     authored.update(p for p in out.split("\0") if p)
@@ -2206,6 +2336,68 @@ def record_transfer_grant(
             file=sys.stderr,
         )
     return recorded
+
+
+#: The gates that record a base-advance transfer grant (:func:`record_transfer_grant`).
+_PR_GATE = "check-cumulative-critic"
+_STOP_GATE = "session-review-verdict"
+#: Whose recorded grant decides a merge's transfer at the release: either gate's,
+#: for exactly the merged span. Both decide by :func:`base_advance_transfer` and
+#: ask the suite about the span's head tree (the Stop gate's working tree is that
+#: tree when the spans match), and the record is keyed on the span alone, so when
+#: the two coincide (a clean tree at session end) only the first gate's fact
+#: exists: reading the PR gate's alone would miss a grant the PR gate also made.
+_GRANT_GATES = frozenset({_PR_GATE, _STOP_GATE})
+
+
+def recorded_transfer_grant(
+    facts: "list[dict]", base_tree: str, head_tree: str
+) -> "dict | None":
+    """A gate's recorded base-advance transfer grant (``_GRANT_GATES``) for
+    exactly the span ``base_tree`` → ``head_tree``, or None. The reader of
+    :func:`record_transfer_grant`'s facts, beside it so the shape has one home.
+
+    A later reader of a merged branch (the release's boundary-coverage op) asks
+    this FIRST: the authority already decided, against the tree it vouched for,
+    and re-deciding later from another checkout asks the suite question of
+    different evidence. Both endpoints must match: the base is the merge-base
+    tree the PR gate saw, which a merge leaves in place, and the head is the
+    tree it passed. A branch that moved after the grant (a records-only commit,
+    say) has no grant for its tip, and the reader re-decides.
+
+    Returns the grant in :func:`coverage.diagnose_base_advance_transfer`'s
+    ``match`` shape (``prior_base``, ``prior_head``, ``prior_fact_id``,
+    ``prior_reviews``, ``files``, ``advance_files``) plus ``grant_id``, so a
+    reader can treat both alike. Grants are clone-local: ``guard-refusal`` is
+    not a transported kind (``evidence.TRANSPORTED_KINDS``), so None also means
+    "granted in another clone, perhaps"."""
+    for fact in reversed(facts):
+        if fact.get("kind") != "guard-refusal":
+            continue
+        body = fact.get("body")
+        if not isinstance(body, dict) or body.get("guard") != _TRANSFER_GUARD:
+            continue
+        if body.get("gate") not in _GRANT_GATES:
+            continue
+        interval, prior = body.get("interval"), body.get("prior_interval")
+        if not isinstance(interval, dict) or not isinstance(prior, dict):
+            continue
+        if (interval.get("base_tree"), interval.get("head_tree")) != (base_tree, head_tree):
+            continue
+        prior_base, prior_head = prior.get("base_tree"), prior.get("head_tree")
+        if not (isinstance(prior_base, str) and prior_base and isinstance(prior_head, str) and prior_head):
+            continue
+        return {
+            "grant_id": fact.get("id"),
+            "gate": body.get("gate"),
+            "prior_base": prior_base,
+            "prior_head": prior_head,
+            "prior_fact_id": body.get("prior_fact_id"),
+            "prior_reviews": body.get("prior_reviews"),
+            "files": list(body.get("files") or []),
+            "advance_files": body.get("advance_files"),
+        }
+    return None
 
 
 def commit_coverage(project_dir: Path) -> dict:
@@ -2719,7 +2911,8 @@ def _imported_history_verdict(
     did not apply. Silent only when HEAD's tree never moved, where no sync
     brought anything in to excuse."""
     rc, out, _err = evidence.run_git(
-        project_dir, "ls-files", "--others", "--exclude-standard", "-z"
+        project_dir, "ls-files", "--others", "--exclude-standard", "-z",
+        strip=False,
     )
     if rc != 0:
         return _excuse_declined(verdict, "untracked files could not be listed")
@@ -2820,6 +3013,52 @@ def session_uncovered_cause(project_dir: Path) -> str:
     return coverage.format_uncovered_cause(explained, gate="stop")
 
 
+def session_fix_tail_deferral(
+    project_dir: Path, why: "list[str] | None" = None
+) -> "dict | None":
+    """:func:`fix_tail_deferral` asked for the Stop gate: the span is the PR
+    gate's with the working tree in place of HEAD's tree, as
+    :func:`_merge_base_verdict`'s is, so a tail the PR gate would defer does not
+    block session end, and uncommitted work outside the named files does.
+
+    Asked only once :func:`session_review_verdict` reads ``uncovered``, never
+    inside it: the session-start briefing reads that verdict too. None when it
+    does not defer or anything could not be read; ``why`` gets the predicate's
+    could-not-evaluate sentence (:func:`fix_tail_deferral`).
+
+    The policy is asked first, before the store read, the merge-base, the tree
+    capture and the composition: condition 1 is the cheap one, and in a
+    ``per_pr`` repo it is the whole answer, so every uncovered Stop there must
+    not pay the rest to learn it."""
+    from . import review_lane  # noqa: PLC0415 — lazy, as in _fix_tail_deferral
+
+    if not review_lane.boundary_review_policy(project_dir).per_release:
+        return None
+    read = evidence.read_facts(project_dir)
+    if _store_precheck(read) is not None:
+        return None
+    resolved = coverage.resolve_merge_base_tree(project_dir)
+    if resolved["status"] != "ok":
+        return None
+    capture = evidence.capture_tree(project_dir)
+    if capture.get("status") != "ok" or not capture.get("tree"):
+        return None
+    diff_fn, key_fn = _cached_diff_fn(project_dir), _tree_key_fn(project_dir)
+
+    def verdict_fn(f: list[dict], base: str, tgt: str) -> dict:
+        return coverage_algebra.coverage_verdict(f, base, tgt, diff_fn, key_fn)
+
+    facts = read.get("facts", [])
+    # The span must not compose, or there is nothing to defer: the session gate
+    # can read uncovered over a span the merge-base span covers or blocks.
+    if verdict_fn(facts, resolved["tree"], capture["tree"])["status"] != "uncovered":
+        return None
+    return fix_tail_deferral(
+        project_dir, facts, resolved["tree"], capture["tree"], resolved["merge_base"], verdict_fn,
+        why=why,
+    )
+
+
 def _merge_base_verdict(
     project_dir: Path,
     facts: list[dict],
@@ -2888,19 +3127,20 @@ def _merge_base_verdict(
     def verdict_fn(f: list[dict], base: str, tgt: str) -> dict:
         return coverage_algebra.coverage_verdict(f, base, tgt, diff_fn, key_fn)
 
-    transfer = coverage.diagnose_base_advance_transfer(
-        project_dir, facts, mb_tree, target, diff_fn, verdict_fn
+    # The one transfer decision (:func:`base_advance_transfer`), shared with the
+    # PR gate and the release op so none of them reads one span two ways;
+    # anything but `granted` reaches the deny path, the side a fail-closed
+    # control has to fall on. The suite is asked about the working tree, this
+    # gate's target.
+    decided = base_advance_transfer(
+        project_dir, facts, mb_tree, target, diff_fn, verdict_fn, suite_tree=None
     )
-    # Every transfer decision reads `coverage.classify_transfer`, so this gate
-    # and the PR gate cannot read one status two ways; anything but `match`
-    # reaches the deny path, the side a fail-closed control has to fall on.
-    kind = coverage.classify_transfer(transfer)
-    if kind != "match":
-        if kind == "unavailable":
+    transfer, tests_reason = decided["transfer"], decided["tests_reason"]
+    if decided["decision"] == TRANSFER_DENIED:
+        if decided["kind"] == "unavailable":
             verdict["transfer_note"] = transfer_remedy(transfer, None)
         return verdict
-    tests_ok, tests_reason = suite_vouches_for_tree(project_dir)
-    if not tests_ok:
+    if decided["decision"] != TRANSFER_GRANTED:
         verdict["transfer_note"] = transfer_remedy(
             transfer, tests_reason, suite_step=suite_remedy(project_dir)
         )
@@ -2914,7 +3154,7 @@ def _merge_base_verdict(
     # nothing.
     if record_grants:
         record_transfer_grant(
-            project_dir, facts, transfer, mb_tree, target, "session-review-verdict"
+            project_dir, facts, transfer, mb_tree, target, _STOP_GATE
         )
     return {
         "status": "covered",
@@ -3752,13 +3992,21 @@ def check_cumulative_critic(project_dir: Path) -> int:
       reviews that delta and closes the gap.
 
     One computed exception precedes that verdict: when the span went uncovered
-    only because the BASE ADVANCED, coverage **transfers** — conditions and
-    their rationale in :func:`coverage.diagnose_base_advance_transfer` and
+    only because the BASE ADVANCED, coverage **transfers** — decided by
+    :func:`base_advance_transfer`, with the conditions and their rationale in
+    :func:`coverage.diagnose_base_advance_transfer` and
     :func:`suite_vouches_for_tree`, which own them. All hold → exit 0
     with the transfer named, and the firing recorded
     (:func:`record_transfer_grant` — the transfer's yield has to be countable).
     Any unverifiable → no transfer and the remedy above stands unchanged,
     because authority fails closed.
+
+    A second, after the transfer and only under ``boundary_review: per_release``:
+    a blocker-free fix tail is **deferred** to the release check
+    (:func:`fix_tail_deferral`) → exit 0, ``satisfied (fix tail deferred to the
+    release)`` on stdout and a ``NOTE:`` on stderr naming the review, the tail's
+    files and the release check that owes them a read. Never for a BLOCKING
+    finding, and never coverage.
 
     Composed verdicts are memoized across calls (:mod:`verdict_cache`), because
     the gate is polled several times a session and a cold verdict pays for its
@@ -3792,6 +4040,156 @@ def check_cumulative_critic(project_dir: Path) -> int:
                 "the next call. The verdict itself is unaffected.",
                 file=sys.stderr,
             )
+
+
+def fix_tail_deferral(
+    project_dir: Path,
+    facts: "list[dict]",
+    base_tree: str,
+    tip_tree: str,
+    merge_base: str,
+    verdict_fn,
+    *,
+    tip: str = "HEAD",
+    base_tip: "str | None" = None,
+    why: "list[str] | None" = None,
+) -> "dict | None":
+    """May the uncovered span ``base_tree`` → ``tip_tree`` merge now, its fix
+    tail owed to the release check rather than to a verify round? (#1222, #1232
+    decisions 1 and 5.) The one predicate: the PR gate (:func:`_branch_coverage`)
+    and the Stop gate ask it of a live branch (``tip`` is ``HEAD``; the Stop
+    gate's ``tip_tree`` is the working tree), and the release's
+    boundary-coverage op asks it of a merged branch (``tip`` is the merge's
+    second parent, ``base_tip`` its first), so all three read one span one way.
+
+    A DEFERRAL, never coverage: nothing composes over the tail, and the release
+    check reads it not covered (``tail-deferred``) until a release batch review
+    has read it. Every condition must hold, and each is asked here:
+
+    1. **The policy is ``per_release``**, read where a governance change cannot
+       supply its own authority: for a live branch
+       :func:`review_lane.boundary_review_policy` (the merge-base with the
+       repo's integration branch, its tip, and the working tree); for a merged
+       one, the merge-base, the merge's first parent and the tip.
+    2. **The tail is fix churn** by :func:`coverage.diagnose_fix_churn`: an
+       anchor review taken on this branch after the merge-base, coverage
+       composing base → anchor with no blocker, and every judgeable file of the
+       tail named by that review's findings (file-level evidence, which is why
+       this defers and never grants).
+    3. **No BLOCKING finding stands on the branch.** No review whose head tree
+       is a tree of the branch (merge-base..tip, or ``tip_tree``) carries an
+       unresolved blocker. Condition 2 already refuses a blocked anchor or a
+       blocked prefix; this one also refuses a blocker recorded by a review the
+       composition never walked (one at the tip itself, say), because a
+       BLOCKING finding never defers.
+    4. **No tail path is a risk surface** (:func:`risk.paths_touch_held_risk_surface`,
+       every path the tail changes, judgeable or not, against the surfaces this
+       checkout, the merge-base and the base's tip declare, the repo's
+       integration branch included for a stacked unit, so a branch cannot
+       remove one): a tail on a risk surface still buys its verify round.
+
+    Returns None when it does not defer, including whenever something could not
+    be read (a relaxation that cannot be evaluated relaxes nothing). Otherwise
+    ``{"fact_id", "files" (the tail's judgeable files), "path" (the review ids
+    composing base → anchor, with the anchor), "warning", "note"}``.
+
+    Never raises: it sits on the PR gate's and inference's path, which must
+    answer when a relaxation cannot be evaluated. A crash is None, and a caller
+    that passes ``why`` gets one sentence saying so, so it can say the deferral
+    never got a look rather than read as "not a fix tail".
+    """
+    try:
+        return _fix_tail_deferral(
+            project_dir, facts, base_tree, tip_tree, merge_base, verdict_fn, tip, base_tip
+        )
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- a relaxation that cannot be evaluated relaxes nothing
+        if why is not None:
+            why.append(f"the fix-tail deferral could not be evaluated ({type(exc).__name__}: {exc})")
+        return None
+
+
+def _fix_tail_deferral(project_dir, facts, base_tree, tip_tree, merge_base, verdict_fn, tip,
+                       base_tip=None):
+    """:func:`fix_tail_deferral`'s body, which may raise; see it for the contract."""
+    from . import review_lane, risk  # noqa: PLC0415 — lazy: only a per_release repo reaches past condition 1
+
+    if tip == "HEAD":
+        if not review_lane.boundary_review_policy(project_dir).per_release:
+            return None
+    elif not review_lane.boundary_review_policy_of_merge(project_dir, merge_base, tip,
+                                                         base_tip).per_release:
+        return None
+
+    churn = coverage.diagnose_fix_churn(
+        project_dir, facts, tip_tree, base_tree, merge_base, verdict_fn, tip=tip
+    )
+    if churn is None or churn.get("status") != "churn":
+        return None
+    anchor = next(
+        (f for f in facts if f.get("kind") == "review" and f.get("id") == churn["fact_id"]),
+        None,
+    )
+    anchor_tree = ((anchor or {}).get("body") or {}).get("head_tree")
+    if not anchor_tree:
+        return None
+
+    rc, trees, _err = evidence.run_git(project_dir, "log", "--format=%T", f"{merge_base}..{tip}")
+    if rc != 0:
+        return None
+    branch_trees = set(trees.split()) | {tip_tree}
+    resolved = coverage_algebra.resolution_index(facts)
+    for fact in facts:
+        if fact.get("kind") != "review":
+            continue
+        if ((fact.get("body") or {}).get("head_tree")) not in branch_trees:
+            continue
+        if coverage_algebra.unresolved_blocking(fact, resolved):
+            return None
+
+    # Renames off, so a risk surface the tail renamed away is matched by its old path.
+    tail = evidence.tree_diff(project_dir, anchor_tree, tip_tree, renames=False)
+    if tail is None:
+        return None
+    # Risk surfaces as the integration branch held them too (the merge-base,
+    # and the base's tip or the merged branch's tip and the merge's first
+    # parent), so a branch cannot rewrite its own surfaces to buy the deferral.
+    # A live branch also reads the repo's integration branch, never only a
+    # stacked unit's own base, which an unmerged branch can rewrite.
+    held_at = ((merge_base, *review_lane.integration_revs(project_dir)) if tip == "HEAD"
+               else (merge_base, base_tip, tip))
+    touched, _why = risk.paths_touch_held_risk_surface(
+        project_dir, gitstate.get_prawduct_dir(project_dir), tail, held_at
+    )
+    if touched:
+        return None
+
+    upstream = verdict_fn(facts, base_tree, anchor_tree)
+    path = [s["id"] for s in upstream.get("path") or [] if s.get("kind") == "review"]
+    return {
+        "fact_id": churn["fact_id"],
+        "files": churn["delta_files"],
+        "path": path + ([churn["fact_id"]] if churn["fact_id"] not in path else []),
+        "warning": churn["warning"],
+        "note": churn["note"],
+    }
+
+
+def fix_tail_deferral_note(deferral: dict) -> str:
+    """The sentence both gates print when :func:`fix_tail_deferral` defers: the
+    review, the tail's files, and the release check that now owes them a read.
+    One home, so the PR gate and the Stop gate cannot describe one deferral two
+    ways."""
+    files = deferral["files"]
+    shown = ", ".join(files[:4]) + (f" (+{len(files) - 4} more)" if len(files) > 4 else "")
+    return (
+        f"boundary_review is per_release, so this fix tail is DEFERRED to the "
+        f"release, not covered: no review has read {shown} since review "
+        f"{deferral['fact_id']} ({deferral['warning']} warning + {deferral['note']} "
+        f"note finding(s), 0 unresolved BLOCKING). The release check "
+        f"(`prawduct-hook check-boundary-coverage`) reads it `tail-deferred` "
+        f"until a release batch review (`/prawduct:critic cumulative` on the integration "
+        f"branch's own checkout at its tip, with a clean tree) has read it."
+    )
 
 
 def branch_coverage_verdict(
@@ -3855,8 +4253,15 @@ def _branch_coverage(
     - ``blocked`` — a path composes but carries unresolved BLOCKING findings.
     - ``transferred`` — uncovered by composition, granted by the base-advance
       transfer; ``transfer`` and ``tests_reason`` say what vouched.
-    - ``uncovered`` — nothing composes and no transfer holds. ``transfer_stale``
-      is the near-miss reason when byte identity held and the suite did not.
+    - ``deferred`` — uncovered by composition, no transfer, and the fix tail
+      after a blocker-free review is deferred to the release check
+      (:func:`fix_tail_deferral`, per_release only). Not coverage: the gate
+      passes, and ``deferral`` names the review and the tail's files a release
+      batch review owes a read. A reader that does not know this status must
+      not read it as covered.
+    - ``uncovered`` — nothing composes, no transfer holds and nothing defers.
+      ``transfer_stale`` is the near-miss reason when byte identity held and
+      the suite did not.
 
     Keys prefixed ``_`` are the rendering context: the verdict closure built
     over this invocation's diff/key memos. They are returned rather than
@@ -3903,50 +4308,63 @@ def _branch_coverage(
     # not move a byte reads as uncovered and buys a full re-review. Attempt the
     # transfer BEFORE anything is rendered: when it holds this is a pass, and
     # the remedy block the printer would otherwise write describes a problem the
-    # operator does not have. Condition 3 lives here rather than in the
-    # diagnosis because the test evidence is this module's — and because the
+    # operator does not have. Condition 3 lives in this module rather than in
+    # the diagnosis because the test evidence is this module's — and because the
     # near miss (byte identity holds, the suite has not met the merged tree) has
     # a remedy worth naming: a suite run, which is minutes against a
-    # cumulative's tens of them.
-    transfer = coverage.diagnose_base_advance_transfer(
+    # cumulative's tens of them. The decision is :func:`base_advance_transfer`'s,
+    # shared with the Stop gate and the release op.
+    decided = base_advance_transfer(
         project_dir,
         read.get("facts", []),
         base_tree,
         head_tree,
         diff_fn,
         verdict_fn,
+        suite_tree=head_tree,
     )
-    if coverage.classify_transfer(transfer) == "match":
-        tests_ok, tests_reason = suite_vouches_for_tree(project_dir, head_tree)
-        if tests_ok:
-            if record_grants:
-                record_transfer_grant(
-                    project_dir,
-                    read.get("facts", []),
-                    transfer,
-                    base_tree,
-                    head_tree,
-                    "check-cumulative-critic",
-                )
-            return {
-                "status": "transferred",
-                "verdict": verdict,
-                "transfer": transfer,
-                "tests_reason": tests_reason,
-                **common,
-            }
+    transfer, tests_reason = decided["transfer"], decided["tests_reason"]
+    if decided["decision"] == TRANSFER_GRANTED:
+        if record_grants:
+            record_transfer_grant(
+                project_dir,
+                read.get("facts", []),
+                transfer,
+                base_tree,
+                head_tree,
+                _PR_GATE,
+            )
         return {
-            "status": "uncovered",
+            "status": "transferred",
             "verdict": verdict,
             "transfer": transfer,
-            "transfer_stale": tests_reason,
+            "tests_reason": tests_reason,
             **common,
         }
+    # The transfer failed: a blocker-free fix tail may still merge, owed to the
+    # release check (per_release only). Asked after the transfer, the order the
+    # release op reads a merged span in too.
+    why: list[str] = []
+    deferral = fix_tail_deferral(
+        project_dir,
+        read.get("facts", []),
+        base_tree,
+        head_tree,
+        resolved.get("merge_base", ""),
+        verdict_fn,
+        why=why,
+    )
+    if deferral is not None:
+        return {"status": "deferred", "verdict": verdict, "deferral": deferral, **common}
     return {
         "status": "uncovered",
         "verdict": verdict,
         "transfer": transfer,
-        "transfer_stale": None,
+        # Said by the printer, so a deferral that never got a look does not read
+        # as one that looked and found no fix tail.
+        "deferral_unavailable": why[0] if why else None,
+        # The near miss: byte identity held and the suite had not met the tree.
+        "transfer_stale": tests_reason if decided["decision"] == TRANSFER_SUITE_STALE else None,
         **common,
     }
 
@@ -4046,6 +4464,17 @@ def _cumulative_critic_verdict(project_dir: Path, read: dict, cache) -> int:
         )
         return 0
 
+    if status == "deferred":
+        deferral = answer["deferral"]
+        print(
+            f"satisfied (fix tail deferred to the release): coverage composes "
+            f"{base_tree[:12]}..review {deferral['fact_id']} with 0 unresolved "
+            f"blocking, and the {len(deferral['files'])} judgeable file(s) changed "
+            "since it are all files its findings named."
+        )
+        print(f"NOTE: {fix_tail_deferral_note(deferral)}", file=sys.stderr)
+        return 0
+
     transfer_stale = answer.get("transfer_stale")
 
     print(
@@ -4054,6 +4483,8 @@ def _cumulative_critic_verdict(project_dir: Path, read: dict, cache) -> int:
         f"({verdict.get('reason', 'no path')}).",
         file=sys.stderr,
     )
+    if answer.get("deferral_unavailable"):
+        print(f"NOTE: {answer['deferral_unavailable']} — the gate is applied in full.", file=sys.stderr)
     # Everything else in this block is a pure function of the current tree, so
     # without this line round five reads exactly like round one — the measured
     # complaint from a six-round branch was that block #6 was indistinguishable
