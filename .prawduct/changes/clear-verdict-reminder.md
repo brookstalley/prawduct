@@ -22,7 +22,7 @@ prompt-time reminder to the model because carried state can go stale.
 Paid in place in the digest by tightening the same paragraph, so the injected footprint is unchanged
 (framework 3053, product 2174). The live-review rule now follows the new clause, so a live review
 stays `DO NOT CLEAR` even with its reviewers in the notes.
-`session-hygiene.md` is a declared raise on an on-demand guide (+51).
+`session-hygiene.md` is a declared raise on an on-demand guide (+48).
 
 ## Consumer note
 When a turn hands the session to you but says `DO NOT CLEAR`, and nothing prawduct can see would be

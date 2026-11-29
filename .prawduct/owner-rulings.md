@@ -747,6 +747,6 @@ reaches the agent. The prompt-time reminder (option B: a marker the Stop hook le
 UserPromptSubmit hook on the next prompt) is not built: carried state can outlive the close it describes.
 Landed as option A, the subset of B that carries no state (A is the agent's inference: the owner
 rejected B, and C was already rejected; confirm or correct): the owner's sentence goes in the session digest's
-closing rule and `methodology/session-hygiene.md`, and a firing clear-verdict check shows the USER a one-line
-note. The fleet's clear-verdict rate after the release is the falsifier; a delivery channel is revisited only
+closing rule and `methodology/session-hygiene.md`, and a firing clear-verdict check adds a one-line Stop
+advisory, shown to the user (and in the block reason when another gate blocks). The fleet's clear-verdict rate after the release is the falsifier; a delivery channel is revisited only
 if it does not drop.
