@@ -1,8 +1,8 @@
 # Release Plan — v3.11.0
 
-**Status:** IN PROGRESS, started 2026-11-29. Re-derive rather than reading this as a measurement:
-`prawduct-hook check-releasability --release v3.11.0`, and after the cut
-`prawduct-hook check-released v3.11.0`.
+**Status:** COMPLETE as measured 2026-11-29: `main` promoted at `b33b8c45`, tag and Release
+`v3.11.0` published in one call, `check-released v3.11.0` verified 3 of 3, develop reopened on
+`3.11.1-dev`. Re-derive rather than reading this as a measurement: `prawduct-hook check-released v3.11.0`.
 
 **Version:** v3.11.0, a **minor**, on the owner's "yes to all recommendations" of 2026-11-29
 (`.prawduct/owner-rulings.md`), which accepted cutting v3.11.0 next. Conservative versioning
