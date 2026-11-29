@@ -721,3 +721,12 @@ three determinism patterns and the uncacheable-tests advisory) is merged.
    git's quoting is decoded by one function in `lib/gitstate.py` rather than every read moving to `-z`;
    `gitstate.worktree_records` is left raw, because git prints worktree paths unquoted; and there is no
    single `gitstate` read function, because the lint holds every name read to the decoder.
+
+**2026-11-29.** "yes to all recommendations", answering four asks after a fleet orientation:
+1. Triage the upstream report #1266 (git-tidy advisory counts vs an empty dry run) now.
+2. File the close-line clear-verdict observer's blind spot as a bug and fix it: it scores a `YOUR TURN · DO NOT
+   CLEAR` close as a slip when a review or suite is running in the background, which the check cannot see. Fix it
+   before #1044's keep/narrow/retire decision reads that data.
+3. Reorder the queue: cut v3.11.0, then #1170 and the native-review token-cost measurement (before #1130's stop
+   around 2026-12-10), then #1261 with #1268, then #1260. This replaces the 2026-11-26 evening order's #1261 → #1260.
+4. The testament-cache causes (#1225): fix the top three later, after the items above; none declared expected.
