@@ -282,6 +282,8 @@ class TestADevelopmentBuildNamesItsCommit:
         from lib import evidence
 
         seen = []
+        monkeypatch.delenv(evidence.PINNED_BUILD_ENV)  # the suite's pin answers before the checkout
+        monkeypatch.setattr(evidence, "_build_memo", evidence._UNREAD)
         monkeypatch.setattr(evidence, "read_plugin_build", lambda root: seen.append(root) or "x")
         upstream.plugin_build("3.9.1-dev")
         assert seen == [upstream._plugin_root()]

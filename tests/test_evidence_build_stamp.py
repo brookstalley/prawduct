@@ -177,6 +177,9 @@ def product(tmp_path):
 
 @pytest.fixture
 def fresh_memo(monkeypatch):
+    """A process that has not read its build yet, and with the suite's pin lifted: the pin
+    answers before the checkout is asked, and these tests are about the asking."""
+    monkeypatch.delenv(evidence.PINNED_BUILD_ENV)
     monkeypatch.setattr(evidence, "_build_memo", evidence._UNREAD)
 
 

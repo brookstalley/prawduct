@@ -24,12 +24,11 @@ import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from _hook_inproc import run_hook
 
-_HOOK_PATH = Path(__file__).resolve().parent.parent / "plugin" / "bin" / "prawduct-hook"
 
 STATE_WITH_FLAG = """\
 project: demo
@@ -98,13 +97,8 @@ def _repo(
 
 
 def _run(project: Path, command: str, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(_HOOK_PATH), command, *args],
-        cwd=str(project),
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    """`prawduct-hook <command> <args>` from ``project``, in-process (`tests/_hook_inproc.py`)."""
+    return run_hook(command, *args, cwd=project)
 
 
 def _tree(root: Path) -> dict[str, bytes]:

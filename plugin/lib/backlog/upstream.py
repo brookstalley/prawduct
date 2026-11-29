@@ -177,7 +177,9 @@ def plugin_build(found_in: str, plugin_root: Path | None = None) -> str | None:
         return None
     from .. import evidence  # noqa: PLC0415 — lazy: only a development build asks git
 
-    return evidence.read_plugin_build(Path(plugin_root) if plugin_root is not None else _plugin_root())
+    if plugin_root is None:
+        return evidence._plugin_build()  # the running plugin's: read once per process, or pinned
+    return evidence.read_plugin_build(Path(plugin_root))
 
 
 def resolve_self_identity(project_dir) -> tuple[str, ...]:

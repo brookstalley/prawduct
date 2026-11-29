@@ -1152,6 +1152,29 @@ def _committed_in_scope(target: Path) -> list[str]:
     return out
 
 
+def _remove_scratch_tree(root: Path) -> None:
+    """Remove ``root`` and everything under it, naming each path in full.
+
+    ``shutil.rmtree`` opens each subdirectory by its bare name relative to an open parent
+    (``.git``, ``hooks``), and a runner that records which files a test read sees only that bare
+    name, so the scratch repository's own cleanup reads as a ``.git`` outside the tree and the test
+    temp, and no result of a test that reaches it can be reused. Walking by absolute path reads
+    the same directories under names the runner can place. Best effort, as the context manager
+    this replaced was not: a scratch directory that will not go is left for the OS's temp sweep,
+    and the answer it gave stands.
+    """
+    try:
+        for dirpath, dirnames, filenames in os.walk(root, topdown=False):
+            for name in filenames:
+                os.unlink(os.path.join(dirpath, name))
+            for name in dirnames:
+                child = os.path.join(dirpath, name)
+                (os.unlink if os.path.islink(child) else os.rmdir)(child)
+        os.rmdir(root)
+    except OSError:
+        pass
+
+
 def _shared_ignore_matches(
     target: Path, content: str, paths: list[str]
 ) -> dict[str, tuple[str, int, str]] | None:
@@ -1192,19 +1215,22 @@ def _shared_ignore_matches(
         # Only the location is shed; the caller's identity and config isolation
         # still apply to the scratch repo's git.
         env = gitstate.env_without_repo_location()
-        with tempfile.TemporaryDirectory(prefix="prawduct-gitignore-") as scratch:
+        scratch = Path(tempfile.mkdtemp(prefix="prawduct-gitignore-"))
+        try:
             try:
                 subprocess.run(
                     ["git", "init", "-q", "."],
                     cwd=scratch, env=env, check=True, capture_output=True, timeout=10,
                 )
-                (Path(scratch) / ".gitignore").write_text(
+                (scratch / ".gitignore").write_text(
                     content, encoding="utf-8", errors="backslashreplace"
                 )
             except (OSError, subprocess.SubprocessError):
                 return None
-            rules = gitstate.git_ignore_rules(Path(scratch), paths, env=env)
-            tree = Path(scratch)
+            rules = gitstate.git_ignore_rules(scratch, paths, env=env)
+            tree = scratch
+        finally:
+            _remove_scratch_tree(scratch)
         if rules is None:
             return None
     return {

@@ -56,8 +56,8 @@ if str(_PLUGIN_ROOT) not in sys.path:
 #: - `GIT_AUTHOR_DATE`, `GIT_COMMITTER_DATE` and `lib.clock.FROZEN_ENV`: all :data:`TEST_NOW`, so a
 #:   commit and the code that stamps records both read one fixed clock, and the same commit has
 #:   the same SHA on every run. The gates compare the two: the session work span is the HEAD
-#:   reflog walked back to the `.session-start` stamp plus `git log --since=<stamp>`, the handoff
-#:   lists `git log --since=<stamp>`, and a HEAD move after a test run is found at
+#:   reflog walked back to the `.session-start` stamp plus the commits `evidence.commits_since` lists
+#:   from it (cut on each commit's own date), the handoff lists the same, and a HEAD move after a test run is found at
 #:   `HEAD@{<run start>}`; git dates every reflog entry by the committer date. With the two
 #:   clocks equal, a commit made after a session starts is in that session (the walk's bound is
 #:   `moved_at < started_at`, so an equal instant counts as in-session). History that must
@@ -98,6 +98,10 @@ TEST_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_ATTR_NOSYSTEM": "1",
     "XDG_CONFIG_HOME": str(_GIT_XDG_CONFIG_HOME),
+    # git discovery stops above the temp base: a test repository's search for a repository
+    # otherwise climbs through directories above temp (a `.git` there is read, and answers),
+    # outside the checkout and the test's own temp, which testament cannot vouch for.
+    "GIT_CEILING_DIRECTORIES": str(_GIT_XDG_CONFIG_HOME.resolve().parent.parent),
     "GIT_AUTHOR_DATE": TEST_NOW,
     "GIT_COMMITTER_DATE": TEST_NOW,
     "GIT_ALLOW_PROTOCOL": "file",
@@ -109,6 +113,13 @@ TEST_ENV = {
 if _clock is not None:
     TEST_ENV[_clock.FROZEN_ENV] = TEST_NOW
 TEST_ENV[ENTROPY_SEED_ENV] = TEST_ENTROPY_SEED
+#: The running plugin's build and code identity, pinned: both are read from the checkout the suite
+#: runs in (`git status`, `git rev-parse`), so an unpinned test's result moves with every commit
+#: and testament cannot reuse it. The names are `lib.evidence.PINNED_BUILD_ENV` and
+#: `lib.verdict_cache.PINNED_CODE_IDENTITY_ENV` (a root conftest must not import the app, so
+#: they are spelled here and `tests/test_clock.py`-style pinned by `test_pinned_identity.py`).
+TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_PLUGIN_BUILD"] = "0123456789ab"
+TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_CODE_IDENTITY"] = "pinned-by-the-suite"
 os.environ.update(TEST_ENV)
 
 #: The PATH a scrubbed child gets: the system tools and git, wherever the machine keeps them.

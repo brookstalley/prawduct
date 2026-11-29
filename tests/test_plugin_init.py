@@ -1,11 +1,13 @@
 """Tests for plugin-native new-product scaffolding (Chunk 14).
 
 The scaffolder lives in the plugin's ``lib/init_product.py`` and is driven through
-``bin/prawduct-hook init-product``. These tests invoke it as a subprocess
+``bin/prawduct-hook init-product``. These tests invoke that entry point
 (CLAUDE_PLUGIN_ROOT set), the established plugin-test pattern (mirrors
 ``test_plugin_migrate.py``), so they exercise the real CLI + plugin-root path
-resolution. The scaffolder reads ``templates/`` and ``VERSION`` via ``core``'s
-``TEMPLATES_DIR`` / ``PRAWDUCT_VERSION``; their ``FRAMEWORK_DIR`` depth was
+resolution: ``run_init`` in-process through ``tests/_hook_inproc.py``, the
+usage-error and human-output tests as a ``python3`` child. The scaffolder reads
+``templates/`` and ``VERSION`` via ``core``'s ``TEMPLATES_DIR`` /
+``PRAWDUCT_VERSION``; their ``FRAMEWORK_DIR`` depth was
 fixed in review-fixes Chunk 1 (the prior ``parent.parent.parent`` was a
 file-sync parity holdover that resolved one level ABOVE the plugin root and
 silently read version ``"dev"`` — ``TestCoreResolution`` pins the fix).
@@ -111,11 +113,17 @@ def _env(target: Path) -> dict:
 
 
 def run_init(target: Path, name: str, *flags: str) -> dict:
-    """Invoke ``bin/prawduct-hook init-product <target> --name <name> [flags] --json``."""
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "init-product", str(target),
-         "--name", name, *flags, "--json"],
-        capture_output=True, text=True, env=_env(target), timeout=30,
+    """Invoke ``bin/prawduct-hook init-product <target> --name <name> [flags] --json``,
+    in-process (`tests/_hook_inproc.py`): the scaffold is what these test, not the process
+    boundary. ``_env`` is the overlay the child was given. The child inherited the suite's cwd
+    (this checkout), where the hook's pre-dispatch project-dir probe ran git against the live
+    repository; ``target.parent`` is outside every repo, so the probe answers ``CLAUDE_PROJECT_DIR``
+    as it did there, without reading state no fixture controls."""
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
+    proc = run_hook(
+        "init-product", str(target), "--name", name, *flags, "--json",
+        cwd=target.parent, env=_env(target),
     )
     assert proc.returncode == 0, f"init-product failed: {proc.stderr}\n{proc.stdout}"
     return json.loads(proc.stdout)

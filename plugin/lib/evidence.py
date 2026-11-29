@@ -288,6 +288,13 @@ BUILD_DIRTY_SUFFIX = "+dirty"
 _UNREAD = object()
 _build_memo: object = _UNREAD
 
+#: The environment variable that pins the running plugin's build, so a suite need not ask git
+#: about the checkout it runs from (that answer moves with every commit, and testament cannot
+#: reuse a result that read it). Test-only by name, like ``lib.clock.FROZEN_ENV``: nothing a
+#: consumer's shell sets for another reason carries it. Read once, when the memo first fills,
+#: so a test that sets :data:`_build_memo` directly still wins.
+PINNED_BUILD_ENV = "PRAWDUCT_TEST_ONLY_PINNED_PLUGIN_BUILD"
+
 
 def read_plugin_build(plugin_root: Path) -> str | None:
     """The build ``plugin_root`` is: its checkout's commit sha (first
@@ -335,7 +342,8 @@ def _plugin_build() -> str | None:
     its build, and a hook appending several facts pays the git calls once."""
     global _build_memo
     if _build_memo is _UNREAD:
-        _build_memo = read_plugin_build(_plugin_root())
+        pinned = os.environ.get(PINNED_BUILD_ENV)
+        _build_memo = pinned if pinned else read_plugin_build(_plugin_root())
     return _build_memo  # type: ignore[return-value]
 
 
@@ -1231,6 +1239,45 @@ def has_fact(project_dir: Path, kind: str, fact_id: str) -> bool:
 # ---------------------------------------------------------------------------
 # Tree capture (D3)
 # ---------------------------------------------------------------------------
+
+
+#: Commits listed per ``git log`` call by :func:`commits_since`.
+COMMITS_SINCE_PAGE = 256
+
+
+def commits_since(
+    project_dir: Path, epoch: int, *, no_merges: bool = False
+) -> "list[tuple[str, str, int, str]] | None":
+    """The commits reachable from HEAD committed at or after ``epoch``, newest first, as
+    ``(sha, abbreviated sha, commit epoch, subject)``; ``None`` when git cannot list them.
+
+    The cut is made here, on each commit's own ``%ct``, and not by git's ``--since`` or
+    ``--max-age``: those compare a date with the time now, which is the one kind of git option a
+    test runner cannot replay (``docs/test-determinism.md`` P10), and an epoch is already an
+    instant. History is read a page at a time and the walk stops at the first page whose last
+    commit is older than ``epoch``, so a long history costs one call, not a full listing. A commit
+    dated out of order behind such a page is not seen, as git's own date cut does not see it
+    either."""
+    found: list[tuple[str, str, int, str]] = []
+    skip = 0
+    while True:
+        rc, out, _err = run_git(
+            project_dir, "log", *(["--no-merges"] if no_merges else []),
+            f"--max-count={COMMITS_SINCE_PAGE}", f"--skip={skip}",
+            "--format=%H%x00%h%x00%ct%x00%s", "HEAD",
+        )
+        if rc != 0:
+            return None
+        rows: list[tuple[str, str, int, str]] = []
+        for line in out.splitlines():
+            sha, abbrev, committed, subject = (line.split("\0", 3) + ["", "", "", ""])[:4]
+            if not (sha and abbrev and committed.isdigit()):
+                return None
+            rows.append((sha, abbrev, int(committed), subject))
+        found.extend(row for row in rows if row[2] >= epoch)
+        if len(rows) < COMMITS_SINCE_PAGE or rows[-1][2] < epoch:
+            return found
+        skip += COMMITS_SINCE_PAGE
 
 
 def run_git(

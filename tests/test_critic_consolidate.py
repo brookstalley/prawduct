@@ -43,6 +43,7 @@ from _hook_inproc import run_hook  # noqa: E402
 from lib import critic_consolidate as cc  # noqa: E402
 from lib import dispositions as _dispositions_mod  # noqa: E402
 from lib import coverage_algebra as ca_mod  # noqa: E402
+from lib import clock as _clock  # noqa: E402
 from lib import coverage  # noqa: E402
 # The anchor predicates the dispatch guard is built on. Imported rather than
 # re-implemented so a test asserting "the OLD guard would have passed" is
@@ -1677,7 +1678,7 @@ class TestIncompleteNoopLiveness:
     roster is still alive (the observed double-review-cost failure)."""
 
     def _fresh_id(self, minutes_ago: float) -> str:
-        ts = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        ts = _clock.now() - timedelta(minutes=minutes_ago)
         return f"rev-{ts.strftime('%Y%m%dT%H%M%SZ')}-deadbeef"
 
     def test_age_parses_synthetic_begin_shaped_id(self):
@@ -3979,7 +3980,7 @@ class TestConsolidateIntegration:
         head = _commit_file(repo, "src/app.py", "x = 1\n", "init")
         _set_marker(repo)
         fresh_id = "rev-{}-cafe0001".format(
-            datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+            _clock.now().strftime("%Y%m%dT%H%M%SZ"))
         _write_manifest(repo, head, id=fresh_id)
         result = _run_consolidate(repo)
         assert result.returncode == 0, f"stderr={result.stderr!r}"

@@ -98,6 +98,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import clock
 from .core import atomic_write_text
 
 #: A review is considered active only within this window of its start. Critic
@@ -156,7 +157,7 @@ def write_marker(prawduct_dir: Path) -> bool:
     # nothing in the framework consumes the field. Liveness is answered by
     # `started_at` age here and per-role started markers in critic_consolidate.
     payload = {
-        "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "started_at": clock.now_iso(),
         "tool": "critic",
     }
     atomic_write_text(_marker_path(prawduct_dir), json.dumps(payload))
@@ -300,19 +301,20 @@ def _marker_age_seconds(marker: Path) -> float | None:
     """Age of the marker in seconds from its embedded ``started_at``, falling
     back to file mtime. Returns None only if neither signal is readable (treated
     as stale by the caller)."""
-    now = datetime.now(timezone.utc)
     try:
         data = json.loads(marker.read_text())
         started = datetime.strptime(data["started_at"], "%Y-%m-%dT%H:%M:%SZ").replace(
             tzinfo=timezone.utc
         )
-        return (now - started).total_seconds()
+        # `started_at` is this module's own stamp, minted on lib.clock, so it ages on lib.clock.
+        return (clock.now() - started).total_seconds()
     except (OSError, ValueError, KeyError, TypeError):
         # Corrupt/old-format marker — fall back to mtime so a marker without a
         # parseable timestamp still expires rather than blocking forever.
         try:
+            # An mtime is dated by the filesystem, so it ages against the real clock.
             mtime = datetime.fromtimestamp(marker.stat().st_mtime, tz=timezone.utc)
-            return (now - mtime).total_seconds()
+            return (datetime.now(timezone.utc) - mtime).total_seconds()
         except OSError:
             return None
 

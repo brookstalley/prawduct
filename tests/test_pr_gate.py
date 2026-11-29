@@ -27,6 +27,7 @@ HOOK = REPO_ROOT / "plugin" / "bin" / "prawduct-hook"
 
 sys.path.insert(0, str(REPO_ROOT / "plugin"))
 from lib import evidence, pr_gate  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 # --- fixtures ---------------------------------------------------------------
@@ -96,12 +97,9 @@ def _repo(
 
 
 def _run(repo: Path, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(repo))
-    env.pop("CLAUDE_PLUGIN_ROOT", None)
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(cwd or repo), capture_output=True, text=True, env=env, timeout=60,
-    )
+    """`prawduct-hook <args>` in-process (`tests/_hook_inproc.py`); `CLAUDE_PLUGIN_ROOT` stays
+    unset, as run_hook strips it."""
+    return run_hook(*args, cwd=cwd or repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
 
 
 def _refusals(repo: Path, guard: str) -> list[dict]:

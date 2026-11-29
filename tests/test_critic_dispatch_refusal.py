@@ -37,6 +37,7 @@ from pathlib import Path
 
 import pytest
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -107,10 +108,10 @@ def _load_hook():
 
 
 def _run_begin(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "critic-begin", *args],
-        cwd=str(repo), capture_output=True, text=True,
-        env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)}, timeout=30,
+    """`prawduct-hook critic-begin <args>` from ``repo``, in-process (`tests/_hook_inproc.py`)."""
+    return run_hook(
+        "critic-begin", *args,
+        cwd=repo, env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)},
     )
 
 

@@ -1395,7 +1395,8 @@ class TestHistoryThisSessionDidNotWrite:
 
         def _fail_in_the_authorship_read(project_dir, *args, **kwargs):
             caller = sys._getframe(1).f_code.co_name
-            if caller == "_session_authored_paths" and args[:1] == (command,):
+            # The `log` read is made by the shared lister the authorship read calls.
+            if caller in ("_session_authored_paths", "commits_since") and args[:1] == (command,):
                 return 1, "", "simulated failure"
             return real(project_dir, *args, **kwargs)
 

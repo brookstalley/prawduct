@@ -80,7 +80,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-from . import coverage, coverage_algebra, critic_marker, dispositions, entropy, evidence, evidence_notes, gates, gitstate, ledger, model_tier
+from . import clock, coverage, coverage_algebra, critic_marker, dispositions, entropy, evidence, evidence_notes, gates, gitstate, ledger, model_tier
 from .core import GITIGNORE_ENTRIES, TEMP_SUFFIX, atomic_write_text
 
 PARTIALS_DIRNAME = ".critic-partials"
@@ -1698,7 +1698,7 @@ def mint_review_id() -> str:
     Producer and consumer therefore stay adjacent, with a round-trip test.
     """
     return "rev-{}-{}".format(
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), entropy.token_hex(8)
+        clock.now().strftime("%Y%m%dT%H%M%SZ"), entropy.token_hex(8)
     )
 
 _RESOLUTION_DISPOSITIONS = frozenset({"fixed", "waived"})
@@ -2513,7 +2513,7 @@ def _mark_cache_superseded(prawduct_dir: Path, review_id: str) -> bool:
         # No cache yet (first review in this worktree), or one nothing can
         # parse. Either way there is no record to make honest and nothing to lose.
         return False
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = clock.now_iso()
     prior_id = record.get("fact_id") or "an earlier review"
     marker = {
         "superseded_by": review_id,
@@ -7888,7 +7888,7 @@ def dispatch_age_minutes(review_id: str, *, now: datetime | None = None) -> floa
         )
     except ValueError:
         return None
-    now = now or datetime.now(timezone.utc)
+    now = now or clock.now()
     return max(0.0, (now - dispatched).total_seconds() / 60.0)
 
 

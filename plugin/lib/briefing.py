@@ -37,6 +37,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
@@ -1798,18 +1799,12 @@ def _git_session_commits(project_dir: Path) -> list[str]:
         return []
     try:
         since = session_start_path.read_text().strip()
-        result = subprocess.run(
-            ["git", "log", f"--since={since}", "--oneline", "--no-decorate"],
-            capture_output=True,
-            encoding="utf-8",
-            errors="surrogateescape",
-            cwd=str(project_dir),
-            timeout=10,
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            return result.stdout.strip().splitlines()
-    except Exception:  # prawduct:allow prawduct/broad-except -- commit listing is best-effort
-        pass
+        started = datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (OSError, ValueError):
+        return []  # no readable stamp: nothing bounds the session, so nothing is claimed
+    listed = evidence.commits_since(project_dir, int(started.timestamp()))
+    if listed:
+        return [f"{abbrev} {subject}" for _sha, abbrev, _when, subject in listed]
     return []
 
 

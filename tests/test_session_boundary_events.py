@@ -54,6 +54,8 @@ from pathlib import Path
 
 import pytest
 
+from lib import clock
+
 _ROOT = Path(__file__).resolve().parent.parent / "plugin"
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
@@ -93,6 +95,11 @@ SESSION_EVIDENCE = (
     ".session-base-tree",
     ".gates-waived",
 )
+
+
+def _HOURS_OLD() -> str:
+    """A review marker stamp hours before the suite's pinned clock: past the TTL, so the sweep's case."""
+    return (clock.now() - timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _seed_session(tmp_path: Path) -> Path:
@@ -369,7 +376,7 @@ class TestBoundaryDependentInterpretation:
         """
         prawduct = _seed_session(tmp_path)
         marker = prawduct / ".critic-active"
-        marker.write_text(json.dumps({"started_at": "2026-07-27T06:00:00Z"}))
+        marker.write_text(json.dumps({"started_at": _HOURS_OLD()}))
 
         res = run_plugin_hook("clear", tmp_path, "--session-start", "--brief-only")
         assert res.returncode == 0, res.stderr
@@ -386,7 +393,7 @@ class TestBoundaryDependentInterpretation:
         governance failure (review R-5)."""
         prawduct = _seed_session(tmp_path)
         marker = prawduct / ".critic-active"
-        marker.write_text(json.dumps({"started_at": "2026-07-27T06:00:00Z"}))
+        marker.write_text(json.dumps({"started_at": _HOURS_OLD()}))
 
         res = run_plugin_hook(
             "clear", tmp_path, "--session-start", "--brief-only", "--force"
@@ -432,7 +439,7 @@ class TestBoundaryDependentInterpretation:
         # "does not sweep"), while this one wants a review that is genuinely
         # LIVE — an expired marker would exempt itself and the guard would never
         # be reached, which is the vacuity #185 filed this to prevent.
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         marker.write_text(json.dumps({"started_at": now}))
         before = _snapshot(prawduct)
 
@@ -458,7 +465,7 @@ class TestBoundaryDependentInterpretation:
         sweep once already (R-5)."""
         prawduct = _seed_session(tmp_path)
         marker = prawduct / ".critic-active"
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         marker.write_text(json.dumps({"started_at": now}))
         before = _snapshot(prawduct)
 
@@ -479,7 +486,7 @@ class TestBoundaryDependentInterpretation:
         make this assert the TTL rather than the refusal.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         (prawduct / ".critic-active").write_text(json.dumps({"started_at": now}))
 
         res = run_plugin_hook("clear", tmp_path)
@@ -495,7 +502,7 @@ class TestBoundaryDependentInterpretation:
         """The discriminating half — `--force` keeps the job it exists for."""
         prawduct = _seed_session(tmp_path)
         marker = prawduct / ".critic-active"
-        marker.write_text(json.dumps({"started_at": "2026-07-27T06:00:00Z"}))
+        marker.write_text(json.dumps({"started_at": _HOURS_OLD()}))
 
         res = run_plugin_hook("clear", tmp_path, "--force")
         assert res.returncode == 0, res.stderr
@@ -510,7 +517,7 @@ class TestBoundaryDependentInterpretation:
         rather than the refusal (it did, on first run).
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         (prawduct / ".critic-active").write_text(json.dumps({"started_at": now}))
 
         res = run_plugin_hook("clear", tmp_path)
@@ -526,7 +533,7 @@ class TestBoundaryDependentInterpretation:
         """
         prawduct = _seed_session(tmp_path)
         marker = prawduct / ".critic-active"
-        marker.write_text(json.dumps({"started_at": "2026-07-27T06:00:00Z"}))
+        marker.write_text(json.dumps({"started_at": _HOURS_OLD()}))
 
         res = run_plugin_hook("clear", tmp_path, "--session-start")
         assert res.returncode == 0, res.stderr
@@ -558,7 +565,7 @@ class TestBoundaryDependentInterpretation:
         would make this assert the TTL instead of the gate.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         marker = prawduct / ".critic-active"
         marker.write_text(json.dumps({"started_at": now}))
 
@@ -586,7 +593,7 @@ class TestBoundaryDependentInterpretation:
         which is the half a phrasing check would miss.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         (prawduct / ".critic-active").write_text(json.dumps({"started_at": now}))
 
         res = run_plugin_hook("clear", tmp_path, "--session-start")
@@ -610,7 +617,7 @@ class TestBoundaryDependentInterpretation:
         throughout, because it exercises the GUARDED path.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         marker = prawduct / ".critic-active"
         marker.write_text(json.dumps({"started_at": now}))
 
@@ -638,7 +645,7 @@ class TestBoundaryDependentInterpretation:
         tell a runnable instruction from an unrunnable one.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         marker = prawduct / ".critic-active"
         marker.write_text(json.dumps({"started_at": now}))
         # Build the fixture from the module that OWNS the layout, not from a
@@ -699,7 +706,7 @@ class TestBoundaryDependentInterpretation:
         is exactly the harm the preservation clause exists to prevent.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         marker = prawduct / ".critic-active"
         marker.write_text(json.dumps({"started_at": now}))
         from lib.critic_consolidate import manifest_path  # noqa: PLC0415
@@ -737,7 +744,7 @@ class TestBoundaryDependentInterpretation:
         message never mentioned.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         marker = prawduct / ".critic-active"
         marker.write_text(json.dumps({"started_at": now}))
         from lib.critic_consolidate import manifest_path, pending_state  # noqa: PLC0415
@@ -798,7 +805,7 @@ class TestBoundaryDependentInterpretation:
         escape, so an unreadable marker must not become one it cannot remove.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         marker = prawduct / ".critic-active"
         marker.write_text(json.dumps({"started_at": now}))
         marker.chmod(0o000)
@@ -821,7 +828,7 @@ class TestBoundaryDependentInterpretation:
         nothing was destroyed, so nothing is reported.
         """
         prawduct = _seed_session(tmp_path)
-        stale = datetime.now(timezone.utc) - timedelta(days=1)
+        stale = clock.now() - timedelta(days=1)
         marker = prawduct / ".critic-active"
         marker.write_text(json.dumps({
             "started_at": stale.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -849,7 +856,7 @@ class TestBoundaryDependentInterpretation:
         not enough if it also offers the destructive command beside it.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         (prawduct / ".critic-active").write_text(json.dumps({"started_at": now}))
         partials = prawduct / ".critic-partials"
         partials.mkdir(exist_ok=True)
@@ -908,7 +915,7 @@ class TestBoundaryDependentInterpretation:
         still sends the reader to the destructive command.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         (prawduct / ".critic-active").write_text(json.dumps({"started_at": now}))
         partials = prawduct / ".critic-partials"
         partials.mkdir(exist_ok=True)
@@ -969,7 +976,7 @@ class TestBoundaryDependentInterpretation:
         """
         prawduct = _seed_session(tmp_path)
         marker = prawduct / ".critic-active"
-        marker.write_text(json.dumps({"started_at": "2026-07-27T06:00:00Z"}))
+        marker.write_text(json.dumps({"started_at": _HOURS_OLD()}))
 
         res = run_plugin_hook("clear", tmp_path, "--session-start")
         assert res.returncode == 0, res.stderr
@@ -987,7 +994,7 @@ class TestBoundaryDependentInterpretation:
         tells the operator to use.
         """
         prawduct = _seed_session(tmp_path)
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = clock.now_iso()
         marker = prawduct / ".critic-active"
         marker.write_text(json.dumps({"started_at": now}))
 
