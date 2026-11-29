@@ -3,6 +3,7 @@ schema: 1
 type: fix
 scope: duplicate-groups
 date: 2026-11-29
+closes: [brookstalley/prawduct#1170]
 title: One defect filed by several reviewers now reads as one defect in the findings file, the verify roll-call and stats
 ---
 #1170, design `documentation/issues/1170-design.md`, owner ruling 2026-11-29. Consolidation already
