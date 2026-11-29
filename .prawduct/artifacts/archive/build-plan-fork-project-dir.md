@@ -26,7 +26,13 @@ governed_by:
       - "exit codes are the contract → conforms: every refusal exits 1, never 2, which `critic-begin` already means as scope-widened (boundary review N2); no existing code changes meaning"
       - "additive-first evolution → conforms: a new option no subcommand defines today (`grep -- --project-dir` returns none); callers that omit it are unchanged"
 partition: serial — one chunk
+lifecycle: completed
+archived: 2026-11-29
+released_in: v3.11.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 ## Goals
 

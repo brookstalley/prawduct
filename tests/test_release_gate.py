@@ -682,6 +682,17 @@ def _read(rel: str) -> str:
     return (_REPO / rel).read_text(encoding="utf-8")
 
 
+def _change_record() -> str:
+    """The scope's change record wherever it lives now: the pending fragment
+    before the release cut, the archive entry after it. The cut consumes the
+    fragment, so reading the fragment's path pins these checks to one release."""
+    from lib import change_fragments  # noqa: PLC0415
+
+    record = change_fragments.scope_change_record(_REPO, "boundary-review-per-release")
+    assert record is not None and record.text, "no change record for boundary-review-per-release"
+    return record.text
+
+
 def _key_section() -> str:
     text = _read("plugin/docs/project-state-keys.md")
     return text.split("## boundary_review", 1)[1].split("\n## ", 1)[0]
@@ -693,7 +704,7 @@ class TestTheDescriptionsAgree:
                           ("api-contract.md", _read(".prawduct/artifacts/api-contract.md")),
                           ("release-process.md", _read("documentation/release-process.md")),
                           ("pr/SKILL.md", _read("plugin/skills/pr/SKILL.md")),
-                          ("the fragment", _read(".prawduct/changes/boundary-review-per-release.md"))):
+                          ("the change record", _change_record())):
             for code in (bc.GATE_UNCOVERED, bc.GATE_UNEVALUABLE):
                 assert f"{code}:" in text, (rel, code)
             assert "--span release" in text, rel
@@ -738,7 +749,7 @@ class TestTheDescriptionsAgree:
                  "1 when it holds a `tail-deferred` entry"),
                 ("pr/SKILL.md", _read("plugin/skills/pr/SKILL.md"),
                  "except a tail deferred under `per_release`, which still blocks (exit 1)"),
-                ("the fragment", _read(".prawduct/changes/boundary-review-per-release.md"),
+                ("the change record", _change_record(),
                  "1 on a `tail-deferred` tail")):
             flat = " ".join(text.split())
             for stale in ("(0 under `per_pr`, where both stay advice)", "it is advice: exit 0 whatever it found",
@@ -749,10 +760,12 @@ class TestTheDescriptionsAgree:
 
     def test_no_surface_still_says_per_release_does_not_block(self):
         """Chunk 01's temporary wording, retired when this chunk made it false."""
-        for rel in ("plugin/docs/project-state-keys.md", ".prawduct/changes/boundary-review-per-release.md",
-                    "plugin/skills/pr/SKILL.md", "plugin/skills/critic/review-cycle.md",
-                    "documentation/release-process.md"):
-            flat = " ".join(_read(rel).split())
+        for rel, text in (("plugin/docs/project-state-keys.md", _read("plugin/docs/project-state-keys.md")),
+                          ("the change record", _change_record()),
+                          ("plugin/skills/pr/SKILL.md", _read("plugin/skills/pr/SKILL.md")),
+                          ("plugin/skills/critic/review-cycle.md", _read("plugin/skills/critic/review-cycle.md")),
+                          ("documentation/release-process.md", _read("documentation/release-process.md"))):
+            flat = " ".join(text.split())
             for claim in ("does not block yet", "leave it unset", "is read and changes nothing",
                           "changes nothing yet"):
                 assert claim not in flat, (rel, claim)

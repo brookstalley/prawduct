@@ -10,6 +10,82 @@ The full internal development log (with blast-radius and rationale) lives in the
 Prawduct repo's `.prawduct/change-log.md`; this file is the public digest. The
 release process keeps the two in sync (one headline per shipped release).
 
+## v3.11.0
+
+**A forked skill now acts on the repo its caller names with `--project-dir`, so a Critic review started from a worktree reviews that worktree's tree and every run's first line names the tree it read — and a repo can opt into one boundary review per release instead of per PR with `boundary_review: per_release` in `.prawduct/project-state.yaml`.** Also in this release: file names holding a non-ASCII character, a quote or a backslash are no longer missed by the review, coverage, doc-only and change-record checks; the Critic rates a failure that needs someone to act in bad faith later as an observation, not a warning; an agent can run `/prawduct:janitor` itself, and `/prawduct:doctor` runs a repair once you say yes; and if your repo uses testament, the uncacheable-tests advisory now fires and names each cause's remedy.
+
+**`critic-good-faith-severity`**: Critic reviews no longer rate as warnings or blocking findings a failure that needs the repo's own
+builder, owner or model to act in bad faith later; those come back as observations. Defects already
+in the change, crashes, git errors, stale state, untrusted input, the product's own threat model and
+honest mistakes are rated as before.
+
+**`fork-project-dir`**: A subagent working in a repository other than the one the session started in can now pass
+`--project-dir <that repo's toplevel>` to `/prawduct:critic`, `/prawduct:backlog` or
+`/prawduct:advisory`, and the skill acts on that repo. Every critic run's first line now names the
+tree it reviewed.
+
+**`git-quotepath`**: A file whose name holds a non-ASCII character, a quote or a backslash is now seen by the review,
+coverage, doc-only and change-record checks under its real name. A doc-only branch with such a
+doc now reads as doc-only.
+
+**`test-cacheability-patterns`**: If your repo runs its tests through testament, the uncacheable-tests advisory now actually
+appears at session start. It never fired before, because it read a snapshot shape testament never
+wrote. For each cause it gives the remedy pattern in prawduct's `docs/test-determinism.md`. That
+page now has three more patterns (P9 to P11: run your own CLI in-process in the heavy tests, start
+tool children through one isolating and dating helper, give the clock and randomness one
+replaceable owner) and a section on declaring a test uncacheable on purpose.
+
+The advisory reads only a snapshot of a clean run of a commit on your branch. After a run with
+uncommitted changes, it skips that suite until the suite runs on a clean commit, and it says so at
+session start. A clean run of an older commit on your branch still counts, and it reports the causes
+as they were at that commit, not as they are at HEAD.
+
+Two limits remain. A suite left stale (only ever run narrowed, or last run on a dirty tree or
+another branch) keeps the advisory at "could not look" until you run that suite cleanly, and the
+session-start note names the suite to run. In a repo whose git filters change file bytes
+(autocrlf or eol, LFS, ident), a run's tree may never match a commit's, so the advisory reads
+"could not look" and never fires, rather than giving wrong advice.
+
+**`agent-runnable-doctor-janitor`**: An agent can now invoke `/prawduct:janitor` itself. `/prawduct:doctor` asks before a repair and
+then runs it on your yes, instead of asking you to run it. Nothing new prompts.
+
+**`boundary-coverage-transfer`**: `check-boundary-coverage` and the `boundary coverage:` line in `check-releasability` can now name
+`pr-transferred`: a merge whose branch synced its base after review and that the PR gate passed by
+its base-advance transfer. It counts as covered. `--json` `counts` has a new `pr-transferred` key.
+The answer reads evidence from the clone the release runs in: a merge whose PR gate ran in another
+clone can still read `uncovered`, with a reason saying so.
+
+**`boundary-review-per-release`**: A new opt-in key, `boundary_review:` in `.prawduct/project-state.yaml` (see
+`/prawduct:methodology project-state`). Nothing changes for a repo that does not set it. Set to
+`per_release` on your integration branch, an eligible branch's PR is covered by its inner review,
+a blocker-free fix tail may merge unreviewed (`check-cumulative-critic` exit 0, `satisfied (fix tail
+deferred to the release)`), and `check-releasability` then refuses the release
+(`boundary-uncovered:`) until a release batch review on the integration branch has read that work:
+`/prawduct:critic cumulative` on its own checkout at its tip with a clean tree, where `critic-begin
+--mode cumulative` derives the release span (`--span release` is the explicit form).
+It also refuses (`boundary-unevaluable:`) when it cannot answer, including when the repo has no
+release anchor yet: opt in after your first tagged or cut release. Read the key's entry in
+`project-state-keys.md` before opting in; it lists what can still hold a correct release and how
+to clear each.
+
+`check-boundary-coverage` (and the count line `check-releasability` prints) now also lists every
+judgeable commit since your last release, including work committed on the integration branch
+without a change fragment, so expect more entries and a count line that names the release anchor.
+`--json` adds `anchor`, `no_anchor_reason`, each entry's `source` (`fragment`, `walk` or
+`both`; `walk-failed` when git could not list the commits since the anchor), and two new covered
+classes: `release-bookkeeping`, for a commit that changes only the files `release_version_files:`
+declared at your last release, and `reverted`, for owed work your integration branch has since
+put back as it was (`counts` gains both keys). A merge whose fix tail the PR gate deferred reads `tail-deferred`,
+not covered. Under `per_pr` neither command's exit code changes, unless a fix tail was deferred
+while `per_release` was in force: both then refuse until the release batch review reads it.
+`check-boundary-coverage --gate` is the blocking reading, exit 0 there otherwise unless the check
+could not evaluate (3, as the bare op).
+
+`/prawduct:critic cumulative`, run on your integration branch's own checkout at its tip, reviews
+everything since your last release that no boundary review read, and `check-boundary-coverage` then reads that
+work `batch-covered`. You do not need it while `boundary_review` is `per_pr`. A squash merge whose
+PR review read exactly what it landed now reads `batch-covered` instead of `direct`.
+
 ## v3.10.0
 
 **The boundary review now blocks a change that widens every test's import closure (a first-party import added to a root `conftest.py`, an autouse fixture that imports first-party code, or a package `__init__.py` that imports every submodule); waive a deliberate one with `prawduct:allow prawduct/test-scope -- reason`, and `prawduct-hook determinism-scan` lists the sites you already have — and run `prawduct-hook install-tripwire --apply` once, because the unloaded-plugin tripwire now also speaks when `enabledPlugins` switches prawduct off.** Also in this release: forward notes in `.prawduct/.handoff-notes.md` survive a session that ends without writing any; a repo can declare static-document paths that skip the suite re-run and the three-reviewer escalation; placeholder DSNs no longer need a credential waiver, and a cumulative review meets the credential check before it runs; `backlog pick` flags an item whose number the base branch's history already names; dispositions travel between clones; and fixes across chunk certification, review-chain bounds, the round budget and verify-resolutions.

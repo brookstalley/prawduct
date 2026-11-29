@@ -44,7 +44,13 @@ governed_by:
       - "two stores, two lifetimes → conforms: the policy is a committed answer (project-state); the anchor is derived, never cached as a committed field"
       - "backlog_service_repo selects the store → inapplicable because nothing reads the backlog"
 partition: "01 ∥ 02 (01: lib/core.py key constant, new lib/review_lane.py, templates/project-state.yaml, docs/project-state-keys.md, the NFR; 02: lib/boundary_coverage.py and its tests; 02 starts only after #1250 is on develop) → 03 ∥ 04 (03: lib/coverage_algebra.py new pure rule, lib/boundary_coverage.py batch rule, lib/critic_consolidate.py begin_review release interval, prawduct-hook cmd_critic_begin; 04: lib/critic_mode.py, the Stop-gate critic block in prawduct-hook, skills/critic/SKILL.md + review-cycle.md) → 05 (lib/gates.py tail deferral, the same Stop-gate block after 04, skills/pr/SKILL.md Step 2) → 06 serial last (lib/release_readiness.py, prawduct-hook cmd_check_boundary_coverage, skills/pr/SKILL.md release guard, documentation/release-process.md, the release runbook, api-contract). The integrator owns every merge into plugin/bin/prawduct-hook and the whole-tree guard tests (prose budgets, op-set and grant tests, the key-reference test). Sequence against #1247: Chunk 04 never builds concurrently with #1247's inference change"
+lifecycle: completed
+archived: 2026-11-29
+released_in: v3.11.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 ## Goals
 

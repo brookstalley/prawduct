@@ -20,7 +20,13 @@ governed_by:
       - "goals and verification bind; prescribed method is advice → conforms: the bound is the acceptance below (each reader class sees a non-ASCII and a quote-bearing name, seen red first); the per-site edits are a forecast"
       - "every fact has one home → conforms, and is the design: git's quoting rule is decoded in one function in `lib/gitstate.py`; every reader calls it, and a lint keeps new reads on it"
 partition: serial — chunk 02 edits callers of the owner chunk 01 adds, and both touch `gitstate.py`
+lifecycle: completed
+archived: 2026-11-29
+released_in: v3.11.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 ## Goals
 
