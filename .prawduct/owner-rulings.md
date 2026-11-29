@@ -772,3 +772,5 @@ Lands in the design document and #1170's build.
 merge it, then close #1170 and advance prawduct-live to the merged `develop`.
 
 **2026-11-29 (#1225).** "yes let's fix all of them" — the twenty causes the `testament-cache` advisory listed (decide cause by cause: fix, not declare) are all fixed, except `tests/test_unloaded_tripwire.py:_run_hook`, whose subject is the shell command itself and is declared uncacheable in `.testament.toml`. Branch `fix/1225-testament-cache`; #1225 stays open (its items 4 and 5, and testament's next twenty causes).
+
+**2026-11-29 (#1225, merge).** "yes PR and merge and keep 1225 open" — open `fix/1225-testament-cache` into `develop` and merge it; #1225 stays open (items 4 and 5, and testament's next twenty causes). The `evidence.commits_since` replacement of `git log --since` stands.
