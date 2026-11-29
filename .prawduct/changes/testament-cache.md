@@ -6,8 +6,8 @@ date: 2026-11-29
 title: Twenty of testament's cacheability blockers cleared; the uncacheable share falls from 21% to 12%
 ---
 The `testament-cache` advisory listed twenty causes that kept a test's result from being reused.
-All twenty are cleared (full suite 14140 passed, 1716 uncacheable of 14140, from 2971 of 14124).
-Testament's next twenty are the advisory's new list.
+All twenty are cleared, and the uncacheable share of the suite falls from about a fifth to about an
+eighth. Testament's next twenty are the advisory's new list.
 
 ### Production code
 - **The suite's clock reaches the review id and the review marker.** `mint_review_id`, a review
@@ -29,7 +29,7 @@ Testament's next twenty are the advisory's new list.
 ### Tests
 Fourteen helpers that started `prawduct-hook` (or another script) as a child now run it in-process
 through `tests/_hook_inproc.run_hook`. The suite's git environment gains `GIT_CEILING_DIRECTORIES`
-at the temp base, and the suite pins the plugin's build and code identity. Tests that built stale
+at the parent of the temp base, and the suite pins the plugin's build and code identity. Tests that built stale
 markers and ids from the real clock build them from `lib.clock`.
 `tests/test_unloaded_tripwire.py:_run_hook`, whose subject is the shell command itself, is declared
 uncacheable in `.testament.toml`.

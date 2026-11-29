@@ -1163,14 +1163,22 @@ def _remove_scratch_tree(root: Path) -> None:
     this replaced was not: a scratch directory that will not go is left for the OS's temp sweep,
     and the answer it gave stands.
     """
+    def _gone(remove, path: str) -> None:
+        try:
+            remove(path)
+        except PermissionError:
+            # A read-only directory holds it (as `shutil.rmtree`'s handler finds): open it up, try once more.
+            os.chmod(os.path.dirname(path) or ".", 0o700)
+            remove(path)
+
     try:
         for dirpath, dirnames, filenames in os.walk(root, topdown=False):
             for name in filenames:
-                os.unlink(os.path.join(dirpath, name))
+                _gone(os.unlink, os.path.join(dirpath, name))
             for name in dirnames:
                 child = os.path.join(dirpath, name)
-                (os.unlink if os.path.islink(child) else os.rmdir)(child)
-        os.rmdir(root)
+                _gone(os.unlink if os.path.islink(child) else os.rmdir, child)
+        _gone(os.rmdir, str(root))
     except OSError:
         pass
 

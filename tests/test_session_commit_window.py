@@ -102,3 +102,34 @@ def test_it_selects_what_since_the_instant_selected(repo):
         capture_output=True, text=True,
     ).stdout.split()
     assert [row[0] for row in evidence.commits_since(repo, STAMP_EPOCH)] == by_git
+
+
+def test_a_subject_with_a_line_separator_is_one_record(repo):
+    """`str.splitlines` cuts at form feed and U+2028 too; a commit subject may carry either."""
+    sha = _commit_at(repo, "odd", STAMP_EPOCH, "-m", "second paragraph")
+    subprocess.run(
+        ["git", "commit", "-q", "--amend", "-m", "fix\u2028thing\x0cmore"], cwd=repo, check=True,
+        capture_output=True, env={**os.environ, "GIT_COMMITTER_DATE": f"@{STAMP_EPOCH} +0000"},
+    )
+    listed = evidence.commits_since(repo, STAMP_EPOCH)
+    assert listed is not None and len(listed) == 1
+    assert listed[0][3] == "fix\u2028thing\x0cmore"
+    assert listed[0][0] != sha, "control: the amend made a new commit, so the subject read is the new one"
+
+
+def test_a_head_that_moves_between_pages_does_not_repeat_or_lose_commits(repo, monkeypatch):
+    monkeypatch.setattr(evidence, "COMMITS_SINCE_PAGE", 2)
+    made = [_commit_at(repo, f"c{i}", STAMP_EPOCH + i) for i in range(5)]
+    real = evidence.run_git
+    state = {"logs": 0}
+
+    def moving(project_dir, *args, **kwargs):
+        if args[:1] == ("log",):
+            state["logs"] += 1
+            if state["logs"] == 2:  # a commit lands after the first page was read
+                _commit_at(repo, "late", STAMP_EPOCH + 99)
+        return real(project_dir, *args, **kwargs)
+
+    monkeypatch.setattr(evidence, "run_git", moving)
+    listed = evidence.commits_since(repo, STAMP_EPOCH)
+    assert [row[0] for row in listed] == list(reversed(made)), "the walk stays on the HEAD it began at"

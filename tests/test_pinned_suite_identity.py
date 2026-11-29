@@ -58,3 +58,16 @@ def test_without_the_pin_the_code_identity_is_probed(monkeypatch):
     monkeypatch.setattr(verdict_cache, "_CODE_IDENTITY", None)
     monkeypatch.setattr(verdict_cache, "probe_code_identity", lambda d: "probed")
     assert verdict_cache._code_identity() == "probed"
+
+
+def test_an_empty_pinned_build_is_still_a_pin(monkeypatch):
+    """The same rule as the code identity's: an empty value pins "no build", it does not fall through."""
+    monkeypatch.setenv(evidence.PINNED_BUILD_ENV, "")
+    monkeypatch.setattr(evidence, "_build_memo", evidence._UNREAD)
+    monkeypatch.setattr(evidence, "read_plugin_build", lambda root: "probed")
+    assert evidence._plugin_build() == ""
+
+
+def test_the_public_reader_is_the_memo(monkeypatch):
+    monkeypatch.setattr(evidence, "_build_memo", "from-the-memo")
+    assert evidence.running_plugin_build() == "from-the-memo"

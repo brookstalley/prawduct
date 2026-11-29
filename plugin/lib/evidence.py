@@ -343,8 +343,14 @@ def _plugin_build() -> str | None:
     global _build_memo
     if _build_memo is _UNREAD:
         pinned = os.environ.get(PINNED_BUILD_ENV)
-        _build_memo = pinned if pinned else read_plugin_build(_plugin_root())
+        _build_memo = pinned if pinned is not None else read_plugin_build(_plugin_root())
     return _build_memo  # type: ignore[return-value]
+
+
+def running_plugin_build() -> str | None:
+    """The running plugin's build, read once per process (:func:`_plugin_build`), for callers
+    outside this module that stamp the same value a fact's ``actor.build`` carries."""
+    return _plugin_build()
 
 
 def _session_epoch(project_dir: Path) -> str | None:
@@ -1258,18 +1264,25 @@ def commits_since(
     commit is older than ``epoch``, so a long history costs one call, not a full listing. A commit
     dated out of order behind such a page is not seen, as git's own date cut does not see it
     either."""
+    # The first page reads HEAD, and every later page reads the commit that page opened with, so a
+    # HEAD that moves between pages cannot repeat or lose commits: from that commit on, the
+    # listing is the same rows, merges (if excluded) being the only commits ahead of it.
     found: list[tuple[str, str, int, str]] = []
-    skip = 0
+    ref, skip = "HEAD", 0
     while True:
         rc, out, _err = run_git(
             project_dir, "log", *(["--no-merges"] if no_merges else []),
             f"--max-count={COMMITS_SINCE_PAGE}", f"--skip={skip}",
-            "--format=%H%x00%h%x00%ct%x00%s", "HEAD",
+            "--format=%H%x00%h%x00%ct%x00%s", ref,
         )
         if rc != 0:
             return None
         rows: list[tuple[str, str, int, str]] = []
-        for line in out.splitlines():
+        # Split on "\n" alone: `str.splitlines` also cuts at form feed, U+2028 and the like, which a
+        # commit subject may carry, and one cut record would read as git failing.
+        for line in out.split("\n"):
+            if not line:
+                continue
             sha, abbrev, committed, subject = (line.split("\0", 3) + ["", "", "", ""])[:4]
             if not (sha and abbrev and committed.isdigit()):
                 return None
@@ -1277,6 +1290,8 @@ def commits_since(
         found.extend(row for row in rows if row[2] >= epoch)
         if len(rows) < COMMITS_SINCE_PAGE or rows[-1][2] < epoch:
             return found
+        if ref == "HEAD":
+            ref = rows[0][0]
         skip += COMMITS_SINCE_PAGE
 
 

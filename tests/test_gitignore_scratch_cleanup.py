@@ -51,3 +51,16 @@ def test_the_removal_takes_a_symlink_and_not_what_it_points_at(tmp_path):
     core._remove_scratch_tree(root)
     assert not root.exists()
     assert (keep / "precious").read_text() == "x", "a symlink to a directory is unlinked, never followed"
+
+
+def test_a_read_only_entry_is_opened_up_and_removed(tmp_path):
+    root = tmp_path / "root"
+    (root / "ro-dir").mkdir(parents=True)
+    (root / "ro-dir" / "file").write_text("x")
+    (root / "ro-dir").chmod(0o500)
+    try:
+        core._remove_scratch_tree(root)
+    finally:
+        if (root / "ro-dir").exists():
+            (root / "ro-dir").chmod(0o700)
+    assert not root.exists()
