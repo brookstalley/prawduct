@@ -17,7 +17,6 @@ from __future__ import annotations
 import itertools
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -132,8 +131,9 @@ def _env(tmp_path: Path, repo: Path) -> dict:
 
 
 def _hook(repo: Path, tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(HOOK), *args], cwd=str(repo), capture_output=True,
-                          text=True, timeout=120, env=_env(tmp_path, repo))
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
+    return run_hook(*args, cwd=repo, env=_env(tmp_path, repo))
 
 
 def _begin_release(repo: Path, tmp_path: Path, *extra: str) -> subprocess.CompletedProcess:

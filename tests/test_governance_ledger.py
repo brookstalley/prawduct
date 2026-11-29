@@ -26,15 +26,14 @@ mirroring ``tests/test_cumulative_gate.py``.
 from __future__ import annotations
 
 import json
-import sys
 import subprocess
 from pathlib import Path
 
 import pytest
+from _hook_inproc import run_hook
 from conftest import scrubbed_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
-HOOK = ROOT / "bin" / "prawduct-hook"
 CUMULATIVE_MODE = "cumulative (bundle review, ready for merge)"
 CHUNK_MODE = "chunk (lighter pass, not ready for push)"
 FINAL_MODE = "final (full review, ready for push)"
@@ -92,12 +91,10 @@ def _write_findings(repo: Path, **overrides) -> dict:
 
 
 def _run_hook(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    """`prawduct-hook <args>` from ``repo``, in-process (`tests/_hook_inproc.py`)."""
     env = dict(_git_env(repo))
     env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    return run_hook(*args, cwd=repo, env=env)
 
 
 def _ledger_events(repo: Path) -> list[dict]:

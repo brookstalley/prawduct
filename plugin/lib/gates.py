@@ -2055,7 +2055,7 @@ def _session_authored_paths(
     started = _session_started_epoch(prawduct_dir)
     if started is None:
         return _cannot_tell("no readable .session-start stamp to bound the reflog walk")
-    stamp, started_at = started
+    started_at = started[1]
     rc, out, _err = evidence.run_git(
         project_dir, "reflog", "show", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD"
     )
@@ -2087,16 +2087,13 @@ def _session_authored_paths(
     if not reached_start:
         return _cannot_tell("the HEAD reflog does not reach back to the session start")
     authored: set[str] = set(untracked)
-    rc, out, _err = evidence.run_git(
-        project_dir, "log", "--no-merges", f"--since={stamp}", "--format=%H %ct", "HEAD",
-    )
-    if rc != 0:
+    listed = evidence.commits_since(project_dir, started_at, no_merges=True)
+    if listed is None:
         return _cannot_tell("the session's commits could not be listed")
-    for line in out.splitlines():
-        sha, _, committed_at = line.partition(" ")
-        if not (gitstate.is_object_id(sha) and committed_at.isdigit()):
+    for sha, _abbrev, committed_at, _subject in listed:
+        if not gitstate.is_object_id(sha):
             return _cannot_tell("the session's commits could not be listed")
-        commits.append((sha, int(committed_at)))
+        commits.append((sha, committed_at))
     found_dropped: list[dict] = []
     activity = _other_session_activity(transcript_path, started_at, prawduct_dir)
     if activity is not None:

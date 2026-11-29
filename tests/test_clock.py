@@ -193,15 +193,11 @@ LEFT_ON_THE_REAL_CLOCK = {
     "plugin/lib/host.py": (1, "an ordering key for the transcript cache, compared with no stamp"),
     "plugin/lib/briefing.py": (1, "a handoff file's age, from its mtime"),
     "plugin/lib/contribution.py": (1, "a send lock's age, from its mtime"),
-    "plugin/lib/critic_marker.py": (2, (
-        "a running review's liveness: the marker's `started_at` is minted and aged here and"
-        " nowhere else, else its mtime")),
+    "plugin/lib/critic_marker.py": (1, "a marker without a parseable `started_at` ages by its mtime, which the filesystem dates"),
     "plugin/lib/record_progress.py": (3, "a running recorder's liveness, against the OS's process start"),
-    "plugin/lib/critic_consolidate.py": (5, (
-        "a review id's stamp and dispatch_age_minutes's default `now`, which ages only that stamp:"
-        " dispatched reviewers' real elapsed time; a started marker's age from its mtime; an"
-        " archive directory's fallback name, compared with nothing; the superseded-at notice,"
-        " which a reader is shown and no code compares")),
+    "plugin/lib/critic_consolidate.py": (2, (
+        "a started marker's age from its mtime, which the filesystem dates; an archive"
+        " directory's fallback name, compared with nothing")),
     "plugin/bin/prawduct-hook": (1, "the recorder's in-progress stamp, which record_progress ages"),
 }
 _WALL_CLOCK = re.compile(

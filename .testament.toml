@@ -103,3 +103,9 @@ why = "its corpus is this checkout's tracked markdown, listed with git ls-files"
 [[uncacheable]]
 items = "tests/test_handoff_parser_correctness.py::TestChunkCommitSubjectForms::test_the_pattern_matches_nothing_beyond_a_chunk_id_in_any_case"
 why = "its corpus is this checkout's commit subjects, read with git log"
+
+# The SessionStart tripwire is a shell command the harness runs under sh (and bash); the tests
+# run that command, so the shell, and the python3 it starts, are the subject.
+[[uncacheable]]
+site = "tests/test_unloaded_tripwire.py:_run_hook"
+why = "its subject is the shell command the SessionStart hook runs, under sh and bash"

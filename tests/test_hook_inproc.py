@@ -127,6 +127,8 @@ class TestInventories:
             "PRAWDUCT_VERSION",  # `lib/__init__`'s export table names the constant
             "PRAWDUCT_TEST_ONLY_FROZEN_NOW",  # the suite's one clock (`lib/clock.py`), set by conftest
             "PRAWDUCT_TEST_ONLY_ENTROPY_SEED",  # the suite's id tokens (`lib/entropy.py`), set by conftest
+            "PRAWDUCT_TEST_ONLY_PINNED_PLUGIN_BUILD",  # the plugin's build (`lib/evidence.py`), set by conftest
+            "PRAWDUCT_TEST_ONLY_PINNED_CODE_IDENTITY",  # the plugin's code identity (`lib/verdict_cache.py`), set by conftest
         }
         assert names - _hook_inproc.STRIPPED_ENV - passed_through == set()
         assert _hook_inproc.STRIPPED_ENV - names == set(), "stripped names production never reads"

@@ -150,7 +150,22 @@ def _hook_env(repo: Path, env_extra: dict[str, str] | None = None) -> dict[str, 
     return env
 
 
-def _run(repo: Path, *args: str, env_extra: dict[str, str] | None = None):
+def _run(repo: Path, *args: str, env_extra: dict[str, str] | None = None,
+         input: str | None = None, stubs=None):
+    """The hook, in this process. `run_hook` strips what `_hook_env` pops (an inherited
+    `CLAUDE_PLUGIN_ROOT` or `PRAWDUCT_ALLOW_EPHEMERAL_WRITES`), so the overlay is the rest of
+    `_hook_env`: the project dir and the caller's additions."""
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
+    return run_hook(
+        *args, cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo), **(env_extra or {})},
+        input=input, stubs=stubs,
+    )
+
+
+def _run_child(repo: Path, *args: str, env_extra: dict[str, str] | None = None):
+    """The hook as a real `python3` child, for a test whose subject a shared process cannot
+    give: an interpreter that has never imported the plugin's `lib/`."""
     env = _hook_env(repo, env_extra)
     return subprocess.run(
         [sys.executable, str(HOOK), *args],
@@ -1003,6 +1018,9 @@ class TestGuardScope:
         assert "BLOCKED" not in stderr
         assert "snapshot of the commit it was forked from" in stderr
 
+    @pytest.mark.uncacheable(
+        "its subject is a fresh interpreter with no importable lib/: in-process, lib is already imported"
+    )
     def test_fails_open_when_lib_is_unimportable(self, tmp_path):
         """Bootstrap resilience — the contract `get_project_dir` documents.
 
@@ -1019,7 +1037,7 @@ class TestGuardScope:
         empty_plugin = tmp_path / "no_lib"
         empty_plugin.mkdir()
 
-        result = _run(wt, "version", env_extra={"CLAUDE_PLUGIN_ROOT": str(empty_plugin)})
+        result = _run_child(wt, "version", env_extra={"CLAUDE_PLUGIN_ROOT": str(empty_plugin)})
 
         assert "Traceback" not in result.stderr
         assert "ModuleNotFoundError" not in result.stderr
@@ -1032,11 +1050,7 @@ class TestGuardScope:
         wt = _agent_worktree(primary)
         # Shares `_run`'s env construction rather than rebuilding it — a
         # hand-built copy here drifted vacuous twice before.
-        result = subprocess.run(
-            [sys.executable, str(HOOK), "stop"],
-            cwd=str(wt), capture_output=True, text=True, input="{}",
-            env=_hook_env(wt), timeout=60,
-        )
+        result = _run(wt, "stop", input="{}")
         assert "BLOCKED" not in result.stderr
 
 
@@ -1092,10 +1106,9 @@ def _stop_with_code_changes(wt: Path, tmp_path: Path) -> subprocess.CompletedPro
     gh = fake_bin / "gh"
     gh.write_text("#!/bin/bash\necho '[]'\nexit 0\n")
     gh.chmod(0o755)
-    env = _hook_env(wt, {"PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"})
-    return subprocess.run(
-        [sys.executable, str(HOOK), "stop"],
-        cwd=str(wt), capture_output=True, text=True, input="{}", env=env, timeout=60,
+    return _run(
+        wt, "stop", env_extra={"PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}, input="{}",
+        stubs={"gh": lambda argv, stdin: (0, "[]\n", "")},  # the script above, in-process
     )
 
 

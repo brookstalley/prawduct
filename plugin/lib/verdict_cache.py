@@ -40,6 +40,7 @@ The cache lives beside the evidence store, in the per-clone gitignored area
 
 from __future__ import annotations
 
+import os
 import hashlib
 import json
 import subprocess
@@ -78,6 +79,12 @@ def cache_path(project_dir: Path) -> "Path | None":
 #: single lookup, which is the cost this memo exists to avoid.
 _CODE_IDENTITY: "str | None" = None
 
+#: The environment variable that pins the code identity, so a suite need not ask git about the
+#: checkout it runs from (the answer moves with every commit, and testament cannot reuse a
+#: result that read it). Test-only by name, like ``lib.clock.FROZEN_ENV``. Read once, when the
+#: memo first fills, so a test that sets :data:`_CODE_IDENTITY` directly still wins.
+PINNED_CODE_IDENTITY_ENV = "PRAWDUCT_TEST_ONLY_PINNED_CODE_IDENTITY"
+
 
 def _code_identity() -> str:
     """What identifies the CODE that computed a verdict, beyond its version.
@@ -113,7 +120,11 @@ def _code_identity() -> str:
     """
     global _CODE_IDENTITY
     if _CODE_IDENTITY is None:
-        _CODE_IDENTITY = probe_code_identity(Path(__file__).resolve().parent.parent)
+        pinned = os.environ.get(PINNED_CODE_IDENTITY_ENV)
+        _CODE_IDENTITY = (
+            pinned if pinned is not None
+            else probe_code_identity(Path(__file__).resolve().parent.parent)
+        )
     return _CODE_IDENTITY
 
 

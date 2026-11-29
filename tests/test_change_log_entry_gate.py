@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -75,10 +76,7 @@ def _make_branched_repo(tmp_path: Path) -> Path:
 def _run_probe(repo: Path) -> subprocess.CompletedProcess:
     env = dict(_git_env(repo))
     env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "check-change-log-entry"],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    return run_hook("check-change-log-entry", cwd=repo, env=env)
 
 
 # ---------------------------------------------------------------------------
