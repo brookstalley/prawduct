@@ -201,6 +201,32 @@ class TestFindingOutcome:
 
 
 class TestBenefit:
+    def test_distinct_findings_count_each_duplicate_group_once(self):
+        """#1170, Q3: beside the per-fid counts, never replacing them. R-1 and
+        R-2 are one defect filed under two goals; R-3 is another; R-4 is not a
+        counted severity, so it is in neither count."""
+        same = "The census renders a truncated summary line"
+        facts = [
+            _review("r1", findings=[
+                {**_finding("R-1", "blocking"), "title": same},
+                {**_finding("R-2", "warning", goal="The Design Is Sound"), "title": same},
+                {**_finding("R-3", "warning"), "title": "Exit codes absent from the table"},
+                {**_finding("R-4", "unrated"), "title": same},
+            ]),
+            _review("r2", findings=[_finding("R-1", "note")], head="h2"),
+        ]
+        v = _v(facts)
+        raised = sum(v["findings"][s]["raised"] for s in ("blocking", "warning", "note"))
+        assert raised == 4
+        assert v["findings_distinct"] == 3
+        report = {"project": "p", "window": {"since": None, "until": None},
+                  "by_version": stats.aggregate(facts)}
+        assert "distinct           3 of 4 raised" in stats.render_human(report)
+
+    def test_distinct_equals_raised_when_nothing_groups(self):
+        facts = [_review("r1", findings=[_finding("R-1", "blocking"), _finding("R-2", "warning")])]
+        assert _v(facts)["findings_distinct"] == 2
+
     def test_findings_by_outcome_and_acted_on_rate(self):
         facts = [
             _review("r1", findings=[_finding("R-1", "blocking"), _finding("R-2", "warning"),

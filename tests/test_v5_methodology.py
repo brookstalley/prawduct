@@ -605,7 +605,10 @@ LAST_MEASURED_TOKENS = {
     # principle and its pointer to docs/test-determinism.md. Paid in place: the test-report
     # paragraph drops how the narrowing record is kept, which docs/test-report-contract.md
     # owns and states. A READING; ceiling lowered with it.
-    "methodology/building.md": 5649,
+    # +30 on 2026-11-29 (duplicate-groups, #1170): "Resolve findings" says a likely-duplicate
+    # group is fixed once and resolved per id, the instruction `next_action` carries and a test
+    # pins in both. Nothing in that paragraph restates another file, so it is a declared raise.
+    "methodology/building.md": 5679,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -4201,7 +4204,10 @@ class TestBuildingMethodology:
         # LOWERED 5659 -> 5657 (delegate-ceiling-whole-tree-guards, 2026-11-22) with the reading — see LAST_MEASURED_TOKENS.
         # LOWERED 5657 -> 5652 (same scope, Critic round on a04758d4) with the reading — see LAST_MEASURED_TOKENS.
         # LOWERED 5652 -> 5650 (test-determinism, 2026-11-24) with the reading — see LAST_MEASURED_TOKENS.
-        assert tokens < 5650, f"building.md is ~{tokens} tokens, should be <5650"
+        # RAISED 5650 -> 5680 (duplicate-groups, #1170, 2026-11-29): "Resolve findings" says a
+        # likely-duplicate group is fixed once and resolved per id, the rule `next_action` carries;
+        # no clause there restates another file, so nothing was cut to fund it. Declared.
+        assert tokens < 5680, f"building.md is ~{tokens} tokens, should be <5680"
 
 
 # =============================================================================

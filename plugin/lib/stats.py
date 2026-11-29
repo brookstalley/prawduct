@@ -37,7 +37,7 @@ from . import dispositions, evidence, gitstate
 from .review_dispatch import fact_interval_seconds
 from .timewindow import in_window, is_usable_bound
 
-REPORT_SCHEMA_VERSION = 4  # 3: `stop_observations` per version; 4: the `waived_inherited` outcome
+REPORT_SCHEMA_VERSION = 5  # 3: `stop_observations` per version; 4: the `waived_inherited` outcome; 5: `findings_distinct`
 
 #: Severities whose findings a review is expected to act on.
 _ACTIONABLE = ("blocking", "warning")
@@ -208,6 +208,7 @@ def _new_bucket() -> dict:
         "exact_rereviews": 0,
         "same_head_rereviews": 0,
         "findings": {s: Counter() for s in _SEVERITIES},
+        "findings_distinct": 0,
         "blocking_fixed_by_goal": Counter(),
         "stops": [],  # (stop id, session) per blocking-gate fact
         "blocks_by_gate": Counter(),
@@ -363,6 +364,15 @@ def _add_review(b, fact, body, outcome, verified_by, seen_intervals, seen_heads)
         b["findings"][severity][result] += 1
         if severity == "blocking" and result in _FIXED:
             b["blocking_fixed_by_goal"][str(finding.get("goal") or "unknown")] += 1
+    # Beside the per-fid counts, never instead of them: those feed yield
+    # measures compared across versions, and changing what "raised" means
+    # mid-series would make the trend unreadable. Lazy, because consolidation
+    # is a large module this report otherwise has no need of.
+    from .critic_consolidate import distinct_finding_count, likely_duplicate_groups  # noqa: PLC0415
+    counted = [f for f in findings if f.get("severity") in b["findings"]]
+    b["findings_distinct"] += distinct_finding_count(
+        counted, likely_duplicate_groups(counted)
+    )
 
 
 def _per_session(events: list, sessions: set):
@@ -452,6 +462,7 @@ def _finish(b: dict) -> dict:
             "per_session": _per_session(b["transfer_grants"], sessions),
         },
         "findings": findings,
+        "findings_distinct": b["findings_distinct"],
         "blocking_fixed_by_goal": dict(b["blocking_fixed_by_goal"].most_common()),
         "blocking_fixed_per_scope": _rate(
             sum(b["findings"]["blocking"][o] for o in _FIXED), scopes
@@ -564,6 +575,11 @@ def render_human(report: dict) -> str:
                 f"(+{s['waived_inherited']} inherited from the base), "
                 f"undispositioned {s['undispositioned']} (acted on {_fmt(s['acted_on_rate'])})"
             )
+        lines.append(
+            f"    distinct           {v['findings_distinct']} of "
+            f"{sum(f[s]['raised'] for s in _SEVERITIES)} raised, each "
+            "likely-duplicate group counted once"
+        )
         lines.append(
             f"    fixed per scope    blocking {_fmt(v['blocking_fixed_per_scope'])}, "
             f"warning {_fmt(v['warnings_fixed_per_scope'])}; "

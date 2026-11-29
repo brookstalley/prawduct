@@ -1,6 +1,6 @@
 # Issue #1170 — critic: consolidation lists one defect as several findings: Design
 
-`status: draft · stage: design · area: critic · added: 2026-11-17 · source: scheduled design pass ·
+`status: accepted 2026-11-29 · stage: build · area: critic · added: 2026-11-17 · source: scheduled design pass ·
 issue: https://github.com/brookstalley/prawduct/issues/1170`
 
 Related: #166 (shipped the advisory grouping this design extends, and the ruling that a fuzzily
@@ -103,8 +103,8 @@ One function owns the sentence, and the two surfaces the builder reads carry it.
 Still pairwise, still cross-goal, still transitive, still advisory. Two routes are added to the two
 that exist.
 
-- **Recommendation route.** Identical file sets, and Jaccard over significant words of the
-  **recommendation** at or above a bar. Two reviewers who would have the builder make the same edit
+- **Recommendation route.** File sets that intersect (identical or overlapping, per the 2026-11-29
+  ruling), and Jaccard over significant words of the **recommendation** at or above a bar. Two reviewers who would have the builder make the same edit
   to the same files are describing one defect, whatever they titled it. The word floor
   (`DUPLICATE_MIN_WORDS`) applies to the shorter recommendation.
 - **Disjoint-files route.** Today a disjoint file pair is skipped outright. Instead it is compared
@@ -210,7 +210,23 @@ Each is seen red against the current code before the change.
 - `building.md` and the code agree: a test reads the "Resolve findings" sentence and the clause
   text for the shared instruction (fix once, resolve every id).
 
-## Open questions for the owner
+## Owner answers and the revision they made (2026-11-29)
+
+The owner accepted every recommendation (`.prawduct/owner-rulings.md`, "#1170"):
+
+- Q1: advisory grouping, as designed. No lossless merge; `fid` keeps its meaning.
+- Q2: answered by build step 1, not the owner: the matcher missed on this repo's case, so D2 is built.
+- Q3: `stats` adds `findings_distinct` beside the per-`fid` counts.
+
+Step 1 showed that D2 as first written (a recommendation route on identical files only) could not
+group R-5, which overlaps R-1's and R-6's files without matching either. The ruling admits
+overlapping files on that route. Calibration (`tools/measure-duplicate-calibration.py`, 2026-11-29)
+set the recommendation bar at 0.285 and the disjoint-files title bar at 0.45; with both, the
+observed review groups as the full anchor `[[R-1, R-5, R-6], [R-2, R-4]]`. The constants' comments
+carry the calibration record. The testament R-4/R-5 pair is not a fixture: that repository is
+private, and its pair already grouped (its miss was delivery alone, which D1 fixes).
+
+## Open questions for the owner (answered above)
 
 - Q1. Advisory grouping delivered properly (this design), or the lossless merge? This design keeps
   the per-id resolution, so a three-way duplicate still costs three `resolutions` entries, though

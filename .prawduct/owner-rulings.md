@@ -755,3 +755,15 @@ if it does not drop.
 two asks: open `fix/clear-verdict-reminder` into `develop` as a PR and merge it, then advance prawduct-live to
 the merged `develop`; and option A (the digest's persist clause plus a Stop advisory, no prompt-time hook) is
 the owner's choice, no longer only the agent's inference.
+
+**2026-11-29 (#1170).** "yes to all recommendations" — answering three asks on #1170's design
+(`documentation/issues/1170-design.md`):
+1. Q1: advisory grouping, not a lossless merge. Every finding keeps its own `fid` and its own resolution; the
+   builder is told which ids are one defect (`next_action`, `same_defect_as`).
+2. Q3: `stats.py` adds a `distinct` count beside the per-`fid` counts, which keep their meaning, so #1130's
+   series stays readable.
+3. D2: the recommendation route admits overlapping (not only identical) file sets, its bar set by replaying the
+   recorded reviews to #166's standard (lowest bar at which every checked pair is a real duplicate). If no bar
+   admits R-5 cleanly, the standard holds: the regression anchor is `[[R-1, R-6], [R-2, R-4]]` and R-5 is
+   recorded as a known miss.
+Lands in the design document and #1170's build.

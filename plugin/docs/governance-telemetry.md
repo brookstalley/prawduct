@@ -507,6 +507,11 @@ The definitions (their one home):
     waived). Undispositioned and waived_inherited findings are left out of the
     rate (the latter is a fact about the base, not an answer to the finding)
     and reported beside it. The denominator is exported as `answered`.
+- **distinct findings** (`findings_distinct`, schema 5): the findings counted
+  under *findings*, with each likely-duplicate group counted once (the grouping
+  the review's findings file shows, `critic_consolidate.likely_duplicate_groups`,
+  recomputed from each review fact). It sits beside the per-finding counts, which
+  keep their meaning so a series stays comparable across versions.
 - **blocking fixed by goal**, and **blocking and warnings fixed per scope**.
   Both kinds of fixed count.
 - **red suite runs**: recorded suite runs with a failure.

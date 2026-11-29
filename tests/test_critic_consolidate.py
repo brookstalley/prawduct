@@ -8636,6 +8636,8 @@ class TestDeterministicCycleEndToEnd:
         # nothing looks duplicated — a reader can distinguish "no duplicates"
         # from "this plugin predates the check" without guessing.
         assert record["likely_duplicate_groups"] == []
+        assert all("same_defect_as" not in f for f in record["findings"])
+        assert "filed by more than one reviewer" not in record["next_action"]
         # With no groups the summary carries no duplicate note and no stray
         # spacing where the clause would have gone.
         assert "distinct" not in first.stdout
@@ -8689,6 +8691,19 @@ class TestDeterministicCycleEndToEnd:
         assert "likely-duplicate group(s): R-1+R-2" in result.stdout
         record = json.loads((repo / FINDINGS_REL).read_text())
         assert record["likely_duplicate_groups"] == [["R-1", "R-2"]]
+        # The carriers that reach the builder when consolidation ran under the
+        # SubagentStop hook and nobody read the stdout above: `next_action`,
+        # and each grouped entry naming the others.
+        clause = cc.duplicate_groups_clause([["R-1", "R-2"]])
+        assert clause.startswith("R-1+R-2 looks like one defect")
+        assert record["next_action"].count(clause) == 1
+        assert f"NEXT-ACTION: {record['next_action']}" in result.stdout
+        assert {f["fid"]: f.get("same_defect_as") for f in record["findings"]} == {
+            "R-1": ["R-2"], "R-2": ["R-1"],
+        }
+        # Advisory and render-time only: the persisted fact is untouched.
+        assert all("same_defect_as" not in f for f in fact["body"]["findings"])
+        assert "likely_duplicate_groups" not in fact["body"]
 
 
 class TestLikelyDuplicateGroups:
@@ -8739,12 +8754,101 @@ class TestLikelyDuplicateGroups:
         ]
         assert cc.likely_duplicate_groups(findings) == []
 
-    def test_disjoint_files_are_never_grouped(self):
+    def test_disjoint_files_group_only_at_the_stricter_title_bar(self):
+        """Renegotiated (#1170): disjoint attributions used to skip the pair
+        outright, which missed one reviewer citing the code file and another
+        its test. They now group, but only at DUPLICATE_DISJOINT_SIMILARITY,
+        stricter than the bar for shared files: a loosely similar title on
+        different files is usually two findings about one subsystem."""
+        same_title = [
+            self._f("R-1", "Nothing Is Broken", "The census renders a truncated line",
+                    ["plugin/lib/census.py"]),
+            self._f("R-2", "The Design Is Sound", "The census renders a truncated line",
+                    ["tests/test_census.py"]),
+        ]
+        assert cc.likely_duplicate_groups(same_title) == [["R-1", "R-2"]]
+        # Title Jaccard exactly 0.4 (census, renders shared of five words):
+        # groups on shared files, not on disjoint ones.
+        loose = [
+            self._f("R-1", "Nothing Is Broken", "The census renders truncated", ["a.py"]),
+            self._f("R-2", "The Design Is Sound", "The census renders malformed summary", ["a.py"]),
+        ]
+        assert cc.likely_duplicate_groups(loose) == [["R-1", "R-2"]]
+        loose[1]["files"] = ["b.py"]
+        assert cc.likely_duplicate_groups(loose) == []
+
+    def test_disjoint_route_needs_the_word_floor(self):
+        """Without it a one-word title would group with its twin on any file."""
         findings = [
-            self._f("R-1", "Nothing Is Broken", "The census renders a truncated line", ["a.py"]),
-            self._f("R-2", "The Design Is Sound", "The census renders a truncated line", ["b.py"]),
+            self._f("R-1", "Nothing Is Broken", "Ordering", ["a.py"]),
+            self._f("R-2", "The Design Is Sound", "Ordering", ["b.py"]),
         ]
         assert cc.likely_duplicate_groups(findings) == []
+
+    _REC = (
+        "Derive the declared command list through the recorder's own reader "
+        "instead of re-reading project-state with a second parser, and pin "
+        "the multi-entry case with a test"
+    )
+
+    def test_recommendation_route_groups_unrelated_titles_on_shared_files(self):
+        """One fix prescribed for the same files is one defect, whatever each
+        goal titled it. Titles here share no significant word."""
+        findings = [
+            dict(self._f("R-1", "Nothing Is Broken", "Partial evidence recorded as whole",
+                         ["a.py", "t.py"]), recommendation=self._REC),
+            dict(self._f("R-2", "The Design Is Sound", "Second home for declared commands",
+                         ["a.py"]), recommendation=self._REC),
+        ]
+        # Overlapping, not identical: the owner's ruling admits both.
+        assert cc.likely_duplicate_groups(findings) == [["R-1", "R-2"]]
+        findings[1]["files"] = ["a.py", "t.py"]
+        assert cc.likely_duplicate_groups(findings) == [["R-1", "R-2"]]
+        # Control: the same recommendation on disjoint files is not evidence.
+        findings[1]["files"] = ["b.py"]
+        assert cc.likely_duplicate_groups(findings) == []
+
+    def test_recommendation_route_needs_the_word_floor(self):
+        findings = [
+            dict(self._f("R-1", "Nothing Is Broken", "Partial evidence recorded as whole",
+                         ["a.py"]), recommendation="Fix it."),
+            dict(self._f("R-2", "The Design Is Sound", "Second home for declared commands",
+                         ["a.py"]), recommendation="Fix it."),
+        ]
+        assert cc.likely_duplicate_groups(findings) == []
+
+    def test_recommendation_route_is_bounded_by_its_bar(self):
+        """Just under the calibrated bar does not group; the bar itself is what
+        the calibration tool found, pinned absolutely."""
+        assert cc.DUPLICATE_RECOMMENDATION_SIMILARITY == 0.285
+        assert cc.DUPLICATE_DISJOINT_SIMILARITY == 0.45
+        words = [f"word{i:02d}" for i in range(40)]
+        # 2 shared of 7 distinct (Jaccard 0.286) vs 2 shared of 8 (0.25).
+        near = " ".join(words[0:2] + words[2:4]), " ".join(words[0:2] + words[4:7])
+        far = " ".join(words[0:2] + words[2:5]), " ".join(words[0:2] + words[5:8])
+        def pair(a, b):
+            return [
+                dict(self._f("R-1", "Nothing Is Broken", "alpha beta gamma", ["a.py"]),
+                     recommendation=a),
+                dict(self._f("R-2", "The Design Is Sound", "delta epsilon zeta", ["a.py"]),
+                     recommendation=b),
+            ]
+        assert cc.likely_duplicate_groups(pair(*near)) == [["R-1", "R-2"]]
+        assert cc.likely_duplicate_groups(pair(*far)) == []
+
+    def test_the_observed_boundary_review_groups_as_two_defects(self):
+        """#1170's regression anchor, the findings verbatim from this repo's
+        evidence store. The old matcher returned [] here: R-1/R-5 sat at title
+        Jaccard 0.38, R-2/R-4 at containment 0.57, and R-5 cites only the code
+        file where R-1 and R-6 cite it and its test. R-3 is a different defect
+        on the same files and stays out."""
+        fixture = json.loads(
+            (Path(__file__).parent / "fixtures" / "duplicate_groups"
+             / "rev-20261113T212159Z-5fd8df43.json").read_text()
+        )
+        groups = cc.likely_duplicate_groups(fixture["findings"])
+        assert groups == [["R-1", "R-5", "R-6"], ["R-2", "R-4"]]
+        assert cc.distinct_finding_count(fixture["findings"], groups) == 3
 
     def test_unrelated_titles_are_never_grouped(self):
         findings = [
@@ -8868,6 +8972,37 @@ class TestLikelyDuplicateGroups:
 
     def test_no_groups_renders_nothing(self):
         assert cc._render_duplicate_groups([], []) == ""
+        assert cc.duplicate_groups_clause([]) == ""
+        assert cc.same_defect_as([]) == {}
+
+    def test_the_clause_names_every_group(self):
+        clause = cc.duplicate_groups_clause([["R-1", "R-5", "R-6"], ["R-2", "R-4"]])
+        assert clause.startswith("R-1+R-5+R-6 and R-2+R-4 each look like one defect")
+        assert cc.DUPLICATE_GROUP_INSTRUCTION in clause
+        three = cc.duplicate_groups_clause([["R-1", "R-2"], ["R-3", "R-4"], ["R-5", "R-6"]])
+        assert three.startswith("R-1+R-2, R-3+R-4 and R-5+R-6 each look")
+
+    def test_next_action_carries_the_clause_on_every_arm(self):
+        """Blocking, clean and carried arms all end on it when groups exist."""
+        groups = [["R-1", "R-2"]]
+        clause = cc.duplicate_groups_clause(groups)
+        blocking = cc.next_action_line("rev-x", 2, 0, 0, groups=groups)
+        clean = cc.next_action_line("rev-x", 0, 0, 1, groups=groups)
+        carried = cc.next_action_line(
+            "rev-x", 0, 0, 0, carried=[{"review_id": "rev-a", "fid": "R-9"}], groups=groups
+        )
+        for line in (blocking, clean, carried):
+            assert line.endswith(clause)
+        assert clause not in cc.next_action_line("rev-x", 2, 0, 0)
+
+    def test_building_md_carries_the_same_instruction(self):
+        """One rule, two carriers: the clause a builder meets in NEXT-ACTION and
+        the "Resolve findings" step of the build cycle."""
+        text = (Path(__file__).resolve().parent.parent / "plugin" / "methodology"
+                / "building.md").read_text()
+        resolve = text.split("**Resolve findings.**", 1)[1].split("\n\n", 1)[0]
+        assert "`same_defect_as`" in resolve
+        assert cc.DUPLICATE_GROUP_INSTRUCTION in resolve
 
     def test_nothing_is_dropped_or_reordered(self):
         """The advisory contract: detection must not mutate the finding list."""
