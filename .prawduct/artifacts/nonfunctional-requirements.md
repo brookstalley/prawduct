@@ -52,7 +52,11 @@ last_validated: null
   3.8, in the three repos that recorded verdicts, it scored 7 catches and 9 slips, and the harm it guards against is a session
   kept open needlessly, so a block on every such turn did not earn its round-trip. It now records
   each firing as a `stop-observed:clear-verdict` fact, scored by `stats` under *observed only*
-  (`retire-clear-verdict`). The standing-block rule it enforced stays in the prose.
+  (`retire-clear-verdict`). The standing-block rule it enforced stays in the prose. **Ruling
+  2026-11-29 (owner):** a firing whose observation saw nothing a clear would lose also adds one Stop
+  advisory, shown to the user, saying a clear is safe if the forward notes carry the work. Still no block, and no state is
+  carried to a later turn (the owner declined a prompt-time reminder as liable to go stale), so the
+  model learns the rule from the digest. The fleet's clear-verdict rate after release is the falsifier.
   Resolved, the same way: **the `clear-reason` Stop check** (#977, since 3.7.1) refused a
   `SAFE TO CLEAR` whose stated reason is the turn itself ("the questions are in this message").
   **Ruling 2026-11-10 (owner, #1131): it no longer blocks, and its measurement stays.** It was

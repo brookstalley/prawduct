@@ -108,6 +108,58 @@ CLEAR_VERDICT_REASONS: tuple[str, ...] = tuple(
     handed_over_reason(d) for d in HANDED_OVER_DISPOSITIONS
 )
 
+#: The harness task types that are agents. A clear stops no background agent
+#: (owner ruling 2026-11-18). Whether it stops a background shell command, a
+#: monitor or an MCP task is not documented, so those get no note. The type is
+#: the part of a ``host.read_event`` task label before its first ``:``.
+AGENT_TASK_TYPES: frozenset[str] = frozenset({"subagent", "workflow", "teammate", "cloud session"})
+
+#: What the user is told when a handed-over turn says ``DO NOT CLEAR`` while
+#: only background agents run beside written forward notes. Only the reader can
+#: judge whether the notes describe that work, so the line is conditional.
+CLEAR_VERDICT_NOTE_BACKGROUND = (
+    "Prawduct: this turn says DO NOT CLEAR, but a clear does not stop the background agents "
+    "that are running, and `.prawduct/.handoff-notes.md` is written. If the notes say what "
+    "that work is doing and why, a clear is safe: its result arrives in the next session."
+)
+
+#: The same, when the host reported nothing running and no review is live. It
+#: cannot see an agent's finished output that nobody has read, so that is named
+#: as the notes' job.
+CLEAR_VERDICT_NOTE_NOTHING_RUNNING = (
+    "Prawduct: this turn says DO NOT CLEAR, but no review or background task is running. "
+    "If `.prawduct/.handoff-notes.md` holds what the turn found, what comes next and any "
+    "agent result not yet read, a clear is safe."
+)
+
+
+def clear_verdict_note(
+    work_live: "bool | None", background_tasks: "tuple[str, ...] | None"
+) -> "str | None":
+    """The one line shown when the clear-verdict check fires, or ``None`` when
+    no true line exists.
+
+    The owner's rule (2026-11-29): when the forward notes are enough to pick the
+    work up once it lands, the close should say ``SAFE TO CLEAR``. The line goes
+    out with the Stop's other advisories: to the user at a Stop that exits 0,
+    and in the block reason, which the model also reads, when another gate
+    blocks. ``work_live`` is the clear observation's verdict
+    (``_clear_observations``): only a confident ``False`` gets a line, since
+    ``None`` is "could not tell" and ``True`` means a clear would lose
+    something. ``background_tasks`` is the Stop event's task labels: ``None``
+    when the host sent no such field, so nothing running is not known, and
+    empty when it reported none. Running tasks get the background line only
+    when every one is an agent (:data:`AGENT_TASK_TYPES`).
+    """
+    if work_live is not False or background_tasks is None:
+        return None
+    if not background_tasks:
+        return CLEAR_VERDICT_NOTE_NOTHING_RUNNING
+    if all(label.split(":", 1)[0] in AGENT_TASK_TYPES for label in background_tasks):
+        return CLEAR_VERDICT_NOTE_BACKGROUND
+    return None
+
+
 #: Every label the close uses, in the order the close states them.
 ALL_LABELS: tuple[str, ...] = (*DISPOSITION_LABELS, *CLEAR_LABELS)
 

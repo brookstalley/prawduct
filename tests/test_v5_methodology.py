@@ -1941,7 +1941,11 @@ LAST_MEASURED_TOKENS = {
     # in each handoff, marked inherited, until a session writes its own, which replaces them, so the
     # writer carries forward what still applies, and that "nothing beyond the plan" ends them — the
     # lifetime rule the boundary now enforces. A READING.
-    "methodology/session-hygiene.md": 3602,
+    # +48 on 2026-11-29 (owner ruling that day, clear-verdict-reminder): the delegate paragraph says
+    # the close names the record in its `SAFE TO CLEAR`, the owner's "the agent should say so", and
+    # the Stop-hook paragraph says a firing over nothing at risk adds an advisory that a clear is
+    # safe. A DECLARED RAISE on an on-demand guide; the digest's half of the same rule was paid in place.
+    "methodology/session-hygiene.md": 3650,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
@@ -2540,6 +2544,11 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # 2026-08-19): the principles roster regrouped from six headings into three genera, and
     # three retired principles leave it. A cut, not a relocation: the full text stays where
     # it always lived, in `docs/principles.md`. Digest 9506 -> 9425 characters.
+    # Unchanged at 3053 / 2174 on 2026-11-29 (clear-verdict-reminder, owner ruling that day): the
+    # closing section's persist clause ends "then say so: `SAFE TO CLEAR`" (the owner's "if the
+    # handoff notes are sufficient ... the agent should say so"), and the live-review rule moved
+    # after it, behind "but", so it reads as the exception. Paid in place: "whose reason cites"
+    # became "citing", "would kill" became "kills", and "also" and "that" were cut.
     "framework": 3053,
     "product": 2174,
 }

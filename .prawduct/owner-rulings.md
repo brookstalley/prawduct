@@ -734,3 +734,24 @@ three determinism patterns and the uncacheable-tests advisory) is merged.
 3. Reorder the queue: cut v3.11.0, then #1170 and the native-review token-cost measurement (before #1130's stop
    around 2026-12-10), then #1261 with #1268, then #1260. This replaces the 2026-11-26 evening order's #1261 → #1260.
 4. The testament-cache causes (#1225): fix the top three later, after the items above; none declared expected.
+
+**2026-11-29 (close line).** "Agreed with recommendation. If the handoff notes are sufficient to pick up the
+background work when it lands, the agent should say so" — answering how to handle `YOUR TURN` / `COMPLETE` +
+`DO NOT CLEAR` closes over background work the forward notes already carry (150 clear-verdict firings across
+the fleet in four days, against the 2026-11-18 ruling): show the agent a one-line reminder when the check
+fires, without blocking. When the notes are enough to pick the work up once it lands, the close says so and
+reads `SAFE TO CLEAR`. Lands in the Stop hook's clear-verdict path and `methodology/session-hygiene.md`.
+
+**2026-11-29 (close line, delivery).** "B sems risky if it goes stale" — on how the 2026-11-29 close-line ruling
+reaches the agent. The prompt-time reminder (option B: a marker the Stop hook leaves, read by a new
+UserPromptSubmit hook on the next prompt) is not built: carried state can outlive the close it describes.
+Landed as option A, the subset of B that carries no state (inferred by the agent, then confirmed by the
+owner the same day, below): the owner's sentence goes in the session digest's
+closing rule and `methodology/session-hygiene.md`, and a firing clear-verdict check adds a one-line Stop
+advisory, shown to the user (and in the block reason when another gate blocks). The fleet's clear-verdict rate after the release is the falsifier; a delivery channel is revisited only
+if it does not drop.
+
+**2026-11-29 (close line, merge).** "yes PR and merge, and update prawduct-live. yes confirmed on A" — answering
+two asks: open `fix/clear-verdict-reminder` into `develop` as a PR and merge it, then advance prawduct-live to
+the merged `develop`; and option A (the digest's persist clause plus a Stop advisory, no prompt-time hook) is
+the owner's choice, no longer only the agent's inference.
