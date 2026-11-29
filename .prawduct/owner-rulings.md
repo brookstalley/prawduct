@@ -734,3 +734,10 @@ three determinism patterns and the uncacheable-tests advisory) is merged.
 3. Reorder the queue: cut v3.11.0, then #1170 and the native-review token-cost measurement (before #1130's stop
    around 2026-12-10), then #1261 with #1268, then #1260. This replaces the 2026-11-26 evening order's #1261 → #1260.
 4. The testament-cache causes (#1225): fix the top three later, after the items above; none declared expected.
+
+**2026-11-29 (close line).** "Agreed with recommendation. If the handoff notes are sufficient to pick up the
+background work when it lands, the agent should say so" — answering how to handle `YOUR TURN` / `COMPLETE` +
+`DO NOT CLEAR` closes over background work the forward notes already carry (150 clear-verdict firings across
+the fleet in four days, against the 2026-11-18 ruling): show the agent a one-line reminder when the check
+fires, without blocking. When the notes are enough to pick the work up once it lands, the close says so and
+reads `SAFE TO CLEAR`. Lands in the Stop hook's clear-verdict path and `methodology/session-hygiene.md`.
