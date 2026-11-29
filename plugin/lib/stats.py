@@ -368,11 +368,18 @@ def _add_review(b, fact, body, outcome, verified_by, seen_intervals, seen_heads)
     # measures compared across versions, and changing what "raised" means
     # mid-series would make the trend unreadable. Lazy, because consolidation
     # is a large module this report otherwise has no need of.
-    from .critic_consolidate import distinct_finding_count, likely_duplicate_groups  # noqa: PLC0415
+    #
+    # Grouped over the review's whole finding list, as its findings file groups
+    # it, then counted over the severities counted above: a group is one
+    # distinct finding however many counted members it has.
+    from .critic_consolidate import likely_duplicate_groups  # noqa: PLC0415
     counted = [f for f in findings if f.get("severity") in b["findings"]]
-    b["findings_distinct"] += distinct_finding_count(
-        counted, likely_duplicate_groups(counted)
+    counted_fids = {f.get("fid") for f in counted if isinstance(f.get("fid"), str)}
+    folded = sum(
+        max(len(counted_fids.intersection(group)) - 1, 0)
+        for group in likely_duplicate_groups(findings)
     )
+    b["findings_distinct"] += len(counted) - folded
 
 
 def _per_session(events: list, sessions: set):

@@ -478,9 +478,13 @@ def test_the_roll_call_lists_a_group_on_one_line_and_still_names_every_id():
 
     text = cc.account_for_prior_blockers_directive(cc.carried_blocking(facts, "t1", "rev-B"))
 
-    listed = [line for line in text.splitlines() if line.startswith("  - ")]
-    assert listed == [
-        "  - rev-A/R-1 (+R-2: likely the same defect) — The census renders a truncated summary line",
+    roll_call = text.split("verdict:\n", 1)[1].split("\nFor each:", 1)[0]
+    assert roll_call.splitlines() == [
+        "  - rev-A/R-1 (+R-2) — The census renders a truncated summary line",
+        # The folded id keeps its title: the grouping is a fuzzy match, and the
+        # verifier can only judge whether R-2 is really the same defect by
+        # reading what R-2 says.
+        "      likely the same defect: R-2 — A clean census renders a truncated summary",
         "  - rev-A/R-3 — Exit codes are absent from the contract table",
     ]
     # The per-id rule is unchanged: the fold is one check, not one resolution.
@@ -539,6 +543,64 @@ def test_an_id_repeated_in_another_review_is_not_pulled_into_a_group():
         if line.startswith("  - ")
     ]
     assert listed == [
-        f"  - rev-1/R-1 (+R-2: likely the same defect) — {_SAME_DEFECT[0]['title']}",
+        f"  - rev-1/R-1 (+R-2) — {_SAME_DEFECT[0]['title']}",
         f"  - rev-2/R-2 — {_SAME_DEFECT[2]['title']}",
     ]
+
+
+def test_a_finding_not_carried_cannot_link_two_blockers_that_do_not_match():
+    """Grouping is transitive. R-1 resembles R-2 by title and R-2 resembles R-3
+    by recommendation, but R-1 and R-3 resemble nothing of each other. R-2 is
+    a warning, so it is not carried, and must not join the two blockers."""
+    shared_rec = (
+        "Derive the declared command list through the recorder's own reader "
+        "instead of re-reading project-state with a second parser"
+    )
+    findings = [
+        {"fid": "R-1", "goal": "Nothing Is Broken", "severity": "blocking",
+         "title": "The census renders a truncated summary line", "files": ["a.py"],
+         "recommendation": "Fix it."},
+        {"fid": "R-2", "goal": "The Design Is Sound", "severity": "warning",
+         "title": "A clean census renders a truncated summary", "files": ["a.py"],
+         "recommendation": shared_rec},
+        {"fid": "R-3", "goal": "Everything Is Coherent", "severity": "blocking",
+         "title": "Exit codes are absent from the contract table", "files": ["a.py"],
+         "recommendation": shared_rec},
+    ]
+    # Precondition: over the whole list, the three form one group.
+    assert cc.likely_duplicate_groups(findings) == [["R-1", "R-2", "R-3"]]
+
+    carried = cc.carried_blocking([_review("rev-A", "t0", "t1", findings)], "t1", "rev-B")
+
+    assert [c["fid"] for c in carried] == ["R-1", "R-3"]
+    assert all("same_defect_as" not in c for c in carried)
+
+
+def _grouped_blockers_fact():
+    title = "The census renders a truncated summary line"
+    goals = ("Nothing Is Broken", "The Design Is Sound", "Everything Is Coherent")
+    findings = [
+        {"fid": f"R-{i}", "goal": goal, "severity": "blocking", "title": title, "files": ["a.py"]}
+        for i, goal in enumerate(goals, start=1)
+    ]
+    fact = _review("rev-A", "t0", "t1", findings)
+    fact["body"]["counts"] = {"blocking": 3, "warning": 0, "note": 0}
+    return fact
+
+
+def test_next_action_names_a_group_only_by_the_ids_still_owed(monkeypatch):
+    """A blocker waived as inherited is owed no fix or round, and the sentence
+    says so first; a group clause naming it would tell the builder to fix it."""
+    fact = _grouped_blockers_fact()
+    control = cc.fact_to_cache_record(fact, store=_NO_FACTS)
+    assert control["next_action"].endswith(cc.duplicate_groups_clause([["R-1", "R-2", "R-3"]]))
+
+    monkeypatch.setattr(cc.dispositions, "inherited_waivers", lambda store, review: ["R-1"])
+    partly = cc.fact_to_cache_record(fact, store=_NO_FACTS)
+    assert partly["next_action"].endswith(cc.duplicate_groups_clause([["R-2", "R-3"]]))
+    # The view still describes the findings as they are: R-1 is the same defect.
+    assert {f["fid"]: f.get("same_defect_as") for f in partly["findings"]}["R-1"] == ["R-2", "R-3"]
+
+    monkeypatch.setattr(cc.dispositions, "inherited_waivers", lambda store, review: ["R-1", "R-2"])
+    mostly = cc.fact_to_cache_record(fact, store=_NO_FACTS)
+    assert "filed by more than one reviewer" not in mostly["next_action"]

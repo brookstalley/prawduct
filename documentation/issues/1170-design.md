@@ -130,15 +130,18 @@ a looser one.
 
 ### D3. A verify pass sees a group as one judgment
 
-`account_for_prior_blockers_directive` prints grouped blockers on one line:
-`<review_id>/R-1 (+R-5, R-6: likely the same defect) — <title>`, followed by the existing
-instruction, which already says a finding fixed by another's edit is still its own `resolutions`
+`account_for_prior_blockers_directive` prints grouped blockers under one entry,
+`<review_id>/R-1 (+R-5, R-6) — <title>`, with a sub-line per folded id carrying its own title
+(`likely the same defect: R-5 — <title>`), so the verifier can still judge whether each really is
+the same defect. Then comes the existing instruction, which already says a finding fixed by another's edit is still its own `resolutions`
 entry. The rule that every id needs its own resolution does not change. What changes is that the
 reviewer is told the three ids are probably one check, which also removes one way a verify pass
 raises a new finding for a defect it was asked to resolve (#1160's entry condition).
 
-Groups here are computed from the anchored review's findings with the same function. Carried
-blockers from different reviews are not grouped across reviews.
+Groups here are computed with the same function over the carried blockers' own findings, not the
+review's whole list: grouping is transitive, so a resolved or non-blocking finding could otherwise
+link two blockers that do not match each other. Carried blockers from different reviews are not
+grouped across reviews.
 
 ### D4. Counts
 
@@ -173,7 +176,7 @@ blockers from different reviews are not grouped across reviews.
 | `critic_consolidate.py` findings-record builder | `same_defect_as` on grouped entries |
 | `critic_consolidate.py` `account_for_prior_blockers_directive` and its caller | Grouped line form |
 | `stats.py` per-review block | Additive `distinct` |
-| `plugin/methodology/building.md` "Resolve findings" | One sentence: a group is fixed once and resolved per id |
+| `plugin/methodology/building.md` "Resolve findings" | One sentence: a group is handled once and resolved per id |
 | `.prawduct/artifacts/api-contract.md`, `.prawduct/artifacts/data-model.md` | Describe `same_defect_as` beside the findings record's other additive keys. No shipped prose describes `likely_duplicate_groups` today, so there is no sentence to replace |
 
 ## Build order
@@ -205,8 +208,8 @@ Each is seen red against the current code before the change.
   `test_containment_needs_identical_files_not_merely_overlapping`.
 - The fact body written for a review with groups is identical to today's, key for key. Every `fid`
   is present in the fact and in the findings file.
-- A verify dispatch whose anchor has a grouped blocker prints the group on one line and still
-  names every id. Consolidation still refuses a pass that omits one of them without a finding.
+- A verify dispatch whose anchor has a grouped blocker prints the group under one entry and still
+  names every id, each with its title. Consolidation still refuses a pass that omits one of them without a finding.
 - `building.md` and the code agree: a test reads the "Resolve findings" sentence and the clause
   text for the shared instruction (fix once, resolve every id).
 

@@ -18,8 +18,8 @@ stays advisory: every finding keeps its `fid`, its fact entry and its own resolu
 
 **Architecture:** D1–D4 of the design. D1 puts the groups in `next_action` and a per-entry
 `same_defect_as`, because on the three-reviewer path consolidation runs under `SubagentStop` and its
-stdout has no reader. D2 adds two matcher routes. D3 lists a group on one line in the verify
-roll-call. D4 adds a `distinct` count to `stats`.
+stdout has no reader. D2 adds two matcher routes. D3 lists a group under one entry in the verify
+roll-call, each folded id with its title. D4 adds a `distinct` count to `stats`.
 
 **D2 calibration (done 2026-11-29, before the build):** replay of this clone's recorded reviews.
 - Recommendation route: file sets that intersect (identical or overlapping, per the ruling), Jaccard
@@ -36,7 +36,14 @@ roll-call. D4 adds a `distinct` count to `stats`.
 **Constraints:** No change to the persisted fact (groups are computed at render time). `--json` and
 findings-file keys are additive. `stats`' per-severity counts keep their meaning.
 
-**Decisions made mid-build:** (none yet)
+**Decisions made mid-build:**
+- 2026-11-29, from the cumulative review's paired native review: the shared instruction reads
+  "handle each group once (one fix or one decision)" rather than "fix", since accepting is the
+  default below blocking; the `next_action` clause leaves out blockers waived as inherited; the
+  verify roll-call groups only carried blockers (a non-carried finding could link two that do not
+  match) and keeps each folded id's title on a sub-line; `stats` groups the whole finding list, as
+  the findings file does. The calibration tool asks the matcher's `_same_defect` instead of
+  restating its rules (the Critic's warning).
 
 **Level:** High — the issue's acceptance is explicit and the owner answered the design's forks.
 
@@ -60,7 +67,7 @@ calibration, a change fragment exists, and `/prawduct:critic` passes.
    matcher groups (over that review's recorded findings) print as one line naming every id.
 4. `stats`: an additive `findings_distinct` per version, printed beside the per-severity lines;
    `REPORT_SCHEMA_VERSION` 4 → 5.
-5. `plugin/methodology/building.md` "Resolve findings": a group is fixed once and resolved per id.
+5. `plugin/methodology/building.md` "Resolve findings": a group is handled once and resolved per id.
 6. `plugin/docs/governance-telemetry.md` defines `findings_distinct`; `.prawduct/artifacts/data-model.md`
    names `same_defect_as` and `likely_duplicate_groups` on the findings view.
 7. `tools/measure-duplicate-calibration.py`; the design doc's questions marked answered.
@@ -73,7 +80,7 @@ calibration, a change fragment exists, and `/prawduct:critic` passes.
   titles; disjoint files, or a recommendation under the word floor, do not.
 - Disjoint route: a near-identical title on a code file and its test groups; a 0.4-level title pair on
   disjoint files does not.
-- A verify roll-call with grouped blockers prints the group on one line and still names every id.
+- A verify roll-call with grouped blockers prints the group under one entry and still names every id with its title.
 - `stats` reports `findings_distinct` ≤ the raised total, equal when nothing groups.
 - The fact body is unchanged; existing duplicate tests stay green.
 - A test pins that `building.md`'s sentence and the clause share the instruction (fix once, resolve every id).

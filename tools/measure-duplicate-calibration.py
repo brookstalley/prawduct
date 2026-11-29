@@ -16,19 +16,17 @@ person's.
 
 **Corpus.** Review facts with findings in this clone's evidence store
 (`<git-common-dir>/prawduct/evidence.jsonl`), or `--store`. Every cross-goal
-pair of findings in one review is scored on: file relation (`same`,
-`overlap`, `disjoint`, `none` when either side cites no file), title Jaccard,
-recommendation Jaccard, and the shorter recommendation's significant-word
-count. Words are `critic_consolidate._title_words`, the matcher's own.
+pair of findings in one review is a candidate, shown with its file relation
+(`same`, `overlap`, `disjoint`, `none` when either side cites no file) and the
+score its route reads: recommendation Jaccard for `recommendation`, title
+Jaccard for `disjoint`.
 
-**Routes.**
-- `recommendation`: pairs whose file sets intersect (`same` or `overlap`),
-  not grouped by the matcher's other routes, at recommendation Jaccard >= bar
-  and a shorter recommendation of at least `DUPLICATE_MIN_WORDS` words.
-- `disjoint`: pairs with disjoint file sets at title Jaccard >= bar.
-
-"Not grouped already" is judged against the matcher with the route under
-calibration switched off, so the count is what the route adds.
+**What counts as added.** A pair is added at a bar when the matcher's own
+pair rule (`critic_consolidate._same_defect`), with that route's constant set
+to the bar, groups it, and the matcher with the route switched off does not
+group it (directly or transitively). So the tool reads the routes, their word
+floors and their file conditions from the code it calibrates, and cannot
+drift from it.
 
 Without `--show` it prints, per route, the pairs added at a ladder of bars.
 With `--show BAR` it prints the added pairs at that bar: every pair below
@@ -79,21 +77,40 @@ def _reviews(path: Path) -> list[dict]:
     return reviews
 
 
+#: The constant each route reads, by route name.
+_ROUTE_CONSTANT = {
+    "recommendation": "DUPLICATE_RECOMMENDATION_SIMILARITY",
+    "disjoint": "DUPLICATE_DISJOINT_SIMILARITY",
+}
+
+
+class _bar:
+    """Set one route's constant for the duration of a block."""
+
+    def __init__(self, route: str, value: float):
+        self.name, self.value = _ROUTE_CONSTANT[route], value
+
+    def __enter__(self):
+        self.saved = getattr(cc, self.name)
+        setattr(cc, self.name, self.value)
+
+    def __exit__(self, *exc):
+        setattr(cc, self.name, self.saved)
+
+
 def _jaccard(a: frozenset, b: frozenset) -> float:
     return len(a & b) / len(a | b) if a and b else 0.0
 
 
+def _words(value) -> frozenset:
+    """The matcher's word set, guarded as the matcher guards a non-string."""
+    return cc._title_words(value if isinstance(value, str) else "")
+
+
 def _grouped_pairs(findings: list[dict], route: str) -> set:
     """Pairs the matcher groups with ``route`` switched off."""
-    saved = (cc.DUPLICATE_RECOMMENDATION_SIMILARITY, cc.DUPLICATE_DISJOINT_SIMILARITY)
-    try:
-        if route == "recommendation":
-            cc.DUPLICATE_RECOMMENDATION_SIMILARITY = 2.0
-        else:
-            cc.DUPLICATE_DISJOINT_SIMILARITY = 2.0
+    with _bar(route, 2.0):
         groups = cc.likely_duplicate_groups(findings)
-    finally:
-        cc.DUPLICATE_RECOMMENDATION_SIMILARITY, cc.DUPLICATE_DISJOINT_SIMILARITY = saved
     return {frozenset(p) for g in groups for p in itertools.combinations(g, 2)}
 
 
@@ -117,31 +134,25 @@ def _pairs(reviews: list[dict], route: str) -> list[dict]:
                 relation = "same"
             else:
                 relation = "overlap" if fa & fb else "disjoint"
-            ra = cc._title_words(a.get("recommendation") or "")
-            rb = cc._title_words(b.get("recommendation") or "")
-            ta = evidence.finding_title(a)
-            tb = evidence.finding_title(b)
+            ra, rb = _words(a.get("recommendation")), _words(b.get("recommendation"))
+            ta, tb = evidence.finding_title(a), evidence.finding_title(b)
+            wa, wb = _words(ta), _words(tb)
             out.append({
                 "review": fact.get("id"),
                 "fids": (a["fid"], b["fid"]),
                 "relation": relation,
-                "title_jaccard": _jaccard(cc._title_words(ta), cc._title_words(tb)),
+                "title_jaccard": _jaccard(wa, wb),
                 "rec_jaccard": _jaccard(ra, rb),
-                "rec_words": min(len(ra), len(rb)),
                 "titles": (ta, tb),
+                "matcher_args": (fa, wa, ra, fb, wb, rb),
             })
     return out
 
 
 def _added(pairs: list[dict], route: str, bar: float) -> list[dict]:
-    if route == "recommendation":
-        return [
-            p for p in pairs
-            if p["relation"] in ("same", "overlap")
-            and p["rec_words"] >= cc.DUPLICATE_MIN_WORDS
-            and p["rec_jaccard"] >= bar
-        ]
-    return [p for p in pairs if p["relation"] == "disjoint" and p["title_jaccard"] >= bar]
+    """The pairs the route adds at ``bar``, by the matcher's own pair rule."""
+    with _bar(route, bar):
+        return [p for p in pairs if cc._same_defect(*p["matcher_args"])]
 
 
 def main(argv: "list[str] | None" = None) -> int:

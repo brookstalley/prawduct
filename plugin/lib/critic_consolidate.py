@@ -954,30 +954,30 @@ def carried_blocking(facts: list[dict], base_tree: "str | None",
 def _mark_carried_groups(carried: list[dict], facts: list[dict]) -> list[dict]:
     """``carried`` with ``same_defect_as`` on each blocker that
     :func:`likely_duplicate_groups` groups with another carried blocker of the
-    SAME review, so the roll-call can list one defect on one line.
+    SAME review, so the roll-call can list one defect under one entry.
 
-    Grouped over the review's whole recorded finding list, as consolidation
-    grouped it, then narrowed to the carried ids: a resolved or non-blocking
-    member owes this pass nothing. Blockers from different reviews are never
+    Grouped over the carried blockers' recorded findings ONLY, never the
+    review's whole list: grouping is transitive, so a resolved or non-blocking
+    finding resembling each of two blockers would otherwise link two blockers
+    that resemble nothing of each other, and the roll-call would tell the
+    verifier they are one check. Blockers from different reviews are never
     grouped — their ids answer to different review facts. Each id keeps its
     own entry; only the rendering changes."""
-    wanted = {c.get("review_id") for c in carried}
-    findings_of = {
-        fact.get("id"): (fact.get("body") or {}).get("findings") or []
-        for fact in evidence.facts_of_kind({"facts": facts}, "review")
-        if fact.get("id") in wanted
-    }
     carried_fids: dict = {}
     for c in carried:
         carried_fids.setdefault(c.get("review_id"), set()).add(c.get("fid"))
-    for review_id, findings in findings_of.items():
-        for group in likely_duplicate_groups(findings):
-            members = [fid for fid in group if fid in carried_fids.get(review_id, set())]
-            if len(members) < 2:
-                continue
+    for fact in evidence.facts_of_kind({"facts": facts}, "review"):
+        review_id = fact.get("id")
+        if review_id not in carried_fids:
+            continue
+        owed = [
+            f for f in (fact.get("body") or {}).get("findings") or []
+            if isinstance(f, dict) and f.get("fid") in carried_fids[review_id]
+        ]
+        for group in likely_duplicate_groups(owed):
             for c in carried:
-                if c.get("review_id") == review_id and c.get("fid") in members:
-                    c["same_defect_as"] = [fid for fid in members if fid != c.get("fid")]
+                if c.get("review_id") == review_id and c.get("fid") in group:
+                    c["same_defect_as"] = [fid for fid in group if fid != c.get("fid")]
     return carried
 
 
@@ -1379,14 +1379,17 @@ def account_for_prior_blockers_directive(carried: list[dict]) -> str:
 
 
 def _roll_call_lines(carried: list[dict]) -> list[str]:
-    """The roll-call's lines, a likely-duplicate group on ONE line.
+    """The roll-call's lines, a likely-duplicate group under ONE entry.
 
     The first member of a group leads and names the others; a later member is
-    folded into it unless it enumerated ``members`` or is a class finding, whose
-    own list the verifier must answer, so it keeps its own line. Every id is
-    still printed, and the directive's instruction that each needs its own
-    ``resolutions`` entry is unchanged: the fold says the ids are probably one
-    check, not one resolution."""
+    folded under it, on a sub-line carrying its own id and title, unless it
+    enumerated ``members`` or is a class finding, whose own list the verifier
+    must answer, so it keeps its own entry. The title stays because the
+    grouping is a fuzzy match: the verifier is the one who decides whether the
+    ids really are one defect, and it can only do that reading each. The
+    directive's instruction that each id needs its own ``resolutions`` entry
+    is unchanged: the fold says the ids are probably one check, not one
+    resolution."""
     lines = []
     printed: set = set()  # ids already on a line, as a lead or folded into one
     for c in carried:
@@ -1403,16 +1406,21 @@ def _roll_call_lines(carried: list[dict]) -> list[str]:
             and other.get("scope") != "class"
         ]
         printed.update((o.get("review_id"), o.get("fid")) for o in also)
-        lines.append(_roll_call_line(c, [o.get("fid", "?") for o in also]))
+        line = _roll_call_line(c, [o.get("fid", "?") for o in also])
+        for other in also:
+            line += f"\n      likely the same defect: {other.get('fid', '?')}"
+            if other.get("title"):
+                line += f" — {other['title']}"
+        lines.append(line)
     return lines
 
 
 def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
     """One finding's line in :func:`account_for_prior_blockers_directive`,
-    naming ``also`` (other ids folded into it as likely the same defect)."""
+    naming ``also`` (other ids folded under it as likely the same defect)."""
     line = f"  - {carried['review_id']}/{carried.get('fid', '?')}"
     if also:
-        line += f" (+{', '.join(also)}: likely the same defect)"
+        line += f" (+{', '.join(also)})"
     if carried.get("title"):
         line += f" — {carried['title']}"
     members = carried.get("members") or []
@@ -6951,10 +6959,13 @@ DUPLICATE_RECOMMENDATION_SIMILARITY = 0.285
 #: describing it. Stricter than :data:`DUPLICATE_SIMILARITY`, because disjoint
 #: attributions are weaker evidence than shared ones, and a loosely similar
 #: title on different files is usually two findings about one subsystem.
-#: Calibrated with the same tool (2026-11-29): the pairs from 0.29 up all
-#: checked as duplicates but were a handful, and below that they were distinct
-#: defects, so the bar is the lowest clean value above the overlap bar. It adds
-#: 3 pairs across 2 reviews.
+#: So #166's standard (the lowest bar at which every checked pair is a real
+#: duplicate) is applied ABOVE a floor of the overlap bar, not from zero: the
+#: corpus alone would allow 0.29, since the handful of pairs from there up all
+#: checked as duplicates, but a handful is too few to justify trusting weaker
+#: evidence more than stronger. 0.45 is the lowest clean value above 0.4.
+#: Calibrated with the same tool (2026-11-29); it adds 3 pairs across 2
+#: reviews.
 DUPLICATE_DISJOINT_SIMILARITY = 0.45
 
 
@@ -7020,8 +7031,9 @@ def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
       words ≥ :data:`DUPLICATE_RECOMMENDATION_SIMILARITY`: the same fix to the
       same files, however each goal titled it.
 
-    Every route but the first needs the shorter compared text to carry
-    :data:`DUPLICATE_MIN_WORDS` significant words. Grouping is transitive, so
+    The disjoint-files route and the last two routes need the shorter compared
+    text to carry :data:`DUPLICATE_MIN_WORDS` significant words; only the
+    first route has no floor. Grouping is transitive, so
     one defect found by all three reviewers reports as a single group.
     """
     entries = [
@@ -7131,7 +7143,8 @@ def _render_duplicate_groups(findings: list[dict], groups: list[list[str]]) -> s
 #: carriers — :func:`duplicate_groups_clause` and `methodology/building.md`
 #: "Resolve findings" — and a test reads both, so they cannot drift apart.
 DUPLICATE_GROUP_INSTRUCTION = (
-    "fix each group once; every id still gets its own resolution or disposition"
+    "handle each group once (one fix or one decision); every id still gets its"
+    " own resolution or disposition"
 )
 
 
@@ -7828,7 +7841,13 @@ def fact_to_cache_record(
             fact.get("id"), blocking, warning, note, price_sentence,
             carried=carried, span=span, observations=len(observations),
             cost=cost, rides_next_review=rides_next_review, uncertified=uncertified,
-            waived=waived, rounds_clause=rounds_clause, groups=groups,
+            waived=waived, rounds_clause=rounds_clause,
+            # A waived blocker is owed no fix or round (the sentence says so
+            # first), so a group is named only by the ids still owed something.
+            groups=[
+                kept for kept in ([fid for fid in g if fid not in waived] for g in groups)
+                if len(kept) > 1
+            ],
         ) + _native_clause(prawduct_dir, fact.get("id")),
         # Additive key: `--json` readers tolerate unknown fields.
         "likely_duplicate_groups": groups,
