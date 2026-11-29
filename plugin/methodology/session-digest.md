@@ -127,8 +127,8 @@ recommendation; never "see above", in an ask or the reason.
 If they must speak it is `YOUR TURN` even when something runs, naming it (`DO NOT CLEAR` only
 if a clear kills it — a server running on its own survives one); never predict they will. Work
 in flight (a dispatched review, an unread agent) is `RUNNING`, never `COMPLETE`, and `COMPLETE`
-never says `DO NOT CLEAR`; a live review is `DO NOT CLEAR`, its reason a deadline from elapsed
-time and roster. Persist findings-only output, and each running delegate's task and why, to
-`.prawduct/.handoff-notes.md` first, then say so: `SAFE TO CLEAR`; a reason citing the message is
+never says `DO NOT CLEAR`. Persist findings-only output, and each running delegate's task and why,
+to `.prawduct/.handoff-notes.md` first, then say so: `SAFE TO CLEAR`; but a live review is
+`DO NOT CLEAR`, its reason a deadline from elapsed time and roster; a reason citing the message is
 wrong.
 Full rule: `methodology/session-hygiene.md`.

@@ -11,14 +11,17 @@ background work the forward notes already carried. Under the 2026-11-18 ruling, 
 clear. The digest's closing rule now ends its persist clause "then say so: `SAFE TO CLEAR`", and
 `session-hygiene.md`'s delegate paragraph says the close names the record in its `SAFE TO CLEAR`.
 
-When the check fires and the hook saw no live review, and either no background work or background
-work beside written notes, the Stop prints one line to the user (`standing_block.clear_verdict_note`).
-It is never shown when a clear would lose something (`work_live` true) or when the hook could not tell.
+When the check fires and the hook saw no live review, and the host's task list is either empty or holds
+only background agents beside written notes, the Stop adds one advisory (`standing_block.clear_verdict_note`).
+It is never shown when a clear would lose something (`work_live` true), when the hook could not tell,
+when the host sent no task list, or beside a background shell command, monitor or MCP task, since
+whether a clear stops those is not documented.
 The Stop still never blocks on the close. No state carries to a later turn: the owner declined a
 prompt-time reminder to the model because carried state can go stale.
 
-Paid in place in the digest by tightening the same paragraph, so the injected footprint fell by two tokens
-(framework 3053 -> 3051, product 2174 -> 2172) and both ceilings ratcheted down with it.
+Paid in place in the digest by tightening the same paragraph, so the injected footprint is unchanged
+(framework 3053, product 2174). The live-review rule now follows the new clause, so a live review
+stays `DO NOT CLEAR` even with its reviewers in the notes.
 `session-hygiene.md` is a declared raise on an on-demand guide (+51).
 
 ## Consumer note

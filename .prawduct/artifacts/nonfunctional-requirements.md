@@ -53,8 +53,8 @@ last_validated: null
   kept open needlessly, so a block on every such turn did not earn its round-trip. It now records
   each firing as a `stop-observed:clear-verdict` fact, scored by `stats` under *observed only*
   (`retire-clear-verdict`). The standing-block rule it enforced stays in the prose. **Ruling
-  2026-11-29 (owner):** a firing whose observation saw nothing a clear would lose also shows the user
-  one line saying a clear is safe if the forward notes carry the work. Still no block, and no state is
+  2026-11-29 (owner):** a firing whose observation saw nothing a clear would lose also adds one Stop
+  advisory, shown to the user, saying a clear is safe if the forward notes carry the work. Still no block, and no state is
   carried to a later turn (the owner declined a prompt-time reminder as liable to go stale), so the
   model learns the rule from the digest. The fleet's clear-verdict rate after release is the falsifier.
   Resolved, the same way: **the `clear-reason` Stop check** (#977, since 3.7.1) refused a
