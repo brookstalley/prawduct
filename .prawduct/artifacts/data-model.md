@@ -460,7 +460,10 @@ release-pending entries into fragments.
   (briefing, builders), never for a verdict. It carries the fact's `observations` as well as its
   findings, because the `O-n` ids are assigned at consolidation — the reviewer wrote prose and
   never saw one — so this is the only surface on which a builder told it may ACCEPT an observation
-  can name the one it means. Between a `critic-begin` and the consolidation that
+  can name the one it means. A finding the advisory duplicate matcher groups with another carries
+  `same_defect_as` (the other ids), and `likely_duplicate_groups` lists the groups; both are
+  recomputed from the fact whenever the view is rendered, so nothing is persisted and an ingesting
+  clone renders the same groups. Between a `critic-begin` and the consolidation that
   replaces it the record holds the *previous* review, so `critic-begin` stamps it
   `superseded_by` / `superseded_at` / `superseded_notice` (first keys in the file) and leaves every
   other field untouched — the view says which review it is and which one displaced it, rather than

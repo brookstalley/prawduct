@@ -912,6 +912,8 @@ def carried_blocking(facts: list[dict], base_tree: "str | None",
     The last three (#847) are read from the recorded finding on both paths —
     the composition lists blockers by id and title, not by what the reviewer
     enumerated — so the roll-call can hand the verifier the member list.
+    ``same_defect_as`` is added by :func:`_mark_carried_groups` where carried
+    blockers of one review look like one defect.
     """
     keys = ("fid", "title", "files")
     scope_keys = ("scope", "closure", "members")
@@ -926,7 +928,7 @@ def carried_blocking(facts: list[dict], base_tree: "str | None",
             finding = recorded.get((c.get("review_id"), c.get("fid"))) or {}
             entry.update({k: finding[k] for k in scope_keys if k in finding})
             out.append(entry)
-        return out
+        return _mark_carried_groups(out, facts)
     reviews = evidence.facts_of_kind({"facts": facts}, "review")
     # The pass as the link rule sees it: its id places it in store order
     # (strictly-before excludes it and anything recorded after it), its base
@@ -946,7 +948,37 @@ def carried_blocking(facts: list[dict], base_tree: "str | None",
         entry = {"review_id": anchor.get("id")}
         entry.update({k: finding.get(k) for k in keys + scope_keys if k in finding})
         out.append(entry)
-    return out
+    return _mark_carried_groups(out, facts)
+
+
+def _mark_carried_groups(carried: list[dict], facts: list[dict]) -> list[dict]:
+    """``carried`` with ``same_defect_as`` on each blocker that
+    :func:`likely_duplicate_groups` groups with another carried blocker of the
+    SAME review, so the roll-call can list one defect under one entry.
+
+    Grouped over the carried blockers' recorded findings ONLY, never the
+    review's whole list: grouping is transitive, so a resolved or non-blocking
+    finding resembling each of two blockers would otherwise link two blockers
+    that resemble nothing of each other, and the roll-call would tell the
+    verifier they are one check. Blockers from different reviews are never
+    grouped — their ids answer to different review facts. Each id keeps its
+    own entry; only the rendering changes."""
+    carried_fids: dict = {}
+    for c in carried:
+        carried_fids.setdefault(c.get("review_id"), set()).add(c.get("fid"))
+    for fact in evidence.facts_of_kind({"facts": facts}, "review"):
+        review_id = fact.get("id")
+        if review_id not in carried_fids:
+            continue
+        owed = [
+            f for f in (fact.get("body") or {}).get("findings") or []
+            if isinstance(f, dict) and f.get("fid") in carried_fids[review_id]
+        ]
+        for group in likely_duplicate_groups(owed):
+            for c in carried:
+                if c.get("review_id") == review_id and c.get("fid") in group:
+                    c["same_defect_as"] = [fid for fid in group if fid != c.get("fid")]
+    return carried
 
 
 def gate_counted_blockers(
@@ -1005,11 +1037,14 @@ def next_action_line(
     uncertified: "tuple[str, list[str]] | None" = None,
     waived: "list[str] | None" = None,
     rounds_clause: str = "",
+    groups: "list[list[str]] | None" = None,
 ) -> str:
     """:func:`_next_action_core`'s sentence, ending on :func:`uncertified_clause`
     when ``uncertified`` (the review's mode and the plan's open chunks) says a
     whole-plan review certified nothing. Every arm carries it: a fix round does
-    not change which chunks this review left open.
+    not change which chunks this review left open. ``groups`` (the review's
+    :func:`likely_duplicate_groups`) adds :func:`duplicate_groups_clause` last,
+    on every arm, for the same reason.
 
     ``waived`` names this review's BLOCKING findings consolidate waived as
     inherited from the base tree. They still count in ``blocking`` on the
@@ -1033,6 +1068,8 @@ def next_action_line(
         )
     if uncertified:
         line += " " + uncertified_clause(*uncertified)
+    if groups:
+        line += " " + duplicate_groups_clause(groups)
     return line
 
 
@@ -1314,7 +1351,7 @@ def account_for_prior_blockers_directive(carried: list[dict]) -> str:
     """
     if not carried:
         return ""
-    lines = "\n".join(_roll_call_line(c) for c in carried)
+    lines = "\n".join(_roll_call_lines(carried))
     member_rule = (
         "\nA finding listed with members is recorded `fixed` only when its"
         " resolution's `members` answers every id: `{\"id\": \"m1\","
@@ -1341,9 +1378,49 @@ def account_for_prior_blockers_directive(carried: list[dict]) -> str:
     )
 
 
-def _roll_call_line(carried: dict) -> str:
-    """One finding's line in :func:`account_for_prior_blockers_directive`."""
+def _roll_call_lines(carried: list[dict]) -> list[str]:
+    """The roll-call's lines, a likely-duplicate group under ONE entry.
+
+    The first member of a group leads and names the others; a later member is
+    folded under it, on a sub-line carrying its own id and title, unless it
+    enumerated ``members`` or is a class finding, whose own list the verifier
+    must answer, so it keeps its own entry. The title stays because the
+    grouping is a fuzzy match: the verifier is the one who decides whether the
+    ids really are one defect, and it can only do that reading each. The
+    directive's instruction that each id needs its own ``resolutions`` entry
+    is unchanged: the fold says the ids are probably one check, not one
+    resolution."""
+    lines = []
+    printed: set = set()  # ids already on a line, as a lead or folded into one
+    for c in carried:
+        key = (c.get("review_id"), c.get("fid"))
+        if key in printed:
+            continue
+        printed.add(key)
+        also = [
+            other for other in carried
+            if other.get("review_id") == c.get("review_id")
+            and other.get("fid") in (c.get("same_defect_as") or [])
+            and (other.get("review_id"), other.get("fid")) not in printed
+            and not other.get("members")
+            and other.get("scope") != "class"
+        ]
+        printed.update((o.get("review_id"), o.get("fid")) for o in also)
+        line = _roll_call_line(c, [o.get("fid", "?") for o in also])
+        for other in also:
+            line += f"\n      likely the same defect: {other.get('fid', '?')}"
+            if other.get("title"):
+                line += f" — {other['title']}"
+        lines.append(line)
+    return lines
+
+
+def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
+    """One finding's line in :func:`account_for_prior_blockers_directive`,
+    naming ``also`` (other ids folded under it as likely the same defect)."""
     line = f"  - {carried['review_id']}/{carried.get('fid', '?')}"
+    if also:
+        line += f" (+{', '.join(also)})"
     if carried.get("title"):
         line += f" — {carried['title']}"
     members = carried.get("members") or []
@@ -6862,10 +6939,66 @@ DUPLICATE_CONTAINMENT = 0.6
 #: shortest title carries five.
 DUPLICATE_MIN_WORDS = 3
 
+#: Jaccard over significant RECOMMENDATION words above which two findings from
+#: different reviewers whose file sets intersect are one defect, whatever their
+#: titles say. One defect seen from three goals gets three titles worded from
+#: each goal's angle, but the fix each reviewer prescribes, on the same files,
+#: is one fix. Calibrated by `tools/measure-duplicate-calibration.py` over this
+#: repo's recorded reviews (2026-11-29): the route adds 165 pairs across 110
+#: reviews; every pair in [0.285, 0.29) and a sample of 40 at or above 0.29
+#: checked as genuine duplicates, while below the bar non-duplicates appear,
+#: the highest at 0.2848. The margin over that false group is thin, so a
+#: re-calibration that finds a non-duplicate above the bar raises it rather
+#: than excusing the pair. Recommendations carry scaffolding words ("instance",
+#: "why it broke") every finding shares, which is why the bar sits below the
+#: title bar and is not comparable to it.
+DUPLICATE_RECOMMENDATION_SIMILARITY = 0.285
+
+#: Title Jaccard at which two findings whose file sets are DISJOINT are still
+#: one defect: one reviewer cites the code file, another its test or the doc
+#: describing it. Stricter than :data:`DUPLICATE_SIMILARITY`, because disjoint
+#: attributions are weaker evidence than shared ones, and a loosely similar
+#: title on different files is usually two findings about one subsystem.
+#: So #166's standard (the lowest bar at which every checked pair is a real
+#: duplicate) is applied ABOVE a floor of the overlap bar, not from zero: the
+#: corpus alone would allow 0.29, since the handful of pairs from there up all
+#: checked as duplicates, but a handful is too few to justify trusting weaker
+#: evidence more than stronger. 0.45 is the lowest clean value above 0.4.
+#: Calibrated with the same tool (2026-11-29); it adds 3 pairs across 2
+#: reviews.
+DUPLICATE_DISJOINT_SIMILARITY = 0.45
+
 
 def _title_words(title: str) -> frozenset:
     words = re.findall(r"[a-z0-9_]+", (title or "").lower())
     return frozenset(w for w in words if len(w) > 2 and w not in _TITLE_NOISE)
+
+
+def _same_defect(files_a, words_a, rec_a, files_b, words_b, rec_b) -> bool:
+    """Whether two cross-goal findings qualify by one of
+    :func:`likely_duplicate_groups`' routes (that docstring states them)."""
+
+    def overlap(a: frozenset, b: frozenset) -> "tuple[float, float, bool]":
+        if not a or not b:
+            return 0.0, 0.0, False
+        shared = len(a & b)
+        return (
+            shared / len(a | b),
+            shared / min(len(a), len(b)),
+            min(len(a), len(b)) >= DUPLICATE_MIN_WORDS,
+        )
+
+    title_jaccard, containment, title_long = overlap(words_a, words_b)
+    if files_a and files_b and not (files_a & files_b):
+        return title_long and title_jaccard >= DUPLICATE_DISJOINT_SIMILARITY
+    if title_jaccard >= DUPLICATE_SIMILARITY:
+        return True
+    if files_a and files_a == files_b and title_long and containment >= DUPLICATE_CONTAINMENT:
+        return True
+    rec_jaccard, _rec_containment, rec_long = overlap(rec_a, rec_b)
+    return bool(files_a & files_b) and rec_long and (
+        rec_jaccard >= DUPLICATE_RECOMMENDATION_SIMILARITY
+    )
 
 
 def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
@@ -6881,9 +7014,11 @@ def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
     finding is invisible in the output — strictly worse than over-counting. So
     this reports and the builder decides.
 
-    Candidates must come from different goals (hence different reviewers) and
-    have file attributions that are not disjoint. Two ways they then qualify,
-    and the second exists because the first missed the case this was built for:
+    Candidates must come from different goals (hence different reviewers).
+    When both cite files and the sets are disjoint, only a title Jaccard ≥
+    :data:`DUPLICATE_DISJOINT_SIMILARITY` qualifies them. Otherwise any of
+    three routes does, each added because the ones before it missed a real
+    duplicate:
 
     - Jaccard over significant title words ≥ :data:`DUPLICATE_SIMILARITY`.
     - **Identical** file attributions and overlap coefficient ≥
@@ -6892,9 +7027,14 @@ def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
       scores low while sharing every word it has, which is exactly how three
       reviewers describing one defect at three levels of detail reported as no
       group at all.
+    - File sets that intersect and Jaccard over significant recommendation
+      words ≥ :data:`DUPLICATE_RECOMMENDATION_SIMILARITY`: the same fix to the
+      same files, however each goal titled it.
 
-    Grouping is transitive, so one defect found by all three reviewers reports
-    as a single group.
+    The disjoint-files route and the last two routes need the shorter compared
+    text to carry :data:`DUPLICATE_MIN_WORDS` significant words; only the
+    first route has no floor. Grouping is transitive, so
+    one defect found by all three reviewers reports as a single group.
     """
     entries = [
         (
@@ -6902,13 +7042,14 @@ def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
             f.get("goal"),
             frozenset(f.get("files") or []),
             _title_words(evidence.finding_title(f)),
+            _title_words(f.get("recommendation") if isinstance(f.get("recommendation"), str) else ""),
         )
         for f in findings
         if isinstance(f, dict)
         and isinstance(f.get("fid"), str)
         and f["fid"].strip()
     ]
-    parent = {fid: fid for fid, _goal, _files, _words in entries}
+    parent = {entry[0]: entry[0] for entry in entries}
 
     def find(node: str) -> str:
         while parent[node] != node:
@@ -6916,27 +7057,16 @@ def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
             node = parent[node]
         return node
 
-    for i, (fid_a, goal_a, files_a, words_a) in enumerate(entries):
-        for fid_b, goal_b, files_b, words_b in entries[i + 1 :]:
+    for i, (fid_a, goal_a, files_a, words_a, rec_a) in enumerate(entries):
+        for fid_b, goal_b, files_b, words_b, rec_b in entries[i + 1 :]:
             if goal_a == goal_b:
                 continue
-            if files_a and files_b and not (files_a & files_b):
-                continue
-            if not words_a or not words_b:
-                continue
-            shared = len(words_a & words_b)
-            jaccard = shared / len(words_a | words_b)
-            containment = shared / min(len(words_a), len(words_b))
-            same_files = bool(files_a) and files_a == files_b
-            long_enough = min(len(words_a), len(words_b)) >= DUPLICATE_MIN_WORDS
-            if jaccard >= DUPLICATE_SIMILARITY or (
-                same_files and long_enough and containment >= DUPLICATE_CONTAINMENT
-            ):
+            if _same_defect(files_a, words_a, rec_a, files_b, words_b, rec_b):
                 root_a, root_b = find(fid_a), find(fid_b)
                 if root_a != root_b:
                     parent[root_a] = root_b
 
-    order = [fid for fid, _goal, _files, _words in entries]
+    order = [entry[0] for entry in entries]
     grouped: dict[str, list[str]] = {}
     for fid in order:
         grouped.setdefault(find(fid), []).append(fid)
@@ -7007,6 +7137,44 @@ def _render_duplicate_groups(findings: list[dict], groups: list[list[str]]) -> s
             + ")"
         )
     return "\n".join(lines)
+
+
+#: What a builder does with a likely-duplicate group. One rule with two
+#: carriers — :func:`duplicate_groups_clause` and `methodology/building.md`
+#: "Resolve findings" — and a test reads both, so they cannot drift apart.
+DUPLICATE_GROUP_INSTRUCTION = (
+    "handle each group once (one fix or one decision); every id still gets its"
+    " own resolution or disposition"
+)
+
+
+def duplicate_groups_clause(groups: "list[list[str]] | None") -> str:
+    """The sentence ``next_action`` gains when findings group, ``""`` when none do.
+
+    ``next_action`` is the one carrier that reaches the builder however the
+    review ran: a reviewing fork relays it, and a hook-run consolidation (the
+    three-reviewer roster, whose stdout nobody reads) leaves it in
+    ``.critic-findings.json``. The stdout rendering of the groups reaches only
+    the inline path, so without this the grouping was invisible exactly where
+    cross-reviewer duplicates arise."""
+    if not groups:
+        return ""
+    named = ["+".join(group) for group in groups]
+    listed = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1]
+    verb = "looks" if len(named) == 1 else "each look"
+    return (
+        f"{listed} {verb} like one defect filed by more than one reviewer:"
+        f" {DUPLICATE_GROUP_INSTRUCTION}."
+    )
+
+
+def same_defect_as(groups: "list[list[str]]") -> "dict[str, list[str]]":
+    """Each grouped ``fid`` → the other members of its group, in group order."""
+    return {
+        fid: [other for other in group if other != fid]
+        for group in groups
+        for fid in group
+    }
 
 
 def _severity_counts(findings: list[dict]) -> tuple[int, int, int]:
@@ -7568,6 +7736,11 @@ def fact_to_cache_record(
     about this branch's round count rather than something stale."""
     body = fact.get("body") or {}
     waived = dispositions.inherited_waivers(store, fact)
+    # Recomputed from the fact's own findings, so this advisory grouping adds
+    # nothing to the persisted schema and keeps no model in the write path, and
+    # a clone that ingested the review renders the same groups.
+    groups = likely_duplicate_groups(body.get("findings") or [])
+    grouped_with = same_defect_as(groups)
     findings = []
     for f in body.get("findings", []):
         entry = {
@@ -7591,6 +7764,10 @@ def fact_to_cache_record(
         # Additive key; the schema validator checks required fields only and
         # `--json` readers tolerate unknown ones (api-contract § Direction).
         entry["fix_cost"] = finding_fix_cost(f.get("files"))
+        # Additive: a builder reading one entry sees which others are probably
+        # the same defect without cross-referencing `likely_duplicate_groups`.
+        if f.get("fid") in grouped_with:
+            entry["same_defect_as"] = grouped_with[f["fid"]]
         if f.get("fid") in waived:
             # So a verify reviewer reading this as the prior record can tell a
             # waived blocker from an open one. Additive, like `fix_cost`.
@@ -7665,13 +7842,15 @@ def fact_to_cache_record(
             carried=carried, span=span, observations=len(observations),
             cost=cost, rides_next_review=rides_next_review, uncertified=uncertified,
             waived=waived, rounds_clause=rounds_clause,
+            # A waived blocker is owed no fix or round (the sentence says so
+            # first), so a group is named only by the ids still owed something.
+            groups=[
+                kept for kept in ([fid for fid in g if fid not in waived] for g in groups)
+                if len(kept) > 1
+            ],
         ) + _native_clause(prawduct_dir, fact.get("id")),
-        # Recomputed from the fact's own findings, so this advisory grouping
-        # adds nothing to the persisted schema and keeps no model in the write
-        # path. Additive key: `--json` readers tolerate unknown fields.
-        "likely_duplicate_groups": likely_duplicate_groups(
-            body.get("findings") or []
-        ),
+        # Additive key: `--json` readers tolerate unknown fields.
+        "likely_duplicate_groups": groups,
     }
     # Only when the builder attested a change: the next builder and the PR
     # reviewer read this file, and an absent key means the tree was unchanged.
