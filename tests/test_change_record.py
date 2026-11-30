@@ -352,3 +352,39 @@ class TestEntriesWithNoReadableVersion:
             tmp_path, self._entry("2026-10-25", "owner/repo#2"), self._entry("2026-10-20", "owner/repo#1", "soon")
         )
         assert _closes(repo) == ["owner/repo#2"]
+
+    def test_unversioned_entries_sharing_the_newest_date_are_not_merged(self, tmp_path):
+        repo = self._archive(
+            tmp_path, self._entry("2026-10-25", "owner/repo#2", "soon"), self._entry("2026-10-25", "owner/repo#1")
+        )
+        assert _closes(repo) == ["owner/repo#2"]
+
+    def test_a_tag_written_without_its_v_is_the_version_it_names(self, tmp_path):
+        repo = self._archive(
+            tmp_path, self._entry("2026-10-25", "owner/repo#1", "v1.9.0"),
+            self._entry("2026-10-20", "owner/repo#2", "1.10.0"),
+        )
+        assert _closes(repo) == ["owner/repo#2"]
+        assert _closes(repo, "--release", "v1.10.0") == ["owner/repo#2"]
+
+
+class TestEntriesPrintNewestFirst:
+    def test_an_undated_or_out_of_order_bucket_does_not_lead(self, tmp_path):
+        entry = TestEntriesWithNoReadableVersion._entry
+        repo = _trunk(tmp_path)
+        _write(repo, f"{ARCHIVE}/undated.md", "# Archive\n\n" + entry("", "owner/repo#1", "v1.0.0").replace("## : x", "## x"))
+        _write(repo, f"{ARCHIVE}/2026-10.md", "# Archive\n\n" + entry("2026-10-05", "owner/repo#2", "v1.0.0")
+               + "\n" + entry("2026-10-20", "owner/repo#3", "v1.0.0"))
+        assert _closes(repo) == ["owner/repo#3", "owner/repo#2", "owner/repo#1"]
+
+
+class TestTwoPullRequestsCutOneScopeIntoOneRelease:
+    def test_each_line_names_its_entry_so_one_can_be_told_from_the_other(self, tmp_path):
+        repo = TestEntriesWithNoReadableVersion()._archive(
+            tmp_path,
+            TestEntriesWithNoReadableVersion._entry("2026-10-25", "owner/repo#2", "v1.0.0").replace(": x\n", ": later work\n", 1),
+            TestEntriesWithNoReadableVersion._entry("2026-10-20", "owner/repo#1", "v1.0.0").replace(": x\n", ": earlier work\n", 1),
+        )
+        lines = _hook(repo, "change-record", "x").stdout.splitlines()
+        assert [("later work" in line, "#2" in line) for line in lines] == [(True, True), (False, False)]
+        assert "2026-10-20: earlier work" in lines[1]

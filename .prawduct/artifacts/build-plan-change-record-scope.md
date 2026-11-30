@@ -11,8 +11,14 @@ depends_on:
 governed_by:
   - artifact: architecture
     dispositions:
-      - "every fact has one home → conforms: release order moves to `change_log`, beside the release value's own pattern, and `boundary_coverage` calls it"
-      - "authority fails closed; advice fails soft → conforms: an unreadable bucket is still named, a release that holds no entry answers exit 1 rather than another release's entry"
+      - "an independent reviewer never mutates the session it reviews → inapplicable because no review state is read or written"
+      - "authority fails closed; advice fails soft → conforms: `--release` answers exit 1 rather than another release's entry, and `shipped_scopes` withholds a scope with untagged work newer than its highest release. Without `--release`, an unreadable month file is named on stderr and a lower release can answer, as before (pinned by `TestAnUnreadableArchiveBucket`); the PR flow passes `--release` where it cut"
+      - "local-first, no network, no daemon → conforms: reads the committed tree only"
+      - "the plugin writes nothing into a governed repo but its own state → conforms: read-side only"
+      - "never specific to Python → conforms: no language is read"
+      - "prawduct guides and reviews; it never implements → inapplicable because this is framework code"
+      - "goals and verification bind; prescribed method is advice → conforms: the plan binds the answers, not the functions"
+      - "every fact has one home → conforms: release order, its rank and version normalization live in `change_log`; `boundary_coverage`, `plan_backfill` and `change_fragments` call them"
 partition: serial — one chunk
 ---
 
@@ -20,19 +26,21 @@ partition: serial — one chunk
 
 ## Goals
 
-**Response taken:** Proceed, citing #1272 (stage ready) and the owner's 2026-11-30 ruling that it, #1261 and
+**Level:** Low. **Response taken:** Proceed, citing #1272 (stage ready) and the owner's 2026-11-30 ruling that it, #1261 and
 #1268 are the current work. **Success:** for a scope cut in two releases, the PR flow's close reads the second
 release's `closes:`, whatever the entries' dates. **Out of scope:** #1261 and #1268.
 
 **Agent-originated (no owner ruling):**
-- Entries are ordered by `release=` version, never by authored date or file order; entries with no readable
-  version rank below every versioned one, and among themselves the newest date wins, as before.
+- Entries are chosen by `release=` version (`v` optional), never by authored date or file order; entries with no
+  readable version rank below every versioned one, and among themselves the newest alone answers, as before.
 - `--release` names one release and searches the archive only. A release that holds no entry for the scope
   is "no record" (exit 1), never another release's.
 - Several entries for one scope in the chosen release are all printed. `--json` keeps its shape: `closes`
-  is their union in file order, `path` the first entry's, so no field changes meaning for a scope with one.
-- `plan_backfill.shipped_scopes` names the highest release; its withholding rule keeps comparing dates,
-  because an untagged entry has no release to compare.
+  is their union, newest date first, `path` the newest entry's, so no field changes meaning for a scope with one.
+- `plan_backfill.shipped_scopes` names the highest release, and untagged work is compared with that release's
+  newest entry, so a scope whose highest release carries an earlier date can now be withheld where a lower
+  release's later date shipped it. Withholding is the fail-safe direction its docstring names.
+- Two PRs that cut one scope into one release both print; the PR skill takes only the entry its own cut added.
 
 ## Build Chunks
 

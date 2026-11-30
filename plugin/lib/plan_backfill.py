@@ -85,11 +85,11 @@ def shipped_scopes(change_log_text: str) -> dict[str, str]:
     parseable date, so the date is both available and reliable where the ordering
     is not.
 
-    **The release named is the highest one**, by
-    :func:`change_log.release_order`: a later release's entry can carry an
-    earlier authored date, so the date decides only what it can answer, whether
-    untagged work is newer. A tag that is no version ranks below every version;
-    among such tags the newest date names the release.
+    **The release named is the highest one**, by :func:`change_log.release_rank`:
+    a later release's entry can carry an earlier authored date, so the date
+    decides only what it can answer, whether untagged work is newer. It is
+    compared with the newest entry of THAT release, never with a lower release's
+    later-dated one: work untagged since the highest release may be in flight.
 
     An entry whose date cannot be parsed is treated as **newer than anything**
     when untagged, so it withholds the scope rather than releasing it. That is
@@ -97,8 +97,7 @@ def shipped_scopes(change_log_text: str) -> dict[str, str]:
     stays visible one release longer; the cost of archiving wrongly is a live
     plan disappearing from under an in-flight chunk.
     """
-    newest_tagged: dict[str, str] = {}
-    highest: dict[str, str] = {}
+    best: dict[str, tuple[tuple, str]] = {}  # scope -> (rank, release)
     newest_untagged: dict[str, str] = {}
     for entry in change_log.parse_change_log(change_log_text):
         scope = entry.tags.get("scope")
@@ -110,28 +109,20 @@ def shipped_scopes(change_log_text: str) -> dict[str, str]:
             # An undated *tagged* entry is the weak one: treat it as oldest, so
             # it cannot out-rank a dated untagged entry and release a live scope.
             date = match.group(1) if match else ""
-            order = change_log.release_order(release)
-            held = change_log.release_order(highest.get(scope))
-            if order is not None and held is not None:
-                take = order > held
-            elif order is None and held is None:
-                take = scope not in highest or date > newest_tagged[scope]
-            else:
-                take = order is not None
-            if take:
-                highest[scope] = release
-            newest_tagged[scope] = max(date, newest_tagged.get(scope, ""))
+            rank = change_log.release_rank(release, date)
+            if scope not in best or rank > best[scope][0]:
+                best[scope] = (rank, release)
         else:
             date = match.group(1) if match else "9999-99-99"
             if date > newest_untagged.get(scope, ""):
                 newest_untagged[scope] = date
 
     shipped: dict[str, str] = {}
-    for scope, tagged_date in newest_tagged.items():
+    for scope, (rank, release) in best.items():
         pending = newest_untagged.get(scope)
-        if pending is not None and pending > tagged_date:
+        if pending is not None and pending > rank[-1]:
             continue  # newer work in flight for this scope
-        shipped[scope] = highest[scope]
+        shipped[scope] = release
     return shipped
 
 

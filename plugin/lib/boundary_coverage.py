@@ -973,9 +973,7 @@ def _classify_pending(project_dir: Path) -> Report:
 def _version_key(name: str) -> "tuple | None":
     """:func:`change_log.release_order` of a version-shaped name, with or without
     its ``v`` (``v3.10.0``, ``3.10.0``), else None."""
-    from . import release_readiness  # noqa: PLC0415 — lazy, as above
-
-    return change_log.release_order(release_readiness.normalize_version(name))
+    return change_log.release_order(name)
 
 
 #: How many side lines :func:`_released_on_line` follows back before giving up.

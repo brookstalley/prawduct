@@ -669,6 +669,7 @@ class RecordedChange:
     path: str
     text: str
     release: str | None = None  # the cut that archived it; None while pending, or untagged
+    title: str = ""  # an archive entry's heading, which tells one release's entries apart
 
 
 @dataclass(frozen=True)
@@ -701,7 +702,8 @@ def _archived_change(block_text: str, path: str) -> RecordedChange | None:
     tag = entries[0].tags.get("release")
     release = tag if isinstance(tag, str) and tag else None
     return RecordedChange(
-        scope=scope, closes=closes, source="archive", path=path, text=block_text, release=release
+        scope=scope, closes=closes, source="archive", path=path, text=block_text, release=release,
+        title=entries[0].title,
     )
 
 
@@ -799,8 +801,11 @@ def scope_change_records(
     by :func:`change_log.release_order`. Never by date: an entry's date is when
     its fragment was written, so two releases' entries can share one, or a later
     release's carry the earlier. One release can hold several entries for a
-    scope, and all are returned, newest first. Entries with no readable version
-    answer only when no entry has one, and then the newest date does."""
+    scope, and all are returned, newest date first. Entries with no readable
+    version answer only when no entry has one, and then the newest alone does:
+    nothing says two of them were one release's. A month file that cannot be
+    read is named on stderr and not searched, so without ``release`` a lower
+    release can answer; with it, the answer is never another release's."""
     import sys  # noqa: PLC0415 — lazy; only an unreadable bucket writes to stderr
 
     from . import change_log_archive  # noqa: PLC0415 — the archive's splitter owns entry boundaries
@@ -821,14 +826,17 @@ def scope_change_records(
             change = _archived_change(block.text, f"{change_log_archive.ARCHIVE_DIR_REL}/{bucket.name}")
             if change is not None and change.scope == scope:
                 found.append((block.date or "", change))
-    if release is not None:
-        return [change for _date_text, change in found if change.release == release]
-    orders = {o for _d, c in found if (o := change_log_mod.release_order(c.release)) is not None}
-    if orders:
-        top = max(orders)
-        return [c for _d, c in found if change_log_mod.release_order(c.release) == top]
-    newest = max((d for d, _c in found), default="")
-    return [c for d, c in found if d == newest]
+    found.sort(key=lambda item: item[0], reverse=True)
+    records = [change for _date_text, change in found]
+    wanted = change_log_mod.release_order(release)
+    if release is None:
+        orders = [o for c in records if (o := change_log_mod.release_order(c.release)) is not None]
+        if not orders:
+            return records[:1]
+        wanted = max(orders)
+    elif wanted is None:
+        return []
+    return [c for c in records if change_log_mod.release_order(c.release) == wanted]
 
 
 def scope_change_record(project_dir: Path, scope: str) -> RecordedChange | None:
@@ -852,8 +860,6 @@ def change_record_cmd(project_dir: Path, argv: list[str]) -> int:
     import json  # noqa: PLC0415 — lazy; only this command prints JSON
     import sys  # noqa: PLC0415 — lazy, for the same reason
 
-    from . import release_readiness  # noqa: PLC0415 — lazy; only --release needs it
-
     as_json = False
     release: str | None = None
     scopes: list[str] = []
@@ -862,7 +868,7 @@ def change_record_cmd(project_dir: Path, argv: list[str]) -> int:
         if arg == "--json":
             as_json = True
         elif arg == "--release" and release is None:
-            release = release_readiness.normalize_version(next(args, ""))
+            release = change_log_mod.normalize_version(next(args, ""))
             if not change_log_mod.RELEASE_VALUE_RE.match(release):
                 print(CHANGE_RECORD_USAGE, file=sys.stderr)
                 return 2
@@ -891,7 +897,7 @@ def change_record_cmd(project_dir: Path, argv: list[str]) -> int:
             elif not found:
                 print(f"{scope}: no record — no fragment and no archive entry with this scope")
             for r in found:
-                where = f"{r.source} {r.path}" + (f" (release {r.release})" if r.release else "")
+                where = f"{r.source} {r.path}" + (f" (release {r.release}, {r.title})" if r.release else "")
                 print(f"{scope}: {where}; closes: {', '.join(r.closes) or 'nothing'}")
     return 0 if all(records.values()) else 1
 

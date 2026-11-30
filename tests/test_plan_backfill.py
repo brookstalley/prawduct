@@ -78,16 +78,37 @@ class TestShippedSetDerivation:
         log = "# Change Log\n\n" + "".join(reversed(entries) if flip else entries)
         assert plan_backfill.shipped_scopes(log)["auth"] == "v1.10.0"
 
-    def test_withholding_still_compares_the_newest_tagged_date(self) -> None:
-        """Naming v1.10.0 must not lend its earlier date to the withholding rule:
-        an untagged entry older than the newest tagged one is not newer work."""
+    @pytest.mark.parametrize("flip", [False, True])
+    def test_work_newer_than_the_highest_release_withholds_it(self, flip: bool) -> None:
+        """An older release's later-dated entry must not stand in for the highest
+        release's: untagged work after the latter may be in flight, and a plan
+        left live one release longer is the cheap mistake."""
+        entries = [
+            "## 2026-11-25: first\n<!-- prawduct: scope=auth | release=v1.9.0 -->\n\n",
+            "## 2026-11-22: untagged work\n<!-- prawduct: scope=auth -->\n\n",
+            "## 2026-11-20: second\n<!-- prawduct: scope=auth | release=v1.10.0 -->\n\n",
+        ]
+        log = "# Change Log\n\n" + "".join(reversed(entries) if flip else entries)
+        assert "auth" not in plan_backfill.shipped_scopes(log)
+
+    def test_the_highest_release_is_dated_by_its_newest_entry(self) -> None:
+        """One release can hold an entry per chunk; untagged work older than the
+        newest of them shipped with it."""
         log = (
             "# Change Log\n\n"
-            "## 2026-11-25: first\n<!-- prawduct: scope=auth | release=v1.9.0 -->\n\n"
-            "## 2026-11-22: a chunk entry\n<!-- prawduct: scope=auth -->\n\n"
-            "## 2026-11-20: second\n<!-- prawduct: scope=auth | release=v1.10.0 -->\n"
+            "## 2026-11-25: chunk 02\n<!-- prawduct: scope=auth | release=v1.10.0 -->\n\n"
+            "## 2026-11-22: untagged\n<!-- prawduct: scope=auth -->\n\n"
+            "## 2026-11-20: chunk 01\n<!-- prawduct: scope=auth | release=v1.10.0 -->\n"
         )
         assert plan_backfill.shipped_scopes(log)["auth"] == "v1.10.0"
+
+    def test_a_tag_written_without_its_v_is_the_version_it_names(self) -> None:
+        log = (
+            "# Change Log\n\n"
+            "## 2026-01-01: first\n<!-- prawduct: scope=auth | release=v1.9.0 -->\n\n"
+            "## 2026-05-01: second\n<!-- prawduct: scope=auth | release=1.10.0 -->\n"
+        )
+        assert plan_backfill.shipped_scopes(log)["auth"] == "1.10.0"
 
 
 class TestSurvey:
