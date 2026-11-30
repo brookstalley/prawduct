@@ -22,9 +22,16 @@ work was archived as unbuilt. The close already said a review had named no chunk
   `(Chunk 01, part 1)` still names none.
 - **The stamp** says no review certifies the chunks, not that they are not done.
 
+- **A fully built plan's clean tree is the boundary (#1268).** When every open chunk is built and the last
+  is `cumulative-final`, inference answers `cumulative`, whatever the plan's length or the surfaces it
+  touches; it answered `chunk`, or `deferred` when an earlier chunk had been reviewed. #1268 reported a
+  plan touching no risk surface, and that case already answered `cumulative`: the plan it came from had
+  changed one.
+
 Reviews that recorded no scope are not addressed; #1261 stays open for them.
 
 ## Consumer note
 Before a `final` or `cumulative` review, the Critic now asks which chunks it completes when neither the
 commit subjects nor `--chunks` say. Commit each chunk as `<type>(<scope>): … (Chunk <id>)` and it has
-nothing to ask. An archived plan's `unbuilt_at_archive` now says which chunks no review certifies.
+nothing to ask. A plan whose chunks are all committed, with a `cumulative-final` last chunk, gets its one
+boundary review instead of a `chunk` review first. An archived plan's `unbuilt_at_archive` now says which chunks no review certifies.

@@ -1236,7 +1236,9 @@ LAST_MEASURED_TOKENS = {
     # 0 on 2026-11-26 (boundary-review-per-release round 6, R-3): the manifest key list names
     # `files_since_anchor`/`release_anchor`. Paid in place by cutting `dispatch_tree`'s gloss (its
     # writer's comment owns it). A READING; ceiling unchanged.
-    "skills/critic/review-cycle.md": 8242,
+    # +10 on 2026-11-30 (chunks-named-at-boundary, #1268), DECLARED: mid-plan excludes a fully built
+    # plan under a `cumulative-final` last chunk, the one condition the sentence did not state.
+    "skills/critic/review-cycle.md": 8252,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the

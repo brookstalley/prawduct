@@ -229,6 +229,72 @@ class TestTheBoundaryIsKept:
         assert start["origin"] == cc.BASE_AT_HEAD, start
 
 
+class TestAFullyBuiltPlanIsTheBoundary:
+    """#1268, owner ruling 2026-11-30: every open chunk built, the tree clean and
+    a `cumulative-final` last chunk is the boundary, whatever the plan's length
+    or the surfaces it touches: that one review covers every chunk at boundary
+    rigor, where `chunk` would buy a second. `built` only selects the fuller
+    review here; it disarms nothing."""
+
+    def _built(
+        self, tmp_path: Path, *, chunks: int = 4, upto: "int | None" = None,
+        last_type: str = "cumulative-final", risk: bool = False,
+    ) -> Path:
+        repo = _repo(tmp_path, chunks=chunks)
+        plan = _plan_path(repo)
+        plan.write_text(plan.read_text().rstrip("\n") + f"\n- **Type:** {last_type}\n")
+        if risk:
+            (repo / ".prawduct/project-state.yaml").write_text(
+                "project_name: t\nrisk_surfaces:\n  - src/risk/\n"
+            )
+        _commit_all(repo, "plan details")
+        for n in range(1, (chunks if upto is None else upto) + 1):
+            rel = f"src/risk/c{n}.py" if risk else f"src/c{n}.py"
+            _commit_file(repo, rel, "x = 1\n", f"feat(work): c{n} (Chunk {n})")
+        return repo
+
+    @pytest.mark.parametrize(("chunks", "risk"), [(2, True), (3, True), (4, False), (6, True)])
+    def test_it_infers_cumulative(self, tmp_path, chunks, risk):
+        mode, why = infer_mode(self._built(tmp_path, chunks=chunks, risk=risk))
+        assert mode == "cumulative", why
+
+    def test_one_chunk_not_built_is_still_mid_plan(self, tmp_path):
+        mode, why = infer_mode(self._built(tmp_path, upto=2))
+        assert mode == "chunk" and "mid-plan" in why, why
+
+    def test_a_last_chunk_reviewed_by_a_final_is_still_mid_plan(self, tmp_path):
+        mode, why = infer_mode(self._built(tmp_path, last_type="code"))
+        assert mode == "chunk" and "mid-plan" in why, why
+
+    def test_uncommitted_work_is_not_the_boundary(self, tmp_path):
+        repo = self._built(tmp_path)
+        (repo / "src/c1.py").write_text("x = 2\n")
+        mode, why = infer_mode(repo)
+        assert mode != "cumulative", why
+
+    def test_a_heading_the_parser_rejects_is_not_built(self, tmp_path):
+        repo = self._built(tmp_path)
+        plan = _plan_path(repo)
+        text = plan.read_text()
+        assert "\n### Chunk 2: part 2\n" in text
+        plan.write_text(text.replace("\n### Chunk 2: part 2\n", "\n#### Chunk 2: part 2\n"))
+        _commit_all(repo, "a heading at the wrong depth")
+        mode, why = infer_mode(repo)
+        assert mode != "cumulative", why
+
+    def test_a_reviewed_chunk_behind_it_does_not_defer_the_boundary(self, tmp_path):
+        """The state extension deferral would hand to "a later review": that
+        review is this one."""
+        repo = self._built(tmp_path, upto=0)
+        (repo / "src/c1.py").write_text("x = 1\n")
+        _review_uncommitted(repo, "1")
+        _commit_all(repo, "feat(work): c1 (Chunk 1)")
+        for n in (2, 3, 4):
+            _commit_file(repo, f"src/c{n}.py", "x = 1\n", f"feat(work): c{n} (Chunk {n})")
+        mode, why = infer_mode(repo)
+        assert mode == "cumulative", why
+
+
 class TestNothingOwedNow:
     def test_a_reviewed_committed_and_ticked_chunk_owes_nothing(self, tmp_path):
         """The contract's order, completed: nothing is unreviewed, so a `chunk`
