@@ -103,8 +103,8 @@ def _commit_first(repo: Path, n_commits: int = 2, name: str = "chunk") -> list[s
 
 def _begin_manifest(repo: Path, mode: str) -> dict:
     # A whole-plan mode asks which open chunks it certifies; these tests ask
-    # about its interval, so they answer none.
-    answer = () if mode == "chunk" else ("--chunks", "none")
+    # about its interval, so they take the proposal as it is.
+    answer = () if mode == "chunk" else ("--chunks", "proposed")
     begin = _run_begin(repo, "--mode", mode, *answer)
     assert begin.returncode == 0, f"{mode}: {begin.stdout}{begin.stderr}"
     return json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
@@ -281,6 +281,60 @@ class TestAFullyBuiltPlanIsTheBoundary:
         _commit_all(repo, "a heading at the wrong depth")
         mode, why = infer_mode(repo)
         assert mode != "cumulative", why
+
+    def test_it_reads_the_checkout_on_a_working_branch(self, tmp_path):
+        """The plan's `branch:` is another ref, which holds none of the commits."""
+        repo = self._built(tmp_path, upto=0)
+        plan = _plan_path(repo)
+        plan.write_text(plan.read_text().replace(
+            "branch: feat/work\n", "branch: feat/work\nworking-branches: [feat/work-two]\n", 1
+        ))
+        _commit_all(repo, "a working branch")
+        plan.write_text(plan.read_text().replace(
+            "- **Delivers:** part 2", "- **Deliverables:** `src/c2.py`", 1
+        ))
+        _commit_all(repo, "chunk 2 lists its file")
+        _git(repo, "checkout", "-q", "-b", "feat/work-two")
+        for n in range(1, 5):
+            # Chunk 2 is named by its file alone, the others by their subjects.
+            named = f"feat(work): c{n}" + ("" if n == 2 else f" (Chunk {n})")
+            _commit_file(repo, f"src/c{n}.py", "x = 1\n", named)
+        mode, why = infer_mode(repo)
+        assert mode == "cumulative", why
+
+    @pytest.mark.parametrize("token", ["chunk", "final"])
+    def test_an_explicit_token_stands(self, tmp_path, token):
+        """The ruling is about inference. The token's interval reaches the
+        unreviewed commits, so there is nothing to redirect it for."""
+        mode, why = infer_mode(self._built(tmp_path), token)
+        assert mode == token and "redirected:" not in why, why
+
+    def test_uncommitted_records_do_not_bring_back_the_chunk_review(self, tmp_path):
+        """An uncommitted fragment or plan edit is the normal state before a PR."""
+        repo = self._built(tmp_path, upto=0)
+        (repo / "src/c1.py").write_text("x = 1\n")
+        _review_uncommitted(repo, "1")
+        _commit_all(repo, "feat(work): c1 (Chunk 1)")
+        for n in (2, 3, 4):
+            _commit_file(repo, f"src/c{n}.py", "x = 1\n", f"feat(work): c{n} (Chunk {n})")
+        plan = _plan_path(repo)
+        plan.write_text(plan.read_text() + "\nA note.\n")
+        mode, why = infer_mode(repo)
+        assert mode == "cumulative", why
+
+    def test_a_file_two_chunks_list_does_not_read_the_unbuilt_one_as_built(self, tmp_path):
+        repo = self._built(tmp_path, chunks=4, upto=0)
+        plan = _plan_path(repo)
+        text = plan.read_text()
+        for n in (3, 4):
+            text = text.replace(f"- **Delivers:** part {n}", f"- **Deliverables:** `src/shared.py`\n- part {n}")
+        plan.write_text(text)
+        _commit_all(repo, "share a file")
+        for n in (1, 2):
+            _commit_file(repo, f"src/c{n}.py", "x = 1\n", f"feat(work): c{n} (Chunk {n})")
+        _commit_file(repo, "src/shared.py", "x = 1\n", "feat(work): c3 (Chunk 3)")
+        mode, why = infer_mode(repo)
+        assert mode == "chunk" and "mid-plan" in why, why
 
     def test_a_reviewed_chunk_behind_it_does_not_defer_the_boundary(self, tmp_path):
         """The state extension deferral would hand to "a later review": that

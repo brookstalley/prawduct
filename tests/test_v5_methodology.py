@@ -609,10 +609,10 @@ LAST_MEASURED_TOKENS = {
     # group is probably one defect, handled once and resolved per id, the instruction
     # `next_action` carries and a test pins in both. Nothing in that paragraph restates another
     # file, so it is a declared raise.
-    # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the Critic paragraph says how a
+    # +27 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the Critic paragraph says how a
     # commit subject or `--chunks` names a chunk. No other file a builder reads before committing
     # said it, and 1261's archives are what that cost, so nothing was cut to fund it.
-    "methodology/building.md": 5721,
+    "methodology/building.md": 5714,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -1470,10 +1470,10 @@ LAST_MEASURED_TOKENS = {
     # `--project-dir` consolidate exception (R-1), each citing coordinator.md inside its mode-qualified
     # clause (the fast-path citation guard), and the tree line is led with only when printed.
 
-    # +25 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
-    # `--chunks` and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
     # against archived plans whose reviewed work reads unbuilt because no review named it.
-    "skills/critic/SKILL.md": 3432,
+    "skills/critic/SKILL.md": 3441,
     # -8 on 2026-09-28 (opus-55-w3), C-24: the dangling S1/S2/S6 ids cut per the Opus 5.5
     # prompt audit's slice C; the ceiling lowered with it.
     "skills/critic/framework-checks.md": 1108,
@@ -1802,7 +1802,10 @@ LAST_MEASURED_TOKENS = {
     # Plan Shape gains "A plan may ship in parts" (owner ruling 2026-11-22, ruling 3 of "yes to all").
     # Each is a rule a builder meets nowhere else before the gate answers; drafted at +260 and cut to
     # this. A READING.
-    "methodology/planning.md": 5929,
+    # +45 on 2026-11-30 (chunks-named-at-boundary, #1261 and #1268), DECLARED: "Chunk state" gains the
+    # whole-plan refusal, `--chunks proposed` and the bracketed list, and mode inference its built boundary. This
+    # section is their cited home, so nothing here restates another file.
+    "methodology/planning.md": 5974,
     # 4529 -> 4644 on 2026-08-19, and this is the new control's FIRST firing:
     # the assertion went red the moment the file changed without its reading,
     # carrying the number to write. Cause — Critic R-7, the unpriceable-ledger
@@ -4216,8 +4219,8 @@ class TestBuildingMethodology:
         # RAISED 5650 -> 5688 (duplicate-groups, #1170, 2026-11-29): "Resolve findings" says a
         # likely-duplicate group is handled once and resolved per id, the rule `next_action`
         # carries; no clause there restates another file, so nothing was cut to fund it. Declared.
-        # RAISED 5688 -> 5722 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 5722, f"building.md is ~{tokens} tokens, should be <5722"
+        # RAISED 5688 -> 5715 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 5715, f"building.md is ~{tokens} tokens, should be <5715"
 
 
 # =============================================================================
@@ -6686,8 +6689,8 @@ class TestCriticSkillRoutesByMode:
         # LOWERED 3279 -> 3266 (boundary-review-per-release round 6, R-4) with the reading — see LAST_MEASURED_TOKENS.
         # RAISED 3266 -> 3374 (fork-project-dir, #1253): `git -C` and `--project-dir` grants — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 3374 -> 3408 (fork-project-dir Critic round, R-1) — see LAST_MEASURED_TOKENS. Declared.
-        # RAISED 3408 -> 3433 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 3433, f"SKILL.md is ~{tokens} tokens, should be <3433"
+        # RAISED 3408 -> 3442 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 3442, f"SKILL.md is ~{tokens} tokens, should be <3442"
 
     def test_step_2_names_both_payloads(self):
         line = next(ln for ln in self.content.split("\n") if ln.startswith("2. "))

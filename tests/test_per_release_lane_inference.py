@@ -117,6 +117,26 @@ def _flat(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+class TestAWorkingBranch:
+    def test_the_lane_names_the_chunks_of_the_checkout_it_reviews(self, tmp_path):
+        """The plan's `branch:` is another ref and holds none of the commits, so
+        a walk of it would tell the builder to pass no `--chunks`."""
+        repo = tmp_path / "r"
+        _lane_repo(repo, committed=())
+        plan = repo / ".prawduct/artifacts/build-plan-lane.md"
+        plan.write_text(plan.read_text().replace(
+            "branch: feature/lane\n", "branch: feature/lane\nworking-branches: [feature/lane-two]\n", 1
+        ))
+        _commit(repo, "a working branch")
+        _checkout_new_branch(repo, "feature/lane-two")
+        for cid in ("01", "02", "03"):
+            # Not the chunk's Deliverables path: only the subject names it.
+            _write(repo, f"src/other_{cid}.py", f"# {cid}\n")
+            _commit(repo, f"feat(lane): land it (Chunk {cid})")
+        mode, why = infer_mode(repo)
+        assert mode == "chunk" and "--chunks 01,02,03" in why, why
+
+
 class TestTheBounds:
     def test_the_lane_bounds_are_three_chunks_and_ten_judgeable_files(self):
         """Owner decisions (NFR amendment; decision 4): absolute values, never

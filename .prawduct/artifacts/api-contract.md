@@ -175,9 +175,9 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   (a path proposes a chunk only while every earlier open chunk is proposed — `methodology/planning.md`
   "Chunk state"), except that a `chunk` dispatch whose proposal names more than one chunk is refused
   before anything is written (exit 8, `chunks-ambiguous`, § Error Model), and so is a `final`/`cumulative`
-  whose proposal leaves an open chunk unnamed, unless those are only the plan's unbuilt tail (exit 8,
-  `chunks-unnamed`; `plan_status.ChunkProposal.left_out` owns which, and `--force` does not pass it);
-  `--chunks none` declares the empty set; the manifest and fact record
+  whose proposal leaves an open chunk unnamed (exit 8, `chunks-unnamed`;
+  `plan_status.ChunkProposal.left_out` owns which, `--force` does not pass it, a release span is not asked);
+  `--chunks proposed` accepts the proposal as it stands and declares nothing; the manifest and fact record
   `chunks_declared` (whether `--chunks` was passed) and `chunks_evidence` (what named each proposed
   chunk); an id the plan
   does not declare is refused before the tree capture as `unknown-chunk` (exit 1); an empty id is a

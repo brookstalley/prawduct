@@ -507,9 +507,15 @@ def test_C7_a_chunk_only_an_unscoped_subject_carries_is_not_certified_by_a_span(
         ("feat(unit): both (Chunk 01, 02)", {"01", "02"}),
         ("feat(unit): both (Chunks 1 and 2)", {"01", "02"}),
         ("feat(unit): all (Chunk 01, Chunk 02 & Chunk 03)", {"01", "02", "03"}),
+        ("feat(unit): all (Chunks 01, 02, and 03)", {"01", "02", "03"}),
         # What is not a list of chunk ids still names nothing.
         ("feat(unit): some of it (Chunk 01, part 1)", set()),
         ("feat(unit): some of it (Chunk 01, tests)", set()),
+        # A token with a digit is no id unless the plan declares it.
+        ("feat(unit): some of it (Chunk 01, M7)", set()),
+        ("feat(unit): some of it (Chunk 01, part2)", set()),
+        ("feat(unit): some of it (Chunk 01 and v2)", set()),
+        ("feat(unit): ours and no chunk of ours (Chunk 01, Chunk 09)", set()),
         ("docs(unit): the note (after Chunk 01, Chunk 02)", set()),
         ("docs(unit): carried to Chunk 01, Chunk 02", set()),
         ("feat(other): theirs (Chunk 01, Chunk 02)", set()),
@@ -528,8 +534,7 @@ def test_C9_a_subject_lists_the_chunks_it_carries(repo, subject, done):
     [
         ("feat(unit): one (Chunk E1)", {"E1"}),
         ("feat(unit): both (Chunk E1, Chunk A2b)", {"E1", "A2b"}),
-        # An id with no digit is a word, and names nothing.
-        ("feat(unit): loop (Chunk EL)", set()),
+        ("feat(unit): loop (Chunk EL)", {"EL"}),
         ("feat(unit): nothing of ours (Chunk work)", set()),
         ("docs(unit): carried to Chunk E1", set()),
     ],

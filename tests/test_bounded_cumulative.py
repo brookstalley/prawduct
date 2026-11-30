@@ -450,7 +450,7 @@ class TestTheRecordAndTheGate:
     def test_a_full_fact_records_its_span_and_reason(self, tmp_path):
         repo = _repo(tmp_path)
         assert cc.begin_review(
-            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.NO_CHUNKS]
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
         )["status"] == "ok"
         _consolidate(repo)
         body = [f for f in evidence.read_facts(repo)["facts"] if f.get("kind") == "review"][-1]["body"]
@@ -587,7 +587,7 @@ class TestAStaticContentBranchDispatchesOneReviewer:
     def test_declared_it_is_single_pass(self, tmp_path):
         repo = self._branch(tmp_path, declare="base")
         assert cc.begin_review(
-            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.NO_CHUNKS]
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
         )["status"] == "ok"
         m = _manifest(repo)
         assert m["roster"] == list(cc.SINGLE_PASS_ROSTER), m["roster_chosen_by"]
@@ -597,7 +597,7 @@ class TestAStaticContentBranchDispatchesOneReviewer:
     def test_undeclared_it_is_the_coordinator(self, tmp_path):
         repo = self._branch(tmp_path, declare="")
         assert cc.begin_review(
-            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.NO_CHUNKS]
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
         )["status"] == "ok"
         m = _manifest(repo)
         assert m["roster"] == list(cc.COORDINATOR_ROSTER), m["roster_chosen_by"]
@@ -608,7 +608,7 @@ class TestAStaticContentBranchDispatchesOneReviewer:
         authority."""
         repo = self._branch(tmp_path, declare="branch")
         assert cc.begin_review(
-            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.NO_CHUNKS]
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
         )["status"] == "ok"
         m = _manifest(repo)
         assert m["roster"] == list(cc.COORDINATOR_ROSTER), m["roster_chosen_by"]

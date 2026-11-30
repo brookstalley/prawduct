@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from lib import critic_mode, plan_status
+from lib import critic_consolidate as cc
+from lib import critic_mode, evidence, plan_status
 from test_critic_consolidate import (
     MARKER_REL,
     PARTIALS_REL,
@@ -22,21 +23,34 @@ from test_critic_consolidate import (
     _commit_file,
     _git,
     _run_begin,
+    _run_consolidate,
     _st8_manifest,
     _st8_repo,
     _store_facts,
+    _write_partial,
 )
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 UNNAMED = "critic-dispatch-chunks-unnamed"
 
 
-def _repo(tmp_path: Path, **kw) -> Path:
-    """Chunk 01 named by a scoped subject, 02 and 03 built with nothing naming them."""
+def _repo(tmp_path: Path, *, first: str = "feat(cs): one (Chunk 01)", **kw) -> Path:
+    """Chunk 01 named by a scoped subject, 02 and 03 open with nothing naming them."""
     repo = _st8_repo(tmp_path, **kw)
     _git(repo, "checkout", "--", "src")
+    _commit_file(repo, "lib/a.py", "a = 1\n", first)
+    _commit_file(repo, "lib/b.py", "b = 1\n", "feat(cs): the rest")
+    return repo
+
+
+def _working_branch(tmp_path: Path) -> Path:
+    """A checkout on a declared working branch, where the plan's `branch:` is
+    another ref that does not hold the chunk's commit."""
+    plan = _ST8_PLAN.replace("\n---\n", "\nworking-branches: [feat/cs-work]\n---\n", 1)
+    repo = _st8_repo(tmp_path, plan=plan)
+    _git(repo, "checkout", "--", "src")
+    _git(repo, "checkout", "-q", "-b", "feat/cs-work")
     _commit_file(repo, "lib/a.py", "a = 1\n", "feat(cs): one (Chunk 01)")
-    _commit_file(repo, "lib/b.py", "b = 1\n", "feat(cs): the rest, through Chunk 03")
     return repo
 
 
@@ -70,7 +84,7 @@ class TestTheAsk:
         result = _run_begin(_repo(tmp_path), "--mode", "cumulative")
         assert result.returncode == 8, (result.stdout, result.stderr)
         assert "names chunk(s) 01 and leaves open chunk(s) 02, 03 unnamed" in result.stdout
-        assert _offered(result.stdout) == ["01,02,03", "01", "none"]
+        assert _offered(result.stdout) == ["01,02,03", "proposed"]
         assert "`<type>(cs): … (Chunk <id>)`" in result.stdout
 
     def test_with_nothing_proposed_it_does_not_offer_an_empty_list(self, tmp_path):
@@ -80,17 +94,54 @@ class TestTheAsk:
         result = _run_begin(repo, "--mode", "cumulative")
         assert result.returncode == 8, (result.stdout, result.stderr)
         assert "names no chunk and leaves open chunk(s) 01, 02, 03 unnamed" in result.stdout
-        assert _offered(result.stdout) == ["01,02,03", "none"]
+        assert _offered(result.stdout) == ["01,02,03", "proposed"]
 
     @pytest.mark.parametrize(
-        ("line", "named"), [("01,02,03", ["01", "02", "03"]), ("01", ["01"]), ("none", [])]
+        ("first", "line", "named"),
+        [
+            ("feat(cs): one (Chunk 01)", "01,02,03", ["01", "02", "03"]),
+            ("feat(cs): one (Chunk 01)", "proposed", ["01"]),
+            ("feat(cs): one", "01,02,03", ["01", "02", "03"]),
+            ("feat(cs): one", "proposed", []),
+        ],
     )
-    def test_each_printed_line_pasted_dispatches(self, tmp_path, line, named):
-        repo = _repo(tmp_path)
+    def test_each_printed_line_pasted_certifies_what_it_says(self, tmp_path, first, line, named):
+        """Through to chunk state: the span certifies beside the names, so a
+        manifest alone cannot show that an answer was kept."""
+        repo = _repo(tmp_path, first=first)
         assert line in _offered(_run_begin(repo, "--mode", "cumulative").stdout)
         result = _run_begin(repo, "--mode", "cumulative", "--chunks", line)
         assert result.returncode == 0, (result.stdout, result.stderr)
-        assert _st8_manifest(repo)["chunks"] == named
+        manifest = _st8_manifest(repo)
+        assert manifest["chunks"] == named
+        for role in manifest["roster"]:
+            _write_partial(repo, role, manifest["commit_reviewed"])
+        assert _run_consolidate(repo).returncode == 0
+        states = plan_status.chunk_states(
+            repo / ".prawduct/artifacts/build-plan-cs.md", evidence.read_facts(repo), repo_dir=repo
+        )
+        assert [c for c, st in states.items() if st.state == "done"] == named
+
+    def test_a_later_chunk_is_asked_about_however_many_there_are(self, tmp_path):
+        """The ruling's whole case: an open chunk nothing names is asked about,
+        with no guess that it must be unbuilt because it comes later."""
+        repo = _st8_repo(tmp_path)
+        _git(repo, "checkout", "--", "src")
+        _commit_file(repo, "lib/a.py", "a = 1\n", "feat(cs): one (Chunk 01)")
+        result = _run_begin(repo, "--mode", "cumulative")
+        assert result.returncode == 8 and "leaves open chunk(s) 02, 03 unnamed" in result.stdout
+
+    def test_a_final_is_not_told_to_commit_first(self, tmp_path):
+        """It reviews work not committed yet, so no subject can answer for it."""
+        repo = _st8_repo(tmp_path)
+        result = _run_begin(repo, "--mode", "final")
+        assert result.returncode == 8 and "commit subject reading" not in result.stdout
+
+    def test_why_a_chunk_is_not_proposed_reaches_stdout(self, tmp_path):
+        repo = _repo(tmp_path, first="feat(other): theirs (Chunk 01)")
+        result = _run_begin(repo, "--mode", "cumulative")
+        assert result.returncode == 8
+        assert "a commit subject names them without this plan's scope" in " ".join(result.stdout.split())
 
     def test_the_gate_stays_shut_to_force(self, tmp_path):
         """`--force` answers "review anyway", not "which chunks": a forced
@@ -112,50 +163,6 @@ class TestWhatIsNeverAsked:
         result = _run_begin(repo, "--mode", "chunk")
         assert result.returncode == 0, (result.stdout, result.stderr)
 
-    def _tail(self, tmp_path: Path, *subjects: str, path: str = "lib/x.py") -> Path:
-        """Chunk 01 named by its subject; 02 and 03 open after it."""
-        repo = _st8_repo(tmp_path)
-        _git(repo, "checkout", "--", "src")
-        _commit_file(repo, "lib/a.py", "a = 1\n", "feat(cs): one (Chunk 01)")
-        for i, subject in enumerate(subjects):
-            _commit_file(repo, path, f"x = {i}\n", subject)
-        return repo
-
-    def test_an_unbuilt_tail_is_noted_not_asked(self, tmp_path):
-        result = _run_begin(self._tail(tmp_path, "docs(cs): notes"), "--mode", "cumulative")
-        assert result.returncode == 0, (result.stdout, result.stderr)
-        assert "chunk(s) 02, 03 stay open" in result.stderr
-
-    @pytest.mark.parametrize(
-        ("subject", "path"),
-        [
-            pytest.param("docs(cs): the records (Chunk 03, part 2)", "lib/x.py", id="a part"),
-            pytest.param("docs(cs): ahead of Chunk 02", "lib/x.py", id="a mention"),
-            pytest.param("feat(other): theirs (Chunk 02)", "lib/x.py", id="another scope"),
-        ],
-    )
-    def test_a_tail_with_any_sign_of_work_is_asked(self, tmp_path, subject, path):
-        result = _run_begin(self._tail(tmp_path, subject, path=path), "--mode", "cumulative")
-        assert result.returncode == 8, (result.stdout, result.stderr)
-
-    def test_a_later_chunks_file_written_early_is_no_sign_of_work(self, tmp_path):
-        result = _run_begin(
-            self._tail(tmp_path, "feat(cs): more", path="src/three.py"), "--mode", "cumulative"
-        )
-        assert result.returncode == 0, (result.stdout, result.stderr)
-
-    def test_a_single_chunk_left_is_asked(self, tmp_path):
-        repo = self._tail(tmp_path, "feat(cs): two (Chunk 02)")
-        result = _run_begin(repo, "--mode", "cumulative")
-        assert result.returncode == 8 and "leaves open chunk(s) 03 unnamed" in result.stdout
-
-    def test_a_chunk_left_out_before_a_named_one_is_asked(self, tmp_path):
-        repo = _st8_repo(tmp_path)
-        _git(repo, "checkout", "--", "src")
-        _commit_file(repo, "lib/a.py", "a = 1\n", "feat(cs): two (Chunk 02)")
-        result = _run_begin(repo, "--mode", "cumulative")
-        assert result.returncode == 8 and "leaves open chunk(s) 01, 03 unnamed" in result.stdout
-
     def test_a_dropped_chunk_is_not_open(self, tmp_path):
         plan = _ST8_PLAN.replace("\n---\n", "\ndropped:\n  - 02: cut\n  - 03: cut\n---\n", 1)
         assert "dropped:" in plan
@@ -172,6 +179,38 @@ class TestWhatIsNeverAsked:
         result = _run_begin(_repo(tmp_path, plan=plan), "--mode", "cumulative")
         assert result.returncode != 8, (result.stdout, result.stderr)
 
+    def test_a_plan_with_no_branch_no_review_can_certify(self, tmp_path):
+        plan = re.sub(r"(?m)^branch:.*\n", "", _ST8_PLAN)
+        assert "branch:" not in plan.split("---")[1]
+        result = _run_begin(_repo(tmp_path, plan=plan), "--mode", "cumulative", "--scope", "cs")
+        assert result.returncode == 0, (result.stdout, result.stderr)
+
+    def test_a_release_batch_review(self, tmp_path):
+        """It completes none of a live plan's chunks. The plan is bound and
+        would be asked about, which the last assertion shows."""
+        import test_release_batch_review as rb
+
+        repo = tmp_path / "rel"
+        repo.mkdir()
+        rb._git(repo, "init", "-q", "-b", "main")
+        rb._commit(repo, {
+            ".gitignore": ".prawduct/.*\n",
+            ".prawduct/project-state.yaml": "project_name: t\nbase_branch: main\n",
+            ".prawduct/artifacts/build-plan-cs.md": _ST8_PLAN.replace("branch: feat/cs", "branch: main"),
+            "src/app.py": "x = 0\n",
+        }, "init")
+        rb._cut(repo, "v1.0.0")
+        rb._lane(repo, "one")
+        rb._lane(repo, "two")
+        result = rb._begin_release(repo, tmp_path)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert rb._manifest(repo)["span"] == "release"
+        plan = repo / ".prawduct/artifacts/build-plan-cs.md"
+        proposal = plan_status.chunk_proposal(
+            plan, {"facts": []}, ["src/app.py"], "cumulative", repo_dir=repo
+        )
+        assert proposal.left_out, "the fixture's plan must be one the dispatch would ask about"
+
     def test_a_verify_pass_carries_the_review_it_verifies(self, tmp_path):
         assert plan_status.chunk_proposal(
             _repo(tmp_path) / ".prawduct/artifacts/build-plan-cs.md", {"facts": []}, [],
@@ -179,11 +218,61 @@ class TestWhatIsNeverAsked:
         ).left_out == ()
 
 
-class TestNoneIsNotAChunk:
-    @pytest.mark.parametrize("value", ["none,01", "01,none"])
-    def test_none_beside_an_id_is_refused_rather_than_guessed(self, tmp_path, value):
+class TestTakingTheProposal:
+    """`--chunks proposed` skips the question and changes nothing else, so it
+    has no result to promise that a span could break."""
+
+    def test_the_manifest_is_the_one_an_undeclared_dispatch_writes(self, tmp_path):
+        repo = _repo(tmp_path)
+        assert _run_begin(repo, "--mode", "cumulative", "--chunks", "proposed").returncode == 0
+        manifest = _st8_manifest(repo)
+        assert manifest["chunks"] == manifest["chunks_proposed"] == ["01"]
+        assert manifest["chunks_declared"] is False
+
+    def test_it_does_not_pass_a_chunk_reviews_own_question(self, tmp_path):
+        """Two chunks proposed is `chunk` mode's refusal, and accepting both
+        would certify an adjacent chunk the diff only touched."""
+        result = _run_begin(_st8_repo(tmp_path), "--mode", "chunk", "--chunks", "proposed")
+        assert result.returncode == 8 and "chunk review refused" in result.stdout
+
+    @pytest.mark.parametrize("answer", ["proposed", "01,02,03"])
+    def test_on_a_working_branch_it_reads_the_commit_it_reviews(self, tmp_path, answer):
+        """The plan's `branch:` is another ref, and does not hold the commit."""
+        repo = _working_branch(tmp_path)
+        asked = _run_begin(repo, "--mode", "cumulative")
+        assert asked.returncode == 8 and "names chunk(s) 01 and" in asked.stdout, asked.stdout
+        result = _run_begin(repo, "--mode", "cumulative", "--chunks", answer)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert _st8_manifest(repo)["chunks_proposed"] == ["01"]
+
+    def test_the_proposal_reads_the_captured_commit_not_a_head_that_moved(self, tmp_path, monkeypatch):
+        repo = _repo(tmp_path)
+        real = cc._dispatch_proposal
+
+        def moved(*args, **kwargs):
+            _commit_file(repo, "lib/late.py", "l = 1\n", "feat(cs): late (Chunk 02, Chunk 03)")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(cc, "_dispatch_proposal", moved)
+        result = cc.begin_review(repo, "cumulative")
+        assert result["kind"] == cc.CHUNKS_UNNAMED_KIND and "02, 03 unnamed" in result["reason"]
+
+    def test_record_lint_grades_no_chunk_of_an_empty_proposal(self, tmp_path):
+        """Not the plan's first open one, whose files may not exist yet."""
+        repo = _repo(tmp_path, first="feat(cs): one")
+        assert _run_begin(repo, "--mode", "cumulative", "--chunks", "proposed").returncode == 0
+        lint = _st8_manifest(repo)["record_lint"]
+        assert (lint["chunk_graded"], lint["chunks_graded"]) == (None, [])
+        assert lint["counts"]["chunk-ref-missing"] is None
+
+    @pytest.mark.parametrize("value", ["proposed,01", "01,proposed"])
+    def test_beside_an_id_it_is_refused_rather_than_guessed(self, tmp_path, value):
         result = _run_begin(_repo(tmp_path), "--mode", "cumulative", "--chunks", value)
-        assert result.returncode == 1 and "none" in result.stderr
+        assert result.returncode == 1 and "proposed" in result.stderr
+
+    def test_an_explicit_id_the_plan_declares_still_wins_over_the_word(self, tmp_path):
+        result = _run_begin(_repo(tmp_path), "--mode", "cumulative", "--chunks", "02")
+        assert result.returncode == 0 and _st8_manifest(tmp_path / "r")["chunks"] == ["02"]
 
 
 class TestTheBuilderIsToldBeforehand:
@@ -193,7 +282,7 @@ class TestTheBuilderIsToldBeforehand:
 
     def test_the_form_is_one_the_certifying_rule_reads(self):
         subject = self.FORM.replace("<type>", "feat").replace("<scope>", "cs").replace("<id>", "02")
-        assert plan_status._subject_chunks([subject], "cs") == {"2"}
+        assert plan_status._subject_chunks([subject], "cs", ["01", "02"]) == {"2"}
 
     @pytest.mark.parametrize("step", ["LAST_CHUNK_BOUNDARY_STEP", "LAST_CHUNK_RELEASE_STEP"])
     def test_the_last_chunk_steps(self, step):
@@ -206,7 +295,7 @@ class TestTheBuilderIsToldBeforehand:
         for line in steps:
             subject = re.search(r"`([^`]+\(Chunk [^`]+)`", line)
             assert subject, line
-            assert plan_status._subject_chunks([subject.group(1)], "pantry-v1"), line
+            assert plan_status._subject_chunks([subject.group(1)], "pantry-v1", ["01", "02", "03"]), line
 
     def test_building_and_the_skill_hint_name_the_flag(self):
         building = (ROOT / "methodology/building.md").read_text()
@@ -214,7 +303,7 @@ class TestTheBuilderIsToldBeforehand:
         assert "--chunks" in critic and self.FORM in critic
         skill = (ROOT / "skills/critic/SKILL.md").read_text()
         (hint,) = [line for line in skill.splitlines() if line.startswith("argument-hint:")]
-        assert "--chunks" in hint and "none" in hint
+        assert "--chunks" in hint and "proposed" in hint
 
     def test_plan_new_prints_it_with_the_plans_own_scope(self, tmp_path):
         from test_critic_consolidate import _hook_in

@@ -799,7 +799,7 @@ class _Spans:
         if not commits:
             return set()
         commits = self._with_merged(commits)
-        return _subject_chunks((c.subject for c in commits), self._plan.scope)
+        return _subject_chunks((c.subject for c in commits), self._plan.scope, self._plan.chunks)
 
 
 def _extended_reviews(reviews: "list[dict]", fact: dict) -> "list[dict] | None":
@@ -1486,13 +1486,10 @@ class ChunkProposal:
     evidence: "dict[str, dict]" = field(default_factory=dict)
     #: In a whole-plan mode, the open chunks not proposed, in plan order, when a
     #: review can certify the plan's chunks at all (it declares a ``scope:`` and
-    #: a ``branch:``) and they are not just its unbuilt tail (:func:`_unbuilt_tail`). A whole-plan dispatch with no ``--chunks`` asks about
+    #: a ``branch:``). A whole-plan dispatch with no ``--chunks`` asks about
     #: them (critic_consolidate): naming fewer than the builder meant is how
     #: built work came to be archived as uncertified (#1261).
     left_out: "tuple[str, ...]" = ()
-    #: The open chunks not proposed that are the plan's unbuilt tail, when they
-    #: are: the dispatch notes them instead of asking.
-    tail: "tuple[str, ...]" = ()
     #: Whether the builder's words named these chunks, for the fact's
     #: ``chunks_declared`` when the dispatch passed no ``--chunks``. ``False``
     #: for a proposal this function derives. A ``verify-resolutions`` pass's
@@ -1510,10 +1507,11 @@ def propose_chunks(
     repo_dir: Path | None = None,
     since: "str | None" = None,
     head_tree: "str | None" = None,
+    head: "str | None" = None,
 ) -> list[str]:
     """:func:`chunk_proposal`'s chunk list alone, for a caller that prints nothing."""
     return chunk_proposal(
-        plan_path, facts, diff_paths, mode, repo_dir=repo_dir, since=since, head_tree=head_tree
+        plan_path, facts, diff_paths, mode, repo_dir=repo_dir, since=since, head_tree=head_tree, head=head,
     ).chunks
 
 
@@ -1526,6 +1524,7 @@ def chunk_proposal(
     repo_dir: Path | None = None,
     since: "str | None" = None,
     head_tree: "str | None" = None,
+    head: "str | None" = None,
 ) -> ChunkProposal:
     """The chunks a review dispatched in ``mode`` proposes to name (ST8).
 
@@ -1554,8 +1553,9 @@ def chunk_proposal(
     ``diff_paths`` ends at, which is where a fragment is read; without one,
     the working tree.
     ``final`` / ``cumulative``: those, and the open chunks a commit subject in
-    the review's own commit range names (``since..branch``, ``since`` being the
-    interval's base commit; the plan's whole branch when the caller has none)
+    the review's own commit range names (``since..head``, ``head`` the checkout a
+    dispatch reviews, else the plan's branch; ``since`` being the
+    interval's base commit; from the plan's base when the caller has none)
     — so a mid-plan ``final`` names nothing built before its interval, while
     the boundary ``cumulative``, whose interval starts at the merge-base, spans
     every chunk built so far, including one whose Deliverables name no path
@@ -1601,7 +1601,7 @@ def chunk_proposal(
     by_words: set[str] = set()
     walk: "_BranchWalk | str | None" = None
     if mode in _WHOLE_PLAN_MODES and open_ids:
-        walk = _walk_branch(Path(plan_path), repo_dir, since)
+        walk = _walk_branch(Path(plan_path), repo_dir, since, head)
         if isinstance(walk, str):
             notes.append(
                 f"no chunk named only by a commit subject is proposed: {walk}"
@@ -1665,12 +1665,8 @@ def chunk_proposal(
     chunks = [c for c in open_ids if c in proposed]
     plan = _read_plan(content)
     left_out: tuple[str, ...] = ()
-    tail: tuple[str, ...] = ()
     if mode in _WHOLE_PLAN_MODES and plan.scope and plan.branches:
         left_out = tuple(c for c in open_ids if c not in proposed)
-        mentioned = walk.mentioned if isinstance(walk, _BranchWalk) else set()
-        if _unbuilt_tail(left_out, open_ids, by_words, mentioned):
-            tail, left_out = left_out, ()
     commits = walk.scoped_commits if isinstance(walk, _BranchWalk) else {}
     evidence = {}
     for c in chunks:
@@ -1687,25 +1683,31 @@ def chunk_proposal(
         touched=tuple(c for c in open_ids if _norm(c) in by_path.touched),
         evidence=evidence,
         left_out=left_out,
-        tail=tail,
     )
 
 
-def _unbuilt_tail(
-    left_out: "tuple[str, ...]", open_ids: "list[str]", by_words: "set[str]", seen: "set[str]"
-) -> bool:
-    """Whether ``left_out`` is the plan's later, unbuilt chunks, which a builder
-    naming each chunk by its subject has already answered for: asking them at
-    every part's boundary would ask about nothing (#1261). Every sign of work
-    asks instead: no subject names a chunk, one is left out before the last
-    named, ``seen`` (normalized ids a subject mentions) holds one, or a single
-    chunk is left, which a whole-plan review is most likely the review of. A
-    touched Deliverables path is no sign: a part writes a later chunk's file
-    early (#1198)."""
-    if len(left_out) < 2 or not by_words:
+def names_every_open_chunk(plan_path: Path, facts: object, *, repo_dir: Path) -> bool:
+    """Whether a ``cumulative`` of the whole checkout would name every open chunk:
+    the commits from the plan's base to HEAD name each in a subject or touch a
+    path only it lists.
+
+    The boundary's question (``critic_mode``, #1268), asked of the proposal and
+    not of :func:`built_chunks`, whose render rule credits every owner of a
+    touched path, so a file two chunks list would read the unbuilt one as built.
+    A proposal holds real chunk ids only, so an open entry that is not a chunk
+    (an unreadable heading) answers ``False``. Walks git; ``False`` when git
+    or the plan cannot answer."""
+    walk = _walk_branch(Path(plan_path), Path(repo_dir), head="HEAD")
+    if not isinstance(walk, _BranchWalk):
         return False
-    last = max(open_ids.index(c) for c in by_words)
-    return all(open_ids.index(c) > last and _norm(c) not in seen for c in left_out)
+    states = chunk_states(Path(plan_path), facts, repo_dir=Path(repo_dir))
+    open_entries = [k for k, st in states.items() if st.state == "open"]
+    if not open_entries:
+        return False
+    proposal = chunk_proposal(
+        Path(plan_path), facts, walk.changed, "cumulative", repo_dir=Path(repo_dir), head="HEAD"
+    )
+    return set(open_entries) <= set(proposal.chunks)
 
 
 def _bare_only(deliverables: "list[str]", repo_dir: Path) -> "list[str]":
@@ -1737,23 +1739,23 @@ def _repo_of(plan_path: Path) -> Path:
 # convention, and drift), every subject — a misread table tag is cheap. A plan
 # with no scope counts every subject in both. `_subject_chunks` is the rules' one home.
 #
-# The parenthesized form alone also reads an id with letters around its digits
-# (`(Chunk E2)`, `(Chunk A2b)`; never letters alone, which is a word), and a list (`(Chunk 01, Chunk 02)`,
-# `(Chunks 1 and 2)`): the brackets bound it, so what is inside is either ids or
-# not the form. Every id holds a digit and nothing else may follow, so
-# `(Chunk 01, part 1)` and `(Chunk 01, tests)` name nothing: they say the commit
-# is some of the chunk, and a review of that would certify all of it.
-_LISTED_ID = r"\w*\d\w*(?:\.\w+)*"
+# The bracketed form alone also reads an id as the plan's headings print it
+# (`(Chunk E2)`, `(Chunk A)`) and a list (`(Chunk 01, Chunk 02)`, `(Chunks 1, 2,
+# and 3)`). The plan is the source of what an id is: a bracket names its chunks
+# only when EVERY item is one the plan declares (`_named_ids`), so
+# `(Chunk 01, part 1)`, `(Chunk 01, M7)` and `(Chunk work)` name nothing: they
+# qualify the chunk or are prose, and a review of some of a chunk would certify
+# all of it.
+_LIST_ID = r"\w+(?:\.\w+)*"
+_LIST_SEP = r"\s*(?:,\s*(?:and\b|&)?|&|\band\b)\s*(?:Chunk\s+)?"
 _CHUNK_COMMIT_RE = re.compile(
-    rf"\(Chunks?\s+({_LISTED_ID}(?:\s*(?:,|&|\band\b)\s*(?:Chunk\s+)?{_LISTED_ID})*)\)"
+    rf"\(Chunks?\s+({_LIST_ID}(?:{_LIST_SEP}{_LIST_ID})*)\)"
     r"|:\s*Chunk\s+(\d+(?:\.\d+)*)\b"
     r"|\bclos(?:e|es|ed)\s+Chunk\s+(\d+(?:\.\d+)*)\b"
     r"|\bChunk\s+(\d+(?:\.\d+)*)\s*:",
     re.IGNORECASE,
 )
-#: A chunk mentioned anywhere in a subject, for :attr:`_BranchWalk.mentioned`.
-_MENTION_RE = re.compile(rf"\bChunks?\s+({_LISTED_ID})", re.IGNORECASE)
-_LIST_SEP_RE = re.compile(r"\s*(?:,|&|\band\b)\s*(?:Chunk\s+)?", re.IGNORECASE)
+_LIST_SEP_RE = re.compile(_LIST_SEP, re.IGNORECASE)
 _COMMIT_SCOPE_RE = re.compile(r"^\w+\(([^)]+)\)!?:")
 
 
@@ -1767,15 +1769,19 @@ def _carries_scope(subject: str, scope: str) -> bool:
     return re.match(rf"{re.escape(scope)}(?::|\s)", subject) is not None
 
 
-def _named_ids(subjects: "Iterable[str]") -> "set[str]":
+def _named_ids(subjects: "Iterable[str]", roster: "Iterable[str]") -> "set[str]":
     """The normalized chunk ids ``subjects`` carry, in :data:`_CHUNK_COMMIT_RE`'s
-    anchored forms. Which subjects to pass is the caller's scope rule."""
-    return {
-        _norm(chunk_id)
-        for s in subjects
-        for m in _CHUNK_COMMIT_RE.finditer(s)
-        for chunk_id in _LIST_SEP_RE.split(next(g for g in m.groups() if g is not None))
-    }
+    anchored forms. ``roster`` is the plan's chunk ids: a bracket holding
+    anything else names none of them. Which subjects to pass is the caller's
+    scope rule."""
+    known = {_norm(c) for c in roster}
+    named: set[str] = set()
+    for s in subjects:
+        for m in _CHUNK_COMMIT_RE.finditer(s):
+            ids = {_norm(i) for i in _LIST_SEP_RE.split(next(g for g in m.groups() if g is not None))}
+            if ids <= known:
+                named |= ids
+    return named
 
 
 #: Opens each commit's line in the log; file names follow it. Not a control
@@ -1819,7 +1825,9 @@ def _log_commits(repo_dir: Path, *revs: str) -> "list[_Commit] | str":
     return [_Commit(s, t, p, subj, frozenset(f)) for s, t, p, subj, f in parsed]
 
 
-def _subject_chunks(subjects: "Iterable[str]", scope: "str | None", *, fallback: bool = False) -> "set[str]":
+def _subject_chunks(
+    subjects: "Iterable[str]", scope: "str | None", roster: "Iterable[str]", *, fallback: bool = False
+) -> "set[str]":
     """The normalized chunk ids commit ``subjects`` carry, by the scope rule
     in the comment above :data:`_CHUNK_COMMIT_RE` — its one home. With
     ``scope``, only subjects carrying it count: the certifying rule, which the
@@ -1827,9 +1835,9 @@ def _subject_chunks(subjects: "Iterable[str]", scope: "str | None", *, fallback:
     every subject when none carries the scope."""
     subjects = list(subjects)
     if not scope:
-        return _named_ids(subjects)
+        return _named_ids(subjects, roster)
     scoped = [s for s in subjects if _carries_scope(s, scope)]
-    return _named_ids(subjects if fallback and not scoped else scoped)
+    return _named_ids(subjects if fallback and not scoped else scoped, roster)
 
 
 @dataclass(frozen=True)
@@ -1939,7 +1947,7 @@ class BuiltReport:
 
 @dataclass(frozen=True)
 class _BranchWalk:
-    """One ``git log base..branch`` over a plan's branch, read once for both
+    """One ``git log base..head`` (:func:`_walk_branch` says which head), read once for both
     of its answers: which chunks a subject names, and which paths changed."""
 
     content: str
@@ -1951,19 +1959,18 @@ class _BranchWalk:
     changed: "set[str]"  # every path a commit on the branch touched
     #: normalized id -> the commits (newest first) whose scope-carrying subject names it
     scoped_commits: "dict[str, list[str]]" = field(default_factory=dict)
-    #: normalized ids any subject mentions at all. Never certifies: a mention is
-    #: only a reason for a dispatch to ask (:func:`_unbuilt_tail`).
-    mentioned: "set[str]" = field(default_factory=set)
 
 
 def _walk_branch(
-    plan_path: Path, repo_dir: Path, since: "str | None" = None
+    plan_path: Path, repo_dir: Path, since: "str | None" = None, head: "str | None" = None
 ) -> "_BranchWalk | str | None":
     """The walk :func:`built_report` and :func:`chunk_proposal` answer
     from; a cause string when git or the plan cannot answer; ``None`` for a
     plan with no chunks, which has nothing to walk for.
 
-    ``branch`` is the plan's ``branch:`` when that ref resolves, else ``HEAD``;
+    ``branch`` is ``head`` when given (a review walks the checkout it reviews,
+    which on a working branch is not the plan's ``branch:``, and its span reads
+    the same commits), else the plan's ``branch:`` when that ref resolves, else ``HEAD``;
     ``base`` is ``since`` when given (a full commit id: a review interval's
     base), else the plan's ``base:`` (``origin/<b>`` preferred), else the
     repo's. A declared ``base:`` that resolves to no ref is a cause, never a
@@ -1989,7 +1996,9 @@ def _walk_branch(
         base, cause = _resolve_base(repo_dir, content)
     if base is None:
         return cause
-    head = plan.branch if plan.branch and coverage._git_ref_exists(repo_dir, plan.branch) else "HEAD"
+    if head is None:
+        on_ref = plan.branch and coverage._git_ref_exists(repo_dir, plan.branch)
+        head = plan.branch if on_ref else "HEAD"
     commits = _log_commits(repo_dir, f"{base}..{head}")
     if isinstance(commits, str):
         return commits
@@ -1997,20 +2006,19 @@ def _walk_branch(
     changed = set().union(*(c.files for c in commits)) if commits else set()
     scoped_commits: dict[str, list[str]] = {}
     for c in commits:
-        for n in _subject_chunks([c.subject], plan.scope):
+        for n in _subject_chunks([c.subject], plan.scope, plan.chunks):
             scoped_commits.setdefault(n, []).append(c.sha)
     return _BranchWalk(
         content, plan, head,
-        named=_subject_chunks(subjects, plan.scope, fallback=True),
+        named=_subject_chunks(subjects, plan.scope, plan.chunks, fallback=True),
         scoped_named=set(scoped_commits),
-        all_named=_named_ids(subjects),
+        all_named=_named_ids(subjects, plan.chunks),
         changed=changed,
         scoped_commits=scoped_commits,
-        mentioned={_norm(i) for s in subjects for i in _MENTION_RE.findall(s)},
     )
 
 
-def built_report(plan_path: Path, repo_dir: Path) -> BuiltReport:
+def built_report(plan_path: Path, repo_dir: Path, *, head: "str | None" = None) -> BuiltReport:
     """Chunks with work committed on the plan's branch — git-walking, certifying nothing.
 
     A chunk is built when a commit on ``base..branch`` names it in its subject
@@ -2023,7 +2031,7 @@ def built_report(plan_path: Path, repo_dir: Path) -> BuiltReport:
     here, which a tag and an early arm can afford and a certification cannot
     (:func:`chunk_proposal`).
     """
-    walk = _walk_branch(plan_path, repo_dir)
+    walk = _walk_branch(plan_path, repo_dir, head=head)
     if walk is None:
         return BuiltReport(set())
     if isinstance(walk, str):
@@ -2035,12 +2043,13 @@ def built_report(plan_path: Path, repo_dir: Path) -> BuiltReport:
     return BuiltReport({c for c in walk.plan.chunks if _norm(c) in built})
 
 
-def built_chunks(plan_path: Path, repo_dir: Path) -> set[str]:
+def built_chunks(plan_path: Path, repo_dir: Path, *, head: "str | None" = None) -> set[str]:
     """:func:`built_report`'s ids alone — ``set()`` both when nothing is built and
     when git could not say. A caller that prints or advises from the answer asks
     :func:`built_report`, so the second case is named rather than read as the
-    first."""
-    return built_report(plan_path, repo_dir).built
+    first. ``head`` is the checkout, for a caller asking about the one it stands
+    on: on a working branch the plan's ``branch:`` holds none of its commits."""
+    return built_report(plan_path, repo_dir, head=head).built
 
 
 def gate_arms(binding: "work_unit.Binding") -> bool:

@@ -12174,7 +12174,8 @@ class TestTheDispatchProposalLeavesOutTheStubAndSaysWhyItNamedFewer:
 
         repo = self._repo(tmp_path)
         _commit_file(repo, "notes.txt", "x\n", "docs(cs): the docs (Chunk 02)")
-        assert cc.begin_review(repo, "cumulative", force=True)["manifest"]["chunks_proposed"] == ["01", "02"]
+        named = cc.begin_review(repo, "cumulative", force=True, chunks=["01", "02"])
+        assert named["manifest"]["chunks_proposed"] == ["01", "02"]
         _abandon(repo)
         monkeypatch.setattr(plan_status, "_walk_branch", lambda *a, **k: "`git log` failed (boom)")
         result = cc.begin_review(repo, "cumulative", force=True, chunks=["01"])
@@ -12546,7 +12547,9 @@ class TestPartOneOfAPlanLeavesItsLaterChunksOpen:
             _commit_file(repo, f"src/c{n}.py", "x = 1\n", f"feat(cs): c{n} (Chunk 0{n})")
         _commit_file(repo, "docs/guide.md", "draft\n", "docs(cs): the guide, drafted early")
 
-        result = cc.begin_review(repo, "cumulative", force=True)
+        asked = cc.begin_review(repo, "cumulative", force=True)
+        assert asked["kind"] == cc.CHUNKS_UNNAMED_KIND and "chunk(s) 05, 06 unnamed" in asked["reason"]
+        result = cc.begin_review(repo, "cumulative", force=True, chunks=["01", "02", "03", "04"])
         assert result["status"] == "ok", result
         manifest = _st8_manifest(repo)
         assert manifest["chunks"] == manifest["chunks_proposed"] == ["01", "02", "03", "04"]
@@ -12589,7 +12592,8 @@ class TestAPlanShippedInTwoParts:
         _git(repo, "checkout", "-b", "feat/cs", "--quiet")
         for n in range(1, 5):
             _commit_file(repo, f"src/c{n}.py", "x = 1\n", f"feat(cs): c{n} (Chunk 0{n})")
-        assert cc.begin_review(repo, "cumulative", force=True)["status"] == "ok"
+        # 05 and 06 are part two's: the dispatch asks, and the builder says so.
+        assert cc.begin_review(repo, "cumulative", force=True, chunks=["01", "02", "03", "04"])["status"] == "ok"
         _write_partial(repo, "reviewer", _st8_manifest(repo)["commit_reviewed"])
         assert _run_consolidate(repo).returncode == 0
         return repo

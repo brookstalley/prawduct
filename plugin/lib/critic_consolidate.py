@@ -1015,8 +1015,7 @@ def uncertified_clause(mode: str, open_chunks: "list[str]") -> str:
     ids = ", ".join(open_chunks)
     return (
         f"This {mode} review named no chunk, and the plan still has open chunk(s) "
-        f"{ids}: neither its proposal nor its interval found work for them (no commit "
-        "subject in it names them). If they are "
+        f"{ids}. If they are "
         f"this branch's work, pass `--chunks {','.join(open_chunks)}` on the next "
         "`/prawduct:critic` dispatch — without it, a review certifies only the chunks "
         "its interval builds."
@@ -3603,8 +3602,11 @@ CHUNKS_AMBIGUOUS_KIND = "chunks-ambiguous"
 #: without a word, so the dispatch asks (#1261). Exit 8, beside the kind above.
 CHUNKS_UNNAMED_KIND = "chunks-unnamed"
 
-#: The `--chunks` value declaring that the review certifies no chunk.
-NO_CHUNKS = "none"
+#: The `--chunks` value accepting the proposal as it stands: nothing is declared,
+#: the review names what it would have named, and only the question is skipped.
+#: It promises nothing about what stays open, because no flag controls that: a
+#: range's subjects certify by span whatever is named (#1082).
+PROPOSED_CHUNKS = "proposed"
 
 #: A `cumulative` dispatch on a branch whose added lines `check-pr-hygiene` would
 #: refuse for a credential shape: the waiver or removal belongs before the PR's
@@ -3621,8 +3623,8 @@ def _declared_chunks(
     """``(declared, refusal)`` for a dispatch's declared chunk set.
 
     ``declared`` is ``None`` when nothing was declared (the proposal stands in
-    later), ``[]`` when no plan is bound (nothing can be named) or the builder
-    declared none (:data:`NO_CHUNKS`, alone), else the ids
+    later), :data:`PROPOSED_CHUNKS` alone included, ``[]`` when no plan is bound
+    (nothing can be named), else the ids
     as the plan prints them, deduplicated, in plan order. ``refusal`` is the
     ``unknown-chunk`` error result when an id is not one the plan declares —
     read from :func:`plan_status.chunk_states` over no facts, so the roster
@@ -3632,7 +3634,9 @@ def _declared_chunks(
     if chunks is None:
         return None, None
     wanted = [str(c).strip() for c in chunks if str(c).strip()]
-    if plan_path is None or wanted == [NO_CHUNKS]:
+    if wanted == [PROPOSED_CHUNKS]:
+        return None, None
+    if plan_path is None:
         return [], None
     from . import buildplan_refs, plan_status, work_unit  # noqa: PLC0415 — lazy; pulls the plan readers
 
@@ -3684,6 +3688,7 @@ def _dispatch_proposal(
     verify_anchor: "dict | None" = None,
     base_commit: "str | None" = None,
     head_tree: "str | None" = None,
+    head_commit: "str | None" = None,
 ):
     """The chunk set this dispatch proposes to name, as a
     :class:`plan_status.ChunkProposal` — its notes for the dispatch to print,
@@ -3775,6 +3780,7 @@ def _dispatch_proposal(
         Path(plan_path), store, list(files_changed), mode_token, repo_dir=Path(project_dir),
         since=base_commit if gitstate.is_object_id(base_commit) else None,
         head_tree=head_tree,  # chunk_proposal guards it: a malformed id names fewer
+        head=head_commit,  # the commit this dispatch captured, never a HEAD that moved since
     )
 
 
@@ -3793,11 +3799,12 @@ def _chunks_unnamed_reason(proposal, mode_token: str, scope: "str | None") -> st
         "Name the chunks whose work this review covers:",
         f"    `--chunks {','.join(everything)}` if it covers them all",
     ]
-    if proposal.chunks:
-        lines.append(f"    `--chunks {','.join(proposal.chunks)}` if the others are not built yet")
-    lines.append(f"    `--chunks {NO_CHUNKS}` if it completes no chunk")
-    form = plan_status.CHUNK_SUBJECT_FORM.replace("<scope>", scope or "<scope>")
-    lines.append(f"  A commit subject reading `{form}` names its chunk without this question.")
+    kept = f"chunk(s) {', '.join(proposal.chunks)}" if proposal.chunks else "no chunk"
+    lines.append(f"    `--chunks {PROPOSED_CHUNKS}` to name {kept} and leave the others open")
+    if mode_token == "cumulative":
+        # A `final` reviews work not committed yet, so no subject can name it.
+        form = plan_status.CHUNK_SUBJECT_FORM.replace("<scope>", scope or "<scope>")
+        lines.append(f"  A commit subject reading `{form}` names its chunk without this question.")
     return "\n".join(lines)
 
 
@@ -5201,7 +5208,7 @@ def begin_review(
     relay_base_tree = bundle_base_tree if span == SPAN_BOUNDED else base_tree
     proposal = _dispatch_proposal(
         project_dir, graded_plan, read_store, relay_files, mode_token, verify_anchor,
-        relay_base_commit, head_tree,
+        relay_base_commit, head_tree, dispatch_commit,
     )
     chunks_proposed, proposal_notes = proposal.chunks, proposal.notes
     notes.extend(proposal_notes)
@@ -5209,12 +5216,7 @@ def begin_review(
     # code's naming, and a verify pass's is the verified review's, whose own
     # answer it carries (`ChunkProposal.declared`).
     chunks_declared = True if declared_chunks is not None else proposal.declared
-    if declared_chunks is None and proposal.tail:
-        notes.append(
-            f"chunk(s) {', '.join(proposal.tail)} stay open: they come after the last chunk a "
-            "scoped subject names, and no subject in this review's range mentions them; pass "
-            "--chunks if this review covers their work"
-        )
+    accepts_proposal = chunks is not None and [str(c).strip() for c in chunks] == [PROPOSED_CHUNKS]
     # Refused before the manifest, the marker or the archive of leftovers is
     # written, so a refusal leaves nothing behind. Narrowing to the earliest
     # chunk instead would name the wrong one when the builder works out of
@@ -5231,9 +5233,11 @@ def begin_review(
             "reason": _chunks_ambiguous_reason(proposal), "notes": notes,
         }
     # The whole-plan half of the same rule, refused at the same point. `--force`
-    # does not pass it: that answers "review anyway", not "which chunks".
+    # does not pass it: that answers "review anyway", not "which chunks". A
+    # release batch review is not asked: it rates merges whose chunks their own
+    # branches' reviews named, and completes none of a live plan's.
     if mode_token in ("final", "cumulative") and declared_chunks is None and (
-        span != SPAN_RELEASE and proposal.left_out
+        span != SPAN_RELEASE and proposal.left_out and not accepts_proposal
     ):
         _record_guard_refusal(
             project_dir, "critic-dispatch-chunks-unnamed",
@@ -5320,6 +5324,7 @@ def begin_review(
     lint = record_lint.lint_records_safe(
         project_dir, prawduct_dir, relay_files, relay_base_tree, head_tree, chunk, scope,
         chunk_ids=list(declared_chunks),
+        no_chunks=accepts_proposal and not declared_chunks,
     )
 
     # Answers already given about findings in these files, so a fresh review can

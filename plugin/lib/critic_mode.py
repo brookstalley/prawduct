@@ -41,8 +41,8 @@ return the first that fires:
      gate's composed coverage does not already pass. Signal:
      builder has shipped chunks and is at the ``/pr create`` precondition
      point. **Not mid-plan** (the branch's own plan still owes a later
-     review, and is not a fully built ``cumulative-final`` plan,
-     :func:`_fully_built`): there a clean tree means the builder committed the chunk
+     review, and is not a built ``cumulative-final`` plan,
+     :func:`_at_built_boundary`): there a clean tree means the builder committed the chunk
      before reviewing it, which is inner-stage work, so the answer is
      ``chunk`` over the unreviewed interval — from the covered frontier, or
      the merge-base when no blocker-free reviewed state is behind HEAD — or ``deferred``
@@ -358,7 +358,7 @@ def _infer_mode(project_dir: Path, args: "str | None") -> tuple[str, str]:
         # So is the boundary of a fully built plan: every chunk the deferral
         # would wait for is already committed, and waiting for this review.
         if clean_tree and (kind in (OWED_BOUNDARY, OWED_LANE)
-                           or _fully_built(project_dir, plan, progress)):
+                           or _at_built_boundary(project_dir, plan, progress)):
             return None
         return why
 
@@ -833,33 +833,30 @@ def _plan_relation_note(project_dir: Path, plan) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _fully_built(project_dir: Path, plan, progress) -> bool:
-    """Whether the plan stands at its boundary: a ``Type: cumulative-final`` last
-    chunk, and every open chunk built (#1268, owner ruling 2026-11-30). One
-    ``cumulative`` is then every open chunk's review. ``built`` is git-derived,
-    so it may only choose the fuller review: a chunk read as built too early
-    costs a ``cumulative`` now, and certifies nothing. An entry that is not a
-    chunk (an unparsed heading, an unreadable plan) is never built. Asked only
-    on a clean tree, and walks one ``git log``."""
-    if plan.plan_path is None:
+def _at_built_boundary(project_dir: Path, plan, progress) -> bool:
+    """Whether inference stands at a built plan's boundary (#1268, owner ruling
+    2026-11-30): no code uncommitted, a ``Type: cumulative-final`` last chunk,
+    and every open chunk one a whole-branch ``cumulative`` would name
+    (:func:`plan_status.names_every_open_chunk`). That one review is then every
+    open chunk's.
+
+    Both halves live here so its two readers cannot ask under different clean
+    trees. "Clean" is rule 2's, code and not records: an uncommitted fragment or
+    plan edit is the normal state just before a PR. Inference only: an explicit
+    token over this state is the operator's, and its interval is not empty."""
+    if plan.plan_path is None or _get_uncommitted_code_files(project_dir):
         return False
-    states = progress.states or {}
-    open_entries = [k for k, s in states.items() if s.state == "open"]
-    if not open_entries or any(states[k].synthetic for k in open_entries):
-        return False
-    if not declares_boundary_cumulative(Path(project_dir) / ".prawduct", plan):
-        return False
-    built = {
-        buildplan_refs._normalize_chunk_id(c)
-        for c in plan_status.built_chunks(Path(plan.plan_path), Path(project_dir))
-    }
-    return all(buildplan_refs._normalize_chunk_id(k) in built for k in open_entries)
+    return declares_boundary_cumulative(
+        Path(project_dir) / ".prawduct", plan
+    ) and plan_status.names_every_open_chunk(
+        Path(plan.plan_path), _facts_for(project_dir, progress), repo_dir=Path(project_dir)
+    )
 
 
 def _mid_plan_start(project_dir: Path, plan, progress, deferral=None) -> "dict | None":
     """Where the ``chunk`` interval would start, when the branch is mid-plan.
 
-    ``None`` when it is not mid-plan, which is four conditions, all required:
+    ``None`` when it is not mid-plan, which is three conditions, all required:
 
     - **the plan claims this branch** (``Binding.is_claim``). A plan
       reached through the legacy window is *assumed* related, and a branch
@@ -874,9 +871,7 @@ def _mid_plan_start(project_dir: Path, plan, progress, deferral=None) -> "dict |
       :func:`short_plan_deferral` answer the caller holds): a short plan's
       earlier chunks are committed and left open for the boundary review to
       name, so "two or more open" says nothing there; its ``last_chunk`` —
-      one chunk neither done, dropped nor built — is the boundary;
-    - **the plan is not fully built** (:func:`_fully_built`), whatever its
-      length: there the open chunks are all waiting for the one review.
+      one chunk neither done, dropped nor built — is the boundary.
 
     Mid-plan, the answer is the interval owner's
     (``critic_consolidate.working_tree_interval_base``), asked with the same
@@ -887,8 +882,6 @@ def _mid_plan_start(project_dir: Path, plan, progress, deferral=None) -> "dict |
     if not plan.is_claim or not later_review_owed(progress):
         return None
     if deferral is not None and deferral.defers and deferral.last_chunk:
-        return None
-    if _working_tree_is_empty(project_dir) and _fully_built(project_dir, plan, progress):
         return None
     head_commit = gitstate._git_head_sha(project_dir)
     head_tree = _head_tree(project_dir)
@@ -1011,6 +1004,8 @@ def _mid_plan_answer(
         return None
     if deferral is None:
         deferral = short_plan_deferral(project_dir, prawduct_dir, plan, progress, read_built=True)
+    if _at_built_boundary(project_dir, plan, progress):
+        return None
     verdict = _mid_plan_verdict(project_dir, plan, progress, prawduct_dir, deferral)
     if verdict is None:
         return None
@@ -1540,7 +1535,7 @@ def short_plan_deferral(
     if not last_chunk and read_built and total <= SHORT_PLAN_MAX_CHUNKS:
         built = {
             buildplan_refs._normalize_chunk_id(c)
-            for c in plan_status.built_chunks(Path(plan.plan_path), Path(project_dir))
+            for c in plan_status.built_chunks(Path(plan.plan_path), Path(project_dir), head="HEAD")
         }
         left = [
             chunk_id
@@ -2691,7 +2686,8 @@ def _lane_interval(
             )
         return None
     proposal = plan_status.chunk_proposal(
-        Path(plan.plan_path), read, list(lane.paths), "cumulative", repo_dir=Path(project_dir)
+        Path(plan.plan_path), read, list(lane.paths), "cumulative", repo_dir=Path(project_dir),
+        head="HEAD",
     )
     return lane, start, list(proposal.chunks)
 
