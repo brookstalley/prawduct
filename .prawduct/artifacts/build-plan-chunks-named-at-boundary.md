@@ -1,0 +1,99 @@
+---
+artifact: build-plan
+version: 2
+scope: chunks-named-at-boundary
+branch: fix/1261-chunks-named-at-boundary
+base: develop
+working-branches: []
+last_validated: 2026-11-30
+depends_on:
+  - artifact: data-model
+  - artifact: api-contract
+  - artifact: nonfunctional-requirements
+governed_by:
+  - artifact: architecture
+    dispositions:
+      - "an independent reviewer never mutates the session it reviews → conforms: the refusal writes one inert guard-refusal fact, as exit 8 does today"
+      - "authority fails closed; advice fails soft → conforms: an unnamed chunk stays open; a proposal that cannot be derived, or a plan with no open chunk, asks nothing and certifies nothing more"
+      - "local-first, no network, no daemon → conforms"
+      - "the plugin writes nothing into a governed repo but its own state → conforms"
+      - "never specific to Python → conforms: no language is read"
+      - "prawduct guides and reviews; it never implements → inapplicable because this is framework code"
+      - "goals and verification bind; prescribed method is advice → conforms"
+      - "every fact has one home → conforms: the subject form has one constant, which the template test, the last-chunk step, the inference clause and the refusal all read; the subject grammar stays in `_CHUNK_COMMIT_RE`'s neighbourhood"
+partition: serial — 01 and 02 both edit `plan_status.py`, 02 and 03 both edit `critic_mode.py`
+---
+
+# Build plan: a boundary review is told which chunks it certifies
+
+## Goals
+
+**Level:** High. **Response taken:** Proceed, citing #1261, #1268 and the owner's rulings of 2026-11-30.
+
+**Problem, measured.** Replaying `chunk_states` over the archived plans of the local repos (read-only): of 131
+chunks still open on 48 plans with a scoped review since 2026-11-01, up to 101 have a clean `final` or `cumulative`
+of their scope naming no such chunk, and 16 have a subject the pattern cannot read. Built work is recorded unbuilt.
+
+**Success.** A boundary review never silently certifies fewer chunks than the plan has open: the builder is told
+the form before committing, the proposal and what it leaves out before dispatching, and is asked at dispatch only
+when neither worked.
+
+**Bound by:** #1082 (2026-10-27): no path credit on a span, an unnamed chunk needs `--chunks`. 2026-10-25: a
+git-derived signal may arm a gate, never disarm one; `built` selecting `cumulative` over `chunk` only arms.
+
+**Agent-originated (no owner ruling):**
+- `--chunks none` declares that the review certifies no chunk, so a part whose open chunks are unbuilt can answer.
+- The ask names every open chunk, not only the ones a guess would pick: which are built is the builder's to say.
+- The forked coordinator never answers the ask itself. It reports the printed lines and stops, because it did not
+  build the chunks.
+- The archive key stays `unbuilt_at_archive` (readers parse it); only its sentence changes.
+
+**Open, with the owner:** `(Chunk 05, part 2)` is in the ruling, but the form says the commit is part of a chunk, and
+a review of part 1 alone would certify the chunk. Not built until answered; the ask covers those commits meanwhile.
+
+**Out of scope:** reviews that record no scope (22 plans, at least three of them covered by such reviews): traced in
+#1261 and left open there.
+
+## Build Chunks
+
+### Chunk 01: The subject forms, and what the stamp claims
+
+- **Description:** `(Chunk E2)` and `(Chunk 01, Chunk 02)` / `(Chunks 01, 02)` / `(Chunk 01 and 02)` name their
+  chunks; the stamp says no review certifies the chunks rather than that they are not done.
+- **Deliverables:** `plugin/lib/plan_status.py`; `plugin/lib/plan_archive.py`; `tests/test_chunk_state_table.py`;
+  `tests/test_plan_archive.py`
+- **Tests:** each form through `chunk_states` on a real repo, seen red; prose (`carried to Chunk 04`), another scope,
+  and `(Chunk 05, part 1)` credit nothing.
+- **Type:** code
+- **Done when:**
+  1. Tests pass
+  2. Committed, its subject ending `(Chunk 01)`
+
+### Chunk 02: Told before, asked at dispatch
+
+- **Description:** the subject form in the template's "Done when", `plan new`'s output and both last-chunk steps;
+  the inference rationale names the open chunks the proposal leaves out and the `--chunks` to pass; `critic-begin`
+  in `final`/`cumulative` with `--chunks` omitted and an open chunk unnamed refuses, exit 8; `--chunks none`.
+- **Deliverables:** `plugin/lib/critic_mode.py`; `plugin/lib/critic_consolidate.py`; `plugin/bin/prawduct-hook`;
+  `plugin/skills/critic/SKILL.md`; `plugin/templates/build-plan.md`; `plugin/methodology/planning.md`;
+  `.prawduct/artifacts/api-contract.md`; `tests/test_chunks_named_at_boundary.py`
+- **Tests:** refusal writes no manifest or marker; each escape (`--chunks`, `none`, a complete proposal, no open
+  chunk, no plan, `verify-resolutions`, the release span, the per-release lane) dispatches; the rationale's
+  `--chunks` line, pasted, dispatches first time.
+- **Type:** code
+- **Done when:**
+  1. Tests pass
+  2. Committed, its subject ending `(Chunk 02)`
+
+### Chunk 03: A fully built plan's clean tree is the boundary (#1268)
+
+- **Description:** inference answers `cumulative` when every open chunk is built, the tree is clean and the last
+  chunk is `Type: cumulative-final`, short plan or not, risk surface or not.
+- **Deliverables:** `plugin/lib/critic_mode.py`; `plugin/skills/critic/review-cycle.md`;
+  `tests/test_critic_mode_inference.py`
+- **Tests:** the #1268 state (short, risk surface) and a four-chunk plan answer `cumulative`; one unbuilt chunk, or a
+  last chunk that is not `cumulative-final`, still answers `chunk`.
+- **Type:** cumulative-final
+- **Done when:**
+  1. Tests pass
+  2. Committed, its subject ending `(Chunk 03)`, then `/prawduct:critic cumulative` and blocking findings resolved
