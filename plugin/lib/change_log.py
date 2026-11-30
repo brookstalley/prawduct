@@ -327,6 +327,24 @@ def retired_keys_on(line: str) -> list[str]:
 RELEASE_VALUE_RE = re.compile(r"^v\d+\.\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?$")
 
 
+def release_order(version: object) -> "tuple | None":
+    """An ordering key for a release value (:data:`RELEASE_VALUE_RE`), else None.
+
+    The one home of release order: a date an entry carries says when it was
+    written, not which release cut it. A prerelease sorts below its release, and
+    prerelease identifiers compare as SemVer orders them: split on dots, a
+    numeric identifier by number and below any alphanumeric one, and a shorter
+    run below a longer one it begins (``rc.9`` < ``rc.10`` < ``rc.10.1``)."""
+    if not isinstance(version, str) or not RELEASE_VALUE_RE.match(version):
+        return None
+    numbers, _, pre = version[1:].partition("-")
+    release = tuple(int(part) for part in numbers.split("."))
+    if not pre:
+        return release, (1,)
+    return release, (0, tuple((0, int(part), "") if part.isdigit() else (1, 0, part)
+                              for part in pre.split(".")))
+
+
 def validate_change_log_tags(
     entries: list[ChangeLogEntry],
 ) -> tuple[list[str], list[str]]:

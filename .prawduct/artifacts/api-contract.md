@@ -922,7 +922,9 @@ files to touch previews first. That framing is descriptive — the binding rule 
     `generated_at`, `sources` (`local`, `local_skipped`, `contributed` — `bundles`, `lines`,
     `refused`, `schema_ahead`) and `by_version`, keyed by plugin `major.minor` like `stats`.
   - `change-record --json` → **no skill consumer today**: an object keyed by the scope argument,
-    each value `null` when the scope has no record, else `{source, path, closes[]}`.
+    each value `null` when the scope has no record, else `{source, path, closes[]}`. A cut scope
+    answers with its highest release's entries (`--release vX.Y.Z` names another): `closes` is the
+    union over them, `path` the newest entry's.
   - `render-dispositions --json` → the disposition census, for a change-log entry, a PR body, or any
     consumer that would otherwise recount findings by hand. Top-level `schema_version` (the second
     report to carry one), `reviews[]` (each `review_id`, `ts`, `mode`, `scope`, `chunk`, `rows[]`,

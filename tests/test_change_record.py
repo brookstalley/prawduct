@@ -4,7 +4,7 @@ A trunk PR cuts its own fragment into the archive before review (PR Step 1d),
 so the fragment is in neither its diff nor the merged tree. Every reader that
 later asks for the branch's record (Step 1c, the reviewer payload, the
 merge-time close) goes through `change_fragments.branch_change_record` or
-`scope_change_record`, and these tests walk that path end to end on a real
+`scope_change_records`, and these tests walk that path end to end on a real
 trunk repo, as the release operator and the PR flow would.
 """
 
@@ -14,6 +14,8 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 _PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
 if str(_PLUGIN) not in sys.path:
@@ -238,3 +240,115 @@ class TestAnUnreadableArchiveBucket:
         assert "NOTE: could not read 2026-08.md" in found.stderr
         missing = _hook(repo, "change-record", "nope")
         assert missing.returncode == 1 and "NOTE: could not read 2026-08.md" in missing.stderr
+
+
+def _cut(repo: Path, release: str, date: str, closes: str, scope: str = "x") -> None:
+    """Cut one fragment through the real command, as PR Step 1d does."""
+    _write(repo, f".prawduct/changes/{scope}.md", _fragment(scope, closes).replace("2026-10-20", date))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", f"fragment for {release}")
+    cut = _hook(repo, "cut-change-log", "--release", release, "--scope", scope, "--apply")
+    assert cut.returncode == 0, cut.stderr
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", f"cut {release}")
+
+
+def _closes(repo: Path, *args: str) -> list[str]:
+    out = _hook(repo, "change-record", "x", "--json", *args)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)["x"]["closes"]
+
+
+class TestAScopeCutInTwoReleases:
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [
+            pytest.param("2026-10-20", "2026-10-20", id="same date"),
+            pytest.param("2026-10-25", "2026-10-20", id="cut later, earlier authored date"),
+            pytest.param("2026-11-02", "2026-10-20", id="cut later, earlier month"),
+            pytest.param("2026-10-20", "2026-10-25", id="later date, same month"),
+            pytest.param("2026-09-20", "2026-10-25", id="later month"),
+        ],
+    )
+    def test_the_later_release_answers_whatever_the_dates(self, tmp_path, first, second):
+        repo = _trunk(tmp_path)
+        _cut(repo, "v1.9.0", first, "owner/repo#1")
+        _cut(repo, "v1.10.0", second, "owner/repo#2")
+        assert _closes(repo) == ["owner/repo#2"]
+
+    def test_a_prerelease_is_older_than_its_release(self, tmp_path):
+        repo = _trunk(tmp_path)
+        _cut(repo, "v1.0.0", "2026-10-20", "owner/repo#2")
+        _cut(repo, "v1.0.0-rc.1", "2026-10-25", "owner/repo#1")
+        assert _closes(repo) == ["owner/repo#2"]
+
+    @pytest.mark.parametrize("named", ["v1.0.0", "1.0.0"])
+    def test_release_names_an_earlier_one(self, tmp_path, named):
+        repo = _trunk(tmp_path)
+        _cut(repo, "v1.0.0", "2026-10-20", "owner/repo#1")
+        _cut(repo, "v1.1.0", "2026-10-20", "owner/repo#2")
+        assert _closes(repo, "--release", named) == ["owner/repo#1"]
+
+    def test_release_reads_the_archive_though_a_fragment_is_pending(self, tmp_path):
+        repo = _trunk(tmp_path)
+        _cut(repo, "v1.0.0", "2026-10-20", "owner/repo#1")
+        _write(repo, ".prawduct/changes/x.md", _fragment("x", "owner/repo#2"))
+        assert _closes(repo) == ["owner/repo#2"]
+        assert _closes(repo, "--release", "v1.0.0") == ["owner/repo#1"]
+
+    def test_a_release_without_the_scope_is_no_record(self, tmp_path):
+        repo = _trunk(tmp_path)
+        _cut(repo, "v1.0.0", "2026-10-20", "owner/repo#1")
+        out = _hook(repo, "change-record", "x", "--release", "v1.1.0")
+        assert out.returncode == 1
+        assert "x: no record" in out.stdout and "v1.1.0" in out.stdout and "#1" not in out.stdout
+
+    @pytest.mark.parametrize("args", [("--release",), ("--release", "soon"), ("--release", "--json")])
+    def test_a_release_that_is_no_version_is_a_usage_error(self, tmp_path, args):
+        repo = _trunk(tmp_path)
+        _cut(repo, "v1.0.0", "2026-10-20", "owner/repo#1")
+        out = _hook(repo, "change-record", "x", *args)
+        assert out.returncode == 2 and "usage: change-record" in out.stderr
+
+
+class TestSeveralEntriesForOneScopeInOneRelease:
+    def _repo(self, tmp_path: Path) -> Path:
+        repo = _trunk(tmp_path)
+        _cut(repo, "v1.0.0", "2026-10-20", "owner/repo#1")
+        _cut(repo, "v1.1.0", "2026-10-21", "owner/repo#2, owner/repo#3")
+        _cut(repo, "v1.1.0", "2026-10-22", "owner/repo#3, owner/repo#4")
+        return repo
+
+    def test_every_entry_is_printed_and_the_older_release_is_not(self, tmp_path):
+        out = _hook(self._repo(tmp_path), "change-record", "x")
+        assert out.returncode == 0, out.stderr
+        lines = [line for line in out.stdout.splitlines() if line.startswith("x: ")]
+        assert len(lines) == 2 and all("release v1.1.0" in line for line in lines)
+        assert "#1" not in out.stdout
+
+    def test_json_closes_is_their_union(self, tmp_path):
+        assert _closes(self._repo(tmp_path)) == ["owner/repo#3", "owner/repo#4", "owner/repo#2"]
+
+
+class TestEntriesWithNoReadableVersion:
+    def _archive(self, tmp_path: Path, *entries: str) -> Path:
+        repo = _trunk(tmp_path)
+        _write(repo, f"{ARCHIVE}/2026-10.md", "# Archive\n\n" + "\n".join(entries))
+        return repo
+
+    @staticmethod
+    def _entry(date: str, closes: str, release: str = "") -> str:
+        tag = f" | release={release}" if release else ""
+        return f"## {date}: x\n\n<!-- prawduct: type=fix | scope=x | closes={closes}{tag} -->\n\nBody.\n"
+
+    def test_a_versioned_entry_outranks_a_newer_unversioned_one(self, tmp_path):
+        repo = self._archive(
+            tmp_path, self._entry("2026-10-25", "owner/repo#1"), self._entry("2026-10-20", "owner/repo#2", "v1.0.0")
+        )
+        assert _closes(repo) == ["owner/repo#2"]
+
+    def test_among_unversioned_entries_the_newest_date_answers(self, tmp_path):
+        repo = self._archive(
+            tmp_path, self._entry("2026-10-25", "owner/repo#2"), self._entry("2026-10-20", "owner/repo#1", "soon")
+        )
+        assert _closes(repo) == ["owner/repo#2"]

@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from lib import plan_archive, plan_backfill, plan_index
 
 DATE = "2026-08-10"
@@ -63,6 +65,29 @@ class TestShippedSetDerivation:
         """The change log is newest-first, so the first entry seen for a scope is
         the most recent — and that is the release worth stamping on the plan."""
         assert plan_backfill.shipped_scopes(CHANGE_LOG)["alpha"] == "v1.2.0"
+
+
+    @pytest.mark.parametrize("flip", [False, True])
+    def test_the_highest_release_is_named_whatever_the_dates_or_order(self, flip: bool) -> None:
+        """An authored date is not the cut order: the later release's entry can
+        carry the earlier date, and the plan must be stamped with that release."""
+        entries = [
+            "## 2026-11-25: first\n<!-- prawduct: scope=auth | release=v1.9.0 -->\n\n",
+            "## 2026-11-20: second\n<!-- prawduct: scope=auth | release=v1.10.0 -->\n\n",
+        ]
+        log = "# Change Log\n\n" + "".join(reversed(entries) if flip else entries)
+        assert plan_backfill.shipped_scopes(log)["auth"] == "v1.10.0"
+
+    def test_withholding_still_compares_the_newest_tagged_date(self) -> None:
+        """Naming v1.10.0 must not lend its earlier date to the withholding rule:
+        an untagged entry older than the newest tagged one is not newer work."""
+        log = (
+            "# Change Log\n\n"
+            "## 2026-11-25: first\n<!-- prawduct: scope=auth | release=v1.9.0 -->\n\n"
+            "## 2026-11-22: a chunk entry\n<!-- prawduct: scope=auth -->\n\n"
+            "## 2026-11-20: second\n<!-- prawduct: scope=auth | release=v1.10.0 -->\n"
+        )
+        assert plan_backfill.shipped_scopes(log)["auth"] == "v1.10.0"
 
 
 class TestSurvey:

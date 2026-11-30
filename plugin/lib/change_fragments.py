@@ -668,6 +668,7 @@ class RecordedChange:
     source: str
     path: str
     text: str
+    release: str | None = None  # the cut that archived it; None while pending, or untagged
 
 
 @dataclass(frozen=True)
@@ -697,7 +698,11 @@ def _archived_change(block_text: str, path: str) -> RecordedChange | None:
         return None
     raw = entries[0].tags.get("closes")
     closes = tuple(c.strip() for c in raw.split(",") if c.strip()) if isinstance(raw, str) else ()
-    return RecordedChange(scope=scope, closes=closes, source="archive", path=path, text=block_text)
+    tag = entries[0].tags.get("release")
+    release = tag if isinstance(tag, str) and tag else None
+    return RecordedChange(
+        scope=scope, closes=closes, source="archive", path=path, text=block_text, release=release
+    )
 
 
 def branch_change_record(project_dir: Path, base: str) -> BranchRecord:
@@ -711,7 +716,7 @@ def branch_change_record(project_dir: Path, base: str) -> BranchRecord:
     archive moves entries verbatim out of the live log, and those are history,
     not this branch's record. Readers with a branch diff (Step 1c, the reviewer
     payload) read the record through this; the merge-time close, which runs
-    after the diff is gone, reads :func:`scope_change_record`.
+    after the diff is gone, reads :func:`scope_change_records`.
     """
     from . import change_log_archive  # noqa: PLC0415 — the archive's splitter owns entry boundaries
 
@@ -766,68 +771,129 @@ def branch_change_record(project_dir: Path, base: str) -> BranchRecord:
     return BranchRecord(changes=tuple(changes))
 
 
-def scope_change_record(project_dir: Path, scope: str) -> RecordedChange | None:
+def _read_fragment_record(project_dir: Path, scope: str) -> RecordedChange | None:
+    path = project_dir / FRAGMENT_DIR_REL / f"{scope}.md"
+    if not path.is_file():
+        return None
+    item = read_fragment_file(path)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        text = ""
+    closes = item.fragment.closes if item.fragment else ()
+    return RecordedChange(
+        scope=scope, closes=closes, source="fragment", path=f"{FRAGMENT_DIR_REL}/{scope}.md", text=text
+    )
+
+
+def scope_change_records(
+    project_dir: Path, scope: str, *, release: str | None = None
+) -> list[RecordedChange]:
     """A scope's change record on the current tree: its pending fragment, or,
-    once cut, its newest archive entry. For readers that run after the merge,
-    when no branch diff is left to ask (the Merge Flow's close)."""
+    once cut, every archive entry of one release. For readers that run after the
+    merge, when no branch diff is left to ask (the Merge Flow's close).
+
+    A scope name is reused from release to release, so the release is what tells
+    its entries apart: ``release`` when given, which reads the archive only
+    (a pending fragment has no release), else the highest the scope was cut in,
+    by :func:`change_log.release_order`. Never by date: an entry's date is when
+    its fragment was written, so two releases' entries can share one, or a later
+    release's carry the earlier. One release can hold several entries for a
+    scope, and all are returned, newest first. Entries with no readable version
+    answer only when no entry has one, and then the newest date does."""
+    import sys  # noqa: PLC0415 — lazy; only an unreadable bucket writes to stderr
+
     from . import change_log_archive  # noqa: PLC0415 — the archive's splitter owns entry boundaries
 
-    path = project_dir / FRAGMENT_DIR_REL / f"{scope}.md"
-    if path.is_file():
-        item = read_fragment_file(path)
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            text = ""
-        closes = item.fragment.closes if item.fragment else ()
-        return RecordedChange(
-            scope=scope, closes=closes, source="fragment", path=f"{FRAGMENT_DIR_REL}/{scope}.md", text=text
-        )
-    found: RecordedChange | None = None
-    newest = ""
+    if release is None:
+        pending = _read_fragment_record(project_dir, scope)
+        if pending is not None:
+            return [pending]
+    found: list[tuple[str, RecordedChange]] = []
     directory = project_dir / ".prawduct" / change_log_archive.ARCHIVE_DIR_NAME
-    for bucket in sorted(directory.glob("*.md")) if directory.is_dir() else []:
+    for bucket in sorted(directory.glob("*.md"), reverse=True) if directory.is_dir() else []:
         try:
             content = bucket.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
-            import sys  # noqa: PLC0415 — lazy; only this rare path writes to stderr
-
             print(f"NOTE: could not read {bucket.name} ({exc}); a record there was not searched.", file=sys.stderr)
             continue
         for block in change_log_archive.split(content)[1]:
             change = _archived_change(block.text, f"{change_log_archive.ARCHIVE_DIR_REL}/{bucket.name}")
-            if change is not None and change.scope == scope and (block.date or "") >= newest:
-                found, newest = change, block.date or ""
-    return found
+            if change is not None and change.scope == scope:
+                found.append((block.date or "", change))
+    if release is not None:
+        return [change for _date_text, change in found if change.release == release]
+    orders = {o for _d, c in found if (o := change_log_mod.release_order(c.release)) is not None}
+    if orders:
+        top = max(orders)
+        return [c for _d, c in found if change_log_mod.release_order(c.release) == top]
+    newest = max((d for d, _c in found), default="")
+    return [c for d, c in found if d == newest]
+
+
+def scope_change_record(project_dir: Path, scope: str) -> RecordedChange | None:
+    """The newest of :func:`scope_change_records`, for a reader of one record's text."""
+    records = scope_change_records(project_dir, scope)
+    return records[0] if records else None
+
+
+CHANGE_RECORD_USAGE = "usage: change-record <scope>... [--release vX.Y.Z] [--json]"
 
 
 def change_record_cmd(project_dir: Path, argv: list[str]) -> int:
-    """``change-record <scope>... [--json]``: each scope's record and what it closes.
+    """``change-record <scope>... [--release vX.Y.Z] [--json]``: each scope's record and what it closes.
 
-    Exit 0 when every scope has a record, 1 when one has none (it is named), 2
-    on a usage error. Reads the current tree only, so it answers after a merge.
+    ``--release`` answers with that release's archive entries only. Every entry
+    the chosen release holds for a scope is printed; under ``--json`` ``closes``
+    is their union and ``path`` the newest entry's. Exit 0 when every scope has
+    a record, 1 when one has none (it is named), 2 on a usage error. Reads the
+    current tree only, so it answers after a merge.
     """
     import json  # noqa: PLC0415 — lazy; only this command prints JSON
     import sys  # noqa: PLC0415 — lazy, for the same reason
 
-    as_json = "--json" in argv
-    scopes = [arg for arg in argv if arg != "--json"]
-    if not scopes or any(arg.startswith("-") for arg in scopes):
-        print("usage: change-record <scope>... [--json]", file=sys.stderr)
+    from . import release_readiness  # noqa: PLC0415 — lazy; only --release needs it
+
+    as_json = False
+    release: str | None = None
+    scopes: list[str] = []
+    args = iter(argv)
+    for arg in args:
+        if arg == "--json":
+            as_json = True
+        elif arg == "--release" and release is None:
+            release = release_readiness.normalize_version(next(args, ""))
+            if not change_log_mod.RELEASE_VALUE_RE.match(release):
+                print(CHANGE_RECORD_USAGE, file=sys.stderr)
+                return 2
+        elif arg.startswith("-"):
+            print(CHANGE_RECORD_USAGE, file=sys.stderr)
+            return 2
+        else:
+            scopes.append(arg)
+    if not scopes:
+        print(CHANGE_RECORD_USAGE, file=sys.stderr)
         return 2
-    records = {scope: scope_change_record(project_dir, scope) for scope in scopes}
+    records = {scope: scope_change_records(project_dir, scope, release=release) for scope in scopes}
     if as_json:
         print(json.dumps({
-            scope: None if r is None else {"source": r.source, "path": r.path, "closes": list(r.closes)}
-            for scope, r in records.items()
+            scope: None if not found else {
+                "source": found[0].source,
+                "path": found[0].path,
+                "closes": list(dict.fromkeys(c for r in found for c in r.closes)),
+            }
+            for scope, found in records.items()
         }))
     else:
-        for scope, r in records.items():
-            if r is None:
+        for scope, found in records.items():
+            if not found and release is not None:
+                print(f"{scope}: no record — no archive entry with this scope in {release}")
+            elif not found:
                 print(f"{scope}: no record — no fragment and no archive entry with this scope")
-            else:
-                print(f"{scope}: {r.source} {r.path}; closes: {', '.join(r.closes) or 'nothing'}")
-    return 0 if all(r is not None for r in records.values()) else 1
+            for r in found:
+                where = f"{r.source} {r.path}" + (f" (release {r.release})" if r.release else "")
+                print(f"{scope}: {where}; closes: {', '.join(r.closes) or 'nothing'}")
+    return 0 if all(records.values()) else 1
 
 
 def _frontmatter_value(value: str) -> str:
