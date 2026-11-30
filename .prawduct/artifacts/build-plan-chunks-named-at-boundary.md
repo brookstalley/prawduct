@@ -69,7 +69,7 @@ a review of part 1 alone would certify the chunk. Not built until answered; the 
 - **Description:** `(Chunk E2)` and `(Chunk 01, Chunk 02)` / `(Chunks 01, 02)` / `(Chunk 01 and 02)` name their
   chunks; the stamp says no review certifies the chunks rather than that they are not done.
 - **Deliverables:** `plugin/lib/plan_status.py`; `plugin/lib/plan_archive.py`; `tests/test_chunk_state_table.py`;
-  `tests/test_plan_archive.py`
+  `tests/test_plan_archive.py`; `tests/test_plan_backfill.py`; `tests/test_handoff_parser_correctness.py`
 - **Tests:** each form through `chunk_states` on a real repo, seen red; prose (`carried to Chunk 04`), another scope,
   and `(Chunk 05, part 1)` credit nothing.
 - **Type:** code
@@ -98,9 +98,10 @@ a review of part 1 alone would certify the chunk. Not built until answered; the 
 - **Description:** inference answers `cumulative` when every open chunk is built, the tree is clean and the last
   chunk is `Type: cumulative-final`, short plan or not, risk surface or not.
 - **Deliverables:** `plugin/lib/critic_mode.py`; `plugin/skills/critic/review-cycle.md`;
-  `tests/test_critic_mode_inference.py`
+  `tests/test_mid_plan_mode.py`; `.prawduct/changes/chunks-named-at-boundary.md`
 - **Tests:** the #1268 state (short, risk surface) and a four-chunk plan answer `cumulative`; one unbuilt chunk, or a
-  last chunk that is not `cumulative-final`, still answers `chunk`.
+  last chunk that is not `cumulative-final`, still answers `chunk`. Found mid-build: with an earlier chunk reviewed,
+  extension deferral answered `deferred`.
 - **Type:** cumulative-final
 - **Done when:**
   1. Tests pass
