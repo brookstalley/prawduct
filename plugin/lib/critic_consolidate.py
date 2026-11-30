@@ -3597,6 +3597,15 @@ UNKNOWN_CHUNK_KIND = "unknown-chunk"
 #: written. Exit 8 (`api-contract.md`, Error Model).
 CHUNKS_AMBIGUOUS_KIND = "chunks-ambiguous"
 
+#: A `final` or `cumulative` dispatch with `--chunks` omitted whose proposal
+#: leaves an open chunk unnamed (`plan_status.ChunkProposal.left_out`). Which
+#: open chunks are built is the builder's to say, and an unnamed one stays open
+#: without a word, so the dispatch asks (#1261). Exit 8, beside the kind above.
+CHUNKS_UNNAMED_KIND = "chunks-unnamed"
+
+#: The `--chunks` value declaring that the review certifies no chunk.
+NO_CHUNKS = "none"
+
 #: A `cumulative` dispatch on a branch whose added lines `check-pr-hygiene` would
 #: refuse for a credential shape: the waiver or removal belongs before the PR's
 #: boundary review, not after it. Exit 9 (`api-contract.md`, Error Model).
@@ -3612,7 +3621,8 @@ def _declared_chunks(
     """``(declared, refusal)`` for a dispatch's declared chunk set.
 
     ``declared`` is ``None`` when nothing was declared (the proposal stands in
-    later), ``[]`` when no plan is bound (nothing can be named), else the ids
+    later), ``[]`` when no plan is bound (nothing can be named) or the builder
+    declared none (:data:`NO_CHUNKS`, alone), else the ids
     as the plan prints them, deduplicated, in plan order. ``refusal`` is the
     ``unknown-chunk`` error result when an id is not one the plan declares —
     read from :func:`plan_status.chunk_states` over no facts, so the roster
@@ -3622,7 +3632,7 @@ def _declared_chunks(
     if chunks is None:
         return None, None
     wanted = [str(c).strip() for c in chunks if str(c).strip()]
-    if plan_path is None:
+    if plan_path is None or wanted == [NO_CHUNKS]:
         return [], None
     from . import buildplan_refs, plan_status, work_unit  # noqa: PLC0415 — lazy; pulls the plan readers
 
@@ -3766,6 +3776,29 @@ def _dispatch_proposal(
         since=base_commit if gitstate.is_object_id(base_commit) else None,
         head_tree=head_tree,  # chunk_proposal guards it: a malformed id names fewer
     )
+
+
+def _chunks_unnamed_reason(proposal, mode_token: str, scope: "str | None") -> str:
+    """The `chunks-unnamed` refusal's text: what the review would name, what it
+    would leave open, and a pasteable line per answer. It offers no guess at
+    which open chunks are built: nothing here knows, and a wrong name certifies
+    an unbuilt chunk that is then never reviewed."""
+    from . import plan_status  # noqa: PLC0415 — lazy, as in _dispatch_proposal
+
+    names = f"names chunk(s) {', '.join(proposal.chunks)}" if proposal.chunks else "names no chunk"
+    everything = [*proposal.chunks, *proposal.left_out]
+    lines = [
+        f"this `{mode_token}` review {names} and leaves open chunk(s) "
+        f"{', '.join(proposal.left_out)} unnamed, and a chunk no review names stays open. "
+        "Name the chunks whose work this review covers:",
+        f"    `--chunks {','.join(everything)}` if it covers them all",
+    ]
+    if proposal.chunks:
+        lines.append(f"    `--chunks {','.join(proposal.chunks)}` if the others are not built yet")
+    lines.append(f"    `--chunks {NO_CHUNKS}` if it completes no chunk")
+    form = plan_status.CHUNK_SUBJECT_FORM.replace("<scope>", scope or "<scope>")
+    lines.append(f"  A commit subject reading `{form}` names its chunk without this question.")
+    return "\n".join(lines)
 
 
 def _chunks_ambiguous_reason(proposal) -> str:
@@ -4071,7 +4104,7 @@ def begin_review(
     than a reader might expect — join ``notes``. With nothing declared, the
     declared set IS the proposal — except in ``chunk`` mode when it names more
     than one chunk: that dispatch is refused (``{"status": "error", "kind":
-    "chunks-ambiguous"}``, exit 8) before anything is written, with one
+    "chunks-ambiguous"}``, or ``"chunks-unnamed"`` in a whole-plan mode, exit 8) before anything is written, with one
     ``guard-refusal`` fact recorded. ``chunks_declared`` and
     ``chunks_evidence`` ride the manifest beside the two lists: whether a set
     was declared, and what named each proposed chunk. A declared id the reviewed plan does not declare is refused
@@ -5176,6 +5209,12 @@ def begin_review(
     # code's naming, and a verify pass's is the verified review's, whose own
     # answer it carries (`ChunkProposal.declared`).
     chunks_declared = True if declared_chunks is not None else proposal.declared
+    if declared_chunks is None and proposal.tail:
+        notes.append(
+            f"chunk(s) {', '.join(proposal.tail)} stay open: they come after the last chunk a "
+            "scoped subject names, and no subject in this review's range mentions them; pass "
+            "--chunks if this review covers their work"
+        )
     # Refused before the manifest, the marker or the archive of leftovers is
     # written, so a refusal leaves nothing behind. Narrowing to the earliest
     # chunk instead would name the wrong one when the builder works out of
@@ -5190,6 +5229,22 @@ def begin_review(
         return {
             "status": "error", "kind": CHUNKS_AMBIGUOUS_KIND,
             "reason": _chunks_ambiguous_reason(proposal), "notes": notes,
+        }
+    # The whole-plan half of the same rule, refused at the same point. `--force`
+    # does not pass it: that answers "review anyway", not "which chunks".
+    if mode_token in ("final", "cumulative") and declared_chunks is None and (
+        span != SPAN_RELEASE and proposal.left_out
+    ):
+        _record_guard_refusal(
+            project_dir, "critic-dispatch-chunks-unnamed",
+            {"mode": mode_token, "chunks_proposed": list(chunks_proposed),
+             "chunks_left_out": list(proposal.left_out), "scope": scope,
+             "branch": gitstate.current_branch(project_dir)},
+            reason=CHUNKS_UNNAMED_KIND,
+        )
+        return {
+            "status": "error", "kind": CHUNKS_UNNAMED_KIND,
+            "reason": _chunks_unnamed_reason(proposal, mode_token, scope), "notes": notes,
         }
     if declared_chunks is None:
         declared_chunks = list(chunks_proposed)

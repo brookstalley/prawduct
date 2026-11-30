@@ -11962,6 +11962,11 @@ def _st8_repo(tmp_path: Path, *, plan: "str | None" = _ST8_PLAN) -> Path:
     return repo
 
 
+#: The plan with 03 dropped: 01 and 02 are every open chunk, so a whole-plan
+#: dispatch proposing both leaves nothing unnamed to ask about (exit 8).
+_ST8_PLAN_TWO = _ST8_PLAN.replace("\n---\n", "\ndropped:\n  - 03: cut\n---\n", 1)
+
+
 def _st8_manifest(repo: Path) -> dict:
     return json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
 
@@ -12008,7 +12013,7 @@ class TestTheReviewNamesItsChunks:
         """A `final` here: a `chunk` dispatch whose proposal names two chunks is
         refused (TestAChunkDispatchProposingTwoChunksIsRefused), and this test
         pins the default naming, which every whole-plan mode shares."""
-        repo = _st8_repo(tmp_path)
+        repo = _st8_repo(tmp_path, plan=_ST8_PLAN_TWO)
         result = _run_begin(repo, "--mode", "final")
         assert result.returncode == 0, result.stderr
         manifest = _st8_manifest(repo)
@@ -12023,7 +12028,9 @@ class TestTheReviewNamesItsChunks:
         names (here 03). A mode sets depth, not reach: the proposal, and so the
         fact, is what the interval built — here the uncommitted work on 01 and 02."""
         repo = _st8_repo(tmp_path)
-        assert cc.begin_review(repo, "final")["status"] == "ok"
+        asked = cc.begin_review(repo, "final")  # 03 is left out, so the dispatch asks
+        assert asked["kind"] == cc.CHUNKS_UNNAMED_KIND and "chunk(s) 03 unnamed" in asked["reason"]
+        assert cc.begin_review(repo, "final", chunks=["01", "02"])["status"] == "ok"
         manifest = _st8_manifest(repo)
         assert manifest["chunks"] == manifest["chunks_proposed"] == ["01", "02"]
 
@@ -12170,7 +12177,7 @@ class TestTheDispatchProposalLeavesOutTheStubAndSaysWhyItNamedFewer:
         assert cc.begin_review(repo, "cumulative", force=True)["manifest"]["chunks_proposed"] == ["01", "02"]
         _abandon(repo)
         monkeypatch.setattr(plan_status, "_walk_branch", lambda *a, **k: "`git log` failed (boom)")
-        result = cc.begin_review(repo, "cumulative", force=True)
+        result = cc.begin_review(repo, "cumulative", force=True, chunks=["01"])
         assert result["status"] == "ok", result
         assert result["manifest"]["chunks_proposed"] == ["01"]  # the diff's answer alone
         assert (
@@ -12186,7 +12193,7 @@ class TestRecordLintGradesTheChunksTheFactNames:
 
     def _repo_touching_one_and_two(self, tmp_path: Path) -> Path:
         # Two adjacent open chunks, so neither is withheld by plan order.
-        return _st8_repo(tmp_path)
+        return _st8_repo(tmp_path, plan=_ST8_PLAN_TWO)
 
     def test_no_declared_chunks_grades_the_whole_proposal(self, tmp_path):
         repo = self._repo_touching_one_and_two(tmp_path)
@@ -12257,7 +12264,8 @@ class TestAChunkDispatchProposingTwoChunksIsRefused:
     also touches 02's path proposes both. With `--chunks` omitted the dispatch
     refuses with exit 8, before the manifest, the marker or the archive of
     leftovers is written, and names both re-runs. Whole-plan modes name several
-    chunks by design and do not refuse."""
+    chunks by design and do not refuse for that; what they ask about is an open
+    chunk left unnamed (`test_chunks_named_at_boundary.py`)."""
 
     def test_the_adjacency_shape_exits_8_and_writes_nothing_but_the_refusal_fact(self, tmp_path):
         repo = _st8_repo(tmp_path)
@@ -12289,7 +12297,7 @@ class TestAChunkDispatchProposingTwoChunksIsRefused:
         assert (body["reason"], body["chunks_proposed"]) == ("chunks-ambiguous", ["01", "02"])
 
     def test_naming_the_chunk_or_a_whole_plan_mode_dispatches(self, tmp_path):
-        repo = _st8_repo(tmp_path)
+        repo = _st8_repo(tmp_path, plan=_ST8_PLAN_TWO)
         leftover = repo / PARTIALS_REL / "reviewer-old.json"
         leftover.parent.mkdir(parents=True, exist_ok=True)
         leftover.write_text("{}\n")
@@ -12421,7 +12429,12 @@ class TestTheFactRecordsHowEachChunkWasNamed:
         (repo / "src/two.py").write_text("two = 0\n")  # 02 stays unbuilt
         _git(repo, "commit", "-qam", "feat(cs): one")
         _commit_file(repo, "notes.txt", "x\n", "docs(cs): three, by its delegate (Chunk 03)")
-        assert cc.begin_review(repo, "cumulative", force=True)["status"] == "ok"
+        # 02 is open before 03, so today's dispatch asks. The fact under test is
+        # one recorded without an answer, as every store from before the ask
+        # holds: the builder's answer is taken off the manifest again.
+        assert cc.begin_review(repo, "cumulative", force=True, chunks=["01", "03"])["status"] == "ok"
+        undeclared = {**_st8_manifest(repo), "chunks_declared": False}
+        (repo / PARTIALS_REL / "manifest.json").write_text(json.dumps(undeclared))
         _write_partial(repo, "reviewer", _st8_manifest(repo)["commit_reviewed"])
         assert _run_consolidate(repo).returncode == 0
         states = plan_status.chunk_states(
@@ -12465,7 +12478,7 @@ class TestTheFactRecordsHowEachChunkWasNamed:
     def test_a_verify_pass_over_a_path_proposal_stays_a_proposal(self, tmp_path):
         """The control: inherited, not invented. A verified review the code
         named passes on `False` and its path evidence."""
-        repo = _st8_repo(tmp_path)
+        repo = _st8_repo(tmp_path, plan=_ST8_PLAN_TWO)
         _git(repo, "commit", "-qam", "feat(cs): one and two")
         assert cc.begin_review(repo, "cumulative", force=True)["status"] == "ok"
         warn = {"name": "Tighten", "goal": "Nothing Is Unintended", "severity": "warning",

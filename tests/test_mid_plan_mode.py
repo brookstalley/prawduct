@@ -102,8 +102,11 @@ def _commit_first(repo: Path, n_commits: int = 2, name: str = "chunk") -> list[s
 
 
 def _begin_manifest(repo: Path, mode: str) -> dict:
-    begin = _run_begin(repo, "--mode", mode)
-    assert begin.returncode == 0, f"{mode}: {begin.stderr}"
+    # A whole-plan mode asks which open chunks it certifies; these tests ask
+    # about its interval, so they answer none.
+    answer = () if mode == "chunk" else ("--chunks", "none")
+    begin = _run_begin(repo, "--mode", mode, *answer)
+    assert begin.returncode == 0, f"{mode}: {begin.stdout}{begin.stderr}"
     return json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
 
 

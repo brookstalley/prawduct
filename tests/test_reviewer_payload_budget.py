@@ -321,7 +321,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # sentences carry the --project-dir consolidate exception (R-1) and coordinator.md step 3 makes it
     # unconditional with a fallback (R-3). Priced against the SUM: a few tokens per review against a
     # complete roster left unmerged in another tree, whose next critic-begin then refuses.
-    "single-pass-inner": 6056,
+    # +25 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks` and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # against archived plans whose reviewed work reads unbuilt because no review named it.
+    "single-pass-inner": 6081,
     # RAISED +43 (reviewer-prompt-file-list, 2026-09-22), DECLARED: all of it the
     # `review-protocol.md` template change that sends coordinator reviewers to the
     # manifest for their file sets; see the dispatched-reviewer entry for the price.
@@ -488,7 +491,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # sentences carry the --project-dir consolidate exception (R-1) and coordinator.md step 3 makes it
     # unconditional with a fallback (R-3). Priced against the SUM: a few tokens per review against a
     # complete roster left unmerged in another tree, whose next critic-begin then refuses.
-    "single-pass-full": 10445,
+    # +25 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks` and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # against archived plans whose reviewed work reads unbuilt because no review named it.
+    "single-pass-full": 10470,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -782,7 +788,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # sentences carry the --project-dir consolidate exception (R-1) and coordinator.md step 3 makes it
     # unconditional with a fallback (R-3). Priced against the SUM: a few tokens per review against a
     # complete roster left unmerged in another tree, whose next critic-begin then refuses.
-    "coordinator-fork": 11162,
+    # +25 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks` and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # against archived plans whose reviewed work reads unbuilt because no review named it.
+    "coordinator-fork": 11187,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -854,7 +863,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # sentences carry the --project-dir consolidate exception (R-1) and coordinator.md step 3 makes it
     # unconditional with a fallback (R-3). Priced against the SUM: a few tokens per review against a
     # complete roster left unmerged in another tree, whose next critic-begin then refuses.
-    "coordinator-fork-inner": 6773,
+    # +25 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks` and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # against archived plans whose reviewed work reads unbuilt because no review named it.
+    "coordinator-fork-inner": 6798,
     # +23 on 2026-11-11 (bounded-cumulative review round), DECLARED: the reviewer contract's pointer and `Span` field. Priced against the SUM: tens of
     # tokens per review against reviewers dropping, or double-rating, the stale prose a bounded delta leaves behind.
     # +50 on 2026-11-11 (review-round-cost Chunk 01, #961), DECLARED: the same agent-definition edit as `dispatched-reviewer`. Priced against
@@ -901,11 +913,11 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
 }
 
 PAYLOAD_CEILINGS = {
-    "single-pass-inner": 6057,
-    "single-pass-full": 10446,
+    "single-pass-inner": 6082,
+    "single-pass-full": 10471,
     "dispatched-reviewer": 9788,
-    "coordinator-fork": 11163,
-    "coordinator-fork-inner": 6774,
+    "coordinator-fork": 11188,
+    "coordinator-fork-inner": 6799,
     "dispatched-reviewer-inner": 5399,
 }
 

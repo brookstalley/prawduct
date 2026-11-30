@@ -142,6 +142,11 @@ Route = Literal["proposal", "subject", "declared", "span", "unrecorded"]
 #: every reader asks :attr:`ChunkState.named_by_builder`.
 BUILDER_ROUTES: "frozenset[Route]" = frozenset({"declared", "subject", "span"})
 
+#: How a commit subject names the chunk it carries, as every surface tells a
+#: builder to write it: the plan's scope, and the chunk in brackets
+#: (:func:`_subject_chunks` reads it).
+CHUNK_SUBJECT_FORM = "<type>(<scope>): … (Chunk <id>)"
+
 #: Frontmatter key declaring chunks the plan will not build.
 DROPPED_KEY = "dropped"
 
@@ -1479,6 +1484,15 @@ class ChunkProposal:
     #: commits whose scoped subject did. Recorded at dispatch, because the route
     #: costs a git walk to recompute.
     evidence: "dict[str, dict]" = field(default_factory=dict)
+    #: In a whole-plan mode, the open chunks not proposed, in plan order, when a
+    #: review can certify the plan's chunks at all (it declares a ``scope:`` and
+    #: a ``branch:``) and they are not just its unbuilt tail (:func:`_unbuilt_tail`). A whole-plan dispatch with no ``--chunks`` asks about
+    #: them (critic_consolidate): naming fewer than the builder meant is how
+    #: built work came to be archived as uncertified (#1261).
+    left_out: "tuple[str, ...]" = ()
+    #: The open chunks not proposed that are the plan's unbuilt tail, when they
+    #: are: the dispatch notes them instead of asking.
+    tail: "tuple[str, ...]" = ()
     #: Whether the builder's words named these chunks, for the fact's
     #: ``chunks_declared`` when the dispatch passed no ``--chunks``. ``False``
     #: for a proposal this function derives. A ``verify-resolutions`` pass's
@@ -1649,6 +1663,14 @@ def chunk_proposal(
                 f"{'it' if len(left_out) == 1 else 'them'}"
             )
     chunks = [c for c in open_ids if c in proposed]
+    plan = _read_plan(content)
+    left_out: tuple[str, ...] = ()
+    tail: tuple[str, ...] = ()
+    if mode in _WHOLE_PLAN_MODES and plan.scope and plan.branches:
+        left_out = tuple(c for c in open_ids if c not in proposed)
+        mentioned = walk.mentioned if isinstance(walk, _BranchWalk) else set()
+        if _unbuilt_tail(left_out, open_ids, by_words, mentioned):
+            tail, left_out = left_out, ()
     commits = walk.scoped_commits if isinstance(walk, _BranchWalk) else {}
     evidence = {}
     for c in chunks:
@@ -1664,7 +1686,26 @@ def chunk_proposal(
         withheld=tuple(withheld),
         touched=tuple(c for c in open_ids if _norm(c) in by_path.touched),
         evidence=evidence,
+        left_out=left_out,
+        tail=tail,
     )
+
+
+def _unbuilt_tail(
+    left_out: "tuple[str, ...]", open_ids: "list[str]", by_words: "set[str]", seen: "set[str]"
+) -> bool:
+    """Whether ``left_out`` is the plan's later, unbuilt chunks, which a builder
+    naming each chunk by its subject has already answered for: asking them at
+    every part's boundary would ask about nothing (#1261). Every sign of work
+    asks instead: no subject names a chunk, one is left out before the last
+    named, ``seen`` (normalized ids a subject mentions) holds one, or a single
+    chunk is left, which a whole-plan review is most likely the review of. A
+    touched Deliverables path is no sign: a part writes a later chunk's file
+    early (#1198)."""
+    if len(left_out) < 2 or not by_words:
+        return False
+    last = max(open_ids.index(c) for c in by_words)
+    return all(open_ids.index(c) > last and _norm(c) not in seen for c in left_out)
 
 
 def _bare_only(deliverables: "list[str]", repo_dir: Path) -> "list[str]":
@@ -1710,6 +1751,8 @@ _CHUNK_COMMIT_RE = re.compile(
     r"|\bChunk\s+(\d+(?:\.\d+)*)\s*:",
     re.IGNORECASE,
 )
+#: A chunk mentioned anywhere in a subject, for :attr:`_BranchWalk.mentioned`.
+_MENTION_RE = re.compile(rf"\bChunks?\s+({_LISTED_ID})", re.IGNORECASE)
 _LIST_SEP_RE = re.compile(r"\s*(?:,|&|\band\b)\s*(?:Chunk\s+)?", re.IGNORECASE)
 _COMMIT_SCOPE_RE = re.compile(r"^\w+\(([^)]+)\)!?:")
 
@@ -1908,6 +1951,9 @@ class _BranchWalk:
     changed: "set[str]"  # every path a commit on the branch touched
     #: normalized id -> the commits (newest first) whose scope-carrying subject names it
     scoped_commits: "dict[str, list[str]]" = field(default_factory=dict)
+    #: normalized ids any subject mentions at all. Never certifies: a mention is
+    #: only a reason for a dispatch to ask (:func:`_unbuilt_tail`).
+    mentioned: "set[str]" = field(default_factory=set)
 
 
 def _walk_branch(
@@ -1960,6 +2006,7 @@ def _walk_branch(
         all_named=_named_ids(subjects),
         changed=changed,
         scoped_commits=scoped_commits,
+        mentioned={_norm(i) for s in subjects for i in _MENTION_RE.findall(s)},
     )
 
 

@@ -586,7 +586,7 @@ class TestPerPrStepTextIsUnchanged:
 
     _LAST = (
         "this is the last chunk and the boundary review is its review: "
-        "commit it, then `/prawduct:critic` infers `cumulative`, which is "
+        "commit it as `<type>(<scope>): … (Chunk <id>)`, then `/prawduct:critic` infers `cumulative`, which is "
         "this chunk's review and the PR gate's evidence — no separate `final`"
     )
     _NON_FINAL = (

@@ -74,7 +74,9 @@ CLAUSE = "named no chunk"
 
 
 def test_a_cumulative_that_certifies_nothing_names_the_open_chunks(tmp_path):
-    line, cache = _close(tmp_path, "--mode", "cumulative")
+    # `none` is the answer the dispatch takes for a review completing no chunk;
+    # the close still names what stays open, so a wrong answer is seen.
+    line, cache = _close(tmp_path, "--mode", "cumulative", "--chunks", "none")
     assert CLAUSE in line
     assert "01, 02" in line and "--chunks 01,02" in line
     # The findings file is the other carrier of the same sentence.

@@ -155,7 +155,7 @@ Routes never touch SQLite directly — persistence goes through `store.py`. Temp
 - **Done when:**
   1. Acceptance criteria met and tests pass
   2. `/prawduct:critic` run and blocking findings resolved
-  3. Committed
+  3. Committed as `feat(pantry-v1): … (Chunk 01)`
 
 ### Chunk 02: Add and check off items, grouped by store section
 
@@ -172,7 +172,7 @@ Routes never touch SQLite directly — persistence goes through `store.py`. Temp
 - **Done when:**
   1. Acceptance criteria met and tests pass
   2. `/prawduct:critic` run and blocking findings resolved
-  3. Committed
+  3. Committed as `feat(pantry-v1): … (Chunk 02)`
 
 ### Chunk 03: Barcode lookup via OpenFoodFacts
 
@@ -191,7 +191,7 @@ Routes never touch SQLite directly — persistence goes through `store.py`. Temp
 - **Done when:**
   0. verify-api — probe the live API for two barcodes; capture the actual response shape in `.prawduct/artifacts/api-notes-off.md`
   1. Acceptance criteria met and tests pass
-  2. Committed, then `/prawduct:critic cumulative` run and blocking findings resolved
+  2. Committed as `feat(pantry-v1): … (Chunk 03)`, then `/prawduct:critic cumulative` run and blocking findings resolved
 
 <!-- Rarely-used optional fields, shown once for syntax:
 - **Type:** trivial

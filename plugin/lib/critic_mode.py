@@ -2332,7 +2332,7 @@ def _unticked_labels(open_ids) -> tuple:
 #: disagree about whether a ``final`` runs first.
 LAST_CHUNK_BOUNDARY_STEP = (
     "this is the last chunk and the boundary review is its review: "
-    "commit it, then `/prawduct:critic` infers `cumulative`, which is "
+    f"commit it as `{plan_status.CHUNK_SUBJECT_FORM}`, then `/prawduct:critic` infers `cumulative`, which is "
     "this chunk's review and the PR gate's evidence — no separate `final`"
 )
 
@@ -2352,7 +2352,7 @@ LANE_BOUNDARY_MOVED = (
 #: ``cumulative``. :func:`short_plan_next_step` picks between the two.
 LAST_CHUNK_RELEASE_STEP = (
     f"this is the last chunk and {LANE_REVIEW_NAME} is its review: "
-    "commit it, then `/prawduct:critic` infers `chunk` naming every open "
+    f"commit it as `{plan_status.CHUNK_SUBJECT_FORM}`, then `/prawduct:critic` infers `chunk` naming every open "
     "chunk built, which is this chunk's review and the PR gate's evidence — "
     f"no separate `final`; {LANE_BOUNDARY_MOVED}"
 )
@@ -2399,7 +2399,7 @@ def short_plan_next_step(deferral: ShortPlanDeferral) -> str:
     )
     return (
         "commit this chunk, naming it in the subject under the plan's scope "
-        "(`<type>(<scope>): … (Chunk <id>)`, `<scope>` being the plan's `scope:`) — a "
+        f"(`{plan_status.CHUNK_SUBJECT_FORM}`, `<scope>` being the plan's `scope:`) — a "
         f"deferred chunk's review is the boundary's, so it waits for none{named}. "
         "Then build the last chunk before asking for review: `/prawduct:critic` "
         f"infers {boundary} once one chunk is left uncommitted and "

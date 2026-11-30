@@ -44,11 +44,19 @@ git-derived signal may arm a gate, never disarm one; `built` selecting `cumulati
 **Agent-originated (no owner ruling):**
 - `--chunks none` declares that the review certifies no chunk, so a part whose open chunks are unbuilt can answer.
 - The ask names every open chunk, not only the ones a guess would pick: which are built is the builder's to say.
+- The ask leaves out a plan's unbuilt tail (two or more chunks after the last subject-named one, none
+  mentioned by a subject): noted, not asked. A touched path is no sign of building (#1198's pinned case). Narrower than the ruling's "leaves open chunks unnamed", taken from
+  its second half (fewer second dispatches): a builder naming chunks as they ship would be asked at every part.
+  Measured on the replayed archives: 92 of 103 such chunks asked by order alone; the single-chunk and mention
+  clauses cover at least six of the other 11. Put to the owner.
+- The telling goes where the BUILDER reads. Decided mid-build: not the inference rationale, which the forked
+  coordinator reads, and which would be recorded verbatim as `mode_chosen_by`.
+- No ask on a plan that declares no `scope:` or no `branch:`: no review can certify its chunks, so naming changes nothing.
 - The forked coordinator never answers the ask itself. It reports the printed lines and stops, because it did not
   build the chunks.
 - The archive key stays `unbuilt_at_archive` (readers parse it); only its sentence changes.
 
-**Open, with the owner:** `(Chunk 05, part 2)` is in the ruling, but the form says the commit is part of a chunk, and
+**Open, with the owner:** an id with no digit (`(Chunk EL)`) stays unread, as an existing test pins. `(Chunk 05, part 2)` is in the ruling, but the form says the commit is part of a chunk, and
 a review of part 1 alone would certify the chunk. Not built until answered; the ask covers those commits meanwhile.
 
 **Out of scope:** reviews that record no scope (22 plans, at least three of them covered by such reviews): traced in
@@ -71,15 +79,15 @@ a review of part 1 alone would certify the chunk. Not built until answered; the 
 
 ### Chunk 02: Told before, asked at dispatch
 
-- **Description:** the subject form in the template's "Done when", `plan new`'s output and both last-chunk steps;
-  the inference rationale names the open chunks the proposal leaves out and the `--chunks` to pass; `critic-begin`
-  in `final`/`cumulative` with `--chunks` omitted and an open chunk unnamed refuses, exit 8; `--chunks none`.
+- **Description:** the builder is told at each place it reads before dispatching: the subject form in the template's
+  "Done when", `plan new`'s output and both last-chunk steps; `--chunks` in the Critic skill's argument hint and
+  `building.md`'s Critic paragraph. `critic-begin` in `final`/`cumulative` with `--chunks` omitted and an open chunk unnamed refuses, exit 8; `--chunks none`.
 - **Deliverables:** `plugin/lib/critic_mode.py`; `plugin/lib/critic_consolidate.py`; `plugin/bin/prawduct-hook`;
-  `plugin/skills/critic/SKILL.md`; `plugin/templates/build-plan.md`; `plugin/methodology/planning.md`;
+  `plugin/skills/critic/SKILL.md`; `plugin/templates/build-plan.md`; `plugin/methodology/building.md`;
   `.prawduct/artifacts/api-contract.md`; `tests/test_chunks_named_at_boundary.py`
 - **Tests:** refusal writes no manifest or marker; each escape (`--chunks`, `none`, a complete proposal, no open
-  chunk, no plan, `verify-resolutions`, the release span, the per-release lane) dispatches; the rationale's
-  `--chunks` line, pasted, dispatches first time.
+  chunk, no plan, `verify-resolutions`, the release span, the per-release lane, a plan no review can certify) dispatches; each line the
+  refusal prints, pasted, dispatches; each place a builder is told carries the one form.
 - **Type:** code
 - **Done when:**
   1. Tests pass

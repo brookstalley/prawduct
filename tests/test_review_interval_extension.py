@@ -1431,7 +1431,7 @@ class TestBoundaryReviewOwed:
         result = _run_stop(repo)
         assert result.returncode == 2, result.stderr
         assert "last chunk is `Type: cumulative-final`" in result.stderr
-        assert "no separate `final`" in result.stderr
+        assert "no separate `final`" in " ".join(result.stderr.split())
 
     def test_after_the_cumulative_nothing_rides_it(self, tmp_path):
         repo, _ = _scenario(tmp_path, END, [WARNING], commit_fix=False, last_type=CUMULATIVE_FINAL)
