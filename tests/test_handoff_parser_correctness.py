@@ -516,8 +516,8 @@ class TestChunkCommitSubjectForms:
 
     def test_alpha_ids_are_never_built_by_subject(self, tmp_path: Path):
         """A KNOWN GAP, pinned rather than left to be discovered: the subject
-        forms capture digits and dots only, so `Chunk A` is built only through
-        its Deliverables paths, never by a subject naming it."""
+        forms need a digit in the id, so `Chunk A` is built only through its
+        Deliverables paths, never by a subject naming it."""
         plan = (
             "---\nartifact: build-plan\nscope: forms\n---\n\n"
             "### Chunk A: ay\n\n### Chunk 1.2: dotted\n"
@@ -556,7 +556,7 @@ class TestChunkCommitSubjectForms:
         so a boundary review proposed nothing and certified nothing. Case is
         the one widening; the anchored forms still keep prose out
         (:meth:`test_a_commit_that_merely_mentions_the_chunk_is_not`)."""
-        old = re.compile(r"Chunk\s+(\d+)", re.IGNORECASE)
+        old = re.compile(r"Chunk\s+(\d+)|\(Chunks?\s+\w", re.IGNORECASE)
         subjects = subprocess.run(
             ["git", "log", "--format=%s", "-800"],
             cwd=str(Path(__file__).resolve().parent.parent),

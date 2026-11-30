@@ -500,6 +500,53 @@ def test_C7_a_chunk_only_an_unscoped_subject_carries_is_not_certified_by_a_span(
     assert _states(plan, _facts(fact), repo) == {"01": "open", "02": "open", "03": "open"}
 
 
+@pytest.mark.parametrize(
+    ("subject", "done"),
+    [
+        ("feat(unit): both (Chunk 01, Chunk 02)", {"01", "02"}),
+        ("feat(unit): both (Chunk 01, 02)", {"01", "02"}),
+        ("feat(unit): both (Chunks 1 and 2)", {"01", "02"}),
+        ("feat(unit): all (Chunk 01, Chunk 02 & Chunk 03)", {"01", "02", "03"}),
+        # What is not a list of chunk ids still names nothing.
+        ("feat(unit): some of it (Chunk 01, part 1)", set()),
+        ("feat(unit): some of it (Chunk 01, tests)", set()),
+        ("docs(unit): the note (after Chunk 01, Chunk 02)", set()),
+        ("docs(unit): carried to Chunk 01, Chunk 02", set()),
+        ("feat(other): theirs (Chunk 01, Chunk 02)", set()),
+    ],
+)
+def test_C9_a_subject_lists_the_chunks_it_carries(repo, subject, done):
+    head = _commit(repo, "notes/a.txt", "a\n", subject)
+    plan = _plan(repo)
+    fact = _review(repo, "R1", base="main", head=head)
+    states = _states(plan, _facts(fact), repo)
+    assert {c for c, state in states.items() if state == "done"} == done
+
+
+@pytest.mark.parametrize(
+    ("subject", "done"),
+    [
+        ("feat(unit): one (Chunk E1)", {"E1"}),
+        ("feat(unit): both (Chunk E1, Chunk A2b)", {"E1", "A2b"}),
+        # An id with no digit is a word, and names nothing.
+        ("feat(unit): loop (Chunk EL)", set()),
+        ("feat(unit): nothing of ours (Chunk work)", set()),
+        ("docs(unit): carried to Chunk E1", set()),
+    ],
+)
+def test_C10_a_lettered_id_the_plan_prints_is_read_from_a_subject(repo, subject, done):
+    head = _commit(repo, "notes/a.txt", "a\n", subject)
+    plan = _plan(repo)
+    text = plan.read_text()
+    for old, new in (("01", "E1"), ("02", "A2b"), ("03", "EL")):
+        text = text.replace(f"Chunk {old}", f"Chunk {new}")
+    plan.write_text(text)
+    fact = _review(repo, "R1", base="main", head=head)
+    states = _states(plan, _facts(fact), repo)
+    assert set(states) == {"E1", "A2b", "EL"}
+    assert {c for c, state in states.items() if state == "done"} == done
+
+
 def test_C8_an_under_reviewed_span_is_no_edge_and_certifies_nothing(repo):
     head = _commit(repo, "src/c01.py", "x\n", "feat(unit): one (Chunk 01)")
     plan = _plan(repo)

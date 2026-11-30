@@ -1685,8 +1685,8 @@ def _repo_of(plan_path: Path) -> Path:
 
 
 # A subject CARRIES a chunk in one of four anchored forms, in any case — never a
-# mention anywhere in it ("…carried to Chunk 04" is prose), and digits-and-dots
-# only, so "close Chunk work" names no id. `chunk 01:` (the id then a colon) is a
+# mention anywhere in it ("…carried to Chunk 04" is prose), and, outside brackets,
+# digits-and-dots only, so "close Chunk work" names no id. `chunk 01:` (the id then a colon) is a
 # form because `<scope> chunk 01: …` is how products write it (#1081). Which
 # subjects count has two answers, by what a wrong one costs. A review proposal,
 # which certifies, counts only subjects carrying the plan's scope when it
@@ -1695,13 +1695,22 @@ def _repo_of(plan_path: Path) -> Path:
 # scoped subjects too, but when none carries the scope (scope tags are a
 # convention, and drift), every subject — a misread table tag is cheap. A plan
 # with no scope counts every subject in both. `_subject_chunks` is the rules' one home.
+#
+# The parenthesized form alone also reads an id with letters around its digits
+# (`(Chunk E2)`, `(Chunk A2b)`; never letters alone, which is a word), and a list (`(Chunk 01, Chunk 02)`,
+# `(Chunks 1 and 2)`): the brackets bound it, so what is inside is either ids or
+# not the form. Every id holds a digit and nothing else may follow, so
+# `(Chunk 01, part 1)` and `(Chunk 01, tests)` name nothing: they say the commit
+# is some of the chunk, and a review of that would certify all of it.
+_LISTED_ID = r"\w*\d\w*(?:\.\w+)*"
 _CHUNK_COMMIT_RE = re.compile(
-    r"\(Chunk\s+(\d+(?:\.\d+)*)\)"
+    rf"\(Chunks?\s+({_LISTED_ID}(?:\s*(?:,|&|\band\b)\s*(?:Chunk\s+)?{_LISTED_ID})*)\)"
     r"|:\s*Chunk\s+(\d+(?:\.\d+)*)\b"
     r"|\bclos(?:e|es|ed)\s+Chunk\s+(\d+(?:\.\d+)*)\b"
     r"|\bChunk\s+(\d+(?:\.\d+)*)\s*:",
     re.IGNORECASE,
 )
+_LIST_SEP_RE = re.compile(r"\s*(?:,|&|\band\b)\s*(?:Chunk\s+)?", re.IGNORECASE)
 _COMMIT_SCOPE_RE = re.compile(r"^\w+\(([^)]+)\)!?:")
 
 
@@ -1719,10 +1728,12 @@ def _named_ids(subjects: "Iterable[str]") -> "set[str]":
     """The normalized chunk ids ``subjects`` carry, in :data:`_CHUNK_COMMIT_RE`'s
     anchored forms. Which subjects to pass is the caller's scope rule."""
     return {
-        _norm(next(g for g in m.groups() if g is not None))
+        _norm(chunk_id)
         for s in subjects
         for m in _CHUNK_COMMIT_RE.finditer(s)
+        for chunk_id in _LIST_SEP_RE.split(next(g for g in m.groups() if g is not None))
     }
+
 
 #: Opens each commit's line in the log; file names follow it. Not a control
 #: character: `str.strip` treats \x1c-\x1f as whitespace.
