@@ -26,7 +26,7 @@ partition: serial — one chunk
 
 ## Goals
 
-**Level:** Low. **Response taken:** Proceed, citing #1272 (stage ready) and the owner's 2026-11-30 ruling that it, #1261 and
+**Level:** High (reproduced, and the report and triage state success). **Response taken:** Proceed, citing #1272 (stage ready) and the owner's 2026-11-30 ruling that it, #1261 and
 #1268 are the current work. **Success:** for a scope cut in two releases, the PR flow's close reads the second
 release's `closes:`, whatever the entries' dates. **Out of scope:** #1261 and #1268.
 
