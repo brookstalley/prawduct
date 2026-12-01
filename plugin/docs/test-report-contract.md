@@ -176,7 +176,11 @@ def _write(config, scope, why):
     target = report.with_name(report.name + ".scope.json")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(target.parent))
+        # An ignored name (prawduct's managed .gitignore covers .prawduct/**/*.prawduct.tmp):
+        # this runs before any test, and a result cache that watches the tree treats an
+        # unignored write here as making every test after it uncacheable.
+        fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=target.name + ".",
+                                   suffix=".prawduct.tmp")
         with os.fdopen(fd, "w") as fh:
             fh.write(json.dumps(record, indent=2) + "\n")
         os.chmod(tmp, 0o644)   # mkstemp is 0600; the recorder may run as another user

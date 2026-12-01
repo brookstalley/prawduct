@@ -789,3 +789,9 @@ NOT answered by this):
 amending item 1 of the 2026-11-30 ruling, which listed it among the forms the parser reads. A part says the chunk is
 not finished, and crediting it would let a review of one part certify the whole chunk; the builder names the chunk
 on the commit that completes it. The other forms that ruling lists stand as built.
+
+**2026-12-01 (testament tier-2 cache).** "yes to both" — (1) fix now, on its own branch: the scope record's
+temp file (`tests/conftest.py`'s `write_scope_record`) and the consumer example in
+`plugin/docs/test-report-contract.md` take the ignored temp suffix (`.prawduct.tmp`), because a temp name git does not
+ignore makes testament key no test in that pytest process (tier 2: 0 of ~2.69M prawduct results). (2) advance
+`~/source/prawduct-live` to develop at 414d56ec.

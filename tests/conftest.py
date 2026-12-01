@@ -391,7 +391,14 @@ def write_scope_record(config, scope: str, why: str | None) -> Path | None:
     target = report.with_name(report.name + SCOPE_RECORD_SUFFIX)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".scope-", suffix=".tmp")
+        # Named with prawduct's temp suffix (spelled out, since this file is copied
+        # into repos with no `plugin/`), which the managed `.gitignore` ignores under
+        # `.prawduct/`. This write runs before any test, and testament treats an
+        # in-tree write git does not ignore as making every later test in the process
+        # uncacheable across commits; a crash would also leave it for `git add -A`.
+        fd, tmp = tempfile.mkstemp(
+            dir=str(target.parent), prefix=target.name + ".", suffix=".prawduct.tmp"
+        )
         with os.fdopen(fd, "w") as handle:
             handle.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
         # `mkstemp` creates 0600. The report beside this is world-readable, and
