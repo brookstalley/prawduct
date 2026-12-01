@@ -18,8 +18,8 @@ work was archived as unbuilt. The close already said a review had named no chunk
   line to paste per answer. `--chunks proposed` takes the proposal as it stands.
 - **Subjects read.** A bracket may name any of the plan's chunks, lettered or several: `(Chunk E2)`,
   `(Chunk 01, Chunk 02)`, `(Chunks 1, 2, and 3)`. Every item must be a chunk the plan declares, so
-  `(Chunk 01, M7)` and `(Chunk 01, part 1)` name none. `(Chunk 05, part 2)`, which the ruling also lists,
-  waits on the owner.
+  `(Chunk 01, M7)` and `(Chunk 05, part 2)` name none: a part says the chunk is not finished, so the
+  commit that completes a chunk names it.
 - **The stamp** says no review certifies the chunks, not that they are not done.
 
 - **A fully built plan's clean tree is the boundary (#1268).** When every open chunk is built and the last

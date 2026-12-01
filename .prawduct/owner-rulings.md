@@ -784,3 +784,8 @@ NOT answered by this):
    so the second dispatch is seldom needed. The 2026-10-27 ruling (#1082: no path credit) stands.
 2. #1268: inference answers `cumulative` whenever every open chunk is built, the tree is clean and the last chunk is
    `cumulative-final`, also when the plan is not short or touches a risk surface. Changes the issue's acceptance.
+
+**2026-12-01 (#1261, part form).** "1 agreed, no" — `(Chunk 05, part 2)` in a commit subject names no chunk,
+amending item 1 of the 2026-11-30 ruling, which listed it among the forms the parser reads. A part says the chunk is
+not finished, and crediting it would let a review of one part certify the whole chunk; the builder names the chunk
+on the commit that completes it. The other forms that ruling lists stand as built.

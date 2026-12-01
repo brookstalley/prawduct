@@ -43,7 +43,7 @@ git-derived signal may arm a gate, never disarm one; `built` selecting `cumulati
 
 **Agent-originated (no owner ruling):**
 - `--chunks proposed` takes the proposal as it stands: it skips the question, declares nothing and promises nothing.
-  An earlier `--chunks proposed` promised that no chunk would be certified, which no flag controls (a range's subjects
+  An earlier `--chunks none` promised that no chunk would be certified, which no flag controls (a range's subjects
   certify by span, #1082); three review rounds kept finding states where it did not hold, so it was removed.
 - The ask names every open chunk, not only the ones a guess would pick: which are built is the builder's to say.
 - Tried and removed in review: an exemption for a plan's later chunks, narrower than the ruling. It left built chunks
@@ -62,8 +62,9 @@ git-derived signal may arm a gate, never disarm one; `built` selecting `cumulati
   build the chunks.
 - The archive key stays `unbuilt_at_archive` (readers parse it); only its sentence changes.
 
-**Open, with the owner:** `(Chunk 05, part 2)` is in the ruling, but the form says the commit is part of a chunk, and
-a review of part 1 alone would certify the chunk. Not built until answered; the dispatch asks about those commits.
+**Ruled 2026-12-01 (owner):** `(Chunk 05, part 2)` names no chunk. A part says the chunk is not finished, and
+crediting it would let a review of one part certify the whole chunk; the builder names the chunk on the commit that
+completes it.
 
 **Out of scope:** the per-release lane's `chunk` review, which still drops chunks its proposal leaves out; reviews that record no scope (22 plans, at least three of them covered by such reviews): traced in
 #1261 and left open there.
