@@ -778,3 +778,11 @@ merge it, then close #1170 and advance prawduct-live to the merged `develop`.
 **2026-11-30.** "let's focus on 1272, 1261, and 1268" — asked where #1272 goes in the queue and whether the
 testament-cache advisory's twenty stay under #1225: these three are the current work, ahead of the native-review
 token-cost measurement that the 2026-11-29 order put first. Nothing was said on the twenty; they stay as they were.
+
+**2026-12-01 (#1273, #1272, testament-cache).** "yes to all recommendations" — answering three asks:
+1. #1273: the scope record carries the invocation's argv, so `test-evidence record --from-junit` can match a report to
+   a declared `test_commands` entry and take it at its word as the run path does; not only a better refusal. The
+   change lands in `docs/test-report-contract.md` and #1273's design.
+2. #1272: open `fix/1272-change-record-scope` into `develop` as a pull request.
+3. testament-cache: the twenty causes wait for a later session, starting with the first subprocess cause; nothing is
+   declared expected. They stay under #1225.
