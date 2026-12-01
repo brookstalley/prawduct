@@ -2334,7 +2334,10 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
     exit 8 = a `chunk` dispatch with `--chunks` omitted whose proposal names
     more than one chunk — refused before anything is written, the paths that
     proposed each chunk and the two `--chunks` re-runs on stdout, and one inert
-    `guard-refusal` fact appended;
+    `guard-refusal` fact appended — or a `final`/`cumulative` with `--chunks`
+    omitted whose proposal leaves an open chunk unnamed, refused at the same
+    point with a `--chunks` line per answer (`--chunks proposed`
+    accepts the proposal as it stands), which `--force` does not pass;
     exit 9 = a `cumulative` dispatch on a branch that adds a line
     `check-pr-hygiene` would refuse the PR for as credential-shaped — refused
     before anything is derived, the lines (file, line, shape; never the text) on
@@ -2397,6 +2400,13 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
             chunks.extend(part for part in parts if part not in chunks)
             continue
         opts[flags[arg]] = value
+    if "proposed" in chunks and len(chunks) > 1:
+        print(
+            "critic-begin: --chunks proposed accepts the proposal as it stands, "
+            "so it cannot stand beside an id",
+            file=sys.stderr,
+        )
+        return 1
     if chunks:
         opts["chunks"] = chunks
     if "mode_token" not in opts:
@@ -2582,14 +2592,16 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
             "`/prawduct:critic verify-resolutions --force`."
         )
         return 7
-    if result.get("kind") == consolidate.CHUNKS_AMBIGUOUS_KIND:
+    if result.get("kind") in (consolidate.CHUNKS_AMBIGUOUS_KIND, consolidate.CHUNKS_UNNAMED_KIND):
         # Exit 8, not 1: the skill's exit-1 row says "report and stop", and the
         # remedy here is one re-dispatch naming the chunk the builder built.
         # Stdout, because like a 3 or a 7 it is a normal outcome the caller
         # acts on. Nothing was written: no manifest, no marker, no archive.
+        # The notes too: the skill relays stdout, and they say why a chunk the
+        # builder expected is not proposed.
         for note in result.get("notes") or []:
-            print(f"PRAWDUCT NOTE: {note}", file=sys.stderr)
-        print(f"PRAWDUCT: chunk review refused — {result['reason']}")
+            print(f"PRAWDUCT NOTE: {note}")
+        print(f"PRAWDUCT: {opts['mode_token']} review refused — {result['reason']}")
         return 8
     if result["status"] == consolidate.CREDENTIAL_REFUSED:
         # Exit 9, not 1: exit 1 reports and stops, and the remedy here is an
@@ -9007,6 +9019,9 @@ def _cmd_plan_new(project_dir: Path, argv: list[str]) -> int:
         if result.fragment_path is not None:
             print(f"  change fragment stub: {_plan_rel(project_dir, result.fragment_path)} "
                   "(its narrative, title and consumer note are yours to write)")
+        print("  commit each chunk as `"
+              + _plan_status().CHUNK_SUBJECT_FORM.replace("<scope>", result.scope)
+              + "`: its review is named by that subject")
         if result.created_branch:
             print(f"  created and switched to `{result.branch}`")
     elif result.action == "working":

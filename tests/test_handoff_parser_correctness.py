@@ -514,10 +514,12 @@ class TestChunkCommitSubjectForms:
             "positive that teaches readers to ignore this control"
         )
 
-    def test_alpha_ids_are_never_built_by_subject(self, tmp_path: Path):
-        """A KNOWN GAP, pinned rather than left to be discovered: the subject
-        forms capture digits and dots only, so `Chunk A` is built only through
-        its Deliverables paths, never by a subject naming it."""
+    def test_an_alpha_id_is_built_by_the_bracketed_subject_naming_it(self, tmp_path: Path):
+        """The plan is the source of what an id is, so `(Chunk A)` names a
+        Chunk A the plan declares. Every surface tells a builder to write that
+        form, so leaving it unread would repeat advice already followed. The
+        other three forms still need a digit: outside brackets `Chunk work` is
+        prose."""
         plan = (
             "---\nartifact: build-plan\nscope: forms\n---\n\n"
             "### Chunk A: ay\n\n### Chunk 1.2: dotted\n"
@@ -526,7 +528,10 @@ class TestChunkCommitSubjectForms:
             tmp_path, "feat(forms): land it (Chunk A)", "feat(forms): land it (Chunk 1.2)",
             plan=plan,
         )
-        assert built == {"1.2"}
+        assert built == {"A", "1.2"}
+        assert self._built_for(
+            tmp_path / "prose", "docs(forms): close Chunk A", "docs(forms): Chunk A: notes", plan=plan
+        ) == set()
 
     def test_a_foreign_plans_chunk_ids_are_not_counted(self, tmp_path: Path):
         """Chunk ids are PER-PLAN (SCN-5B8Q R-2/R-7): once some commit carries
@@ -556,7 +561,7 @@ class TestChunkCommitSubjectForms:
         so a boundary review proposed nothing and certified nothing. Case is
         the one widening; the anchored forms still keep prose out
         (:meth:`test_a_commit_that_merely_mentions_the_chunk_is_not`)."""
-        old = re.compile(r"Chunk\s+(\d+)", re.IGNORECASE)
+        old = re.compile(r"Chunk\s+(\d+)|\(Chunks?\s+\w", re.IGNORECASE)
         subjects = subprocess.run(
             ["git", "log", "--format=%s", "-800"],
             cwd=str(Path(__file__).resolve().parent.parent),

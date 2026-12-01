@@ -449,7 +449,9 @@ class TestTheRecordAndTheGate:
 
     def test_a_full_fact_records_its_span_and_reason(self, tmp_path):
         repo = _repo(tmp_path)
-        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        assert cc.begin_review(
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+        )["status"] == "ok"
         _consolidate(repo)
         body = [f for f in evidence.read_facts(repo)["facts"] if f.get("kind") == "review"][-1]["body"]
         assert (body["span"], body["bounded_from"], body["span_reason"]) == (
@@ -584,7 +586,9 @@ class TestAStaticContentBranchDispatchesOneReviewer:
 
     def test_declared_it_is_single_pass(self, tmp_path):
         repo = self._branch(tmp_path, declare="base")
-        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        assert cc.begin_review(
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+        )["status"] == "ok"
         m = _manifest(repo)
         assert m["roster"] == list(cc.SINGLE_PASS_ROSTER), m["roster_chosen_by"]
         assert "declared static, not counted" in m["roster_chosen_by"]
@@ -592,7 +596,9 @@ class TestAStaticContentBranchDispatchesOneReviewer:
 
     def test_undeclared_it_is_the_coordinator(self, tmp_path):
         repo = self._branch(tmp_path, declare="")
-        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        assert cc.begin_review(
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+        )["status"] == "ok"
         m = _manifest(repo)
         assert m["roster"] == list(cc.COORDINATOR_ROSTER), m["roster_chosen_by"]
 
@@ -601,7 +607,9 @@ class TestAStaticContentBranchDispatchesOneReviewer:
         own boundary review: a governance change cannot supply its own
         authority."""
         repo = self._branch(tmp_path, declare="branch")
-        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        assert cc.begin_review(
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+        )["status"] == "ok"
         m = _manifest(repo)
         assert m["roster"] == list(cc.COORDINATOR_ROSTER), m["roster_chosen_by"]
         assert "not yet on the integration branch" in m["roster_chosen_by"]

@@ -774,3 +774,18 @@ merge it, then close #1170 and advance prawduct-live to the merged `develop`.
 **2026-11-29 (#1225).** "yes let's fix all of them" — the twenty causes the `testament-cache` advisory listed (decide cause by cause: fix, not declare) are all fixed, except `tests/test_unloaded_tripwire.py:_run_hook`, whose subject is the shell command itself and is declared uncacheable in `.testament.toml`. Branch `fix/1225-testament-cache`; #1225 stays open (its items 4 and 5, and testament's next twenty causes).
 
 **2026-11-29 (#1225, merge).** "yes PR and merge and keep 1225 open" — open `fix/1225-testament-cache` into `develop` and merge it; #1225 stays open (items 4 and 5, and testament's next twenty causes). The `evidence.commits_since` replacement of `git log --since` stands.
+
+**2026-11-30 (#1261, #1268).** "1 yes agree but can we give the agent info somewhere to make it less likely to need
+the second dispatch? 2 yes" — answering two asks (numbered as first put; a PR ask for #1272 was added later and is
+NOT answered by this):
+1. #1261: a `final` or `cumulative` dispatch that leaves open chunks unnamed stops and asks for `--chunks`; the
+   subject parser reads `(Chunk E2)`, `(Chunk 01, Chunk 02)` and `(Chunk 05, part 2)`; the archive stamp says no
+   review names the chunks rather than that they are not done. Added by the owner: the agent is told beforehand,
+   so the second dispatch is seldom needed. The 2026-10-27 ruling (#1082: no path credit) stands.
+2. #1268: inference answers `cumulative` whenever every open chunk is built, the tree is clean and the last chunk is
+   `cumulative-final`, also when the plan is not short or touches a risk surface. Changes the issue's acceptance.
+
+**2026-12-01 (#1261, part form).** "1 agreed, no" — `(Chunk 05, part 2)` in a commit subject names no chunk,
+amending item 1 of the 2026-11-30 ruling, which listed it among the forms the parser reads. A part says the chunk is
+not finished, and crediting it would let a review of one part certify the whole chunk; the builder names the chunk
+on the commit that completes it. The other forms that ruling lists stand as built.

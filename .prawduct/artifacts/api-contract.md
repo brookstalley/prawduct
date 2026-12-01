@@ -174,7 +174,10 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   alias) is gone and is a usage error (exit 1) naming `--chunks`; omitted, the declared set is the code-derived proposal
   (a path proposes a chunk only while every earlier open chunk is proposed — `methodology/planning.md`
   "Chunk state"), except that a `chunk` dispatch whose proposal names more than one chunk is refused
-  before anything is written (exit 8, `chunks-ambiguous`, § Error Model); the manifest and fact record
+  before anything is written (exit 8, `chunks-ambiguous`, § Error Model), and so is a `final`/`cumulative`
+  whose proposal leaves an open chunk unnamed (exit 8, `chunks-unnamed`;
+  `plan_status.ChunkProposal.left_out` owns which, `--force` does not pass it, a release span is not asked);
+  `--chunks proposed` accepts the proposal as it stands and declares nothing; the manifest and fact record
   `chunks_declared` (whether `--chunks` was passed) and `chunks_evidence` (what named each proposed
   chunk); an id the plan
   does not declare is refused before the tree capture as `unknown-chunk` (exit 1); an empty id is a
@@ -1067,7 +1070,9 @@ Fail-direction is deliberate and per-purpose:
   plan-order rule cannot tell adjacent chunks apart. Refused before the manifest, marker or archive of
   leftovers is written; stdout names each chunk's proposing paths and the two `--chunks` re-runs; one
   `guard-refusal` fact is recorded. Distinct from **1** because the skill's exit-1 row reports and
-  stops, and the remedy here is one re-dispatch naming the chunk built;
+  stops, and the remedy here is one re-dispatch naming the chunk built. Also a `final`/`cumulative`
+  that would leave an open chunk unnamed (added 2026-11-30, #1261), at the same point and with a
+  `--chunks` line per answer; the coordinator reports it, because which chunks are built is the builder's;
   `critic-begin` **9** = `cumulative` dispatch refused because `check-pr-hygiene` would refuse the
   PR for a credential-shaped line the branch adds (added 2026-11-24, `credential-placeholders`) — the
   PR gate's own check over the same span (merge-base…HEAD), so it refuses only what the PR would,

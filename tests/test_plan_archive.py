@@ -384,7 +384,9 @@ class TestArchivePlan:
             _artifacts(project) / "build-plan-demo.md", repo_dir=project
         )
         assert stamp is not None
-        assert stamp.startswith("2 of 3 chunks not done (Chunk 01, Chunk 02)")
+        assert stamp.startswith("no review certifies 2 of 3 chunks (Chunk 01, Chunk 02)")
+        # A missing certification is not evidence that the work is missing.
+        assert "not done" not in stamp and "whether they were built" in stamp
         assert "Chunk 03" not in stamp
 
     @pytest.mark.parametrize("declared", ["release-plan", "discovery", "design"])

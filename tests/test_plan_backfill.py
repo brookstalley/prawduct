@@ -280,7 +280,7 @@ class TestBackfill:
         assert len(blocked) == 1
         # The chunk is NAMED — an operator who cannot see which chunk is unbuilt
         # cannot make the call the block exists to hand them.
-        assert "1 of 1 chunks not done (Chunk 01)" in blocked[0]["reason"]
+        assert "no review certifies 1 of 1 chunks (Chunk 01)" in blocked[0]["reason"]
 
     def test_a_finished_plan_with_a_dropped_chunk_is_swept(self, tmp_path: Path) -> None:
         """The other side of `is_finished`: a chunk the plan DROPPED (frontmatter

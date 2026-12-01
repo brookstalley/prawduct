@@ -171,9 +171,10 @@ def open_chunks_reason(
     sweep's #634 refusal print, derived from ``plan_status.chunk_states`` —
     never from a box (#1051). ``None`` exactly when ``plan_status.is_finished``
     (every chunk ``done`` or ``dropped``; a plan with no chunks is finished).
-    Otherwise the open chunks are named, and an open entry that is not a chunk
-    — an unreadable plan, a heading the parser rejects — is named by its
-    reason, because filing an unreadable plan away as clean is the
+    Otherwise the open chunks are named as uncertified, which is all the facts
+    say: a chunk no review named may have been built all the same. And an
+    open entry that is not a chunk — an unreadable plan, a heading the parser
+    rejects — is named by its reason, because filing an unreadable plan away as clean is the
     silent-completion failure this exists to end. ``facts`` defaults to the
     store at ``repo_dir``.
     """
@@ -189,9 +190,10 @@ def open_chunks_reason(
     parts: list[str] = []
     if current:
         shown = ", ".join(f"Chunk {c}" for c in current[:3]) + (", …" if len(current) > 3 else "")
-        parts.append(f"{len(current)} of {len(states)} chunks not done ({shown})")
+        parts.append(f"no review certifies {len(current)} of {len(states)} chunks ({shown})")
     parts.extend(unreadable[:2])
-    return "; ".join(parts) + " — the scope shipped, but this plan did not finish with it"
+    tail = " — the scope shipped; whether they were built is not recorded" if current else ""
+    return "; ".join(parts) + tail
 
 
 def unbuilt_at_archive(
