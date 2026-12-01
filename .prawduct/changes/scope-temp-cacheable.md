@@ -14,10 +14,14 @@ copy, had the same defect with mkstemp's default `tmpXXXX` name.
 
 Both now stage under prawduct's temp suffix (`.prawduct.tmp`), which the managed `.gitignore` ignores under
 `.prawduct/`. `tests/test_temp_suffix.py`'s staged-rename sweep, which covered only `plugin/` and `tools/`, now
-also covers `tests/conftest.py` and the python examples in `plugin/docs/`.
+also covers `tests/conftest.py` and the python examples in `plugin/docs/`, and judges a `mkstemp` source by its
+`suffix=` alone. Both producers remove the temp file when the write fails, since its name is now ignored.
 
 ## Consumer note
 If you copied the worked pytest producer from `docs/test-report-contract.md`, change its `mkstemp` call to
 `tempfile.mkstemp(dir=str(target.parent), prefix=target.name + ".", suffix=".prawduct.tmp")`. The default name
 is an untracked file in `.prawduct/` that git does not ignore, written before any test runs, and a result cache
-that watches the tree (testament) then caches none of your tests across commits.
+that watches the tree (testament) then caches none of your tests across commits. The managed ignore covers the
+conventional report path under `.prawduct/`; a report kept elsewhere needs its own ignore line for `*.prawduct.tmp`.
+Also unlink the temp file in the `except OSError` branch: its name is now ignored, so a failed write's leftover
+would otherwise pile up unseen.

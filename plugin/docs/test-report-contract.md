@@ -162,7 +162,7 @@ A worked pytest producer, which is what this repo itself runs:
 
 ```python
 # conftest.py
-import json, os, sys, tempfile
+import contextlib, json, os, sys, tempfile
 from pathlib import Path
 
 def _write(config, scope, why):
@@ -174,11 +174,13 @@ def _write(config, scope, why):
     if why:
         record["why"] = why
     target = report.with_name(report.name + ".scope.json")
+    tmp = None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        # An ignored name (prawduct's managed .gitignore covers .prawduct/**/*.prawduct.tmp):
-        # this runs before any test, and a result cache that watches the tree treats an
-        # unignored write here as making every test after it uncacheable.
+        # An ignored name: prawduct's managed .gitignore covers .prawduct/**/*.prawduct.tmp
+        # (a report outside .prawduct/ needs its own ignore line). This runs before any
+        # test, and a result cache that watches the tree treats an unignored write here
+        # as making every test after it uncacheable.
         fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=target.name + ".",
                                    suffix=".prawduct.tmp")
         with os.fdopen(fd, "w") as fh:
@@ -186,6 +188,9 @@ def _write(config, scope, why):
         os.chmod(tmp, 0o644)   # mkstemp is 0600; the recorder may run as another user
         os.replace(tmp, target)
     except OSError as exc:
+        if tmp is not None:   # its name is ignored, so a leftover would pile up unseen
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
         # Never raise out of a hook; say so on stderr (see "What a producer owes").
         print(f"NOTE: could not write the test-report scope record ({exc}) — "
               f"{target} will be absent, and an ingest of this report will be "
