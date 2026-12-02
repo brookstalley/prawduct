@@ -8185,7 +8185,7 @@ def cmd_test_caching(project_dir: Path, argv: list[str]) -> int:
             "${CLAUDE_PLUGIN_ROOT})",
             file=sys.stderr,
         )
-        return 1
+        return 3  # could not tell — 1 means "not ready", which nothing here showed
     return caching_switch.status_cmd(project_dir, argv)
 
 

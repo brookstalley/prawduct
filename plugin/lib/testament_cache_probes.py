@@ -406,23 +406,52 @@ def _speaking(root: Path) -> "list[tuple[str | None, dict | None, str | None]] |
     return out
 
 
+def _declared_suites(root: Path) -> "list[str] | None":
+    """The suites ``.testament.toml`` declares — its ``[suites.<name>]`` tables, or
+    testament's one ``default`` suite when it declares none — or ``None`` when the
+    manifest cannot be read."""
+    import tomllib  # noqa: PLC0415 — stdlib; only readiness reads the manifest's tables
+
+    try:
+        data = tomllib.loads((root / _MANIFEST).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+    suites = data.get("suites")
+    if isinstance(suites, dict) and suites:
+        return sorted(name for name in suites if isinstance(name, str))
+    return ["default"]
+
+
 def undeclared_by_suite(root: Path) -> "tuple[dict[str, int] | None, str]":
-    """Each suite's undeclared uncacheable test count, from the snapshot that speaks
-    for it — the `Test caching` switch's precondition (owner ruling 2026-12-02: it
-    turns on only at zero). ``(None, why)`` when the answer cannot be vouched for:
-    no manifest or no snapshot, any suite without a usable one, or a row with no
-    count. A suite's ``uncacheable`` count excludes what the project declared."""
+    """Each suite's undeclared uncacheable test count, from a whole-suite run of
+    HEAD's tree — the `Test caching` switch's precondition (owner ruling
+    2026-12-02: it turns on only at zero). ``(None, why)`` when zero cannot be
+    vouched for: no manifest, a suite the manifest declares with no usable
+    snapshot, or one whose newest usable snapshot is not of HEAD's tree (the
+    advisory accepts any recent commit; turning a gate on asks for the tree it
+    will guard). A snapshot naming no suite belongs to none and is passed over.
+    A suite's ``uncacheable`` count excludes what the project declared: testament
+    splits ``items`` into ``cacheable``, ``uncacheable`` and ``declared``."""
     if not (root / _MANIFEST).is_file():
         return None, "no .testament.toml here, so testament does not run these tests"
+    declared = _declared_suites(root)
+    if declared is None:
+        return None, f"{_MANIFEST} could not be read"
     chosen = _speaking(root)
     if chosen is None:
         return None, "testament's cacheability snapshots could not be read"
-    if not chosen:
-        return None, "testament has recorded no whole-suite run of this project on this machine"
+    rc, head, _ = evidence.run_git(root, "rev-parse", "HEAD^{tree}")
+    if rc != 0 or not head.strip():
+        return None, "HEAD's tree could not be read"
+    head = head.strip()
+    by_suite = {suite: (envelope, problem) for suite, envelope, problem in chosen if suite}
     counts: dict[str, int] = {}
-    for suite, envelope, problem in chosen:
-        if envelope is None or suite is None:
-            return None, f"a suite has no usable snapshot ({problem or 'no suite name'}); run it in full here"
+    for suite in declared:
+        envelope, problem = by_suite.get(suite, (None, "testament has no whole-suite run of it here"))
+        if envelope is None:
+            return None, f"suite `{suite}`: {problem}; run it in full at HEAD"
+        if envelope.get("tree") != head:
+            return None, f"suite `{suite}`'s newest run is not of HEAD's tree; run it in full at HEAD"
         n = ((envelope.get("row") or {}).get("counts") or {}).get("uncacheable")
         if not isinstance(n, int) or isinstance(n, bool):
             return None, f"suite `{suite}`'s snapshot carries no uncacheable count"

@@ -10,7 +10,7 @@ Owner rulings 2026-12-02. A product whose tests run on testament can turn on one
 while it writes it. A product without the switch, or not on testament, sees nothing new.
 
 - **The switch.** `Test caching: on` turns it on; unset reads as off, and only a repo with a
-  `.testament.toml` reads the row at all. `/prawduct:doctor` offers it (Health Check #27) only once
+  `.testament.toml` reads the row at all. `/prawduct:doctor` offers it (its *Test caching* check) only once
   every suite has no undeclared uncacheable tests, which `prawduct-hook test-caching` reports from
   testament's own snapshots. Otherwise doctor names the counts and the janitor's test sweep.
 - **What it tells the agent.** With the switch on, the session briefing carries one line: read each

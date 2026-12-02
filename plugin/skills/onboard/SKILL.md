@@ -83,7 +83,7 @@ Route on the status, not on the exit code alone — there are four answers, with
 
 Where the target has a `.testament.toml`, say in the report that `/prawduct:doctor`, run in the
 target's own session, offers the `Test caching` switch once every suite has no undeclared
-uncacheable tests (its Health Check #27). Onboard does not offer it: the readiness check reads the
+uncacheable tests (its *Test caching* check). Onboard does not offer it: the readiness check reads the
 target's state, which a session opened there reads correctly.
 
 ## Finish: commit, then discovery

@@ -6,9 +6,10 @@ told while it writes tests (the session-briefing line here, pointing at
 one that slips through. A product that does not opt in sees nothing new (owner
 rulings 2026-12-02; ``documentation/issues/1244-1276-test-caching-requirements.md``).
 
-**Off is silent, and costs one stat.** Every reader asks first whether the repo
-runs its tests on testament (a ``.testament.toml`` at its root); without one it
-reads nothing else and says nothing. A product without the row reads it as off.
+**Off is silent.** Every reader asks first whether the repo runs its tests on
+testament (a ``.testament.toml`` at its root); without one it reads nothing else
+and says nothing. With one, the row is read, which is the only way to know it is
+unset, and an unset row says nothing. A product without the row reads it as off.
 
 **It turns on only at zero.** :func:`status` answers the doctor's and onboard's
 question — may the owner be offered the switch now? — from testament's own
@@ -63,10 +64,11 @@ def uses_testament(project_dir: Path) -> bool:
 
 
 def switch(project_dir: Path) -> str:
-    """``on``, ``off``, ``unset`` or ``unreadable``. Any value but ``on`` is off."""
+    """``on``, ``off``, ``unset``, ``unreadable``, or ``other`` (a value neither
+    ``on`` nor ``off``). Only ``on`` turns anything on; ``off`` ends doctor's offer."""
     row = core.read_preference_row(project_dir, LABEL)
     if row.state == "present" and row.value:
-        return "on" if row.value == "on" else "off"
+        return row.value if row.value in ("on", "off") else "other"
     return "unreadable" if row.state == "unreadable" else "unset"
 
 
@@ -81,7 +83,7 @@ def briefing_line(project_dir: Path) -> "str | None":
 
 def status(project_dir: Path) -> Status:
     if not uses_testament(project_dir):
-        return Status("unset", NOT_USED, "no .testament.toml: testament does not run these tests")
+        return Status(switch(project_dir), NOT_USED, "no .testament.toml: testament does not run these tests")
     # Lazy: the briefing reads this module on every session start, and the probe
     # module drags in the advisory store.
     from . import testament_cache_probes  # noqa: PLC0415

@@ -22,6 +22,9 @@ governed_by:
       - "every fact has one home → conforms: the property names live in docs/test-report-contract.md, read by one recorder function"
   - artifact: nonfunctional-requirements
     dispositions:
+      - "review wall-clock is a P0 constraint (unit-cost x run-count) → conforms: the check reads one recorded fact and adds no reviewer payload outside opted-in products; the switch saves rounds a later uncacheable-test cleanup would cost"
+      - "proportionality ratchets both ways; a control names the yield it expects → conforms: the merge check's yield is undeclared causes caught at the boundary, and it applies only to products that opted in at zero"
+      - "state-file growth surfaces as an advisory, never a block → inapplicable because no state file grows: one optional field on the test-run fact, capped"
       - "review rigor is stage-keyed → conforms: blocking at the boundary, an observation inside (owner ruling on #1244)"
 partition: serial — 02 and 03 share the fact field, and 01's switch gates both; one builder
 ---
@@ -61,6 +64,11 @@ ruled a stdout-capture stopgap acceptable only if that does not land soon.
   is. Doctor writes only `.prawduct/` state, so it writes the row but leaves the testing-document section (R16) to
   an ordinary agent edit. Onboard mentions the switch and leaves the offer to doctor in the target's own session.
   `.testament.toml`'s name has one home, `caching_switch.MANIFEST`, which both testament probes now read.
+- From Chunk 01's review: readiness checks every suite the manifest declares (`[suites.*]`, else testament's
+  `default`) and requires a run of HEAD's tree, where the advisory accepts any recent commit; `off` ends doctor's
+  offer; a lib/ import failure exits 3, not 1. Confirmed from the real snapshot that `uncacheable` excludes declared
+  tests. Accepted: the plan's "no read" for R3 holds only without `.testament.toml` (reading the row is how an unset
+  row is known), and `_speaking`'s notes now print after the history read.
 
 **Level:** Medium. What would raise it: testament#1174's answer on the property shape, and one real report
 carrying it.

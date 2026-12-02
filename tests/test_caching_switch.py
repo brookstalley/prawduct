@@ -25,12 +25,19 @@ def _prefs(repo: Path, row: str) -> None:
     (artifacts / "project-preferences.md").write_text(f"# Preferences\n\n## Workflow\n\n{row}\n")
 
 
+def _manifest(repo: Path, *suites: str) -> None:
+    tables = "".join(f"\n[suites.{name}]\n" for name in suites)
+    (repo / ".testament.toml").write_text(f'manifest_version = 2\nname = "prawduct"\n{tables}')
+
+
 def _counts(repo: Path, **suites: int) -> None:
+    """One whole-suite snapshot of HEAD per suite, its counts split as testament
+    splits them: cacheable + uncacheable + declared = items."""
     for suite, n in suites.items():
         snapshot(
             repo, [], name=f"prawduct.{suite}.json", suite=suite,
             row={"project": "prawduct", "suite": suite,
-                 "counts": {"items": 10, "cacheable": 10 - n, "uncacheable": n, "declared": 1},
+                 "counts": {"items": 10, "cacheable": 9 - n, "uncacheable": n, "declared": 1},
                  "causes": [], "declared": []},
         )
 
@@ -53,8 +60,16 @@ class TestOffIsSilent:
 
     def test_any_value_but_on_is_off(self, repo):
         _prefs(repo, "- **Test caching**: off")
-
+        assert caching_switch.switch(repo) == "off"
         assert caching_switch.briefing_line(repo) is None
+        _prefs(repo, "- **Test caching**: yes")
+        assert caching_switch.switch(repo) == "other"
+        assert caching_switch.briefing_line(repo) is None
+
+    def test_the_switch_is_reported_as_written_where_testament_is_not_used(self, tmp_path):
+        _prefs(tmp_path, "- **Test caching**: on")
+
+        assert caching_switch.status(tmp_path).switch == "on"
 
 
 class TestOnTellsTheAgent:
@@ -80,6 +95,7 @@ class TestOnTellsTheAgent:
 
 class TestItTurnsOnOnlyAtZero:
     def test_every_suite_at_zero_is_ready(self, repo):
+        _manifest(repo, "unit", "browser")
         _counts(repo, unit=0, browser=0)
 
         current = caching_switch.status(repo)
@@ -88,6 +104,7 @@ class TestItTurnsOnOnlyAtZero:
         assert "suite `browser`: 0" in current.detail and "suite `unit`: 0" in current.detail
 
     def test_one_suite_with_undeclared_tests_is_not_ready(self, repo):
+        _manifest(repo, "unit", "browser")
         _counts(repo, unit=0, browser=3)
 
         assert caching_switch.status(repo).readiness == caching_switch.NOT_READY
@@ -97,15 +114,52 @@ class TestItTurnsOnOnlyAtZero:
 
     def test_a_suite_without_a_usable_snapshot_cannot_tell(self, repo):
         """One suite's newest file is from a dirty tree: zero cannot be vouched for."""
+        _manifest(repo, "unit", "browser")
         _counts(repo, unit=0)
         snapshot(repo, [], name="prawduct.browser.json", suite="browser", tree="f" * 40)
 
         assert caching_switch.status(repo).readiness == caching_switch.UNKNOWN
 
+    def test_a_declared_suite_with_no_run_here_cannot_tell(self, repo):
+        """A suite never run in full on this machine is not a suite at zero."""
+        _manifest(repo, "unit", "browser")
+        _counts(repo, unit=0)
+
+        current = caching_switch.status(repo)
+
+        assert current.readiness == caching_switch.UNKNOWN
+        assert "suite `browser`" in current.detail
+
+    def test_a_manifest_with_no_suites_is_testaments_default_suite(self, repo):
+        _counts(repo, default=0)
+
+        assert caching_switch.status(repo).readiness == caching_switch.READY
+
+    def test_a_run_of_an_earlier_commit_cannot_tell(self, repo):
+        """The advisory accepts a recent commit's run; turning a gate on asks for HEAD."""
+        _manifest(repo, "unit")
+        _counts(repo, unit=0)
+        (repo / "b.txt").write_text("b")
+        git(repo, "add", "b.txt")
+        git(repo, "commit", "-q", "-m", "b")
+
+        current = caching_switch.status(repo)
+
+        assert current.readiness == caching_switch.UNKNOWN
+        assert "not of HEAD's tree" in current.detail
+
+    def test_a_snapshot_naming_no_suite_is_passed_over(self, repo):
+        _manifest(repo, "unit")
+        _counts(repo, unit=0)
+        snapshot(repo, [], name="prawduct.odd.json", suite="Not A Word")
+
+        assert caching_switch.status(repo).readiness == caching_switch.READY
+
     def test_not_on_testament_does_not_apply(self, tmp_path):
         assert caching_switch.status(tmp_path).readiness == caching_switch.NOT_USED
 
     def test_the_command_exits_by_readiness(self, repo, capsys):
+        _manifest(repo, "unit")
         _counts(repo, unit=2)
         assert caching_switch.status_cmd(repo, []) == 1
         assert "janitor's test sweep" in capsys.readouterr().out
@@ -122,3 +176,13 @@ def test_the_manifest_has_one_home():
 def test_the_template_row_names_the_label_the_reader_reads():
     template = Path(__file__).resolve().parents[1] / "plugin" / "templates" / "project-preferences.md"
     assert f"- **{caching_switch.LABEL}**: (unset" in template.read_text(encoding="utf-8")
+
+
+def test_the_real_snapshots_counts_split_as_readiness_assumes():
+    """`uncacheable` leaves out what the project declared: the three counts sum to items."""
+    import json as _json
+
+    real = _json.loads((Path(__file__).parent / "fixtures" / "testament_cacheability_snapshot.json").read_text())
+    counts = real["row"]["counts"]
+    assert counts["declared"] > 0, "control: the real snapshot declares something"
+    assert counts["cacheable"] + counts["uncacheable"] + counts["declared"] == counts["items"]
