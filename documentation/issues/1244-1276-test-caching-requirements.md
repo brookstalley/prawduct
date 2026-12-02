@@ -131,13 +131,22 @@ merge. The advisory reports what exists, not what a change added.
 - **Base drift.** If the integration branch goes above zero, the next PR blocks on a cause it didn't
   add (R9). The advisory names the cause first.
 
-## Open questions for the owner
+## Owner answers (2026-12-02, `.prawduct/owner-rulings.md`)
 
-- Q1. **How do the notes reach the recorder?** (a) testament writes the R4 property into its JUnit
-  report: runner-neutral, no new prawduct parsing, needs a testament release. (b) Stopgap: the
-  recorder captures `testament run --json`'s stdout when the declared command is testament's.
-  Recommended: (a), filed on testament; (b) only if (a) won't land soon.
-- Q2. **Does "could not check" block at the boundary?** Recommended: no, an observation, because
-  a pool outage would otherwise block every merge. The PR body says the check did not run.
-- Q3. **Where does the authoring reminder live?** Recommended: the session briefing line (R13),
-  shown only when the switch is on.
+- **How the notes reach the recorder:** testament writes the R4 property into its JUnit report,
+  filed on testament's tracker. Capturing `testament run --json`'s stdout when the declared command
+  is testament's is a stopgap only, if that does not land soon.
+- **"Could not check" at the boundary:** an observation, never a blocker (a pool outage would
+  otherwise block every merge), and the PR body says the check did not run (R10).
+- **The authoring reminder:** the briefing line of R13, shown only when the switch is on.
+  *Hedged ("maybe"):* also a default for the product's testing strategy document (R16).
+
+**Authoring, continued**
+
+- R16. *Hedged by the owner.* Prawduct offers a default testing strategy document: how the
+  product's tests run (the runner, suites, inner loop against whole suite, recording evidence) and,
+  when the switch is on, the cacheable-tests step of R14 with the runner's own agent block. Several
+  governed products already keep one (`docs/testing.md`), each written from scratch. It is offered,
+  never required, so a product that doesn't care gets no new work. Design settles where the default
+  lives (a `plugin/templates/` file the agent adapts, since prawduct writes nothing into a product
+  but its own state), and whether onboard, doctor or the switch's own offer is where it is offered.
