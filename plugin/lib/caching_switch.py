@@ -6,10 +6,12 @@ told while it writes tests (the session-briefing line here, pointing at
 one that slips through. A product that does not opt in sees nothing new (owner
 rulings 2026-12-02; ``documentation/issues/1244-1276-test-caching-requirements.md``).
 
-**Off is silent.** Every reader asks first whether the repo runs its tests on
-testament (a ``.testament.toml`` at its root); without one it reads nothing else
-and says nothing. With one, the row is read, which is the only way to know it is
-unset, and an unset row says nothing. A product without the row reads it as off.
+**Off is silent.** The session briefing and the recorder ask first whether the
+repo runs its tests on testament (a ``.testament.toml`` at its root); without one
+they read nothing else and say nothing. With one, the row is read, which is the
+only way to know it is unset, and an unset row says nothing. Only
+``prawduct-hook test-caching``, which a person runs, reports the row as written
+everywhere. A product without the row reads it as off.
 
 **It turns on only at zero.** :func:`status` answers the doctor's and onboard's
 question — may the owner be offered the switch now? — from testament's own
@@ -17,20 +19,20 @@ per-suite snapshot (``testament_cache_probes.undeclared_by_suite``), so an
 opted-in product starts with nothing undeclared and every undeclared cause the
 boundary later meets is one the work brought in.
 
-The row's text is the owner's: prawduct reads it and never writes it. Doctor and
-onboard offer it, and the agent adds it on the owner's yes.
+The row is the owner's decision: doctor offers it (its *Test caching* check) and
+writes it only on the owner's yes; onboard only mentions it.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import NamedTuple
 
 from . import core
 
-#: The manifest testament reads at a repo's root: its presence is what "runs on
-#: testament" means here, and the one home of the name (the cache probe reads it).
-MANIFEST = ".testament.toml"
+#: ``core.TESTAMENT_MANIFEST``, the one home of the name.
+MANIFEST = core.TESTAMENT_MANIFEST
 
 #: The ``project-preferences.md`` label. One home: the template row, the doctor
 #: and onboard offers, and every reader below name the switch by it.
@@ -94,6 +96,9 @@ JUDGED_PROPERTY = "cache-judged"
 CAUSES_KEPT = 50
 TESTS_KEPT = 5
 
+#: What a kept test id may look like: one printable line, bounded.
+_TEST_ID_RE = re.compile(r"^[^\x00-\x1f\x7f]{1,300}$")
+
 
 def _properties(element) -> "list[tuple[str, str]]":
     """``(name, value)`` of an element's own ``<properties>``, not a child's."""
@@ -120,25 +125,39 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
     into reviewer context."""
     from . import testament_cache_probes  # noqa: PLC0415 — lazy, as in status()
 
-    judged = False
-    groups: dict = {}
-    dropped = 0
+    def marked(element) -> bool:
+        return any(n == JUDGED_PROPERTY and v.strip().lower() == "true" for n, v in _properties(element))
+
+    # Judged means every suite that holds tests was judged (or a root above it
+    # says so): one judged suite beside an unjudged one is a partly unjudged run,
+    # whose zero for the unjudged tests would be read as zero causes.
+    leaf_suites = []
     for root in roots:
-        for suite in [root, *root.iter("testsuite")]:
-            if any(n == JUDGED_PROPERTY and v.strip().lower() == "true" for n, v in _properties(suite)):
-                judged = True
+        root_marked = marked(root)
+        suites = [root] if root.tag == "testsuite" else []
+        suites += list(root.iter("testsuite"))[1 if root.tag == "testsuite" else 0:]
+        for suite in suites:
+            if suite.find("testcase") is not None:
+                leaf_suites.append(root_marked or marked(suite))
+    judged = bool(leaf_suites) and all(leaf_suites)
+    groups: dict = {}
+    values_dropped = 0
+    for root in roots:
         for case in root.iter("testcase"):
             for name, value in _properties(case):
                 if name != UNCACHEABLE_PROPERTY:
                     continue
                 parts = value.split()
                 if len(parts) != 3 or not testament_cache_probes.checked_cause(*parts):
-                    dropped += 1
+                    values_dropped += 1
                     continue
                 entry = groups.setdefault(tuple(parts), {"count": 0, "tests": []})
                 entry["count"] += 1
-                if len(entry["tests"]) < TESTS_KEPT:
-                    entry["tests"].append(case_id(case))
+                test = case_id(case)
+                # A test id is the product's own text, read into reviewer
+                # context: one line, bounded, or it is not kept.
+                if len(entry["tests"]) < TESTS_KEPT and _TEST_ID_RE.match(test):
+                    entry["tests"].append(test)
     if not judged:
         return None
     causes = [
@@ -146,8 +165,10 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
         for (k, s, sc), e in sorted(groups.items(), key=lambda kv: (-kv[1]["count"], kv[0]))
     ]
     out: dict = {"cache_judged": True, "uncacheable": causes[:CAUSES_KEPT]}
-    if len(causes) > CAUSES_KEPT or dropped:
-        out["uncacheable_left_out"] = len(causes) - min(len(causes), CAUSES_KEPT) + dropped
+    if len(causes) > CAUSES_KEPT:
+        out["causes_left_out"] = len(causes) - CAUSES_KEPT  # causes past the cap
+    if values_dropped:
+        out["values_dropped"] = values_dropped  # property values the token check refused
     return out
 
 

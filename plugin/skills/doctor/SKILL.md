@@ -38,7 +38,7 @@ For the product's **own codebase craft** — code/docs/tests/dependency quality 
 | "move the change log onto fragments" / the `change-log-fragments-available` advisory pointed here / a release refused `legacy-pending-entry:` | **Change record on the legacy log** (Health Check #22) — `migrate-change-log` |
 | "clean up old prawduct versions" / "the plugin cache is huge" / "delete stale plugin caches" | **Unused plugin caches** (Health Check #21) — relay the delete commands; never run them |
 | "record how we delegate here" / "make it ask before it fans out" / "turn delegation off for this repo" | **Delegation policy** (Health Check #18) — see Delegation Policy Flow |
-| "turn on test caching" / "keep our tests cacheable" (a product on testament) | **Test caching** — run `prawduct-hook test-caching`, then see Test Caching Flow |
+| "turn on test caching" / "keep our tests cacheable" (a product on testament) | **Test caching** (the *Test caching* check) — it offers the Test Caching Flow only when `prawduct-hook test-caching` exits 0 |
 
 ## Health Check Flow (current dir is a product repo)
 

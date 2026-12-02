@@ -566,6 +566,12 @@ PREF_ROW_ABSENT = "absent"
 PREF_ROW_PRESENT = "present"
 
 
+#: The manifest testament reads at a repo's root: its presence is what "runs on
+#: testament" means to prawduct. The one home of the name, in this light module so
+#: the switch and both testament probes read it without importing one another.
+TESTAMENT_MANIFEST = ".testament.toml"
+
+
 class PreferenceRow(NamedTuple):
     """One Workflow row of ``project-preferences.md``. ``value`` is set only
     when the row is present: lowercased, unquoted, and cut at the first ``(``,

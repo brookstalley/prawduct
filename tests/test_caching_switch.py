@@ -170,7 +170,10 @@ class TestItTurnsOnOnlyAtZero:
 def test_the_manifest_has_one_home():
     from lib import testament_evidence_probes as tep
 
-    assert tcp._MANIFEST is caching_switch.MANIFEST and tep.MANIFEST is caching_switch.MANIFEST
+    from lib import core as _core
+
+    home = _core.TESTAMENT_MANIFEST
+    assert tcp._MANIFEST is home and tep.MANIFEST is home and caching_switch.MANIFEST is home
 
 
 def test_the_template_row_names_the_label_the_reader_reads():

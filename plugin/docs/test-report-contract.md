@@ -288,7 +288,9 @@ advisory that fails *silently* manufactures the confidence it exists to check.
 
 A runner that knows why a test's result cannot be reused can say so in the same report, and a
 product whose owner turned on `project-preferences.md`'s `Test caching` row then has it kept with
-the run. Two JUnit properties carry it, so any runner can write them:
+the run. Two JUnit properties carry it, so any runner can write them. Today prawduct keeps them
+only where the tests run on testament (a `.testament.toml` at the root), the one runner whose
+readiness the switch can check; the properties themselves name no runner.
 
 - On each `<testsuite>` the runner judged: `<property name="cache-judged" value="true"/>`. Without
   it, prawduct reads "no data", which the merge check reports as not checked, never as zero. A run
@@ -300,8 +302,9 @@ the run. Two JUnit properties carry it, so any runner can write them:
   and counted.
 
 The recorder groups the causes by their three tokens and keeps each with its count and its first
-few test ids on the whole-suite run's `test-run` fact (`cache_judged`, `uncacheable`). A narrowed
-run's report is never kept as the suite's.
+few test ids on the whole-suite run's `test-run` fact (`cache_judged`, `uncacheable`). A run is
+judged only when every suite holding tests carries the marker. A narrowed run's report, and a run
+that reports itself degraded, is never kept as the suite's.
 
 ## What this does not do
 

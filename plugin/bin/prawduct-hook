@@ -6950,7 +6950,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # from the report this run already parsed; its reader is the merge
         # check, which needs a whole-suite run (this one, never a narrowed fact).
         from lib import caching_switch  # noqa: PLC0415 — lazy keeps top-level cheap
-        if roots and caching_switch.is_on(project_dir):
+        # A degraded run did not cover what its counts imply, so its verdict is
+        # not the suite's either: no verdict is kept, and the check reads no data.
+        if roots and not degraded_reason and caching_switch.is_on(project_dir):
             verdict = caching_switch.cache_verdict(roots, _junit_case_id)
             if verdict is not None:
                 run_fact.update(verdict)

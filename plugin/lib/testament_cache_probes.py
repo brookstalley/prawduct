@@ -88,7 +88,9 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import evidence, caching_switch
+import contextvars
+
+from . import core, evidence
 from .advisory_store import (
     AdvisoryCandidate,
     Codebase,
@@ -149,7 +151,7 @@ REMEDIES: "dict[str, tuple[str, str]]" = {
 _UNMAPPED_REMEDY = "no remedy is mapped for this kind; see prawduct's docs/test-determinism.md"
 
 #: The manifest testament reads at the project root, and so the project's name.
-_MANIFEST = caching_switch.MANIFEST
+_MANIFEST = core.TESTAMENT_MANIFEST
 
 
 def snapshot_dir() -> Path:
@@ -193,7 +195,7 @@ def _snapshots(root: Path) -> "list[tuple[Path, dict]] | None":
     name, whatever the file is called; any other file, one that will not parse
     included, is passed over and never costs this one anything. ``[]`` when testament
     has written nothing for this project. Which file speaks for a suite is
-    :func:`probe_uncacheable_tests`'s question.
+    :func:`_speaking`'s question.
     """
     directory = snapshot_dir()
     if not directory.is_dir():
@@ -250,8 +252,16 @@ class _NoHistory(Exception):
     """git could not list this branch's history, so no tree can be checked."""
 
 
+#: Set while :func:`undeclared_by_suite` reads the snapshots for the switch's
+#: readiness: its own ``why`` says what went unread, and the advisory's notes
+#: would describe the wrong thing (a session's unreported causes) to doctor.
+_QUIET: "contextvars.ContextVar[bool]" = contextvars.ContextVar("testament_cache_quiet", default=False)
+
+
 def _note(why: str, *, one: bool = False) -> None:
     """Say on stderr what went unchecked: the whole probe, or (``one``) one snapshot."""
+    if _QUIET.get():
+        return
     if one:
         print(
             f"NOTE: testament cacheability probe skipped a snapshot: {why} — its suite's "
@@ -421,8 +431,6 @@ def _declared_suites(root: Path) -> "list[str] | None":
     """The suites ``.testament.toml`` declares — its ``[suites.<name>]`` tables, or
     testament's one ``default`` suite when it declares none — or ``None`` when the
     manifest cannot be read."""
-    import tomllib  # noqa: PLC0415 — stdlib; only readiness reads the manifest's tables
-
     try:
         data = tomllib.loads((root / _MANIFEST).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
@@ -448,7 +456,16 @@ def undeclared_by_suite(root: Path) -> "tuple[dict[str, int] | None, str]":
     declared = _declared_suites(root)
     if declared is None:
         return None, f"{_MANIFEST} could not be read"
-    chosen = _speaking(root)
+    for name in declared:
+        if not _WORD_RE.match(name):
+            # A snapshot under a name the token check refuses belongs to no suite
+            # here, so this suite could never be shown at zero.
+            return None, f"suite `{name[:60]}` has a name testament's snapshot cannot be matched by (a plain lowercase word)"
+    token = _QUIET.set(True)
+    try:
+        chosen = _speaking(root)
+    finally:
+        _QUIET.reset(token)
     if chosen is None:
         return None, "testament's cacheability snapshots could not be read"
     rc, head, _ = evidence.run_git(root, "rev-parse", "HEAD^{tree}")

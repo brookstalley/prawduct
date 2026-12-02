@@ -63,7 +63,7 @@ class TestTheVerdictIsRead:
             {"kind": "subprocess", "site": "tests/h.py:run", "scope": "test", "count": 1,
              "tests": ["tests.test_x::test_b"]},
         ]
-        assert "uncacheable_left_out" not in verdict
+        assert "causes_left_out" not in verdict and "values_dropped" not in verdict
 
     def test_a_judged_run_with_no_cause_is_an_empty_list(self):
         verdict = caching_switch.cache_verdict(_roots(_report(_case("test_a"))), _case_id)
@@ -80,7 +80,30 @@ class TestTheVerdictIsRead:
         verdict = caching_switch.cache_verdict(_roots(xml), _case_id)
 
         assert [c["kind"] for c in verdict["uncacheable"]] == ["clock_read"]
-        assert verdict["uncacheable_left_out"] == 1
+        assert verdict["values_dropped"] == 1
+
+    def test_one_judged_suite_beside_an_unjudged_one_is_no_data(self):
+        """Per suite: a partly unjudged run's zero would read as zero causes."""
+        judged = _report(_case("test_a"))
+        unjudged = _report(_case("test_b"), judged=False)
+        both = f"<testsuites>{judged.split('?>', 1)[1]}{unjudged.split('?>', 1)[1]}</testsuites>"
+
+        assert caching_switch.cache_verdict(_roots(both), _case_id) is None
+        assert caching_switch.cache_verdict(_roots(f"<testsuites>{judged.split('?>', 1)[1]}</testsuites>"), _case_id)
+
+    def test_causes_past_the_cap_and_refused_values_are_counted_apart(self):
+        cases = [_case(f"test_{i}", f"clock_read tests/c{i}.py:f process") for i in range(caching_switch.CAUSES_KEPT + 2)]
+        cases.append(_case("test_bad", "NOT A TOKEN"))
+
+        verdict = caching_switch.cache_verdict(_roots(_report(*cases)), _case_id)
+
+        assert len(verdict["uncacheable"]) == caching_switch.CAUSES_KEPT
+        assert verdict["causes_left_out"] == 2 and verdict["values_dropped"] == 1
+
+    def test_a_test_id_that_is_not_one_bounded_line_is_not_kept(self):
+        xml = _report(_case("test_a", "clock_read tests/c.py:f process"))
+        [cause] = caching_switch.cache_verdict(_roots(xml), lambda case: "x" * 400)["uncacheable"]
+        assert cause["count"] == 1 and cause["tests"] == []
 
     def test_tests_per_cause_are_capped(self):
         cases = [_case(f"test_{i}", "clock_read tests/c.py:f process") for i in range(9)]
@@ -132,6 +155,23 @@ class TestTheRecorderKeepsIt:
         assert "cache_judged" not in _newest_run(repo)
 
 
+    def test_a_degraded_run_keeps_no_verdict(self, repo, tmp_path):
+        from _hook_inproc import run_hook  # noqa: PLC0415
+
+        _prefs(repo, "- **Test caching**: on")
+        report = tmp_path / "suite.xml"
+        report.write_text(_report(_case("test_a", "clock_read tests/c.py:f process")))
+        later = time.time() + 10
+        os.utime(report, (later, later))
+
+        result = run_hook("test-evidence", "record", "--from-junit", str(report), "--degraded", "contended",
+                          cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
+
+        assert result.returncode in (0, 1), result.stderr
+        body = _newest_run(repo)
+        assert body.get("degraded") and "cache_judged" not in body
+
+
 class TestCarriedFromChunk01:
     def test_the_command_says_could_not_tell_when_lib_cannot_load(self, repo, monkeypatch, capsys):
         """Exit 1 means "not ready"; a lib/ that will not import showed nothing of the kind."""
@@ -150,3 +190,25 @@ class TestCarriedFromChunk01:
 
         assert current.readiness == caching_switch.UNKNOWN
         assert "could not be read" in current.detail
+
+
+def test_a_suite_name_the_snapshot_cannot_match_cannot_tell(repo):
+    """A declared name failing the token check would keep readiness unknowable for good."""
+    (repo / ".testament.toml").write_text('manifest_version = 2\nname = "prawduct"\n\n[suites."Browser.Suite"]\n')
+
+    current = caching_switch.status(repo)
+
+    assert current.readiness == caching_switch.UNKNOWN
+    assert "plain lowercase word" in current.detail
+
+
+def test_readiness_does_not_print_the_advisorys_notes(repo, capsys):
+    from test_testament_cache_probes import snapshot  # noqa: PLC0415
+
+    snapshot(repo, [])  # the snapshot directory exists, so the manifest is read
+    (repo / ".testament.toml").write_text('manifest_version = 2\n')  # names no project
+
+    current = caching_switch.status(repo)
+
+    assert current.readiness == caching_switch.UNKNOWN, "control: the unnamed manifest was reached"
+    assert "cacheability probe" not in capsys.readouterr().err
