@@ -51,6 +51,12 @@ verdict are unchanged. The relief is read only by the verify-resolutions precond
   have reported what the relief cleared. `test-status` prints `narrow-cleared:` after its stale verdict, and the
   protocol's failing-evidence rule (both carriers) says none in `verify-resolutions` after it: +6 tokens per review,
   a declared raise. The `review-cycle.md` sentence first drafted was cut: the exit-7 message carries the route.
+- From the cumulative review (rev-20261202T161118Z-8f714b9a): `--narrow` bypasses only the `partial` scope refusal; a
+  narrow fact clears only from after the record it clears; a pass on retry clears nothing; a --narrow that records
+  nothing exits non-zero and the recorder names what it left uncleared; `test-status` no longer lists a --narrow fact
+  as a delegate run. The verify reviewers' directive (`VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE`) and the inner BLOCKING
+  set are a norm (`nonfunctional-requirements.md`), so rather than reword the set, the dispatch records
+  `narrow_cleared` in the manifest and renders `NARROW_CLEARED_DIRECTIVE` after it only then — no other review pays.
 
 **Level:** High.
 

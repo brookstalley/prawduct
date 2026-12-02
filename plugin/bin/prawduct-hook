@@ -5503,7 +5503,9 @@ def _record_narrowed_run(
             + ("." if scratch_kind else ", and ingest the report of a run made after your last edit."),
             file=sys.stderr,
         )
-        return suite_rc
+        # The narrow fact is a --narrow record's whole purpose: nothing written
+        # is not a success, whatever the report said.
+        return suite_rc if scratch_kind else (suite_rc or 1)
     from lib import evidence as _evidence_mod  # noqa: PLC0415 — lazy keeps top-level cheap
     run_fact = {
         "tree": evidence_tree,
@@ -5543,11 +5545,18 @@ def _record_narrowed_run(
             "vouches for no suite."
         )
     else:
+        left = _narrow_uncleared(project_dir, cleared or [])
         tail = (
             f"cleared {len(cleared or [])} of the saved record's failing test(s) on this "
             "tree. It lets `/prawduct:critic verify-resolutions` dispatch once every "
             "failure is cleared; .test-evidence.json was NOT written, so `test-status` "
             "and the PR still need the whole suite."
+            + (
+                f"\n  not cleared by this report: {', '.join(left)} — name each as the saved "
+                "record does (its id is `classname::name` in the JUnit report), and make "
+                "sure it passed rather than failed, flaked or skipped."
+                if left else ""
+            )
         )
     print(
         f"recorded (narrowed, shared store only): {counts} ({record['timestamp']})\n"
@@ -5557,10 +5566,22 @@ def _record_narrowed_run(
     return suite_rc
 
 
-def _narrow_cleared(evidence_path: Path, roots: list, failed_ids: list) -> "list[str]":
+def _narrow_uncleared(project_dir: Path, cleared: list) -> "list[str]":
+    """The saved record's failing ids this narrow report did not clear, for the
+    recorder to name (a mismatched id is the likeliest reason)."""
+    record, _ = _gates()._parse_test_evidence(get_prawduct_dir(project_dir))
+    ids = record.get("failed_tests") if isinstance(record, dict) else None
+    if not isinstance(ids, list):
+        return []
+    done = set(cleared)
+    return [i for i in ids if isinstance(i, str) and i not in done]
+
+
+def _narrow_cleared(evidence_path: Path, roots: list, not_clean: list) -> "list[str]":
     """The saved record's failing ids that ``roots`` (the narrow reports) show
-    passing: present as a leaf ``<testcase>`` and not among the report's own
-    failures. A skipped case counts as passing nothing, so it clears nothing."""
+    passing: present as a leaf ``<testcase>`` and not in ``not_clean`` (the
+    report's own failures, and its flakes — a pass on retry is not a fix). A
+    skipped case counts as passing nothing, so it clears nothing."""
     try:
         saved = json.loads(evidence_path.read_text())
     except (OSError, ValueError):
@@ -5575,7 +5596,7 @@ def _narrow_cleared(evidence_path: Path, roots: list, failed_ids: list) -> "list
             # (node:test) is a suite, not a test that ran.
             if case.find("testcase") is None and case.find("skipped") is None:
                 ran.add(_junit_case_id(case))
-    still = set(failed_ids)
+    still = set(not_clean)
     return [i for i in ids if isinstance(i, str) and i in ran and i not in still]
 
 
@@ -6265,8 +6286,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             # indistinguishable from a repo that has never wired a producer.
             verdict = _report_scope().read_scope_record(junit)
             # A narrow report is a selection by declaration: its scope record
-            # saying so is the expected case, and it is never suite evidence.
-            if not verdict.ok and not narrow:
+            # saying so (`partial`) is the expected case. Every other refusal (an
+            # unreadable or malformed record, one about another report) stands.
+            if not verdict.ok and not (narrow and verdict.cause == _report_scope().CAUSE_NARROWED):
                 print(
                     f"error: refusing to record {from_junit} as suite evidence "
                     f"— {verdict.reason}.\n"
@@ -6793,7 +6815,10 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             degraded_reason=degraded_reason,
             run_returncodes=run_returncodes,
             policy_red=bool(blocked_flakes),
-            cleared=_narrow_cleared(evidence_path, roots, failed_ids),
+            cleared=_narrow_cleared(
+                evidence_path, roots,
+                [*failed_ids, *(e["id"] for e in flaky if isinstance(e.get("id"), str))],
+            ),
         )
     if scratch_kind is not None:
         return _record_narrowed_run(
@@ -7787,7 +7812,9 @@ _NARROWED_RUNS_SHOWN = 10
 
 
 def _narrowed_run_lines(project_dir: Path) -> list[str]:
-    """One line per scratch worktree that recorded a narrowed run (DG2): the
+    """One line per scratch worktree that recorded a narrowed run (DG2) — a
+    ``--narrow`` report's fact, which carries ``cleared``, is not a delegate's
+    run and is left to the ``narrow-cleared:`` line: the
     tree, when, the counts and the ceiling — that worktree's NEWEST run, newest
     worktree first, at most :data:`_NARROWED_RUNS_SHOWN`. Empty when there are
     none or the store cannot be read (the verdict line above already says what
@@ -7803,6 +7830,8 @@ def _narrowed_run_lines(project_dir: Path) -> list[str]:
         body = fact.get("body")
         if not isinstance(body, dict) or body.get("narrowed") is not True:
             continue
+        if "cleared" in body:
+            continue  # a --narrow report (#1277): `narrow-cleared:` above speaks for it
         actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
         tree = actor.get("worktree") if isinstance(actor.get("worktree"), str) else "(unknown tree)"
         newest[tree] = fact  # store order is append order: the last is newest

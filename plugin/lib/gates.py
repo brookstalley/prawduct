@@ -472,10 +472,12 @@ def narrow_clearance(project_dir: Path) -> "tuple[bool, str | None]":
     failed nothing, and whose ``cleared`` holds every failing id; ``None`` when
     none does.
 
-    Read by the verify-resolutions precondition only, which dispatches on a fact
-    id and names the route when the record is merely ``eligible``. Nothing else
-    reads it: ``test-status``, :func:`tests_are_current` and the PR's coverage
-    gate still need the whole suite, which the boundary runs once.
+    Read by the verify-resolutions precondition, which dispatches on a fact id
+    and names the route when the record is merely ``eligible``, and by
+    ``test-status``, which prints :data:`NARROW_CLEARED_LABEL` after its stale
+    verdict and leaves its exit code alone. :func:`tests_are_current` and the
+    PR's coverage gate never read it: they still need the whole suite, which the
+    boundary runs once. A fact counts only from after the record it clears.
     """
     prawduct_dir = gitstate.get_prawduct_dir(project_dir)
     record, _ = _parse_test_evidence(prawduct_dir)
@@ -501,6 +503,11 @@ def narrow_clearance(project_dir: Path) -> "tuple[bool, str | None]":
     for fact in reversed(evidence.facts_of_kind(read, "test-run")):
         body = fact.get("body")
         if not isinstance(body, dict) or body.get("narrowed") is not True:
+            continue
+        # Only a run after the record can say its failures were fixed: an older
+        # narrow pass on the same tree is contradicted by the newer red run.
+        ts = fact.get("ts")
+        if not isinstance(ts, str) or ts < timestamp:  # one stamp format: clock.now_iso
             continue
         cleared = body.get("cleared")
         if not isinstance(cleared, list) or not needed <= set(cleared):
@@ -874,7 +881,8 @@ def _store_run_vouching(
         if not isinstance(body, dict):
             continue
         if body.get("narrowed") is True:
-            # A scratch worktree's run of a few files (DG2) is attribution
+            # A narrowed run of a few files (a scratch worktree's, DG2, or a
+            # `--narrow` report, #1277) is attribution
             # only: it neither vouches — a green 3-file run is not the suite —
             # nor denies, which would let the newest narrowed fact overrule a
             # real run on the same tree.

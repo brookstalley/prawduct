@@ -28,12 +28,14 @@ from test_critic_consolidate import (
     _store_facts,
 )
 
-from lib import evidence, gates
+from lib import clock, critic_consolidate, evidence, gates, report_scope
 
 STALE_EVIDENCE_EXIT = 7
 FAILING = ["tests.test_x::test_a", "tests.test_x::test_b"]
-SESSION_START = "2026-08-13T00:00:00Z"
-RECORDED_AT = "2026-08-13T12:00:00Z"
+# The session began before the record; the record is stamped by the suite's own
+# clock, the one every fact the recorder appends reads, so "after the record" is
+# decided on one clock.
+SESSION_START = "2000-01-01T00:00:00Z"
 
 
 def _run(repo: Path, *args: str):
@@ -53,7 +55,7 @@ def _repo_with_a_red_record(tmp_path: Path, **record_overrides) -> Path:
     prawduct.mkdir(exist_ok=True)
     _seed_prior_review_with_blocker(repo, head, head_tree=head_tree, head_commit=head)
     record = {
-        "timestamp": RECORDED_AT,
+        "timestamp": clock.now_iso(),
         "passed": 10,
         "failed": len(FAILING),
         "skipped": 0,
@@ -75,11 +77,15 @@ def _repo_with_a_red_record(tmp_path: Path, **record_overrides) -> Path:
 
 
 def _junit(tmp_path: Path, cases: "dict[str, str]", name: str = "narrow.xml") -> Path:
-    """A report of the builder's narrow run: ``{id: "pass" | "fail" | "skip"}``."""
+    """A report of the builder's narrow run: ``{id: "pass" | "fail" | "skip" | "flaky"}``."""
     body = []
     for case_id, outcome in cases.items():
         classname, _, test = case_id.partition("::")
-        inner = {"fail": "<failure message='boom'/>", "skip": "<skipped/>"}.get(outcome, "")
+        inner = {
+            "fail": "<failure message='boom'/>",
+            "skip": "<skipped/>",
+            "flaky": "<flakyFailure message='boom once'/>",
+        }.get(outcome, "")
         body.append(f'<testcase classname="{classname}" name="{test}" time="0.1">{inner}</testcase>')
     failures = sum(o == "fail" for o in cases.values())
     report = tmp_path / name
@@ -206,8 +212,116 @@ class TestTheVerifyPassReadsIt:
 
     def test_a_record_from_an_earlier_session_is_not_eligible(self, tmp_path):
         repo = _repo_with_a_red_record(tmp_path)
-        (repo / ".prawduct" / ".session-start").write_text("2026-08-14T00:00:00Z")
+        (repo / ".prawduct" / ".session-start").write_text("2999-01-01T00:00:00Z")
         _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
 
         assert gates.narrow_clearance(repo) == (False, None)
         assert _run_begin(repo, "--mode", "verify-resolutions").returncode == STALE_EVIDENCE_EXIT
+
+
+def _scope_record(for_report: Path, scope: str, **extra) -> None:
+    record = {"v": report_scope.SCHEMA_VERSION, "scope": scope, "report": str(for_report), **extra}
+    report_scope.record_path(for_report).write_text(json.dumps(record))
+
+
+class TestWhatANarrowReportMayCarry:
+    def test_a_partial_scope_record_is_the_expected_case(self, tmp_path):
+        """Products following the report contract write `partial` beside a narrowed
+        run; --narrow takes it, where a whole-suite ingest refuses it."""
+        repo = _repo_with_a_red_record(tmp_path)
+        report = _junit(tmp_path, {i: "pass" for i in FAILING})
+        _scope_record(report, report_scope.PARTIAL, why="-k narrow", at="2026-08-13T13:00:00Z")
+
+        assert _narrow(repo, report).returncode == 0
+        [fact] = _narrow_facts(repo)
+        assert fact["body"]["cleared"] == FAILING
+
+    def test_any_other_scope_refusal_stands(self, tmp_path):
+        """A record describing another report is not a narrow run's record."""
+        repo = _repo_with_a_red_record(tmp_path)
+        report = _junit(tmp_path, {i: "pass" for i in FAILING})
+        _scope_record(report, report_scope.PARTIAL, report=str(tmp_path / "other.xml"))
+
+        result = _narrow(repo, report)
+
+        assert result.returncode == 2, result.stdout
+        assert "refusing to record" in result.stderr
+        assert _narrow_facts(repo) == []
+
+    def test_a_test_that_passed_only_on_retry_clears_nothing(self, tmp_path):
+        repo = _repo_with_a_red_record(tmp_path)
+        _narrow(repo, _junit(tmp_path, {FAILING[0]: "flaky", FAILING[1]: "pass"}))
+
+        [fact] = _narrow_facts(repo)
+        assert fact["body"]["cleared"] == [FAILING[1]]
+
+    def test_a_report_that_cannot_be_tied_to_this_tree_records_nothing_and_fails(self, tmp_path):
+        """The fact is a --narrow record's whole purpose: none written is not a success."""
+        repo = _repo_with_a_red_record(tmp_path)
+        report = _junit(tmp_path, {i: "pass" for i in FAILING})
+        (repo / "src/app.py").write_text("x = 4  # edited after the run\n")
+        future = report.stat().st_mtime + 30
+        os.utime(repo / "src/app.py", (future, future))
+
+        result = _narrow(repo, report)
+
+        assert result.returncode != 0, result.stdout
+        assert "not recorded" in result.stderr
+        assert _narrow_facts(repo) == []
+
+    def test_the_recorder_names_what_it_did_not_clear(self, tmp_path):
+        repo = _repo_with_a_red_record(tmp_path)
+
+        result = _narrow(repo, _junit(tmp_path, {FAILING[0]: "pass", "tests.test_x.Other::test_b": "pass"}))
+
+        assert f"not cleared by this report: {FAILING[1]}" in result.stdout
+
+
+class TestOnlyARunAfterTheRecordClearsIt:
+    def test_a_newer_red_record_is_not_cleared_by_an_older_narrow_run(self, tmp_path):
+        """A full run after the narrow one, failing the same tests again, wins."""
+        repo = _repo_with_a_red_record(tmp_path)
+        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
+        assert gates.narrow_clearance(repo)[1] is not None
+        record_path = repo / ".prawduct" / ".test-evidence.json"
+        record = json.loads(record_path.read_text())
+        record["timestamp"] = "2099-01-01T00:00:00Z"
+        record_path.write_text(json.dumps(record))
+
+        assert gates.narrow_clearance(repo) == (True, None)
+        assert _run_begin(repo, "--mode", "verify-resolutions").returncode == STALE_EVIDENCE_EXIT
+
+
+class TestTheReviewerIsTold:
+    def test_the_dispatch_carries_the_clearance_to_the_verify_reviewers(self, tmp_path):
+        repo = _repo_with_a_red_record(tmp_path)
+        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
+
+        assert _run_begin(repo, "--mode", "verify-resolutions").returncode == 0
+        manifest = json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
+        [fact] = _narrow_facts(repo)
+        assert manifest["narrow_cleared"] == fact["id"]
+        directives = critic_consolidate.dispatch_directives(manifest, [])
+        assert critic_consolidate.NARROW_CLEARED_DIRECTIVE in directives
+        without = critic_consolidate.dispatch_directives({**manifest, "narrow_cleared": None}, [])
+        assert critic_consolidate.NARROW_CLEARED_DIRECTIVE not in without
+
+    def test_the_test_status_line_and_both_protocol_carriers_name_one_label(self):
+        """The reviewer's rule keys on the line `test-status` prints: one literal,
+        in the code, the directive and both carriers of the failing-evidence rule."""
+        root = Path(__file__).resolve().parents[1] / "plugin"
+        label = f"`{gates.NARROW_CLEARED_LABEL}:`"
+        clause = f"(none in `verify-resolutions` after {label})"
+        for rel in ("skills/critic/goals-1-3.md", "skills/critic/review-protocol.md"):
+            text = (root / rel).read_text(encoding="utf-8")
+            assert text.count(f"Test failures in evidence → **BLOCKING** {clause}") == 1, rel
+        assert label in critic_consolidate.NARROW_CLEARED_DIRECTIVE
+
+    def test_a_narrow_fact_is_not_listed_as_a_delegate_run(self, tmp_path):
+        repo = _repo_with_a_red_record(tmp_path)
+        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
+
+        out = _run(repo, "test-status").stdout
+
+        assert gates.NARROW_CLEARED_LABEL in out
+        assert "delegate runs" not in out

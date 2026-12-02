@@ -264,9 +264,11 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   --from-junit <report>` (#1277) writes the same kind of fact, plus `cleared` (the saved record's
   failing ids the report shows passing), and leaves `.test-evidence.json` untouched; `--narrow`
   with any other source or `--rerun-failed` exits 2. A narrowed fact is attribution only —
-  the freshness fallback neither vouches nor denies by it; only the verify-resolutions
-  precondition reads `cleared`, and `test-status` then prints `narrow-cleared:` after a stale verdict. `test-status` prints its verdict line
-  first, then one line per scratch worktree's newest narrowed run (at most 10); its exit code is
+  the freshness fallback neither vouches nor denies by it. `cleared` is read by the verify-resolutions
+  precondition (a fact postdating this session's record, on this tree, clearing every failure) and by
+  `test-status`, which then prints `narrow-cleared:` after its stale verdict. `test-status` prints its verdict line
+  first, then one line per scratch worktree's newest narrowed run (at most 10; a `--narrow` fact is not
+  listed there); its exit code is
   unchanged. A record attempt that has not landed prints `running:` (its recorder alive) or
   `stale (interrupted):` (gone) ahead of the verdict, both exit 1 (#1178). `test-status --wait
   [--timeout N]` (default 300s, at most 3600) blocks until the record lands or the recorder dies

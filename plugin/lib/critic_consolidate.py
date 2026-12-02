@@ -1499,6 +1499,18 @@ def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
 #: the WARNING in front of it, because nothing made it recognize THIS finding as
 #: the instance. So the general sentence is followed by the act, by instances
 #: concrete enough to pattern-match against.
+#: Rendered after :data:`VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE` only when the
+#: dispatch passed on a ``--narrow`` clearance (#1277): the inner BLOCKING set's
+#: "a test failure in the evidence" would otherwise re-raise the failures the
+#: narrow run showed fixed, spending the round the relief exists to save. Only
+#: in that case, so no other review pays for it; the set itself, a norm, is
+#: unchanged.
+NARROW_CLEARED_DIRECTIVE = (
+    "PRAWDUCT: the failing tests the saved evidence names passed in a `--narrow` run on this"
+    " tree (`test-status` prints `narrow-cleared:`). They are not a test failure in the"
+    " evidence for this pass; the whole suite still runs before the work lands."
+)
+
 VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     "PRAWDUCT: this pass answers one question — were the prior findings"
     " resolved? A NEW finding here is one of the inner BLOCKING set, or it is"
@@ -1663,6 +1675,8 @@ def dispatch_directives(
     directives: list[str] = []
     if is_verify:
         directives.append(VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE)
+        if manifest.get("narrow_cleared"):
+            directives.append(NARROW_CLEARED_DIRECTIVE)
     if verbose_mode in {MODE_TOKEN_TO_VERBOSE[token] for token in GOALS_1_3_MODES}:
         directives.append(FINDING_SCOPE_DIRECTIVE)
     if is_verify:
@@ -3402,8 +3416,10 @@ def _stale_test_evidence(project_dir: Path) -> "str | None":
     BLOCKING finding — permanently behind ``--force``. "Evidence exists" is
     this worktree's record on disk (a red or degraded one included: those are
     what this refuses) or a whole-suite ``test-run`` fact anywhere in the
-    clone's store, which the verdict also consults. A narrowed scratch run is
-    not counted: the verdict neither vouches nor denies on one."""
+    clone's store, which the verdict also consults. A narrowed run (a scratch
+    worktree's, or a ``--narrow`` report) is not counted: the verdict neither
+    vouches nor denies on one, and only :func:`gates.narrow_clearance` reads the
+    latter."""
     record = gitstate.get_prawduct_dir(project_dir) / ".test-evidence.json"
     if not record.exists():
         runs = evidence.facts_of_kind(evidence.read_facts(project_dir), "test-run")
@@ -5456,6 +5472,10 @@ def begin_review(
     from . import coverage_algebra  # noqa: PLC0415 — lazy; keeps the import graph flat
 
     manifest["stage"] = stage_of(mode_token)
+    if mode_token == "verify-resolutions" and not force and narrow_fact:
+        # The verify reviewers' directive follows this: the failures the saved
+        # record names were cleared on this tree by a --narrow run (#1277).
+        manifest["narrow_cleared"] = narrow_fact
     manifest["judgeable_files"] = len(coverage_algebra.judgeable_files(judged))
     manifest["chunk_type"] = _dispatch_chunk_type(prawduct_dir, lint)
     # Rendered from the three fields above, so the coordinator copies a line
