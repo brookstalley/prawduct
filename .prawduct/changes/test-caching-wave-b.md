@@ -4,6 +4,7 @@ type: feature
 scope: test-caching-wave-b
 date: 2026-12-02
 title: Products on testament can turn on test caching, so the agent keeps every test cacheable
+closes: [brookstalley/prawduct#1276]
 ---
 Owner rulings 2026-12-02. A product whose tests run on testament can turn on one switch, the
 `Test caching` row in `project-preferences.md`. With it on, the agent keeps every test cacheable
