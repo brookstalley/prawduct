@@ -17,6 +17,18 @@ while it writes it. A product without the switch, or not on testament, sees noth
   test's cache note on every run of tests you write or change, and fix or declare every undeclared
   cause. The step is in `docs/test-determinism.md` § Cacheable tests. Turning the switch on also
   offers a section for the product's testing document (`templates/testing-cacheable-section.md`).
+- **The recorder keeps the runner's verdict.** The test report contract defines two JUnit
+  properties any runner can write: `cache-judged` on each suite it checked, and `uncacheable`
+  (`<kind> <site> <scope>`) on each test per undeclared cause. With the switch on, a whole-suite run
+  keeps them on its `test-run` fact, grouped by cause with a count and the first few tests. A run
+  is checked only when every suite carries the marker; a degraded or narrowed run keeps nothing;
+  values that fail the token check are dropped and counted.
+- **The merge check (`test-uncacheable`).** An undeclared cause on the reviewed tree's whole-suite
+  run blocks at the merge boundary and is an observation at mid-build reviews. No run there, or
+  one without a verdict, is an observation that the review could not check, never a pass and never
+  a block. A site the static determinism detector also reports is one finding naming both.
+  testament does not write the properties yet (brookstalley/testament#1174), so until it does the
+  check reports that it could not check.
 
 ## Consumer note
 

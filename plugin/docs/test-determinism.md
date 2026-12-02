@@ -61,7 +61,10 @@ a cause nobody declared is either fixed by the pattern above that names the caus
 
 The switch turns on only once every suite has no undeclared uncacheable tests
 (`prawduct-hook test-caching` says whether that holds), so every undeclared cause met later is one
-the work brought in.
+the work brought in. The merge check (`test-uncacheable` below) reads the reviewed tree's whole-suite run;
+with no run there, or one carrying no cache verdict, the review says it could not check, as an
+observation at every stage, so an outage never blocks a merge. A site the static detector also
+reports is one finding naming both.
 
 ## What the review detects, and what a reviewer judges
 
@@ -75,6 +78,7 @@ reviewer never raises, restates or re-derives them.
 | P2 | `test-scope-autouse`, `test-scope-init` | blocking | observation |
 | P3 (in a fake, helper or conftest) | `test-clock-fake` | warning | observation |
 | P4 | `test-clock-import` | warning | observation |
+| Any cause the runner reports, on a product with `Test caching` on (§ Cacheable tests) | `test-uncacheable` | blocking | observation |
 
 - Only sites a change introduces count. A product's existing P1 never blocks an unrelated change,
   and a renamed file introduces nothing. `prawduct-hook determinism-scan` lists the sites that

@@ -78,6 +78,7 @@ from pathlib import Path
 
 from . import (
     buildplan_refs,
+    cache_verdict_lint,
     determinism_lint,
     evidence,
     gitstate,
@@ -103,6 +104,7 @@ CHECKS = (
     "retired-claim-survives",
     "late-requirement-record",
     *determinism_lint.CHECKS,
+    *cache_verdict_lint.CHECKS,
 )
 
 #: Each check's severity at the boundary stage, ``None`` meaning an observation.
@@ -132,6 +134,11 @@ SEVERITY = {
     determinism_lint.INIT_CHECK: "blocking",
     determinism_lint.CLOCK_FAKE_CHECK: "warning",
     determinism_lint.CLOCK_IMPORT_CHECK: "warning",
+    # An undeclared uncacheable cause on the reviewed tree, where the product
+    # turned `Test caching` on at zero: blocking at the boundary, an observation
+    # inside (owner ruling on #1244, 2026-12-02). Its could-not-check entries are
+    # filed under `cache_verdict_lint.NO_DATA`, which is unrated on purpose.
+    cache_verdict_lint.CHECK: "blocking",
 }
 
 #: The checks whose blocking result stays a finding at the INNER stage too: a
@@ -1921,6 +1928,15 @@ def lint_records(
     findings.extend(scope_findings)
     unchecked.extend(scope_gaps)
     no_answer.update(scope_no_answer)
+
+    # Not record-scoped either: the reviewed tree's whole-suite run and the
+    # runner's cache verdict on it, where the product turned `Test caching` on.
+    # A site both detectors name is one finding (cache_verdict_lint.merge_static).
+    cache_findings, cache_gaps, cache_no_answer = cache_verdict_lint.check(project_dir, head_tree)
+    findings.extend(cache_findings)
+    findings[:] = cache_verdict_lint.merge_static(findings, determinism_lint.CHECKS)
+    unchecked.extend(cache_gaps)
+    no_answer.update(cache_no_answer)
     # A no-answer with no unchecked reason has one cause: test files in a language
     # without rules. It is said beside the counts, not as an unchecked line, because
     # such a product could do nothing about a line on every review.

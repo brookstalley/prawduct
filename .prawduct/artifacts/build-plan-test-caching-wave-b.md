@@ -62,6 +62,10 @@ ruled a stdout-capture stopgap acceptable only if that does not land soon.
 - Chunk 02: the property names are final as `cache-judged` (suite) and `uncacheable` (testcase, `<kind> <site>
   <scope>`), the shape proposed on testament#1174; the fact field is documented in `data-model.md` (where the
   `test-run` body lives), not `api-contract.md`.
+- Chunk 03: the check's findings arrive mechanically through record-lint, as the static detector's do, so no
+  reviewer prose changes (`goals-1-3.md` is untouched, and its payload budget with it); the check's row sits in
+  `docs/test-determinism.md`'s detector table. With the switch off it reads nothing and counts 0, so no review in a
+  product that did not opt in shows a not-run line for it.
 - Chunk 01: readiness reads testament's snapshot through the advisory's own per-suite choice, extracted to
   `testament_cache_probes._speaking`, so the switch and the advisory never disagree about which run a suite's state
   is. Doctor writes only `.prawduct/` state, so it writes the row but leaves the testing-document section (R16) to
@@ -133,8 +137,8 @@ carrying it.
   naming why (R10). A site the static detector also reports is one finding naming both (R11). The finding says the
   cause may predate the change (R9).
 - **Deliverables:** `plugin/lib/record_lint.py`; new `plugin/lib/cache_verdict_lint.py`;
-  `plugin/skills/critic/goals-1-3.md`; `.prawduct/artifacts/api-contract.md`; new `tests/test_cache_verdict_lint.py`;
-  `.prawduct/changes/test-caching-wave-b.md`
+  `plugin/docs/test-determinism.md` (the check's row and its could-not-check rule); new
+  `tests/test_cache_verdict_lint.py`; `.prawduct/changes/test-caching-wave-b.md`
 - **Tests:** A4 (blocks at `cumulative`, observation at `chunk`, seen red with the arm disabled); A5 in both stages;
   A6.
 - **Type:** cumulative-final
