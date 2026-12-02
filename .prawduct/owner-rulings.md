@@ -27,6 +27,26 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02.** "yes to all recommendations. For 4, maybe also a default for the testing.md strategy
+document?" — answering five questions:
+1. The architecture norm "a language with no populated rules is reported as *unchecked*, never
+   silently passed" is amended: such a language is never claimed as passed (the review record answers
+   no count for it, and the janitor's `determinism-scan` lists its files), but a review does not
+   repeat it as an unchecked line. Landed in `.prawduct/artifacts/architecture.md` § Direction, then
+   wave A's Chunk 02.
+2. Per-test uncacheable causes reach the recorder as an optional per-testcase property in the JUnit
+   report, which testament is asked to write (filed on testament's tracker). Capturing
+   `testament run --json` stdout is only a stopgap, if that does not land soon.
+3. When the merge check has no cache data (no run, or a run that fell back to the local machine),
+   it is an observation saying the check did not run, never a pass and never a blocker; the PR body
+   says so.
+4. The authoring reminder is one session-briefing line shown only when the `Test caching` switch is
+   on, and nothing is added to the session digest. *Hedged ("maybe"):* also a default for a product's
+   testing strategy document (the `docs/testing.md` that several products keep), carrying the
+   cacheable-tests step when the switch is on.
+5. `fix/scope-temp-cacheable` gets a PR into `develop`.
+Items 2-4 land in `documentation/issues/1244-1276-test-caching-requirements.md`.
+
 **2026-12-02.** "Yes to all. Let's also make janitor more discoverable when a project uses testament
 and gets those advisories" — answering four recommendations on bringing test caching to products
 without adding noise or work for projects that don't use testament or don't care about caching:
