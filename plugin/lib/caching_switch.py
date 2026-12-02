@@ -140,8 +140,9 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
     recorder names failures); one that names none, or whose tokens fail the
     shared check, is dropped and counted (``values_dropped``), never stored: the
     store is read into reviewer context. Tests a judged suite lists as unjudged
-    are counted (``unjudged``) with their first ids, and the merge check reports
-    the run as partly unchecked."""
+    join the report the same way (one that will not decode, is empty or names no
+    test is dropped and counted), are counted once each (``unjudged``) with their
+    first ids, and the merge check reports the run as partly unchecked."""
     from . import testament_cache_probes  # noqa: PLC0415 — lazy, as in status()
 
     def props(element, name: str) -> "list[str]":

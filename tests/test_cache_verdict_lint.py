@@ -109,9 +109,19 @@ class TestNoDataIsAnObservation:
 
         _findings, unchecked, _no_answer = cvl.check(repo, _tree(repo))
 
-        assert "1 further cause(s) past the recorder's cap" in unchecked[0]
-        assert "2 property value(s) its checks refused" in unchecked[0]
-        assert "1 stored cause(s) it cannot read" in unchecked[0]
+        cap, refused = unchecked
+        assert "1 further cause(s) past the recorder's cap" in cap and "record the suite again" in cap
+        assert "2 property value(s) its checks refused" in refused and "1 stored cause(s) it cannot read" in refused
+        assert "record the suite again" not in refused, "recording the same report refuses the same values"
+
+    def test_a_stored_cause_today_s_check_refuses_is_not_shown(self, repo):
+        """A fact recorded before the newline fix may hold `clock_read\\n`."""
+        _on(repo)
+        _run(repo, cache_judged=True, uncacheable=[{**CAUSE, "kind": "clock_read\n"}])
+
+        findings, unchecked, _no_answer = cvl.check(repo, _tree(repo))
+
+        assert findings == [] and "1 stored cause(s) it cannot read" in unchecked[0]
 
     def test_a_stored_test_id_that_is_not_one_line_is_not_shown(self, repo):
         _on(repo)
@@ -176,7 +186,7 @@ class TestThePrSaysSo:
         [result] = pr_gate._cache_verdict(repo)
 
         assert result.name == "cache-verdict" and result.severity == pr_gate.INFO
-        assert result.unchecked.startswith("the test-caching merge check did not run")
+        assert result.unchecked.startswith("the test-caching merge check could not check all of this tree")
 
     def test_hygiene_is_silent_when_the_check_could_read_a_verdict(self, repo):
         _on(repo)

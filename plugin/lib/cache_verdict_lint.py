@@ -120,27 +120,34 @@ def check(project_dir: Path, head_tree: str) -> "tuple[list[dict], list[str], se
     body = run["body"]
     findings: list[dict] = []
     malformed = 0
+    from . import testament_cache_probes  # noqa: PLC0415 — the shared token check
+
     for cause in body.get("uncacheable") or []:
-        if not (isinstance(cause, dict) and all(isinstance(cause.get(k), str) for k in ("kind", "site", "scope"))):
+        # Checked again on the way out: a fact recorded before the check was
+        # tightened may hold a token it would refuse today.
+        if not (isinstance(cause, dict) and testament_cache_probes.checked_cause(
+                cause.get("kind"), cause.get("site"), cause.get("scope"))):
             malformed += 1
             continue
         path = cause["site"].split(":", 1)[0]
         findings.append({"check": CHECK, "path": path, "line": None, "detail": _detail(cause)})
     past_cap = _count(body.get("causes_left_out")) + _count(body.get("uncacheable_left_out"))
     refused = _count(body.get("values_dropped"))
-    parts = []
-    if past_cap:
-        parts.append(f"{past_cap} further cause(s) past the recorder's cap")
-    if refused:
-        parts.append(f"{refused} property value(s) its checks refused (a token, or an id naming no test)")
-    if malformed:
-        parts.append(f"{malformed} stored cause(s) it cannot read")
     unchecked: list[str] = []
-    if parts:
+    if past_cap:
         unchecked.append(
-            f"{UNCHECKED_PREFIX} — " + "; ".join(parts) + ": fix the causes shown, then "
-            "record the suite again to see the rest"
+            f"{UNCHECKED_PREFIX} — {past_cap} further cause(s) past the recorder's cap: fix the "
+            "causes shown, then record the suite again to see the rest"
         )
+    if refused or malformed:
+        # Recording the same report again refuses the same values, so no remedy
+        # is offered here: the runner's report is what has to change.
+        parts = []
+        if refused:
+            parts.append(f"{refused} property value(s) its checks refused (a token, or an id naming no test)")
+        if malformed:
+            parts.append(f"{malformed} stored cause(s) it cannot read")
+        unchecked.append(f"{UNCHECKED_PREFIX} — " + "; ".join(parts) + " in the runner's report")
     unjudged = _count(body.get("unjudged"))
     if unjudged:
         named = [t for t in body.get("unjudged_tests") or [] if isinstance(t, str)
