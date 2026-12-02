@@ -304,8 +304,8 @@ clone that wrote them are `guard-refusal`, `test-run` and `session-start`.
   none). With the `Test caching` switch on, a whole-suite run whose report carried the runner's cache
   verdict (`docs/test-report-contract.md` § Cache verdict) also holds `cache_judged: true` and
   `uncacheable`: `[{kind, site, scope, count, tests}]`, at most 50 causes and 5 test ids each, with
-  `causes_left_out` (causes past the cap) and `values_dropped` (property values the token check
-  refused) when either is non-zero, and `unjudged` with `unjudged_tests` (tests a judged suite left
+  `causes_left_out` (causes past the cap) and `values_dropped` (property values a check refused: a
+  token, or an id naming no test) when either is non-zero, and `unjudged` with `unjudged_tests` (tests a judged suite left
   unjudged) when there are any. Never on a degraded or narrowed run. Absent `cache_judged`
   means no data; an empty `uncacheable` means zero undeclared causes. A `--narrow` fact (#1277)
   carries `narrowed: true`, `cleared` and `ran_at` instead. Written by `test-evidence record` through `evidence.append_test_run` — never by a

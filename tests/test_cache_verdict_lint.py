@@ -110,7 +110,7 @@ class TestNoDataIsAnObservation:
         _findings, unchecked, _no_answer = cvl.check(repo, _tree(repo))
 
         assert "1 further cause(s) past the recorder's cap" in unchecked[0]
-        assert "2 property value(s) its token check refused" in unchecked[0]
+        assert "2 property value(s) its checks refused" in unchecked[0]
         assert "1 stored cause(s) it cannot read" in unchecked[0]
 
     def test_a_stored_test_id_that_is_not_one_line_is_not_shown(self, repo):
@@ -202,4 +202,16 @@ def test_tests_the_runner_left_unjudged_are_reported_as_not_checked(repo):
     findings, unchecked, no_answer = cvl.check(repo, _tree(repo))
 
     assert findings == [] and no_answer == {cvl.CHECK}
-    assert "2 test(s) the runner did not judge (e.g. tests.t::secret)" in unchecked[0]
+    [line] = unchecked
+    assert "2 test(s) the runner did not judge (e.g. tests.t::secret)" in line
+    assert "record the suite again" not in line, "recording again cannot judge what the runner leaves unjudged"
+
+
+def test_the_pr_says_when_part_of_the_run_went_unchecked(repo):
+    """A judged run with unjudged tests is partly unchecked, and the PR says so."""
+    _on(repo)
+    _run(repo, cache_judged=True, uncacheable=[], unjudged=1, unjudged_tests=["tests.t::secret"])
+
+    [result] = pr_gate._cache_verdict(repo)
+
+    assert "1 test(s) the runner did not judge" in result.unchecked

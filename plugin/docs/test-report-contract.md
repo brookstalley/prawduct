@@ -315,11 +315,12 @@ family allows no `<properties>` inside a `<testcase>`:
 - `cache.unjudged`: one `ID` per test in a judged suite that nobody judged (a secrets-marker suite's
   locally run tests). The rest of the suite still counts; the merge check says these were not
   checked.
-- Encoding: values split on single spaces; each token is percent-encoded UTF-8 (whitespace, `%` and
-  anything else that cannot stand in a token are `%XX`), and an empty token is `-`.
+- Encoding: values split on single spaces; in each token, whitespace (ASCII or not), `%`, `#` and
+  characters XML cannot hold are written as their UTF-8 bytes `%XX`, and an empty token is `-`.
+  Decoding each token as percent-encoded UTF-8 round-trips it.
 
-The recorder joins each cause to its test by `ID` (one that names no test in the report is
-dropped), groups the causes by their three tokens, and keeps each with its count and first few test
+The recorder joins each cause and each unjudged entry to its test by `ID` (one that names no test in
+the report is dropped and counted), groups the causes by their three tokens, and keeps each with its count and first few test
 ids on the whole-suite run's `test-run` fact (`cache_judged`, `uncacheable`, and `unjudged` with its
 first ids). Free text never reaches the store: a value that fails a check is dropped and counted.
 A run is judged only when every suite holding tests is. A narrowed run's report, and a run that

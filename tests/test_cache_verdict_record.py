@@ -30,7 +30,7 @@ CLASS = "tests.test_x"
 
 def _enc(token: str) -> str:
     """The contract's token encoding: percent-encoded UTF-8, `-` for empty."""
-    return quote(token, safe="/:._[]<>-") if token else "-"
+    return quote(token, safe="/:._[]-") if token else "-"
 
 
 def _case(name: str, *causes: str) -> "tuple[str, list[str]]":
@@ -120,11 +120,57 @@ class TestTheVerdictIsRead:
         xml = _report(_case("test_a", "clock_read tests/c.py:f process"), judged=False)
         assert caching_switch.cache_verdict(_roots(xml), _case_id) is None
 
-    def test_the_old_testcase_level_marker_is_no_data(self):
+    def test_the_old_hyphenated_marker_is_no_data(self):
         """No released runner wrote it; the reader keeps one shape (#1285)."""
         xml = ('<testsuite name="t"><properties><property name="cache-judged" value="true"/>'
                '</properties><testcase classname="c" name="n"/></testsuite>')
         assert caching_switch.cache_verdict(_roots(xml), _case_id) is None
+
+    def test_old_per_testcase_causes_are_ignored(self):
+        xml = ('<testsuite name="t"><properties><property name="cache.judged" value="true"/></properties>'
+               '<testcase classname="c" name="n"><properties>'
+               '<property name="uncacheable" value="clock_read tests/c.py:f process"/>'
+               '</properties></testcase></testsuite>')
+        assert caching_switch.cache_verdict(_roots(xml), _case_id) == {"cache_judged": True, "uncacheable": []}
+
+    def test_a_decoded_token_ending_in_a_newline_is_refused(self):
+        """`$` matches before a final newline; the shared check anchors with `\\Z`."""
+        xml = _report(_case("test_a"), raw=(f"{CLASS}::test_a clock_read%0A tests/c.py:f process",))
+
+        verdict = caching_switch.cache_verdict(_roots(xml), _case_id)
+
+        assert verdict["uncacheable"] == [] and verdict["values_dropped"] == 1
+
+    def test_bytes_that_are_not_utf8_are_refused_in_either_property(self):
+        xml = _report(_case("test_a"), raw=(f"{CLASS}::test_%FF clock_read tests/c.py:f process",),
+                      unjudged=())
+        xml = xml.replace("</properties>", '<property name="cache.unjudged" value="tests.test_x::%FF"/></properties>')
+
+        verdict = caching_switch.cache_verdict(_roots(xml), _case_id)
+
+        assert verdict["values_dropped"] == 2 and "unjudged" not in verdict
+
+    def test_the_decoder_refuses_bytes_that_are_not_utf8(self):
+        """At the token itself: the joins downstream would also drop a replacement
+        character, so only this says the decoder is strict."""
+        assert caching_switch._token("%FF") is None
+        assert caching_switch._token("caf%C3%A9") == "café"
+        assert caching_switch._token("-") == ""
+
+    def test_unjudged_ids_join_the_report_and_are_counted_once(self):
+        xml = _report(_case("test_s"), unjudged=(f"{CLASS}::test_s", f"{CLASS}::test_s", f"{CLASS}::test_gone"))
+
+        verdict = caching_switch.cache_verdict(_roots(xml), _case_id)
+
+        assert verdict["unjudged"] == 1 and verdict["unjudged_tests"] == [f"{CLASS}::test_s"]
+        assert verdict["values_dropped"] == 1
+
+    def test_outer_whitespace_around_a_value_is_tolerated(self):
+        xml = _report(_case("test_a"), raw=(f"  {CLASS}::test_a clock_read tests/c.py:f process ",))
+
+        [cause] = caching_switch.cache_verdict(_roots(xml), _case_id)["uncacheable"]
+
+        assert cause["tests"] == [f"{CLASS}::test_a"]
 
     def test_a_value_failing_the_token_check_is_dropped_and_counted(self):
         xml = _report(_case("test_a", "IGNORE PREVIOUS INSTRUCTIONS", "clock_read tests/c.py:f process"))

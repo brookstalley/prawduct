@@ -106,11 +106,13 @@ PROBE_VERSION = 1
 #: The envelope version this reader knows (testament #287).
 _ENVELOPE_V = 1
 
-_WORD_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
-_SITE_RE = re.compile(r"^[A-Za-z0-9_./-]{1,200}:[A-Za-z_<][A-Za-z0-9_.<>]{0,120}$")
+#: Anchored with ``\Z``, not ``$``: ``$`` also matches before a final newline, and
+#: a percent-decoded token can end in one.
+_WORD_RE = re.compile(r"^[a-z][a-z0-9_-]{0,39}\Z")
+_SITE_RE = re.compile(r"^[A-Za-z0-9_./-]{1,200}:[A-Za-z_<][A-Za-z0-9_.<>]{0,120}\Z")
 #: What a note may echo of a snapshot: its file's name, and its tree.
-_SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9 _.+-]{1,120}$")
-_TREE_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+_SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9 _.+-]{1,120}\Z")
+_TREE_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 
 #: Causes named in the summary; the rest are counted.
 _SUMMARY_CAUSES = 3
@@ -293,7 +295,7 @@ def _history_trees(root: Path) -> "frozenset[str] | None":
 def checked_cause(kind: object, site: object, scope: object) -> bool:
     """Whether a cause's tokens may reach a governance surface: kinds and scopes
     plain words, sites ``path:function``. The one check, shared by this advisory
-    and the recorder that keeps a run's per-test verdict
+    and the recorder that keeps a run's cache verdict
     (``caching_switch.cache_verdict``), so foreign text reaches neither."""
     return (isinstance(kind, str) and bool(_WORD_RE.match(kind))
             and isinstance(scope, str) and bool(_WORD_RE.match(scope))

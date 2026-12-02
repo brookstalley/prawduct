@@ -170,7 +170,7 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
     groups: dict = {}
     values_dropped = 0
     for value in values:
-        raw = value.split(" ")
+        raw = value.strip().split(" ")
         parts = [_token(t) for t in raw] if len(raw) == 4 else []
         if len(parts) != 4 or None in parts:
             values_dropped += 1
@@ -192,9 +192,17 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
     out: dict = {"cache_judged": True, "uncacheable": causes[:CAUSES_KEPT]}
     if len(causes) > CAUSES_KEPT:
         out["causes_left_out"] = len(causes) - CAUSES_KEPT  # causes past the cap
+    # Unjudged ids join the report's tests as causes do: one that will not
+    # decode, is empty, or names no test is dropped and counted, never kept.
+    unjudged: list[str] = []
+    for value in unjudged_values:
+        test = _token(value.strip())
+        if not test or test not in known:
+            values_dropped += 1
+        elif test not in unjudged:
+            unjudged.append(test)
     if values_dropped:
-        out["values_dropped"] = values_dropped  # property values the checks refused
-    unjudged = [t for t in (_token(v.strip()) for v in unjudged_values) if t]
+        out["values_dropped"] = values_dropped
     if unjudged:
         out["unjudged"] = len(unjudged)
         out["unjudged_tests"] = [t for t in unjudged if TEST_ID_RE.fullmatch(t)][:TESTS_KEPT]
