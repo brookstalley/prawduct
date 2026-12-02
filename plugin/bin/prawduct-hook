@@ -2703,7 +2703,18 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
     # that produced NO ANSWER, and listing it as run is that same lie by omission.
     counts = lint.get("counts") or {}
     ran = ", ".join(c for c, n in counts.items() if n is not None)
-    skipped = ", ".join(c for c, n in counts.items() if n is None)
+    # A no-answer record-lint can explain without an unchecked line carries its
+    # reason here, so a reviewer is told why rather than left to raise it.
+    because = lint.get("not_run_because") or {}
+    plain = [c for c, n in counts.items() if n is None and c not in because]
+    reasons: dict = {}
+    for c, n in counts.items():
+        if n is None and c in because:
+            reasons.setdefault(because[c], []).append(c)
+    skipped = "; ".join(
+        [", ".join(plain)] * bool(plain)
+        + [f"{', '.join(cs)} ({why})" for why, cs in reasons.items()]
+    )
     subject = lint.get("plan_graded")
     if lint_lines:
         print(
@@ -7124,6 +7135,10 @@ def cmd_verify_records(project_dir: Path, argv: list[str]) -> int:
     tallies = ", ".join(
         f"{k}={'did-not-run' if v is None else v}" for k, v in result["counts"].items()
     )
+    because: dict = {}
+    for check, why in (result.get("not_run_because") or {}).items():
+        because.setdefault(why, []).append(check)
+    tallies += "".join(f"; {', '.join(cs)} did not run: {why}" for why, cs in because.items())
     print(
         f"ok: {len(result['records'])} record(s) linted, deliverables of {subject}, "
         f"{total} finding(s) ({tallies})"

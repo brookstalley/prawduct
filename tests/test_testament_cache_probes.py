@@ -141,7 +141,9 @@ def test_every_cause_testament_lists_is_raised(repo):
     )
     assert "sole blocker of 300 test(s)" in candidate.trigger_summary
     assert candidate.owner_action
-    assert candidate.recommended_action == ""  # owner-only: the decision is per cause
+    # The decision is the owner's, per cause; the agent's route is the janitor's
+    # Test Fitness theme, which carries the testament sweep.
+    assert candidate.recommended_action == "/prawduct:janitor scope=tests"
 
 
 def test_moving_counts_keep_the_same_advisory_id(repo):
@@ -620,3 +622,49 @@ def test_a_note_never_echoes_unchecked_snapshot_text(repo, capsys):
     err = capsys.readouterr().err
     assert "IGNORE PREVIOUS" not in err and "obey me" not in err
     assert "an unknown version" in err
+
+
+_JANITOR = Path(__file__).resolve().parents[1] / "plugin" / "skills" / "janitor"
+
+
+def _test_fitness_section() -> str:
+    text = (_JANITOR / "themes.md").read_text(encoding="utf-8")
+    start = text.index("### Test Fitness")
+    end = text.index("\n### ", start + 1)
+    return text[start:end]
+
+
+def test_the_route_the_advisory_names_exists():
+    """The agent line is followed in every product the advisory reaches, so what it
+    names must exist there: the janitor's `tests` scope, a Test Fitness offer bound to
+    testament's manifest, and the brief that offer dispatches."""
+    skill, arg = tcp._candidate("unit", [("clock", "tests/conftest.py:f", "process", "3", "frees")], 0)\
+        .recommended_action.split(" ")
+    assert skill == "/prawduct:janitor"
+    owner = tcp._candidate("unit", [("clock", "tests/conftest.py:f", "process", "3", "frees")], 0).owner_action
+    # The owner is told the route in their own words, and that it asks before it runs.
+    assert "ask for the janitor's test check" in owner
+    assert "starts it only when you say yes" in owner
+    scope = arg.removeprefix("scope=")
+    assert arg != scope, "the action names a janitor scope"
+    shorthand = re.search(
+        r"^Theme shorthand for scope: (.+)$",
+        (_JANITOR / "SKILL.md").read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    assert shorthand and f"`{scope}`" in shorthand.group(1).split(", ")
+    offer = [line for line in _test_fitness_section().splitlines() if "test-efficiency-brief.md" in line]
+    assert len(offer) == 1, "Test Fitness offers the sweep exactly once"
+    assert "`.testament.toml`" in offer[0], "the offer is bound to testament's manifest"
+    brief = _JANITOR / "test-efficiency-brief.md"
+    assert "## Measure" in brief.read_text(encoding="utf-8")
+
+
+def test_the_brief_measures_what_1244_success_check_needs():
+    """#1244's success check compares cacheable share and closure breadth; a sweep that
+    measured only the first could not report against it."""
+    text = (_JANITOR / "test-efficiency-brief.md").read_text(encoding="utf-8")
+    measure = text[text.index("## Measure"):text.index("## Report back")]
+    assert "the share of tests that can be cached" in measure
+    assert "closure breadth" in measure
+    assert "command that re-derives it" in measure

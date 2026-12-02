@@ -427,12 +427,16 @@ def _candidate(suite: str, causes: "list[tuple[str, str, str, str, str]]",
             "Decide, cause by cause, whether to fix it so those tests can be "
             "cached, or to declare it expected in testament's configuration, "
             f"which stops it being reported. {_order_sentence(causes)} {_remedies(causes)} "
-            "Dismissing this advisory hides it until the set of causes changes."
+            "Dismissing this advisory hides it until the set of causes changes. "
+            "To work through them all as one piece of work, ask for the janitor's "
+            "test check: it offers a sweep with a before-and-after measurement, "
+            "and starts it only when you say yes."
         ),
-        # Owner-only: the decision is per cause and the summary names
-        # each one. `testament cacheability --offline` would show more,
-        # but it is not an allowlisted executable.
-        recommended_action="",
+        # The decision stays per cause and the owner's; the janitor's Test Fitness
+        # theme is where the agent works through the causes when asked, and its
+        # test-efficiency brief is offered only where testament is in use, so the
+        # route this names exists exactly where this advisory can fire.
+        recommended_action="/prawduct:janitor scope=tests",
     )
 
 

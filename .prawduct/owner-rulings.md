@@ -27,6 +27,60 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02.** "yes PR and merge and confirm" — answering whether to open a PR for wave A
+(`feature/test-caching` into `develop`) and whether to confirm R16 as narrowed (a testing-document
+section offered only when the `Test caching` switch is turned on). Wave A is PR'd and merged; R16 is
+confirmed, replacing the earlier "maybe" hedge. Lands in
+`documentation/issues/1244-1276-test-caching-requirements.md` (R16).
+
+**2026-12-02.** On #1244, as an issue comment
+(https://github.com/brookstalley/prawduct/issues/1244#issuecomment-7347502336): "a cause this check
+finds that the diff introduced and nobody declared **blocks at the merge boundary**, and is an
+observation at mid-build reviews. Tolerance is zero, with no baseline or ratchet." The same comment
+says to read each test's own `cache` note rather than testament's capped `report.cache.top`. Lands in
+`documentation/issues/1244-1276-test-caching-requirements.md` (R8, R9).
+
+**2026-12-02.** "yes to all recommendations. For 4, maybe also a default for the testing.md strategy
+document?" — answering five questions:
+1. The architecture norm "a language with no populated rules is reported as *unchecked*, never
+   silently passed" is amended: such a language is never claimed as passed (the review record answers
+   no count for it, and the janitor's `determinism-scan` lists its files), but a review does not
+   repeat it as an unchecked line. Landed in `.prawduct/artifacts/architecture.md` § Direction, then
+   wave A's Chunk 02.
+2. Per-test uncacheable causes reach the recorder as an optional per-testcase property in the JUnit
+   report, which testament is asked to write (filed on testament's tracker). Capturing
+   `testament run --json` stdout is only a stopgap, if that does not land soon.
+3. When the merge check has no cache data (no run, or a run that fell back to the local machine),
+   it is an observation saying the check did not run, never a pass and never a blocker; the PR body
+   says so.
+4. The authoring reminder is one session-briefing line shown only when the `Test caching` switch is
+   on, and nothing is added to the session digest. *Hedged ("maybe"):* also a default for a product's
+   testing strategy document (the `docs/testing.md` that several products keep), carrying the
+   cacheable-tests step when the switch is on.
+5. `fix/scope-temp-cacheable` gets a PR into `develop`.
+Items 2-4 land in `documentation/issues/1244-1276-test-caching-requirements.md`.
+
+**2026-12-02.** "Yes to all. Let's also make janitor more discoverable when a project uses testament
+and gets those advisories" — answering four recommendations on bringing test caching to products
+without adding noise or work for projects that don't use testament or don't care about caching:
+1. #1244 (the boundary's measured check) and #1276 (the authoring-time cacheable-tests step) are
+   built as one piece of work behind one `project-preferences.md` setting, off by default. It is
+   turned on only once the project's suites have no undeclared uncacheable causes, so onboard and
+   doctor never turn it on with causes outstanding (this departs from #1276's "onboard turns it on
+   where `.testament.toml` exists"). Because an opted-in project starts at zero, every undeclared
+   cause at review time is one the work introduced: the check needs no base cause list, and #1096
+   is no longer its gate. This replaces item 1 of the 2026-11-24 #1243 entry below ("gated on
+   #1096's ledger"). The severity is the owner's ruling on #1244 of the same day: blocking at the
+   merge boundary, an observation at mid-build reviews.
+2. The determinism detector stops reporting "unchecked" for test files in languages it has no
+   rules for.
+3. The test-efficiency brief (posted on #1244) ships as a template the janitor offers only where
+   testament is in use, not as a new skill.
+4. The leftover agent worktrees are removed, and `claude/youthful-galileo-cecmrn` is deleted once
+   its #1244 requirements draft is rewritten on `develop`.
+Plus: the janitor is made discoverable from the testament advisories.
+Lands in the requirements for this work, `documentation/issues/1244-1276-test-caching-requirements.md`.
+
 **2026-11-24.** "Yes, and get to prawduct-live as well" — answering whether to open a PR for
 `feature/test-determinism` (#1243). The PR into `develop` is opened through `/prawduct:pr` and merged,
 and `../prawduct-live` is advanced to the new `origin/develop` (the dogfood track, as on 2026-11-22).

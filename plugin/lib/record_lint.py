@@ -1798,7 +1798,9 @@ def lint_records(
     """Run every check over the record subset of ``paths``.
 
     Returns ``{"records", "chunk_graded", "chunks_graded", "plan_graded",
-    "findings", "unchecked", "counts"}``. Severity is :func:`graded`'s, never this function's.
+    "findings", "unchecked", "counts", "not_run_because"}``. Severity is :func:`graded`'s,
+    never this function's. ``not_run_because`` maps a ``None`` count no unchecked reason
+    explains to why it did not run.
 
     ``chunk_ids`` is the set the review's fact names (``critic_consolidate``'s
     ``chunks``, ST8 #1051): every one of them is graded, so the deliverables
@@ -1919,6 +1921,13 @@ def lint_records(
     findings.extend(scope_findings)
     unchecked.extend(scope_gaps)
     no_answer.update(scope_no_answer)
+    # A no-answer with no unchecked reason has one cause: test files in a language
+    # without rules. It is said beside the counts, not as an unchecked line, because
+    # such a product could do nothing about a line on every review.
+    not_run_because = (
+        {check: determinism_lint.UNRULED_NOTE for check in sorted(scope_no_answer)}
+        if scope_no_answer and not scope_gaps else {}
+    )
 
     # Not record-scoped: the rules corpus grows on a commit that changed nothing
     # else, and these read file sizes and glob reachability rather than added
@@ -1944,6 +1953,7 @@ def lint_records(
         "findings": findings,
         "unchecked": unchecked,
         "counts": _count(findings, no_answer),
+        "not_run_because": not_run_because,
     }
 
 
@@ -2003,6 +2013,7 @@ def lint_records_safe(
             # Nothing ran, so nothing counted. Zeros here would be the crash
             # reporting itself in the shape of a clean check.
             "counts": _count([], set(CHECKS)),
+            "not_run_because": {},
         }
 
 
@@ -2021,8 +2032,8 @@ def _count(findings: list[dict], no_answer: "set[str] | None" = None) -> dict:
     per unreadable plan while other, readable plans still contribute findings —
     and reporting the partial tally as a bare integer says "this check ran and
     found N", which is the whole confusion ``None`` exists to remove. Nothing is
-    lost: every finding stays in ``findings`` and prints, and the ``unchecked``
-    reason names what was skipped. Only the *tally* withholds, because a count
+    lost: every finding stays in ``findings`` and prints, and an ``unchecked``
+    reason, or ``not_run_because``, says why a check did not run. Only the *tally* withholds, because a count
     over some of the inputs is not a count.
     """
     skipped = no_answer or set()
@@ -2067,8 +2078,9 @@ def _plans_to_check(prawduct_dir: Path, records: list[str]) -> list[str]:
 
 def format_findings(result: dict) -> list[str]:
     """Human-readable lines for the CLI and the manifest's reader. One line per
-    finding, then one per unchecked reason — an unrun check is reported, never
-    silently absent."""
+    finding, then one per unchecked reason. An unrun check is never silently absent:
+    its count is ``None``, and ``critic-begin``'s dispatch line and the ``record-lint``
+    command name it with the reason, from these lines or from ``not_run_because``."""
     out: list[str] = []
     for finding in result.get("findings") or []:
         where = finding["path"]

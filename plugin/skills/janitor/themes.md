@@ -71,6 +71,7 @@ Are tests earning their maintenance cost? Do they catch real bugs and document r
 - Test organization — is the structure intuitive and navigable?
 - Test speed — fast enough that developers (and agents) actually run them?
 - Determinism and dependency-closure breadth — shapes from `docs/test-determinism.md`: run `prawduct-hook determinism-scan` for the detected ones, and read the runner's cause list where the project's runner reports one; file the largest by blast radius.
+- Test efficiency, where the project runs its tests on testament (a `.testament.toml` at its root) — what keeps results from the cache, slow and flaky tests, database-suite setup, and whether the regime runs more than a change needs. Survey it like the rest, but offer it at Step 4 as one piece of work, the test-efficiency sweep, rather than as findings to file: `${CLAUDE_SKILL_DIR}/test-efficiency-brief.md` is the brief for the lead agent that does it, with a before-and-after measurement. Where it is offered, it takes the runner's cause list, test speed and test reliability findings from the bullets above, so they are not filed or planned a second time. A project not on testament never hears of it.
 
 ### Dependency Health
 
