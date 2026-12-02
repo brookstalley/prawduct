@@ -44,7 +44,8 @@ verdict are unchanged. The relief is read only by the verify-resolutions precond
 **Decisions made mid-build:**
 - `--narrow` reuses the scratch-worktree path (`_record_narrowed_run`: one `narrowed: true` fact, no write-ahead
   void, no `.test-evidence.json` write) and adds `cleared`: the saved failing ids the report shows passing.
-  *Inferred* (the triage comment proposed a recorder-run selection; the command-index gap moved it to ingest).
+  Confirmed by the owner 2026-12-02 (the triage comment proposed a recorder-run selection; the command-index gap
+  moved it to ingest).
 - The relief requires the saved record to be from this session, not degraded, and to list every failure
   (`failed_tests` not capped). Each is a case where "only the failures are stale" cannot be shown.
 - Found mid-build: the reviewer's protocol rates failures in evidence as BLOCKING, so a dispatched verify pass would
