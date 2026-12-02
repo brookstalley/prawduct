@@ -109,7 +109,7 @@ merge. The advisory reports what exists, not what a change added.
   the fix patterns and to the runner's own guide for declaring (testament#1013), so prawduct
   stays runner-neutral. A process-scope cause is fixed at the site it names, not on the test it
   shows on.
-- R16. *Hedged by the owner.* When the switch is turned on, prawduct offers a default section for
+- R16. Confirmed by the owner (2026-12-02). When the switch is turned on, prawduct offers a default section for
   the product's testing strategy document (several governed products keep a `docs/testing.md`,
   each written from scratch): the cacheable-tests step of R14 and where the runner's own agent
   block goes. The agent adds it on the owner's yes, since prawduct writes nothing into a product
@@ -156,4 +156,4 @@ merge. The advisory reports what exists, not what a change added.
 - **"Could not check" at the boundary:** an observation, never a blocker (a pool outage would
   otherwise block every merge), and the PR body says the check did not run (R10).
 - **The authoring reminder:** the briefing line of R13, shown only when the switch is on.
-  *Hedged ("maybe"):* also a default for the product's testing strategy document (R16).
+  Also a default section for the product's testing strategy document (R16), confirmed as narrowed.

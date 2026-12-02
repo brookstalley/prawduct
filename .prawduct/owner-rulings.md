@@ -27,6 +27,12 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02.** "yes PR and merge and confirm" — answering whether to open a PR for wave A
+(`feature/test-caching` into `develop`) and whether to confirm R16 as narrowed (a testing-document
+section offered only when the `Test caching` switch is turned on). Wave A is PR'd and merged; R16 is
+confirmed, replacing the earlier "maybe" hedge. Lands in
+`documentation/issues/1244-1276-test-caching-requirements.md` (R16).
+
 **2026-12-02.** On #1244, as an issue comment
 (https://github.com/brookstalley/prawduct/issues/1244#issuecomment-7347502336): "a cause this check
 finds that the diff introduced and nobody declared **blocks at the merge boundary**, and is an
