@@ -4,8 +4,8 @@ A product whose owner turned on ``project-preferences.md``'s ``Test caching`` ro
 started at zero undeclared uncacheable tests (``caching_switch``: the switch turns
 on only then). So every undeclared cause the runner reports on the reviewed
 tree's whole-suite run is one the work brought in — or one the integration branch
-drifted into, which the finding says, and which the "no pre-existing exception"
-rule fixes all the same (owner rulings 2026-12-02, #1244;
+drifted into, which the finding says, and which the owner's zero tolerance blocks
+all the same (owner rulings 2026-12-02, #1244;
 ``documentation/issues/1244-1276-test-caching-requirements.md``, R8-R12).
 
 **Read, never run.** The check reads the newest whole-suite ``test-run`` fact
