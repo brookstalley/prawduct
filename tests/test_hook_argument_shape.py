@@ -586,6 +586,7 @@ def test_every_dispatched_command_appears_in_the_documented_list():
         "git-tidy",
         "stale-plugin-caches",
         "determinism-scan",
+        "test-caching",
         "plan",
         "native-review",
     }

@@ -69,6 +69,10 @@ RESULT_MEANINGS = {
         "reviews this branch's coverage rests on that were consolidated over a tree "
         "that changed after dispatch, on the builder's word — name each in the PR description"
     ),
+    "cache-verdict": (
+        "with `Test caching` on, whether the merge check could read the runner's cache verdict "
+        "for this tree — when it could not, the PR description says the check did not run"
+    ),
 }
 
 
@@ -424,6 +428,26 @@ def _review_tree_changed(project_dir: Path) -> list[Result]:
 # ---------------------------------------------------------------------------
 
 
+def _cache_verdict(project_dir: Path) -> list[Result]:
+    """The test-caching merge check could not run on this tree (owner ruling
+    2026-12-02: never a blocker, and the PR description says so). Silent with the
+    switch off, and when the check could read a verdict."""
+    from . import cache_verdict_lint, evidence  # noqa: PLC0415
+
+    captured = evidence.capture_tree(project_dir)
+    if captured.get("status") != "ok":
+        return [Result("cache-verdict", INFO, unchecked="this tree could not be captured")]
+    # The captured tree, as the recorder keys a run and the review reads one; at
+    # the PR, with nothing uncommitted, it is the tree the PR carries.
+    why = cache_verdict_lint.could_not_check(project_dir, captured["tree"])
+    if why is None:
+        return []
+    return [Result(
+        "cache-verdict", INFO,
+        unchecked=f"the test-caching merge check did not run: {why}",
+    )]
+
+
 def _checks(base: str, merge_base: str):
     """``(group name, severity if it raises, the check)`` in output order. The
     group is what the one-line clean answer says was checked; the severity is
@@ -433,6 +457,7 @@ def _checks(base: str, merge_base: str):
         ("closes", WARNING, lambda d: _closure(d, base, merge_base)),
         ("chunks-open", INFO, _chunks_open),
         ("review-tree-changed", INFO, _review_tree_changed),
+        ("cache-verdict", INFO, _cache_verdict),
     )
 
 

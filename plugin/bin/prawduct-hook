@@ -6945,6 +6945,17 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             # already had — and, on the reviewed tree, checks every failure is
             # accounted for.
             run_fact["failed_tests"] = record["failed_tests"]
+        # The runner's cache verdict (wave B), only where the owner turned the
+        # switch on: a product that did not sees no new read or field (R3). Read
+        # from the report this run already parsed; its reader is the merge
+        # check, which needs a whole-suite run (this one, never a narrowed fact).
+        from lib import caching_switch  # noqa: PLC0415 — lazy keeps top-level cheap
+        # A degraded run did not cover what its counts imply, so its verdict is
+        # not the suite's either: no verdict is kept, and the check reads no data.
+        if roots and not degraded_reason and caching_switch.is_on(project_dir):
+            verdict = caching_switch.cache_verdict(roots, _junit_case_id)
+            if verdict is not None:
+                run_fact.update(verdict)
         appended = _evidence_mod.append_test_run(project_dir, run_fact)
         if appended.get("status") != "appended":
             print(
@@ -8164,6 +8175,29 @@ def cmd_determinism_scan(project_dir: Path, argv: list[str]) -> int:
         )
         return 1
     return determinism_lint.scan_cmd(project_dir, argv)
+
+
+def cmd_test_caching(project_dir: Path, argv: list[str]) -> int:
+    """The `Test caching` switch and whether it may be turned on now: exit 0 ready,
+    1 not ready, 3 could not tell or testament not used. Read-only. Thin wrapper:
+    the body lives in ``lib.caching_switch.status_cmd``; doctor and onboard ask it
+    before offering the switch."""
+    refused = _reject_unknown_args("test-caching", argv, set())
+    if refused is not None:
+        return refused
+    lib_root = _plugin_root()
+    if lib_root not in sys.path:
+        sys.path.insert(0, lib_root)
+    try:
+        from lib import caching_switch  # noqa: PLC0415 — lazy keeps top-level cheap + lib-free
+    except ImportError:
+        print(
+            "test-caching unavailable (could not import the plugin lib/ from "
+            "${CLAUDE_PLUGIN_ROOT})",
+            file=sys.stderr,
+        )
+        return 3  # could not tell — 1 means "not ready", which nothing here showed
+    return caching_switch.status_cmd(project_dir, argv)
 
 
 def cmd_review_stats(project_dir: Path, argv: list[str]) -> int:
@@ -11723,7 +11757,7 @@ _USAGE = (
     "classify-diff-risk [<base>]|"
     "worktrees [--json] [--prs]|"
     "git-tidy [--offline] [--json] [--apply <fingerprint>] [--after-merge <branch> [--pr <n>]] [--reap <worktree>]|"
-    "stale-plugin-caches [--json]|determinism-scan [--json]|"
+    "stale-plugin-caches [--json]|determinism-scan [--json]|test-caching|"
     "cost-of-commit [--json] [<paths>...]|"
     "check-operator-verification|accept-operator-verification <rationale>|"
     "verify-operator-verification <vrf-id>|"
@@ -12242,6 +12276,8 @@ _EPHEMERAL_SAFE_COMMANDS = frozenset({
     "stale-plugin-caches",
     # Read-only: reads HEAD's tree through git and prints a report.
     "determinism-scan",
+    # Read-only: reads the preferences row and testament's snapshots.
+    "test-caching",
 })
 
 # Read-only reports that mutate only under `--apply` — a third shape, neither
@@ -13060,6 +13096,8 @@ def _dispatch() -> int:
         return cmd_stale_plugin_caches(sys.argv[2:])
     elif command == "determinism-scan":
         return cmd_determinism_scan(project_dir, sys.argv[2:])
+    elif command == "test-caching":
+        return cmd_test_caching(project_dir, sys.argv[2:])
     elif command == "classify-diff-risk":
         return cmd_classify_diff_risk(project_dir, sys.argv[2:])
     elif command == "cost-of-commit":

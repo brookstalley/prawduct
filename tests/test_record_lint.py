@@ -1285,6 +1285,9 @@ class TestUncheckedReporting:
                 "test-scope-init": 0,
                 "test-clock-fake": 0,
                 "test-clock-import": 0,
+                # The test-caching merge check: this fixture has no `Test caching` switch, so
+                # it reads nothing and counts zero rather than "did not run" (off is silent).
+                "test-uncacheable": 0,
             },
             # Nothing went unrun, so no check needs a reason beside its count.
             "not_run_because": {},

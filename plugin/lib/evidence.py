@@ -711,7 +711,10 @@ def append_test_run(project_dir: Path, body: dict) -> dict:
     (the commit checked out, when there is one), ``degraded`` when the run
     reported itself so, and ``failed_tests`` — the evidence record's failing
     ids, under the same cap, omitted when it has none — which
-    :func:`run_failed_tests` reads, with ``failed`` telling whether the cap cut it. A restamp records no fact: it measures nothing, and the
+    :func:`run_failed_tests` reads, with ``failed`` telling whether the cap cut it. With the
+    `Test caching` switch on, a whole-suite run also carries the runner's cache verdict
+    (``cache_judged``, ``uncacheable``, and ``causes_left_out``/``values_dropped`` when
+    non-zero; ``caching_switch.cache_verdict``). A restamp records no fact: it measures nothing, and the
     run whose counts it reuses already has its own. A later run on the same
     tree is a NEW fact, and the newest one for a tree decides it, so a red
     re-run supersedes an earlier green without editing the store.

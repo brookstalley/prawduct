@@ -43,11 +43,38 @@ subject: a test that merely starts a tool in the checkout while aiming it at a t
 is a fixture to fix (P10), not a read to decline. Likewise a file read outside the tree and the
 test's temporary directory that is not the test's subject is fixed by reading it from one of those.
 
+## Cacheable tests
+
+Where a product runs its tests on a runner that reports, per test, why it could not be cached
+(testament: `testament run --json`, `report.items[].cache`), and its owner has turned on
+`project-preferences.md`'s `Test caching` row, the agent keeps that list empty while it works. On
+each run of tests it wrote or changed, it reads each test's cache note. Every test uncacheable for
+a cause nobody declared is either fixed by the pattern above that names the cause, or declared
+(the section above) when the uncached read is the test's subject. Tolerance is zero.
+
+- **Fix the site the note names, not the test it shows on.** A process-scope cause blames every
+  later test in its process; the note's site (testament: `at`) is where it was read.
+- **A run with no cache notes was not checked.** A run that fell back to the local machine carries
+  none, so it says nothing about cacheability; say so rather than report a pass.
+- **The runner's guide says how to declare** (testament: `testament guide`), so this page stays
+  runner-neutral.
+
+The switch turns on only once every suite has no undeclared uncacheable tests
+(`prawduct-hook test-caching` says whether that holds), so an undeclared cause met later is almost
+always one the work brought in; one the base branch drifted into blocks too, and the finding says
+it may predate the change. The merge check (`test-uncacheable` below) reads the newest whole-suite
+run of the reviewed tree that carries a cache verdict; with none, the review says it could not
+check, as an observation at every stage, and so does the PR description, so an outage never blocks
+a merge. The static detector and the runner name a site differently (a line, a function), so a
+cause both see appears as two findings.
+
 ## What the review detects, and what a reviewer judges
 
 A mechanical detector reads each changed test-tree file and package `__init__`, and every conftest
-(deleting one can make another the root), for the shapes a static read can see. Its results arrive in the review the way the record-lint results do: a
-reviewer never raises, restates or re-derives them.
+(deleting one can make another the root), for the shapes a static read can see; the table's last
+row is the measured check instead, which reads the runner's verdict on the reviewed tree (§
+Cacheable tests). Both arrive in the review the way the record-lint results do: a reviewer never
+raises, restates or re-derives them.
 
 | Pattern | Check id | At the merge boundary | At the inner stage |
 |---|---|---|---|
@@ -55,8 +82,9 @@ reviewer never raises, restates or re-derives them.
 | P2 | `test-scope-autouse`, `test-scope-init` | blocking | observation |
 | P3 (in a fake, helper or conftest) | `test-clock-fake` | warning | observation |
 | P4 | `test-clock-import` | warning | observation |
+| Any cause the runner reports, on a product with `Test caching` on (§ Cacheable tests) | `test-uncacheable` | blocking | observation |
 
-- Only sites a change introduces count. A product's existing P1 never blocks an unrelated change,
+- For the static checks, only sites a change introduces count. A product's existing P1 never blocks an unrelated change,
   and a renamed file introduces nothing. `prawduct-hook determinism-scan` lists the sites that
   already exist, which `/prawduct:janitor`'s Test Fitness theme reads.
 - What the detector reads today is Python. A *root* conftest is a `conftest.py` with none in any
