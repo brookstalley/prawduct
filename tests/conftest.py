@@ -9,6 +9,7 @@ run in parallel across workers.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import os
 import re
@@ -389,9 +390,18 @@ def write_scope_record(config, scope: str, why: str | None) -> Path | None:
     if why:
         record["why"] = why
     target = report.with_name(report.name + SCOPE_RECORD_SUFFIX)
+    tmp = None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".scope-", suffix=".tmp")
+        # Named with prawduct's temp suffix (spelled out, since this file is copied
+        # into repos with no `plugin/`), which the managed `.gitignore` ignores under
+        # `.prawduct/` — the conventional report's directory; a report kept elsewhere
+        # needs its own ignore line for `*.prawduct.tmp`. This write runs before any
+        # test, and testament treats an in-tree write git does not ignore as making
+        # every later test in the process uncacheable across commits.
+        fd, tmp = tempfile.mkstemp(
+            dir=str(target.parent), prefix=target.name + ".", suffix=".prawduct.tmp"
+        )
         with os.fdopen(fd, "w") as handle:
             handle.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
         # `mkstemp` creates 0600. The report beside this is world-readable, and
@@ -406,6 +416,11 @@ def write_scope_record(config, scope: str, why: str | None) -> Path | None:
         # permissive case, so failing here costs the guard and never produces a
         # false green — but it is said out loud, because an advisory that fails
         # silently manufactures the confidence it was meant to check.
+        if tmp is not None:
+            # The temp's name is ignored, so a leftover would pile up unseen.
+            # Failing to remove it adds nothing to the NOTE below.
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
         print(f"NOTE: could not write the test-report scope record ({exc}) — "
               f"{target} will be absent, and an ingest of this report will be "
               "trusted rather than checked", file=sys.stderr)

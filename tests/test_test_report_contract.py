@@ -373,6 +373,27 @@ class TestTheShippedExampleMatchesTheRealProducer:
         doc, real = self._agree(contract, self._config(failedfirst=True))
         assert doc == real == "full"
 
+    def test_the_examples_failed_write_leaves_no_temp_file(self, contract, tmp_path, capsys):
+        """The example's temp name is git-ignored, so a leftover would pile up
+        unseen in a consumer's `.prawduct/`. Run the doc's own `_write` and make
+        its rename fail (the record's path is a non-empty directory)."""
+        import contextlib, json, os, sys, tempfile  # the fence's own imports
+        namespace = {"contextlib": contextlib, "json": json, "os": os, "sys": sys,
+                     "tempfile": tempfile, "Path": Path}
+        exec(textwrap.dedent(_write_function_source(contract)), namespace)
+        report = tmp_path / ".prawduct" / ".test-report.xml"
+        blocker = report.with_name(report.name + ".scope.json")
+        blocker.mkdir(parents=True)
+        (blocker / "occupant").write_text("x\n")
+        option = type("_O", (), {"xmlpath": str(report)})()
+        config = type("_C", (), {"option": option})()
+
+        assert namespace["_write"](config, "full", None) is None
+        assert "could not write" in capsys.readouterr().err
+        assert sorted(p.name for p in report.parent.iterdir()) == [blocker.name], (
+            "the example's failed write left its temp file behind"
+        )
+
     def test_the_example_guards_its_write_for_every_hook(self, contract):
         """R-1's second member, and the one a fix closed at one site.
 
