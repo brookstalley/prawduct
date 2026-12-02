@@ -6945,6 +6945,15 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             # already had — and, on the reviewed tree, checks every failure is
             # accounted for.
             run_fact["failed_tests"] = record["failed_tests"]
+        # The runner's cache verdict (wave B), only where the owner turned the
+        # switch on: a product that did not sees no new read or field (R3). Read
+        # from the report this run already parsed; its reader is the merge
+        # check, which needs a whole-suite run (this one, never a narrowed fact).
+        from lib import caching_switch  # noqa: PLC0415 — lazy keeps top-level cheap
+        if roots and caching_switch.is_on(project_dir):
+            verdict = caching_switch.cache_verdict(roots, _junit_case_id)
+            if verdict is not None:
+                run_fact.update(verdict)
         appended = _evidence_mod.append_test_run(project_dir, run_fact)
         if appended.get("status") != "appended":
             print(

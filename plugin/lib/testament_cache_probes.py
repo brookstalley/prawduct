@@ -277,6 +277,16 @@ def _history_trees(root: Path) -> "frozenset[str] | None":
     return frozenset(out.split())
 
 
+def checked_cause(kind: object, site: object, scope: object) -> bool:
+    """Whether a cause's tokens may reach a governance surface: kinds and scopes
+    plain words, sites ``path:function``. The one check, shared by this advisory
+    and the recorder that keeps a run's per-test verdict
+    (``caching_switch.cache_verdict``), so foreign text reaches neither."""
+    return (isinstance(kind, str) and bool(_WORD_RE.match(kind))
+            and isinstance(scope, str) and bool(_WORD_RE.match(scope))
+            and isinstance(site, str) and bool(_SITE_RE.match(site)))
+
+
 def _causes(row: dict) -> "tuple[list[tuple[str, str, str, str, str]], int]":
     """``(kind, site, scope, count, measure)`` for each checked cause, in
     testament's order, and how many causes failed the check. ``count`` says
@@ -286,10 +296,11 @@ def _causes(row: dict) -> "tuple[list[tuple[str, str, str, str, str]], int]":
     dropped = 0
     listed = row.get("causes")
     for cause in listed if isinstance(listed, list) else []:
-        if not (isinstance(cause, dict)
-                and isinstance(kind := cause.get("kind"), str) and _WORD_RE.match(kind)
-                and isinstance(scope := cause.get("scope"), str) and _WORD_RE.match(scope)
-                and isinstance(site := cause.get("site"), str) and _SITE_RE.match(site)):
+        if not isinstance(cause, dict):
+            dropped += 1
+            continue
+        kind, site, scope = cause.get("kind"), cause.get("site"), cause.get("scope")
+        if not checked_cause(kind, site, scope):
             dropped += 1
             continue
         frees, alone = cause.get("frees"), cause.get("alone")

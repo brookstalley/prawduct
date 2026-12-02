@@ -81,6 +81,76 @@ def briefing_line(project_dir: Path) -> "str | None":
     return BRIEFING_LINE if is_on(project_dir) else None
 
 
+#: The report contract's names (``docs/test-report-contract.md`` § Cache verdict):
+#: a ``<testcase>`` property per undeclared uncacheable cause, its value
+#: ``<kind> <site> <scope>``, and a suite property saying the runner judged
+#: cacheability at all — without it, zero causes and no data look alike.
+UNCACHEABLE_PROPERTY = "uncacheable"
+JUDGED_PROPERTY = "cache-judged"
+
+#: Causes kept per run, and test ids kept per cause. A product that turned the
+#: switch on is at zero, so a run over these caps is broken, and the count of
+#: what was left out is kept beside them.
+CAUSES_KEPT = 50
+TESTS_KEPT = 5
+
+
+def _properties(element) -> "list[tuple[str, str]]":
+    """``(name, value)`` of an element's own ``<properties>``, not a child's."""
+    holder = element.find("properties")
+    if holder is None:
+        return []
+    return [
+        (prop.get("name") or "", prop.get("value") or "")
+        for prop in holder.findall("property")
+    ]
+
+
+def cache_verdict(roots: list, case_id) -> "dict | None":
+    """The runner's cache verdict in parsed JUnit ``roots``, for the run's
+    ``test-run`` fact: ``{"cache_judged": True, "uncacheable": [...]}``, or
+    ``None`` when no suite in them says it was judged (a run that fell back to
+    the local machine, or a runner that writes no verdict) — "no data", which
+    the merge check reports as could-not-check, never as zero.
+
+    Each cause is ``{kind, site, scope, count, tests}``, grouped by its three
+    tokens, ``tests`` the first :data:`TESTS_KEPT` test ids (``case_id`` of the
+    ``<testcase>``, as the recorder names failures). A value whose tokens fail
+    the shared check is dropped and counted, never stored: the store is read
+    into reviewer context."""
+    from . import testament_cache_probes  # noqa: PLC0415 — lazy, as in status()
+
+    judged = False
+    groups: dict = {}
+    dropped = 0
+    for root in roots:
+        for suite in [root, *root.iter("testsuite")]:
+            if any(n == JUDGED_PROPERTY and v.strip().lower() == "true" for n, v in _properties(suite)):
+                judged = True
+        for case in root.iter("testcase"):
+            for name, value in _properties(case):
+                if name != UNCACHEABLE_PROPERTY:
+                    continue
+                parts = value.split()
+                if len(parts) != 3 or not testament_cache_probes.checked_cause(*parts):
+                    dropped += 1
+                    continue
+                entry = groups.setdefault(tuple(parts), {"count": 0, "tests": []})
+                entry["count"] += 1
+                if len(entry["tests"]) < TESTS_KEPT:
+                    entry["tests"].append(case_id(case))
+    if not judged:
+        return None
+    causes = [
+        {"kind": k, "site": s, "scope": sc, "count": e["count"], "tests": e["tests"]}
+        for (k, s, sc), e in sorted(groups.items(), key=lambda kv: (-kv[1]["count"], kv[0]))
+    ]
+    out: dict = {"cache_judged": True, "uncacheable": causes[:CAUSES_KEPT]}
+    if len(causes) > CAUSES_KEPT or dropped:
+        out["uncacheable_left_out"] = len(causes) - min(len(causes), CAUSES_KEPT) + dropped
+    return out
+
+
 def status(project_dir: Path) -> Status:
     if not uses_testament(project_dir):
         return Status(switch(project_dir), NOT_USED, "no .testament.toml: testament does not run these tests")

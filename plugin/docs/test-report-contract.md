@@ -284,6 +284,25 @@ not part of it. A failed write (read-only directory, full disk) must leave the r
 on stderr — absence is the permissive case, so the cost is the guard, never a false green, and an
 advisory that fails *silently* manufactures the confidence it exists to check.
 
+## Cache verdict (optional)
+
+A runner that knows why a test's result cannot be reused can say so in the same report, and a
+product whose owner turned on `project-preferences.md`'s `Test caching` row then has it kept with
+the run. Two JUnit properties carry it, so any runner can write them:
+
+- On each `<testsuite>` the runner judged: `<property name="cache-judged" value="true"/>`. Without
+  it, prawduct reads "no data", which the merge check reports as not checked, never as zero. A run
+  that fell back to the local machine writes none.
+- On each `<testcase>`, one `<property name="uncacheable" value="<kind> <site> <scope>"/>` per cause
+  nobody declared: `kind` and `scope` plain lowercase words, `site` a `path:function` token (the same
+  tokens testament's cache notes carry as `reason`, `at` and `via`). Declared causes are left out:
+  declaring is the waiver. Free text never goes here; a value that fails the token check is dropped
+  and counted.
+
+The recorder groups the causes by their three tokens and keeps each with its count and its first
+few test ids on the whole-suite run's `test-run` fact (`cache_judged`, `uncacheable`). A narrowed
+run's report is never kept as the suite's.
+
 ## What this does not do
 
 - **Absence stays permissive.** A missing record means "this repo has no producer", not "this

@@ -301,7 +301,12 @@ clone that wrote them are `guard-refusal`, `test-run` and `session-start`.
   for `--from-junit`), `passed`/`failed`/`skipped`, `duration_seconds`, `source` (`run` | `from-junit`),
   `head` (the commit checked out, omitted on an unborn branch), `degraded` when the run reported
   itself so, and `failed_tests` (the evidence record's failing ids under its 100-id cap, omitted when
-  none). Written by `test-evidence record` through `evidence.append_test_run` — never by a
+  none). With the `Test caching` switch on, a whole-suite run whose report carried the runner's cache
+  verdict (`docs/test-report-contract.md` § Cache verdict) also holds `cache_judged: true` and
+  `uncacheable`: `[{kind, site, scope, count, tests}]`, at most 50 causes and 5 test ids each, with
+  `uncacheable_left_out` counting what the caps and the token check dropped. Absent `cache_judged`
+  means no data; an empty `uncacheable` means zero undeclared causes. A `--narrow` fact (#1277)
+  carries `narrowed: true`, `cleared` and `ran_at` instead. Written by `test-evidence record` through `evidence.append_test_run` — never by a
   restamp, which measured nothing, nor by `--from-counts`, which has no tree. Two readers decide
   anything by it (`evidence list` only displays it). The test-evidence freshness fallback
   (`gates._store_run_vouching`) lets a run recorded from

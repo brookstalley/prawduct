@@ -59,6 +59,9 @@ ruled a stdout-capture stopgap acceptable only if that does not land soon.
 **Decisions made mid-build:**
 - Owner 2026-12-02: plan approved; Q1 — wait for testament#1174, build 02 and 03 against fixture reports, no stopgap;
   Q2 — prawduct and one Python product on the pool measure first, each after the janitor's sweep.
+- Chunk 02: the property names are final as `cache-judged` (suite) and `uncacheable` (testcase, `<kind> <site>
+  <scope>`), the shape proposed on testament#1174; the fact field is documented in `data-model.md` (where the
+  `test-run` body lives), not `api-contract.md`.
 - Chunk 01: readiness reads testament's snapshot through the advisory's own per-suite choice, extracted to
   `testament_cache_probes._speaking`, so the switch and the advisory never disagree about which run a suite's state
   is. Doctor writes only `.prawduct/` state, so it writes the row but leaves the testing-document section (R16) to
@@ -112,8 +115,9 @@ carrying it.
   switch on, `test-evidence record` (run or `--from-junit`) reads them into `uncacheable` and `cache_judged` on the
   `test-run` fact, sanitised through `testament_cache_probes`' token rules moved to one shared function (R6). A
   narrowed run never stands for the suite (R7).
-- **Deliverables:** `plugin/docs/test-report-contract.md`; `plugin/bin/prawduct-hook`; `plugin/lib/evidence.py`;
-  `plugin/lib/testament_cache_probes.py`; `.prawduct/artifacts/api-contract.md`; new `tests/test_cache_verdict_record.py`
+- **Deliverables:** `plugin/docs/test-report-contract.md`; `plugin/bin/prawduct-hook`; `plugin/lib/caching_switch.py`
+  (`cache_verdict`, the one reader of the properties); `plugin/lib/testament_cache_probes.py` (`checked_cause`, the
+  shared token check); `.prawduct/artifacts/data-model.md`; new `tests/test_cache_verdict_record.py`
 - **Tests:** A3 (field present, absent, empty); a property with free text is dropped; switch off reads nothing.
   Carried from Chunk 01's verify pass: test `cmd_test_caching`'s exit 3 when lib/ cannot be imported, and
   `_declared_suites`'s unreadable-manifest branch.
