@@ -93,13 +93,16 @@ def _count(value: object) -> int:
 
 
 def could_not_check(project_dir: Path, tree: str) -> "str | None":
-    """Why the merge check cannot read a verdict for ``tree``, or ``None`` when it
-    can (or the switch is off). ``check-pr-hygiene`` carries it into the PR
+    """Why the merge check could not check all of ``tree`` — no verdict at all, or
+    part of it (unjudged tests, causes past the cap, refused values) — or ``None``
+    when it checked everything (or the switch is off). ``check-pr-hygiene`` carries it into the PR
     description, so a PR says when the check did not run (owner ruling 2026-12-02)."""
     if not caching_switch.is_on(project_dir):
         return None
-    _run, why = judged_run(evidence.read_facts(project_dir), tree)
-    return why or None
+    _findings, unchecked, _no_answer = check(project_dir, tree)
+    # Each line the review rates as not checked, the whole check or a part of it.
+    reasons = [line.split(" — ", 1)[1] if " — " in line else line for line in unchecked]
+    return "; ".join(reasons) or None
 
 
 def check(project_dir: Path, head_tree: str) -> "tuple[list[dict], list[str], set[str]]":
@@ -117,24 +120,43 @@ def check(project_dir: Path, head_tree: str) -> "tuple[list[dict], list[str], se
     body = run["body"]
     findings: list[dict] = []
     malformed = 0
+    from . import testament_cache_probes  # noqa: PLC0415 — the shared token check
+
     for cause in body.get("uncacheable") or []:
-        if not (isinstance(cause, dict) and all(isinstance(cause.get(k), str) for k in ("kind", "site", "scope"))):
+        # Checked again on the way out: a fact recorded before the check was
+        # tightened may hold a token it would refuse today.
+        if not (isinstance(cause, dict) and testament_cache_probes.checked_cause(
+                cause.get("kind"), cause.get("site"), cause.get("scope"))):
             malformed += 1
             continue
         path = cause["site"].split(":", 1)[0]
         findings.append({"check": CHECK, "path": path, "line": None, "detail": _detail(cause)})
     past_cap = _count(body.get("causes_left_out")) + _count(body.get("uncacheable_left_out"))
     refused = _count(body.get("values_dropped"))
-    parts = []
+    unchecked: list[str] = []
     if past_cap:
-        parts.append(f"{past_cap} further cause(s) past the recorder's cap")
-    if refused:
-        parts.append(f"{refused} property value(s) its token check refused")
-    if malformed:
-        parts.append(f"{malformed} stored cause(s) it cannot read")
-    if parts:
-        return findings, [
-            f"{UNCHECKED_PREFIX} — " + "; ".join(parts) + ": fix the causes shown, then "
-            "record the suite again to see the rest"
-        ], {CHECK}
-    return findings, [], set()
+        unchecked.append(
+            f"{UNCHECKED_PREFIX} — {past_cap} further cause(s) past the recorder's cap: fix the "
+            "causes shown, then record the suite again to see the rest"
+        )
+    if refused or malformed:
+        # Recording the same report again refuses the same values, so no remedy
+        # is offered here: the runner's report is what has to change.
+        parts = []
+        if refused:
+            parts.append(f"{refused} property value(s) its checks refused (a token, or an id naming no test)")
+        if malformed:
+            parts.append(f"{malformed} stored cause(s) it cannot read")
+        unchecked.append(f"{UNCHECKED_PREFIX} — " + "; ".join(parts) + " in the runner's report")
+    unjudged = _count(body.get("unjudged"))
+    if unjudged:
+        named = [t for t in body.get("unjudged_tests") or [] if isinstance(t, str)
+                 and caching_switch.TEST_ID_RE.fullmatch(t)]
+        # Its own line: the runner leaves these unjudged by design (a secrets-marker
+        # suite run locally), so recording again would say the same thing.
+        unchecked.append(
+            f"{UNCHECKED_PREFIX} — {unjudged} test(s) the runner did not judge"
+            + (f" (e.g. {', '.join(named[:3])})" if named else "")
+            + ", so nothing says whether they can be cached"
+        )
+    return findings, unchecked, ({CHECK} if unchecked else set())

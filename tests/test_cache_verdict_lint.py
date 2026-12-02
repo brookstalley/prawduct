@@ -109,9 +109,19 @@ class TestNoDataIsAnObservation:
 
         _findings, unchecked, _no_answer = cvl.check(repo, _tree(repo))
 
-        assert "1 further cause(s) past the recorder's cap" in unchecked[0]
-        assert "2 property value(s) its token check refused" in unchecked[0]
-        assert "1 stored cause(s) it cannot read" in unchecked[0]
+        cap, refused = unchecked
+        assert "1 further cause(s) past the recorder's cap" in cap and "record the suite again" in cap
+        assert "2 property value(s) its checks refused" in refused and "1 stored cause(s) it cannot read" in refused
+        assert "record the suite again" not in refused, "recording the same report refuses the same values"
+
+    def test_a_stored_cause_today_s_check_refuses_is_not_shown(self, repo):
+        """A fact recorded before the newline fix may hold `clock_read\\n`."""
+        _on(repo)
+        _run(repo, cache_judged=True, uncacheable=[{**CAUSE, "kind": "clock_read\n"}])
+
+        findings, unchecked, _no_answer = cvl.check(repo, _tree(repo))
+
+        assert findings == [] and "1 stored cause(s) it cannot read" in unchecked[0]
 
     def test_a_stored_test_id_that_is_not_one_line_is_not_shown(self, repo):
         _on(repo)
@@ -176,7 +186,7 @@ class TestThePrSaysSo:
         [result] = pr_gate._cache_verdict(repo)
 
         assert result.name == "cache-verdict" and result.severity == pr_gate.INFO
-        assert result.unchecked.startswith("the test-caching merge check did not run")
+        assert result.unchecked.startswith("the test-caching merge check could not check all of this tree")
 
     def test_hygiene_is_silent_when_the_check_could_read_a_verdict(self, repo):
         _on(repo)
@@ -192,3 +202,26 @@ def test_the_hygiene_check_runs_it():
     """At the layer the PR flow reads: the check list, not the function alone."""
     assert "cache-verdict" in [name for name, _severity, _check in pr_gate._checks("base", "mb")]
     assert "cache-verdict" in pr_gate.RESULT_MEANINGS
+
+
+def test_tests_the_runner_left_unjudged_are_reported_as_not_checked(repo):
+    """#1285: a judged suite's `cache.unjudged` tests say nothing about caching."""
+    _on(repo)
+    _run(repo, cache_judged=True, uncacheable=[], unjudged=2, unjudged_tests=["tests.t::secret"])
+
+    findings, unchecked, no_answer = cvl.check(repo, _tree(repo))
+
+    assert findings == [] and no_answer == {cvl.CHECK}
+    [line] = unchecked
+    assert "2 test(s) the runner did not judge (e.g. tests.t::secret)" in line
+    assert "record the suite again" not in line, "recording again cannot judge what the runner leaves unjudged"
+
+
+def test_the_pr_says_when_part_of_the_run_went_unchecked(repo):
+    """A judged run with unjudged tests is partly unchecked, and the PR says so."""
+    _on(repo)
+    _run(repo, cache_judged=True, uncacheable=[], unjudged=1, unjudged_tests=["tests.t::secret"])
+
+    [result] = pr_gate._cache_verdict(repo)
+
+    assert "1 test(s) the runner did not judge" in result.unchecked

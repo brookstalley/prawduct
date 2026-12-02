@@ -288,23 +288,43 @@ advisory that fails *silently* manufactures the confidence it exists to check.
 
 A runner that knows why a test's result cannot be reused can say so in the same report, and a
 product whose owner turned on `project-preferences.md`'s `Test caching` row then has it kept with
-the run. Two JUnit properties carry it, so any runner can write them. Today prawduct keeps them
-only where the tests run on testament (a `.testament.toml` at the root), the one runner whose
-readiness the switch can check; the properties themselves name no runner.
+the run. Today prawduct keeps it only where the tests run on testament (a `.testament.toml` at the
+root), the one runner whose readiness the switch can check; the properties themselves name no
+runner (testament writes them from v0.86.0).
 
-- On each `<testsuite>` the runner judged: `<property name="cache-judged" value="true"/>`. Without
-  it, prawduct reads "no data", which the merge check reports as not checked, never as zero. A run
-  that fell back to the local machine writes none.
-- On each `<testcase>`, one `<property name="uncacheable" value="<kind> <site> <scope>"/>` per cause
-  nobody declared: `kind` and `scope` plain lowercase words, `site` a `path:function` token (the same
-  tokens testament's cache notes carry as `reason`, `at` and `via`). Declared causes are left out:
-  declaring is the waiver. Free text never goes here; a value that fails the token check is dropped
-  and counted.
+Everything sits in each `<testsuite>`'s `<properties>`, because pytest's default `xunit2` JUnit
+family allows no `<properties>` inside a `<testcase>`:
 
-The recorder groups the causes by their three tokens and keeps each with its count and its first
-few test ids on the whole-suite run's `test-run` fact (`cache_judged`, `uncacheable`). A run is
-judged only when every suite holding tests carries the marker. A narrowed run's report, and a run
-that reports itself degraded, is never kept as the suite's.
+```xml
+<testsuite name="main">
+  <properties>
+    <property name="cache.judged" value="true"/>
+    <property name="uncacheable" value="t.TestA::test_a[p%201] subprocess t.py:_run test"/>
+    <property name="cache.unjudged" value="tests.test_s::test_secret%20one"/>
+  </properties>
+  <testcase classname="t.TestA" name="test_a[p 1]"/>
+</testsuite>
+```
+
+- `cache.judged` = `true`: the runner judged this suite (a marker on a parent suite covers the
+  suites inside it). A suite holding tests without it is unjudged, and the run reads as "no data",
+  which the merge check reports as not checked, never as zero.
+- `uncacheable`: one per cause nobody declared, `ID KIND SITE SCOPE`. `ID` is the test's own
+  `classname::name`; `KIND` and `SCOPE` are plain lowercase words, `SITE` a `path:function` token.
+  Declared causes are left out: declaring is the waiver.
+- `cache.unjudged`: one `ID` per test in a judged suite that nobody judged (a secrets-marker suite's
+  locally run tests). The rest of the suite still counts; the merge check says these were not
+  checked.
+- Encoding: values split on single spaces; in each token, whitespace (ASCII or not), `%`, `#` and
+  characters XML cannot hold are written as their UTF-8 bytes `%XX`, and an empty token is `-`.
+  Decoding each token as percent-encoded UTF-8 round-trips it.
+
+The recorder joins each cause and each unjudged entry to its test by `ID` (one that names no test in
+the report is dropped and counted), groups the causes by their three tokens, and keeps each with its count and first few test
+ids on the whole-suite run's `test-run` fact (`cache_judged`, `uncacheable`, and `unjudged` with its
+first ids). Free text never reaches the store: a value that fails a check is dropped and counted.
+A run is judged only when every suite holding tests is. A narrowed run's report, and a run that
+reports itself degraded, is never kept as the suite's.
 
 ## What this does not do
 

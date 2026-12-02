@@ -429,8 +429,8 @@ def _review_tree_changed(project_dir: Path) -> list[Result]:
 
 
 def _cache_verdict(project_dir: Path) -> list[Result]:
-    """The test-caching merge check could not run on this tree (owner ruling
-    2026-12-02: never a blocker, and the PR description says so). Silent with the
+    """The test-caching merge check could not check all of this tree, or any of
+    it (owner ruling 2026-12-02: never a blocker, and the PR description says so). Silent with the
     switch off, and when the check could read a verdict."""
     from . import cache_verdict_lint, evidence  # noqa: PLC0415
 
@@ -444,7 +444,7 @@ def _cache_verdict(project_dir: Path) -> list[Result]:
         return []
     return [Result(
         "cache-verdict", INFO,
-        unchecked=f"the test-caching merge check did not run: {why}",
+        unchecked=f"the test-caching merge check could not check all of this tree: {why}",
     )]
 
 
