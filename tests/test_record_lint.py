@@ -1498,6 +1498,7 @@ class TestVerifyRecordsCLI:
         assert "chunk-ref-missing=0" not in result.stdout
         # The checks that DID run still report real integers.
         assert "governed-by-gap=0" in result.stdout
+        assert "no chunk in scope" in result.stdout
 
     def test_the_command_says_why_a_check_with_no_unchecked_line_did_not_run(self, tmp_path):
         """A test file in a language without rules answers None with no unchecked
