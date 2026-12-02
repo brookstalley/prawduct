@@ -68,8 +68,9 @@ reviewer never raises, restates or re-derives them.
   its submodules and has at least three. P3 counts in conftests, fakes and helpers, whether the
   clock is called or handed on (`default_factory=datetime.now`), but not in a test module's own
   tests. Interval clocks (`time.monotonic`, `time.perf_counter`) are not ambient reads.
-- Any changed code file under a test tree that is not Python is reported unchecked, never silently
-  passed.
+- A changed code file under a test tree that is not Python is never counted as passed: the review
+  record answers no count for it, and `/prawduct:janitor`'s scan lists it. It adds no line to the
+  review, where it would repeat on every change.
 - The reviewer judges what the detector did not report: a P3 or P4 read it missed (one made calls
   deep, or in a language without rules), and P5 through P8. Each is a warning at the boundary and an observation inside; process- or conftest-wide
   outranks a single test.

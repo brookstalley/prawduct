@@ -641,6 +641,10 @@ def test_the_route_the_advisory_names_exists():
     skill, arg = tcp._candidate("unit", [("clock", "tests/conftest.py:f", "process", "3", "frees")], 0)\
         .recommended_action.split(" ")
     assert skill == "/prawduct:janitor"
+    owner = tcp._candidate("unit", [("clock", "tests/conftest.py:f", "process", "3", "frees")], 0).owner_action
+    # The owner is told the route in their own words, and that it asks before it runs.
+    assert "ask for the janitor's test check" in owner
+    assert "starts it only when you say yes" in owner
     scope = arg.removeprefix("scope=")
     assert arg != scope, "the action names a janitor scope"
     shorthand = re.search(

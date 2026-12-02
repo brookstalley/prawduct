@@ -34,12 +34,13 @@ submodule makes its ``__init__`` import everything — so every conftest and the
 **Per file, by language** (``architecture.md`` § Direction: written in Python, never
 specific to Python). Rules are populated for Python, classified by pytest's own
 conventions. A changed test file in any other language, or any non-data file under a
-test tree that is not Python, is reported ``unchecked`` under a name no severity is
-assigned to, so it reaches the review as an observation for the reviewer to judge —
-never silently passed, and never a warning the product cannot clear. A Python file
-that cannot be parsed reports ``unchecked`` against the blocking check, which
-record-lint rates one step down. Either way the run was partial, so every check's
-count is ``None``, not ``0``.
+test tree that is not Python, is never reported as passed: every check's count is
+``None``, not ``0``, so the review record says the checks did not run on it. It adds
+no line to the review, which would repeat on every change to a product that can do
+nothing about it; :func:`scan_tree` lists those files for the janitor
+(``architecture.md`` § Direction, amended 2026-12-02). A Python file that cannot be
+parsed reports ``unchecked`` against the blocking check, which record-lint rates one
+step down, and its counts are ``None`` too.
 
 **Waived on the line.** ``prawduct:allow prawduct/test-scope -- reason`` on the site's
 line, or on a comment line directly above it, drops that site (``docs/waivers.md``).
@@ -68,10 +69,6 @@ CLOCK_IMPORT_CHECK = "test-clock-import"
 
 #: Every check this module emits, in the order record-lint lists them.
 CHECKS = (CONFTEST_CHECK, AUTOUSE_CHECK, INIT_CHECK, CLOCK_FAKE_CHECK, CLOCK_IMPORT_CHECK)
-
-#: The name a language with no rules is reported under. Deliberately not a check
-#: record-lint rates, so its ``unchecked`` entry is an observation.
-UNRULED = "test-scope"
 
 WAIVER_REF = "prawduct/test-scope"
 
@@ -109,7 +106,7 @@ _TEST_STEM_CAMEL_SUFFIXES = ("Test", "Tests", "Spec")
 
 #: Suffixes of files a test tree holds as data rather than code: fixtures, snapshots,
 #: goldens, media, configuration. Everything else that is not Python is code in a
-#: language without rules, and is reported as such rather than passed.
+#: language without rules: never counted as passed, and listed by the janitor's scan.
 _DATA_SUFFIXES = frozenset({
     ".json", ".jsonl", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env",
     ".txt", ".md", ".rst", ".csv", ".tsv", ".xml", ".html", ".htm", ".css", ".svg",
@@ -668,12 +665,10 @@ def check(
     record-lint's other arms return."""
     changed = list(paths or [])
     # A product module or project file can change a verdict elsewhere (`_affected`), so
-    # only a change touching neither Python nor a project file reads nothing.
-    if not any(
-        _subject(p) or p.endswith(".py") or PurePosixPath(p).name in _PROJECT_FILES
-        for p in changed
-    ):
-        return [], [], set()
+    # only a change touching neither Python nor a project file reads nothing. A test file
+    # in a language without rules reads nothing either, and still answers no count.
+    if not any(p.endswith(".py") or PurePosixPath(p).name in _PROJECT_FILES for p in changed):
+        return [], [], set(CHECKS) if any(_subject(p) == "other" for p in changed) else set()
     head_listing = _listing(project_dir, head_tree)
     base_listing = _listing(project_dir, base_tree)
     renames = _renames(project_dir, base_tree, head_tree)
@@ -732,13 +727,8 @@ def check(
             f"{CONFTEST_CHECK} unchecked on {', '.join(unparsed)} — the file does not "
             "parse as Python, so its test-scope and test-clock checks did not run"
         )
-    if other:
-        unchecked.append(
-            f"{UNRULED} unchecked on {', '.join(other)} — no determinism or "
-            "dependency-scope rules exist for this language yet; the reviewer judges "
-            "these files against prawduct's docs/test-determinism.md"
-        )
     # A partial run answers nothing as a count (record-lint's `_count`: no_answer wins).
+    # Files in a language without rules make it partial without a line of their own.
     return findings, unchecked, set(CHECKS) if (unparsed or other) else set()
 
 

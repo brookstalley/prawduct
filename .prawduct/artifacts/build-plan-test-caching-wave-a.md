@@ -15,11 +15,11 @@ governed_by:
       - "authority fails closed; advice fails soft → conforms: the advisory's new route is advice; Chunk 02 keeps a partial detector run answering no count rather than zero"
       - "local-first, no network, no daemon → conforms"
       - "the plugin writes nothing into a governed repo but its own state → conforms: the brief directs an agent the owner said yes to; prawduct writes nothing"
-      - "never specific to Python; a language with no populated rules is reported as unchecked, never silently passed → ruling needed (Chunk 02): the owner ruled 2026-12-02 that reviews stop reporting it; the norm is unchanged until the owner rules on its text"
+      - "never specific to Python; a language with no populated rules is never reported as passed → conforms: amended by the owner 2026-12-02 (its own commit, before Chunk 02) so a review need not repeat it; counts stay None and the janitor's scan lists the files"
       - "prawduct guides and reviews; it never implements → conforms: the brief is guidance a lead agent follows in the product, at the owner's request"
       - "goals and verification bind; prescribed method is advice → conforms"
       - "every fact has one home → conforms: the sweep's procedure lives in the brief, and the theme and the advisory point at it"
-partition: serial — two small chunks; 02 waits on an owner ruling, and a delegate's setup would cost more than either chunk
+partition: serial — two small chunks; a delegate's setup would cost more than either chunk
 ---
 
 # Build plan: test caching, wave A — quiet for products that don't use it, findable for those that do
@@ -50,7 +50,12 @@ fire only where testament's snapshot exists, and the theme's offer is conditione
 - The brief's Measure section adds closure breadth, which #1244's success check needs and the
   original brief left out. *Inferred.*
 
-**Level:** High for Chunk 01. Chunk 02 is held for an owner ruling on the architecture norm.
+**Level:** High.
+
+**Ruled 2026-12-02 (owner):** the architecture norm's unchecked clause is amended so a review need not repeat it
+(`.prawduct/owner-rulings.md`); the amendment landed in its own commit before Chunk 02. Chunk 02 also carries two
+observations from Chunk 01's review: the owner line promised the sweep would run, where the janitor asks first, and
+that sentence was pinned by no test.
 
 **Out of scope:** the `declared-command-skips-testament` advisory keeps no agent route: whether the
 declared suite command runs testament is set-up state, which is the doctor's side of the placement
@@ -78,8 +83,7 @@ rule, and doctor has no check for it today.
 - **Description:** `determinism_lint.check` no longer adds an `unchecked` line for test files in
   languages with no rules, and a change touching only such files reads no tree. Its counts stay
   `None` rather than `0`, so the record never claims the check ran. The janitor's
-  `determinism-scan` still lists those files. Held: this departs from the architecture norm that a
-  language with no rules "is reported as *unchecked*"; the owner rules on the norm's text first.
+  `determinism-scan` still lists those files. The owner amended the architecture norm first.
 - **Deliverables:** `plugin/lib/determinism_lint.py`; `plugin/docs/test-determinism.md`;
   `tests/test_determinism_lint.py`
 - **Tests:** a change to only a `.ts`/`.go`/`.swift` test reports nothing and answers `None` for

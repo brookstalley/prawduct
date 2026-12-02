@@ -12,9 +12,10 @@ dependency closure or stop a result repeating. What is pinned here:
   unrelated change.
 * **The waiver needs a reason.** One with a reason drops the site; one without
   waives nothing.
-* **Nothing is silently passed.** A test file in a language without rules and a
-  Python file that will not parse each report ``unchecked``, at the severities
-  record-lint's table gives them.
+* **Nothing is silently passed.** A Python file that will not parse reports
+  ``unchecked`` at the severity record-lint's table gives it. A test file in a
+  language without rules adds no line, but answers no count rather than 0, and the
+  janitor's scan lists it.
 
 Real git repos with the suite's sterile git environment, mirroring
 ``test_retired_claims.py``. The review-layer delivery (dispatch, then consolidation
@@ -408,15 +409,34 @@ class TestClockAndRandomness:
 
 
 class TestNothingIsSilentlyPassed:
-    def test_a_test_file_in_a_language_without_rules_is_unchecked_as_an_observation(self, tmp_path):
-        findings, unchecked = _run(
+    def test_a_test_file_in_a_language_without_rules_answers_no_count_and_adds_no_line(self, tmp_path):
+        """Renegotiated 2026-12-02 (owner ruling; architecture.md § Direction amended):
+        such a file used to add an observation to every review, which a product in that
+        language could do nothing about. It still never reads as passed: every count is
+        None, not 0. The janitor's scan lists it (the lookalike test below)."""
+        repo, changed, base_tree, head_tree = _change(
             tmp_path, {}, {"ios/Tests/AppTests/FooTests.swift": "import XCTest\n"},
         )
-        assert findings == []
-        [reason] = unchecked
-        assert reason.startswith(f"{determinism_lint.UNRULED} unchecked on ios/Tests/AppTests/FooTests.swift")
-        [graded] = record_lint.graded({"findings": [], "unchecked": unchecked})
-        assert graded["severity"] is None
+        findings, unchecked, no_answer = determinism_lint.check(repo, changed, base_tree, head_tree)
+        assert findings == [] and unchecked == []
+        assert no_answer == set(determinism_lint.CHECKS), "a file no rule read never counts as 0"
+        assert record_lint._count([], no_answer)[determinism_lint.CONFTEST_CHECK] is None
+
+    def test_a_data_file_under_a_test_tree_is_not_a_test_in_another_language(self, tmp_path):
+        """The control: data beside the tests is not code no rule read, so it answers 0."""
+        repo, changed, base_tree, head_tree = _change(
+            tmp_path, {}, {"tests/fixtures/sample.json": "{}\n"},
+        )
+        assert determinism_lint.check(repo, changed, base_tree, head_tree) == ([], [], set())
+
+    def test_a_mixed_change_reports_its_python_sites_and_answers_no_count(self, tmp_path):
+        repo, changed, base_tree, head_tree = _change(
+            tmp_path, {}, {"tests/conftest.py": "import myapp\n", "web/cart.test.ts": "test('x', () => {})\n"},
+        )
+        findings, unchecked, no_answer = determinism_lint.check(repo, changed, base_tree, head_tree)
+        assert _sites(findings) == [(determinism_lint.CONFTEST_CHECK, "tests/conftest.py", 1)]
+        assert unchecked == []
+        assert no_answer == set(determinism_lint.CHECKS)
 
     def test_an_unparseable_test_file_is_unchecked_one_step_below_blocking(self, tmp_path):
         findings, unchecked = _run(
@@ -548,8 +568,10 @@ class TestReviewedEdges:
         assert no_answer == set(determinism_lint.CHECKS)
         assert unchecked[0].startswith(f"{determinism_lint.CONFTEST_CHECK} unchecked")
 
-    def test_co_located_tests_in_other_languages_are_unchecked_and_lookalikes_are_not(self, tmp_path):
-        findings, unchecked = _run(
+    def test_co_located_tests_in_other_languages_are_listed_by_the_scan_and_lookalikes_are_not(self, tmp_path):
+        """Renegotiated 2026-12-02: which files no rule read is said by the janitor's scan,
+        not by a review line; a change of only lookalikes answers 0, not None."""
+        repo, changed, base_tree, head_tree = _change(
             tmp_path,
             {},
             {
@@ -560,12 +582,14 @@ class TestReviewedEdges:
                 "pkg/contest.go": "package pkg\n",
             },
         )
-        assert findings == []
-        [reason] = unchecked
-        named = reason.split(" unchecked on ", 1)[1].split(" — ", 1)[0].split(", ")
-        assert sorted(named) == [
+        findings, unchecked, no_answer = determinism_lint.check(repo, changed, base_tree, head_tree)
+        assert findings == [] and unchecked == []
+        assert no_answer == set(determinism_lint.CHECKS)
+        assert determinism_lint.scan_tree(repo)["unruled"] == [
             "App/MyApp.Tests/CartTests.cs", "pkg/store_test.go", "web/cart.test.ts",
         ]
+        lookalikes = ["web/latest.js", "pkg/contest.go"]
+        assert determinism_lint.check(repo, lookalikes, base_tree, head_tree) == ([], [], set())
 
     def test_the_detector_module_is_not_itself_a_test_file(self):
         assert not determinism_lint.is_test_path("plugin/lib/determinism_lint.py")
@@ -815,8 +839,10 @@ class TestBoundaryReviewEdges:
         )
         assert _sites(findings) == [(determinism_lint.INIT_CHECK, "myapp/__init__.py", 1)]
 
-    def test_any_code_file_under_a_test_tree_is_unchecked_and_data_is_not(self, tmp_path):
-        findings, unchecked = _run(
+    def test_any_code_file_under_a_test_tree_is_never_counted_and_data_is_not(self, tmp_path):
+        """Renegotiated 2026-12-02: code no rule read answers no count and the scan lists
+        it; data beside it is neither (no review line either way)."""
+        repo, changed, base_tree, head_tree = _change(
             tmp_path,
             {},
             {
@@ -826,10 +852,10 @@ class TestBoundaryReviewEdges:
                 "tests/snapshots/a.snap": "x\n",
             },
         )
-        assert findings == []
-        [reason] = unchecked
-        named = reason.split(" unchecked on ", 1)[1].split(" — ", 1)[0].split(", ")
-        assert sorted(named) == ["tests/run.bats", "tests/web/a.test.mts"]
+        assert determinism_lint.check(repo, changed, base_tree, head_tree) == (
+            [], [], set(determinism_lint.CHECKS),
+        )
+        assert determinism_lint.scan_tree(repo)["unruled"] == ["tests/run.bats", "tests/web/a.test.mts"]
 
 
 class TestHypothesisHeuristic:

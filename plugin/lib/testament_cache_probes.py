@@ -428,8 +428,9 @@ def _candidate(suite: str, causes: "list[tuple[str, str, str, str, str]]",
             "cached, or to declare it expected in testament's configuration, "
             f"which stops it being reported. {_order_sentence(causes)} {_remedies(causes)} "
             "Dismissing this advisory hides it until the set of causes changes. "
-            "To work through them as one piece of work, with a before-and-after "
-            "measurement, say so and the agent runs the janitor's test sweep."
+            "To work through them all as one piece of work, ask for the janitor's "
+            "test check: it offers a sweep with a before-and-after measurement, "
+            "and starts it only when you say yes."
         ),
         # The decision stays per cause and the owner's; the janitor's Test Fitness
         # theme is where the agent works through the causes when asked, and its
