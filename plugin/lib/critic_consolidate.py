@@ -4324,7 +4324,15 @@ def begin_review(
     # review code whose value does not hang on the suite, and are untouched.
     if mode_token == "verify-resolutions" and not force:
         stale = _stale_test_evidence(project_dir)
-        if stale is not None:
+        # A narrow run on this tree that cleared every failure this session's
+        # record holds lets the verify pass through (#1277): its fix was the
+        # failing test, and the whole suite stays owed at the PR, where it runs
+        # once. `eligible` says the record's only problem is those failures,
+        # so the refusal can name that route.
+        narrow_eligible, narrow_fact = (
+            gates.narrow_clearance(project_dir) if stale is not None else (False, None)
+        )
+        if stale is not None and narrow_fact is None:
             # What to do about it, and the slug, come from one owner
             # (`gates.suite_remedy`): a run in progress is told to wait, never
             # to start a second suite on top of the first (#1178 R-4).
@@ -4337,7 +4345,10 @@ def begin_review(
                  "branch": gitstate.current_branch(project_dir)},
                 reason=step.state,
             )
-            return {"status": "precondition-failed", "reason": stale, "remedy": step.remedy}
+            return {
+                "status": "precondition-failed", "reason": stale, "remedy": step.remedy,
+                "narrow_route": narrow_eligible,
+            }
 
     # CREDENTIAL GUARD — `cumulative` only, before anything is derived. It is the
     # review `/prawduct:pr create` composes, and `check-pr-hygiene` refuses the

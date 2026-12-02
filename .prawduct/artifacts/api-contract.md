@@ -260,8 +260,12 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   From a harness scratch worktree, `test-evidence record` is admitted through the ephemeral guard
   into the shared store only: it appends the `test-run` fact with `narrowed: true` and `ceiling`
   (the paths/args run) and writes no per-worktree `.test-evidence.json`; `--no-rerun` and
-  `--from-counts` there exit 2, since neither records a fact. A narrowed fact is attribution only —
-  the freshness fallback neither vouches nor denies by it. `test-status` prints its verdict line
+  `--from-counts` there exit 2, since neither records a fact. From any worktree, `record --narrow
+  --from-junit <report>` (#1277) writes the same kind of fact, plus `cleared` (the saved record's
+  failing ids the report shows passing), and leaves `.test-evidence.json` untouched; `--narrow`
+  with any other source or `--rerun-failed` exits 2. A narrowed fact is attribution only —
+  the freshness fallback neither vouches nor denies by it; only the verify-resolutions
+  precondition reads `cleared`, and `test-status` then prints `narrow-cleared:` after a stale verdict. `test-status` prints its verdict line
   first, then one line per scratch worktree's newest narrowed run (at most 10); its exit code is
   unchanged. A record attempt that has not landed prints `running:` (its recorder alive) or
   `stale (interrupted):` (gone) ahead of the verdict, both exit 1 (#1178). `test-status --wait
@@ -1064,7 +1068,9 @@ Fail-direction is deliberate and per-purpose:
   from **1** because exit 1 on `verify-resolutions` demotes, and a wider mode reviews the same tree
   over the same stale suite; the remedy printed is `gates.suite_remedy`'s (wait for a record attempt
   still running, else run the suite), then the same mode. Absent evidence does not
-  refuse. `--force` dispatches anyway;
+  refuse. A `test-evidence record --narrow --from-junit <report>` fact on this tree that cleared every
+  failure of this session's record (`gates.narrow_clearance`, #1277) dispatches instead, and the
+  refusal names that route when the record's only problem is failing tests. `--force` dispatches anyway;
   `critic-begin` **8** = `chunk` dispatch refused because, with `--chunks` omitted, its proposal names
   more than one chunk (added 2026-11-23, #1141) — a `chunk` review is one chunk's review, and the
   plan-order rule cannot tell adjacent chunks apart. Refused before the manifest, marker or archive of

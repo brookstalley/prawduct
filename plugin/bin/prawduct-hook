@@ -2588,6 +2588,14 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
             "Then re-dispatch `/prawduct:critic verify-resolutions` "
             "(`prawduct-hook test-status` exits 0 once the evidence is current) — "
             "the same mode, never a demotion.\n"
+            + (
+                "  If your fix was to those failing tests: run them through your runner "
+                "with a JUnit report, then `prawduct-hook test-evidence record --narrow "
+                "--from-junit <report>`. Once that run clears every failure on this tree, "
+                "the verify pass dispatches; the whole suite stays owed at the PR.\n"
+                if result.get("narrow_route") else ""
+            )
+            +
             "  To review anyway (only if the user asks): "
             "`/prawduct:critic verify-resolutions --force`."
         )
@@ -5455,7 +5463,7 @@ def _scratch_worktree_kind(project_dir: Path) -> "str | None":
 
 def _record_narrowed_run(
     project_dir: Path,
-    scratch_kind: str,
+    scratch_kind: "str | None",
     record: dict,
     evidence_tree: "str | None",
     *,
@@ -5463,12 +5471,16 @@ def _record_narrowed_run(
     degraded_reason: "str | None",
     run_returncodes: list[int],
     policy_red: bool = False,
+    cleared: "list[str] | None" = None,
 ) -> int:
-    """DG2: record a scratch worktree's run into the shared store only.
+    """DG2: record a scratch worktree's run into the shared store only — and,
+    with ``scratch_kind`` None, a ``--narrow`` report from any worktree (#1277).
 
     Appends one ``test-run`` fact with ``narrowed: true`` and ``ceiling`` (the
     command run, so the delegate's test paths and args) and writes nothing in
-    this tree. A run whose tree could not be pinned has no fact to give — the
+    this tree. A ``--narrow`` fact also carries ``cleared``: the failing ids of
+    this worktree's saved record that the report shows passing, which
+    ``gates.narrow_clearance`` reads for the verify pass. A run whose tree could not be pinned has no fact to give — the
     store indexes runs by tree — so it says it recorded nothing rather than
     "recorded". Exit status mirrors the suite, as ``record``'s does.
     """
@@ -5480,11 +5492,15 @@ def _record_narrowed_run(
         if run_returncodes
         else (0 if failed == 0 else 1)
     )
+    where = (
+        f"in this ephemeral {scratch_kind} worktree that fact is the only write"
+        if scratch_kind else "a --narrow report writes nothing else"
+    )
     if not evidence_tree:
         print(
             f"not recorded: {counts} — the tree this run met could not be pinned, so "
-            f"there is no test-run fact to append, and in this ephemeral {scratch_kind} "
-            "worktree that fact is the only write. Re-run once edits stop.",
+            f"there is no test-run fact to append, and {where}. Re-run once edits stop"
+            + ("." if scratch_kind else ", and ingest the report of a run made after your last edit."),
             file=sys.stderr,
         )
         return suite_rc
@@ -5508,24 +5524,59 @@ def _record_narrowed_run(
         # The fact is a scratch worktree's only write, so it is the only place
         # its flakes survive; `test-status` lists them with the delegate's run.
         run_fact["flaky"] = record["flaky"]
+    if cleared is not None:
+        run_fact["cleared"] = cleared
     appended = _evidence_mod.append_test_run(project_dir, run_fact)
     if appended.get("status") != "appended":
         print(
             f"not recorded: {counts} — the narrowed test-run fact could not be "
-            f"appended ({appended.get('reason', 'unknown')}), and in this ephemeral "
-            f"{scratch_kind} worktree it is the only write. Report the run's counts "
-            "and ceiling in your final message instead.",
+            f"appended ({appended.get('reason', 'unknown')}), and {where}. "
+            + ("Report the run's counts and ceiling in your final message instead."
+               if scratch_kind else "Run the suite and record it instead."),
             file=sys.stderr,
         )
         return suite_rc if suite_rc else 1
+    if scratch_kind:
+        tail = (
+            f"this ephemeral {scratch_kind} worktree's .test-evidence.json was NOT "
+            "written; the coordinator's `test-status` lists this run by tree, and it "
+            "vouches for no suite."
+        )
+    else:
+        tail = (
+            f"cleared {len(cleared or [])} of the saved record's failing test(s) on this "
+            "tree. It lets `/prawduct:critic verify-resolutions` dispatch once every "
+            "failure is cleared; .test-evidence.json was NOT written, so `test-status` "
+            "and the PR still need the whole suite."
+        )
     print(
         f"recorded (narrowed, shared store only): {counts} ({record['timestamp']})\n"
         f"  ceiling: {record['command']}\n"
-        f"  fact {appended.get('id')} — this ephemeral {scratch_kind} worktree's "
-        ".test-evidence.json was NOT written; the coordinator's `test-status` lists "
-        "this run by tree, and it vouches for no suite."
+        f"  fact {appended.get('id')} — {tail}"
     )
     return suite_rc
+
+
+def _narrow_cleared(evidence_path: Path, roots: list, failed_ids: list) -> "list[str]":
+    """The saved record's failing ids that ``roots`` (the narrow reports) show
+    passing: present as a leaf ``<testcase>`` and not among the report's own
+    failures. A skipped case counts as passing nothing, so it clears nothing."""
+    try:
+        saved = json.loads(evidence_path.read_text())
+    except (OSError, ValueError):
+        return []
+    ids = saved.get("failed_tests") if isinstance(saved, dict) else None
+    if not isinstance(ids, list):
+        return []
+    ran: set = set()
+    for root in roots:
+        for case in root.iter("testcase"):
+            # A leaf only, as the counts read them: a <testcase> wrapping others
+            # (node:test) is a suite, not a test that ran.
+            if case.find("testcase") is None and case.find("skipped") is None:
+                ran.add(_junit_case_id(case))
+    still = set(failed_ids)
+    return [i for i in ids if isinstance(i, str) and i in ran and i not in still]
 
 
 def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
@@ -5719,7 +5770,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             "[--from-junit <report>]... "
             "[--from-counts passed=N failed=M skipped=K [duration=S]] "
             "[--no-rerun] [--degraded \"<reason>\"] [--rerun-failed[=N]] "
-            "[-- <pytest args>]",
+            "[--narrow] [-- <pytest args>]",
             file=sys.stderr,
         )
         return 2
@@ -5730,6 +5781,12 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # `record --from-junit r.xml` and `record -- --from-junit r.xml` work.
     # --no-rerun/--restamp: reuse the existing record's counts (no run, no new
     # counts supplied) and refresh the timestamp + F4a half against the tree.
+    # --narrow (#1277): the report is of a selection, run to show tests the saved
+    # record holds failing now pass on this tree. It becomes one narrowed fact,
+    # read only by the verify-resolutions precondition; the saved record, and so
+    # `test-status` and the PR gate, are untouched.
+    narrow = "--narrow" in rest
+    rest = [t for t in rest if t != "--narrow"]
     no_rerun = False
     for _flag in ("--no-rerun", "--restamp"):
         if _flag in rest:
@@ -5845,6 +5902,19 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             "runs nothing. A runner that retries on its own and reports it "
             "(<flakyFailure>, Surefire's convention) is read from its report "
             "with --from-junit, without the flag.",
+            file=sys.stderr,
+        )
+        return 2
+
+    if narrow and (not from_junits or _sources != ["--from-junit"] or rerun_attempts):
+        # The narrow run is the builder's own, through their own runner: the
+        # saved failing ids carry no command, so on a product with several
+        # suites the recorder could not tell which command's rerun selects one.
+        print(
+            "error: --narrow ingests a report of the run you made: run the fixed tests "
+            "through your runner with a JUnit report, then `prawduct-hook test-evidence "
+            "record --narrow --from-junit <report>`. It runs nothing itself, and takes no "
+            "other evidence source or --rerun-failed.",
             file=sys.stderr,
         )
         return 2
@@ -6041,7 +6111,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # A restamp and --from-counts run nothing and read no report, so they do
     # not void. A scratch worktree writes no per-worktree record (DG2), so
     # there is nothing of its own to void.
-    if (will_run or from_junits) and scratch_kind is None:
+    if (will_run or from_junits) and scratch_kind is None and not narrow:
         _void_test_evidence(
             evidence_path,
             "--from-junit " + " ".join(from_junits)
@@ -6194,7 +6264,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             # ingested at all, not what it contains. Absence proceeds: it is
             # indistinguishable from a repo that has never wired a producer.
             verdict = _report_scope().read_scope_record(junit)
-            if not verdict.ok:
+            # A narrow report is a selection by declaration: its scope record
+            # saying so is the expected case, and it is never suite evidence.
+            if not verdict.ok and not narrow:
                 print(
                     f"error: refusing to record {from_junit} as suite evidence "
                     f"— {verdict.reason}.\n"
@@ -6714,6 +6786,15 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # than writing a false, so every record written before the field existed
         # keeps exactly the behavior it had.
         record["degraded"] = degraded_reason
+    if narrow:
+        return _record_narrowed_run(
+            project_dir, None, record, evidence_tree,
+            source="from-junit",
+            degraded_reason=degraded_reason,
+            run_returncodes=run_returncodes,
+            policy_red=bool(blocked_flakes),
+            cleared=_narrow_cleared(evidence_path, roots, failed_ids),
+        )
     if scratch_kind is not None:
         return _record_narrowed_run(
             project_dir, scratch_kind, record, evidence_tree,
@@ -7797,6 +7878,16 @@ def cmd_test_status(project_dir: Path, argv: list[str]) -> int:
         print("test-status: --timeout applies only with --wait", file=sys.stderr)
         return 2
     rc = _gates().test_status(project_dir, wait=wait, timeout=timeout)
+    if rc != 0:
+        # The verdict stands (the suite is still owed); this line is for the
+        # verify pass, whose reviewer would otherwise rate the cleared failures.
+        _eligible, cleared_by = _gates().narrow_clearance(project_dir)
+        if cleared_by:
+            print(
+                f"{_gates().NARROW_CLEARED_LABEL}: every failing test above passed in a "
+                f"--narrow run on this tree (fact {cleared_by}); a verify-resolutions "
+                "pass may proceed, and the whole suite is still owed before the work lands."
+            )
     for line in _narrowed_run_lines(project_dir):
         print(line)
     return rc

@@ -324,7 +324,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
     # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
     # against archived plans whose reviewed work reads unbuilt because no review named it.
-    "single-pass-inner": 6090,
+    "single-pass-inner": 6096,
     # RAISED +43 (reviewer-prompt-file-list, 2026-09-22), DECLARED: all of it the
     # `review-protocol.md` template change that sends coordinator reviewers to the
     # manifest for their file sets; see the dispatched-reviewer entry for the price.
@@ -494,7 +494,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
     # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
     # against archived plans whose reviewed work reads unbuilt because no review named it.
-    "single-pass-full": 10479,
+    "single-pass-full": 10485,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -649,7 +649,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # `--project-dir *` form of its bare `verify-coverage` grants (a grant is a literal prefix). Priced
     # against the SUM: a few tokens per review against reviewers whose probes read the launch repo's
     # evidence while they rate another tree's code.
-    "dispatched-reviewer": 9787,
+    "dispatched-reviewer": 9793,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -791,7 +791,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
     # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
     # against archived plans whose reviewed work reads unbuilt because no review named it.
-    "coordinator-fork": 11196,
+    "coordinator-fork": 11202,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -866,7 +866,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
     # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
     # against archived plans whose reviewed work reads unbuilt because no review named it.
-    "coordinator-fork-inner": 6807,
+    "coordinator-fork-inner": 6813,
     # +23 on 2026-11-11 (bounded-cumulative review round), DECLARED: the reviewer contract's pointer and `Span` field. Priced against the SUM: tens of
     # tokens per review against reviewers dropping, or double-rating, the stale prose a bounded delta leaves behind.
     # +50 on 2026-11-11 (review-round-cost Chunk 01, #961), DECLARED: the same agent-definition edit as `dispatched-reviewer`. Priced against
@@ -909,16 +909,20 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # `--project-dir *` form of its bare `verify-coverage` grants (a grant is a literal prefix). Priced
     # against the SUM: a few tokens per review against reviewers whose probes read the launch repo's
     # evidence while they rate another tree's code.
-    "dispatched-reviewer-inner": 5398,
+    # +6 on 2026-12-02 (narrow-verify, #1277, owner ruling 2026-12-02), DECLARED: goals-1-3.md and
+    # review-protocol.md's failing-evidence rule gains "none in `verify-resolutions` after
+    # `narrow-cleared:`", pinned identical in both carriers. Priced against the SUM: a few tokens per
+    # review against a whole-suite rerun per fix round, which a verify pass otherwise forced.
+    "dispatched-reviewer-inner": 5404,
 }
 
 PAYLOAD_CEILINGS = {
-    "single-pass-inner": 6091,
-    "single-pass-full": 10480,
-    "dispatched-reviewer": 9788,
-    "coordinator-fork": 11197,
-    "coordinator-fork-inner": 6808,
-    "dispatched-reviewer-inner": 5399,
+    "single-pass-inner": 6097,
+    "single-pass-full": 10486,
+    "dispatched-reviewer": 9794,
+    "coordinator-fork": 11203,
+    "coordinator-fork-inner": 6814,
+    "dispatched-reviewer-inner": 5405,
 }
 
 

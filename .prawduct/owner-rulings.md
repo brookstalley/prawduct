@@ -27,6 +27,12 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02.** "yes to all recommendations" — answering four asks: advance `prawduct-live` to the new
+`develop`; merge PR #1280 (`fix/scope-temp-cacheable`); build #1277's fix as proposed in its triage comment
+(https://github.com/brookstalley/prawduct/issues/1277#issuecomment-7351135061) before wave B; and start
+wave B after #1277. #1280 merged at d984625c, `prawduct-live` advanced to it, #1277 lands in
+`.prawduct/artifacts/build-plan-narrow-verify.md`.
+
 **2026-12-02.** "yes PR and merge and confirm" — answering whether to open a PR for wave A
 (`feature/test-caching` into `develop`) and whether to confirm R16 as narrowed (a testing-document
 section offered only when the `Test caching` switch is turned on). Wave A is PR'd and merged; R16 is
