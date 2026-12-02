@@ -28,6 +28,7 @@ class TestDeriveCheck:
         ("foo.py: cross-component-contract — y", "cross-component-contract"),
         ("rule-unenforced x", "rule-unenforced"),
         ("read-cost: a per-request read walks the whole store", "read-cost"),
+        ("tests/test_x.py: test-economy — the e2e repeats the unit's assertion", "test-economy"),
         # Leading markup a reviewer adds around the token.
         ("`rule-unenforced:` stale counts have no check", "rule-unenforced"),
         ("plugin/lib/x.py:12: read-cost: walks the dir", "read-cost"),
@@ -68,6 +69,7 @@ class TestDeriveCheck:
     def test_the_registry_is_closed_and_canonical(self):
         assert control_checks.KNOWN_CHECKS == (
             "cross-component-contract", "scope-trace", "rule-unenforced", "read-cost",
+            "test-economy",
         )
         for slug in control_checks.KNOWN_CHECKS:
             assert control_checks.derive_check(f"{slug.upper()}: x") == slug

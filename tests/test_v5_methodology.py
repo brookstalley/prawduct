@@ -840,7 +840,13 @@ LAST_MEASURED_TOKENS = {
     # into review-cycle.md (which no reviewer loads). Pinned identical in both carriers. A READING.
     # +6 on 2026-12-02 (narrow-verify, #1277), DECLARED: the failing-evidence rule's "none in
     # `verify-resolutions` after `narrow-cleared:`", pinned identical in both carriers.
-    "skills/critic/review-protocol.md": 4228,
+    # +67 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check (a test repeating another's assertion, over-levelled, run
+    # more often than its subject needs, or adding a suite-wide cost → WARNING, remedy delete, merge,
+    # move down or defer), and the deletion bullet says how consolidation is documented. Paid in
+    # part in place: "Tests verify behavior, not implementation" went, since the well-structured
+    # bullet says it. Priced in the reviewer payload test against the SUM.
+    "skills/critic/review-protocol.md": 4295,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -978,7 +984,13 @@ LAST_MEASURED_TOKENS = {
     # A READING.
     # +6 on 2026-12-02 (narrow-verify, #1277), DECLARED: the failing-evidence rule's "none in
     # `verify-resolutions` after `narrow-cleared:`", pinned identical in both carriers.
-    "skills/critic/goals-1-3.md": 2655,
+    # +67 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check (a test repeating another's assertion, over-levelled, run
+    # more often than its subject needs, or adding a suite-wide cost → WARNING, remedy delete, merge,
+    # move down or defer), and the deletion bullet says how consolidation is documented. Paid in
+    # part in place: "Tests verify behavior, not implementation" went, since the well-structured
+    # bullet says it. Priced in the reviewer payload test against the SUM.
+    "skills/critic/goals-1-3.md": 2722,
     # +9 on 2026-08-13: the PR-gate section gained the base-advance transfer —
     # a computed pass the gate can now print, which a reader who only knows
     # "uncovered means run a cumulative" will otherwise re-review straight
@@ -6125,7 +6137,8 @@ class TestCriticSkill:
         # good-faith cap, a rule that removes review work, net of in-place cuts — see
         # LAST_MEASURED_TOKENS. Declared.
         # RAISED 4223 -> 4229 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 4229, f"review-protocol.md is ~{tokens} tokens, should be <4229"
+        # RAISED 4229 -> 4296 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 4296, f"review-protocol.md is ~{tokens} tokens, should be <4296"
 
 
 # =============================================================================
@@ -6441,7 +6454,8 @@ class TestCriticGoals13:
         # good-faith cap, a rule that removes review work, net of in-place cuts — see
         # LAST_MEASURED_TOKENS. Declared.
         # RAISED 2650 -> 2656 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 2656, f"goals-1-3.md is ~{tokens} tokens, should be <2656"
+        # RAISED 2656 -> 2723 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 2723, f"goals-1-3.md is ~{tokens} tokens, should be <2723"
 
     def test_is_self_contained(self):
         """No follow-the-pointer reads at review time — the acceptance criterion

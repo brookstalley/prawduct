@@ -74,3 +74,46 @@ class TestTheShortCarriers:
         para = _paragraph(_read("docs/principles.md"), "### 11. Proportional Effort")
         assert "Tests have a running cost too" in para
         assert "each run is sized to what the change can break" in para
+
+
+class TestTheCriticRatesTestEconomy:
+    """The reviewers could only ever ask for more tests: Goal 1 rated an untested change and a
+    weakened test, and nothing rated a test that costs every run and covers nothing new. The
+    check rides Goal 1 in both carriers, since `goals-1-3.md` is the inner reviewer's whole
+    payload and `review-protocol.md` the boundary's. Its severity is WARNING in both, and the
+    stage header (not the bullet) turns that into an observation inside a chunk review, as the
+    owner ruled (2026-12-02: a WARNING at the boundary, an observation inside)."""
+
+    CARRIERS = ("skills/critic/review-protocol.md", "skills/critic/goals-1-3.md")
+
+    def _bullet(self, rel: str) -> str:
+        text = _read(rel)
+        start = text.index("- **Test economy**:")
+        return text[start:text.index("\n", start)]
+
+    def test_both_carriers_rate_the_same_costs_at_warning(self):
+        bullets = {rel: self._bullet(rel) for rel in self.CARRIERS}
+        assert len(set(bullets.values())) == 1, "the two carriers state different checks"
+        bullet = bullets[self.CARRIERS[0]]
+        for cost in (
+            "repeats another test's assertion",
+            "runs at a costlier level or more often than its subject needs",
+            "adds a suite-wide cost",
+        ):
+            assert cost in bullet
+        assert "→ **WARNING**: delete, merge, move down or defer it" in bullet
+        assert "**BLOCKING**" not in bullet
+
+    def test_the_inner_carrier_turns_warnings_into_observations(self):
+        # The control that must differ: if the inner header stopped demoting WARNINGs, the
+        # bullet above would buy an inner round, against the owner's ruling.
+        header = _read("skills/critic/goals-1-3.md").split("## Before you review", 1)[0]
+        assert "Every other verdict the goals below state" in header
+        assert "report it as an" in header and "observation, never in `findings`" in header
+
+    def test_a_named_survivor_documents_a_deletion(self):
+        for rel in self.CARRIERS:
+            text = _read(rel)
+            line = next(ln for ln in text.splitlines() if ln.startswith("- Tests deleted or assertions weakened"))
+            assert "→ **BLOCKING**" in line
+            assert "Consolidation names, in the change record, the test keeping each assertion" in line

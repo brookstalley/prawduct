@@ -16,6 +16,11 @@ for fewer.
   Removing a test whose every assertion another makes, at its level or a cheaper one, is
   consolidation, and the change record names the survivor. Principles 1 and 11 and the session
   digest's "Tests are contracts" rule carry it in a line each.
+- **The Critic rates test economy.** Goal 1, in both reviewer carriers: an added or changed test,
+  or a fixture tests share, that repeats another test's assertion, runs at a costlier level or more
+  often than its subject needs, or adds a suite-wide cost is a WARNING whose remedy is delete,
+  merge, move down or defer. Inside a chunk review it is an observation. Its findings open with
+  `test-economy:`, a registered token, so the check's yield is countable.
 - **The baseline buys no suite run.** At session start, `test-status` current is the baseline;
   otherwise nothing runs until a narrow run fails, and that failure is rerun on the merge-base to
   learn whether it predates the work.
@@ -27,4 +32,6 @@ for fewer.
 Your agent now proves each behaviour once, at the cheapest level that can observe it, runs only
 what a change can break while it works, and runs your declared suite once, at the boundary. It no
 longer runs the whole suite at session start. Removing a test that another test fully covers
-is allowed and recorded as consolidation, naming the test that keeps the assertions.
+is allowed and recorded as consolidation, naming the test that keeps the assertions. The Critic's
+boundary review now warns about a test that repeats another, runs at a costlier level than it
+needs, or adds a cost to every run, and recommends deleting, merging, moving or deferring it.

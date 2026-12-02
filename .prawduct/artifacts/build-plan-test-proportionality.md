@@ -58,6 +58,10 @@ runs nothing until a narrow run fails (R4), because its only job is to say wheth
 predates the work and the boundary run answers the rest.
 
 **Decisions made mid-build:**
+- The Critic check cost every reviewer route +132 tokens as first drafted; cut to +67 (one sentence,
+  three costs) and paid a little in place by deleting Goal 1's "Tests verify behavior, not
+  implementation", which the well-structured bullet repeats. The rest is a declared raise (review
+  wall-clock is P0; the yield token is what lets the next ratchet retire it if it never fires).
 
 **Level:** High for the content (the owner's rulings settle the forks). Medium on R2's wording
 yielding findings in practice — raised by the cumulative review and the first boundary reviews in
@@ -90,7 +94,9 @@ consumer repos, which the yield token counts.
   merge, move down a level, defer to a later stage); the deletion bullet names consolidation with a
   surviving test as documented. The yield token is registered.
 - **Deliverables:** `plugin/skills/critic/review-protocol.md`; `plugin/skills/critic/goals-1-3.md`;
-  `tests/test_control_yield_tokens.py`; `tests/test_reviewer_payload_budget.py` if the budget moves
+  `plugin/lib/control_checks.py` (the closed token registry); `tests/test_control_checks.py`;
+  `tests/test_reviewer_payload_budget.py`; `tests/test_v5_methodology.py`;
+  `tests/test_tests_earn_their_cost.py`; `.prawduct/changes/test-proportionality.md`
 - **Tests:** both carriers carry the check and its severities (a guard reading both); the yield token is
   listed.
 - **Done when:**
