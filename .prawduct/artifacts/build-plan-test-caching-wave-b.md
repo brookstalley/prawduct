@@ -115,6 +115,8 @@ carrying it.
 - **Deliverables:** `plugin/docs/test-report-contract.md`; `plugin/bin/prawduct-hook`; `plugin/lib/evidence.py`;
   `plugin/lib/testament_cache_probes.py`; `.prawduct/artifacts/api-contract.md`; new `tests/test_cache_verdict_record.py`
 - **Tests:** A3 (field present, absent, empty); a property with free text is dropped; switch off reads nothing.
+  Carried from Chunk 01's verify pass: test `cmd_test_caching`'s exit 3 when lib/ cannot be imported, and
+  `_declared_suites`'s unreadable-manifest branch.
 - **Done when:**
   1. Tests pass
   2. Committed, its subject ending `(Chunk 02)`, then `/prawduct:critic` and blocking findings resolved
