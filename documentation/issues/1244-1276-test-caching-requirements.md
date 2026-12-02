@@ -88,8 +88,11 @@ merge. The advisory reports what exists, not what a change added.
   blocking finding; at mid-build reviews it is an observation (ruling on #1244). It rides
   record-lint's stage narrowing, not a second mechanism.
 - R9. No base comparison. A cause present at head is reported whether or not the base had it:
-  an opted-in project started at zero, and a cause the base already carries is fixed under "no
-  pre-existing exception". The finding says it may predate the change.
+  an opted-in project started at zero, so an undeclared cause at head is the work's own unless the
+  base drifted, and a cause the base already carries is fixed under "no pre-existing exception".
+  The finding says it may predate the change. The owner's #1244 ruling names causes "the diff
+  introduced"; the same day's design ruling (no base list, with the drift trade-off stated) is what
+  lets this check read head alone.
 - R10. No run, or a run with no cache data: the review says "could not check" and why, as an
   observation. It is never a pass and never a blocker, at any stage, because a pool outage would
   otherwise block every merge; the PR body says the check did not run.

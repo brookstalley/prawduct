@@ -72,10 +72,11 @@ CHECKS = (CONFTEST_CHECK, AUTOUSE_CHECK, INIT_CHECK, CLOCK_FAKE_CHECK, CLOCK_IMP
 
 WAIVER_REF = "prawduct/test-scope"
 
-#: Why every check answered no count when nothing but test files in a language without
-#: rules made the run partial. Record-lint carries it beside the counts, so the review's
-#: dispatch line says why the checks did not run without adding a line of its own.
-UNRULED_NOTE = "only test files in a language without rules changed (not a finding)"
+#: Why every check answered no count when a test file in a language without rules, and
+#: nothing else, made the run partial; true whether or not Python files beside it were
+#: read and reported. Record-lint carries it beside the counts, so the reader is told why
+#: the checks did not run without a line of its own.
+UNRULED_NOTE = "a test file in a language without rules was not read; not a finding"
 
 #: How many unread paths the scan's text output names before giving a remainder.
 _SCAN_NAMED = 20

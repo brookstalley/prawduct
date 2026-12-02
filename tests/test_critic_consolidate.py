@@ -8203,7 +8203,7 @@ class TestScopeAttribution:
         assert manifest["record_lint"]["counts"]["test-scope-conftest"] is None
         assert not any("test-scope" in u for u in manifest["record_lint"]["unchecked"])
         line = next(l for l in result.stdout.splitlines() if "record-lint" in l and "test-scope-conftest" in l)
-        assert "test-scope-conftest" in line and "(only test files in a language without rules changed (not a finding))" in line, line
+        assert "test-scope-conftest" in line and "(a test file in a language without rules was not read; not a finding)" in line, line
 
     def test_a_branch_no_plan_claims_records_none_through_to_the_ledger(self, tmp_path):
         """The #1049 event shape. A review of a branch no plan claims recorded no

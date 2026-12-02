@@ -7135,6 +7135,10 @@ def cmd_verify_records(project_dir: Path, argv: list[str]) -> int:
     tallies = ", ".join(
         f"{k}={'did-not-run' if v is None else v}" for k, v in result["counts"].items()
     )
+    because: dict = {}
+    for check, why in (result.get("not_run_because") or {}).items():
+        because.setdefault(why, []).append(check)
+    tallies += "".join(f"; {', '.join(cs)} did not run: {why}" for why, cs in because.items())
     print(
         f"ok: {len(result['records'])} record(s) linted, deliverables of {subject}, "
         f"{total} finding(s) ({tallies})"

@@ -2079,8 +2079,8 @@ def _plans_to_check(prawduct_dir: Path, records: list[str]) -> list[str]:
 def format_findings(result: dict) -> list[str]:
     """Human-readable lines for the CLI and the manifest's reader. One line per
     finding, then one per unchecked reason. An unrun check is never silently absent:
-    its count is ``None``, and the dispatch line names it with the reason, from these
-    lines or from ``not_run_because``."""
+    its count is ``None``, and ``critic-begin``'s dispatch line and the ``record-lint``
+    command name it with the reason, from these lines or from ``not_run_because``."""
     out: list[str] = []
     for finding in result.get("findings") or []:
         where = finding["path"]

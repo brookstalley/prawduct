@@ -25,8 +25,9 @@ The brief, from here to the end of the file:
 You lead a self-contained piece of work on <REPO> (<language/stack>; repo <path>): **test efficiency,
 proportionality and cacheability**. Work in your own worktree, <worktree path>, on branch
 chore/test-efficiency. The worktree may start from another branch than <integration branch>, so
-first reset your branch onto the latest <integration branch> (fetch it; don't merge it in, which
-would carry the other branch's commits into your PR). Don't touch the main checkout or any other
+once, before your first commit, reset your branch onto the latest <integration branch> (fetch it;
+don't merge it in, which would carry the other branch's commits into your PR). If the base moves
+while you work, rebase onto it before opening the PR. Don't touch the main checkout or any other
 worktree.
 
 ## The owner's words
