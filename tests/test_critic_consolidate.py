@@ -7518,9 +7518,11 @@ class TestRecordLintInManifest:
         lint = manifest["record_lint"]
         # `chunks_graded` added in the open (#1051): record-lint grades every
         # chunk the review fact names, and lists them; `chunk_graded` stays.
+        # `not_run_because` added in the open: why a null count has no unchecked
+        # line (test files in a language without rules), for the dispatch line.
         assert set(lint) == {
             "records", "chunk_graded", "chunks_graded", "plan_graded", "findings",
-            "unchecked", "counts",
+            "unchecked", "counts", "not_run_because",
         }
         # Every check is present with an explicit tally, so a zero is visibly a
         # zero rather than a key a consumer has to interpret — and a check that
@@ -8181,6 +8183,27 @@ class TestScopeAttribution:
         assert "NOT run: chunk-ref-missing" in result.stdout, result.stdout
         manifest = self._manifest(repo)
         assert manifest["record_lint"]["counts"]["chunk-ref-missing"] is None
+
+    def test_a_dispatch_says_why_determinism_checks_did_not_run_on_a_language_without_rules(self, tmp_path):
+        """A test file in a language without rules answers no count, and adds no
+        unchecked line. The dispatch line is where a reviewer would otherwise meet
+        five unexplained not-run checks on every change, so it carries the reason."""
+        repo = tmp_path / "r"
+        _init_repo(repo)
+        _commit_file(repo, "web/cart.test.ts", "test('x', () => {})\n", "init")
+        (repo / ".prawduct" / "artifacts").mkdir(parents=True)
+        (repo / ".prawduct" / "project-state.yaml").write_text("project_name: t\n")
+        _commit_file(repo, ".prawduct/keep", "", "seed prawduct")
+        (repo / ".prawduct" / "artifacts" / "notes.md").write_text("# Notes\n\nplain\n")
+        (repo / "web" / "cart.test.ts").write_text("test('y', () => {})\n")
+
+        result = _run_begin(repo, "--mode", "chunk")
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        manifest = self._manifest(repo)
+        assert manifest["record_lint"]["counts"]["test-scope-conftest"] is None
+        assert not any("test-scope" in u for u in manifest["record_lint"]["unchecked"])
+        line = next(l for l in result.stdout.splitlines() if "record-lint" in l and "test-scope-conftest" in l)
+        assert "test-scope-conftest" in line and "(only test files in a language without rules changed (not a finding))" in line, line
 
     def test_a_branch_no_plan_claims_records_none_through_to_the_ledger(self, tmp_path):
         """The #1049 event shape. A review of a branch no plan claims recorded no

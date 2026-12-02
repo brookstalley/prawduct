@@ -1286,6 +1286,8 @@ class TestUncheckedReporting:
                 "test-clock-fake": 0,
                 "test-clock-import": 0,
             },
+            # Nothing went unrun, so no check needs a reason beside its count.
+            "not_run_because": {},
         }
 
     def test_a_crash_degrades_to_unchecked_never_taking_dispatch_down(self, tmp_path, monkeypatch):

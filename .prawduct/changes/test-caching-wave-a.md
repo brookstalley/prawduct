@@ -17,9 +17,13 @@ work, with a before-and-after measurement. A product not on testament sees none 
   section includes closure breadth, which #1244's success check compares.
 - **Reviews stop reporting test files no rule reads.** A changed test file in a language the
   determinism detector has no rules for no longer adds an "unchecked" line to every review. It
-  still never counts as passed: the review record answers no count, and the janitor's
-  `determinism-scan` lists those files. A change touching only such files reads no tree. The
-  architecture norm was amended to match, by owner ruling.
+  still never counts as passed: the review record answers no count, the review's dispatch line
+  says why the checks did not run, and the janitor's `determinism-scan` now names those files in
+  its text output (the first 20, then a count). A change touching only such files reads only
+  HEAD's file list. The architecture norm was amended to match, by owner ruling.
+- **The janitor offers the sweep at triage.** Where Test Fitness offers the test-efficiency sweep,
+  Step 4 presents it as its own option, holding the cause-list, speed and reliability findings it
+  takes, and dispatches the brief only on a yes.
 
 ## Consumer note
 

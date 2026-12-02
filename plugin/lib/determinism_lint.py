@@ -72,6 +72,14 @@ CHECKS = (CONFTEST_CHECK, AUTOUSE_CHECK, INIT_CHECK, CLOCK_FAKE_CHECK, CLOCK_IMP
 
 WAIVER_REF = "prawduct/test-scope"
 
+#: Why every check answered no count when nothing but test files in a language without
+#: rules made the run partial. Record-lint carries it beside the counts, so the review's
+#: dispatch line says why the checks did not run without adding a line of its own.
+UNRULED_NOTE = "only test files in a language without rules changed (not a finding)"
+
+#: How many unread paths the scan's text output names before giving a remainder.
+_SCAN_NAMED = 20
+
 #: APIs that read the real clock or real randomness, by fully qualified name. A seeded
 #: ``random.Random(seed)`` is deterministic and is not here; ``random.Random()`` with no
 #: argument is handled in :func:`_ambient_site`. ``time.monotonic`` and
@@ -668,7 +676,18 @@ def check(
     # only a change touching neither Python nor a project file reads nothing. A test file
     # in a language without rules reads nothing either, and still answers no count.
     if not any(p.endswith(".py") or PurePosixPath(p).name in _PROJECT_FILES for p in changed):
-        return [], [], set(CHECKS) if any(_subject(p) == "other" for p in changed) else set()
+        other = [p for p in changed if _subject(p) == "other"]
+        if not other:
+            return [], [], set()
+        # A deleted file is not one the checks failed to read: judge by HEAD, as the
+        # full path does.
+        listing = _listing(project_dir, head_tree)
+        if listing is None:
+            return [], [
+                f"{CONFTEST_CHECK} unchecked — the tree could not be listed, so no "
+                "test-scope or test-clock check ran on this change"
+            ], set(CHECKS)
+        return [], [], set(CHECKS) if any(p in listing for p in other) else set()
     head_listing = _listing(project_dir, head_tree)
     base_listing = _listing(project_dir, base_tree)
     renames = _renames(project_dir, base_tree, head_tree)
@@ -846,9 +865,13 @@ def scan_cmd(project_dir: Path, argv: "list[str]") -> int:
         print(f"  tool-state  {item['path']} — {item['detail']}")
     if result["unparsed"]:
         print(f"  not read (does not parse): {', '.join(result['unparsed'])}")
-    if result["unruled"]:
+    unruled = result["unruled"]
+    if unruled:
+        named = ", ".join(unruled[:_SCAN_NAMED])
+        more = len(unruled) - _SCAN_NAMED
         print(
-            f"  not read (no rules for the language yet): {len(result['unruled'])} test "
-            "file(s); judge them against prawduct's docs/test-determinism.md"
+            f"  not read (no rules for the language yet), {len(unruled)} test file(s): {named}"
+            + (f"; and {more} more (--json lists every one)" if more > 0 else "")
+            + "; judge them against prawduct's docs/test-determinism.md"
         )
     return 0

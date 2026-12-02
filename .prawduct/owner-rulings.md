@@ -27,6 +27,13 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02.** On #1244, as an issue comment
+(https://github.com/brookstalley/prawduct/issues/1244#issuecomment-7347502336): "a cause this check
+finds that the diff introduced and nobody declared **blocks at the merge boundary**, and is an
+observation at mid-build reviews. Tolerance is zero, with no baseline or ratchet." The same comment
+says to read each test's own `cache` note rather than testament's capped `report.cache.top`. Lands in
+`documentation/issues/1244-1276-test-caching-requirements.md` (R8, R9).
+
 **2026-12-02.** "yes to all recommendations. For 4, maybe also a default for the testing.md strategy
 document?" — answering five questions:
 1. The architecture norm "a language with no populated rules is reported as *unchecked*, never

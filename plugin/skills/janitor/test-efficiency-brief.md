@@ -3,8 +3,10 @@
 The brief for a lead agent that makes a product's tests cheaper to run: more results served from the
 runner's cache, fewer slow and flaky tests, and a regime that runs no more than a change needs. The
 janitor offers it only where the product runs its tests on testament (a `.testament.toml` at its
-root), and only once the owner says yes. Then fill in every `<…>` from what you already read in
-Step 1, and dispatch the brief as written, with `isolation: "worktree"`.
+root), at Step 4, and dispatches it only on the owner's yes. Then fill in the placeholders below
+from what the survey read, and dispatch the brief as written, with `isolation: "worktree"`. The
+per-suite `<p>` and `<s>` in the cacheability command are the lead's to fill, one pair per suite:
+leave them as they are.
 
 - `<REPO>`, `<language/stack>`, `<path>`: the product, from `project-state.yaml`.
 - `<worktree path>`: write "the worktree you were started in"; the isolation gives it one.
@@ -22,8 +24,10 @@ The brief, from here to the end of the file:
 
 You lead a self-contained piece of work on <REPO> (<language/stack>; repo <path>): **test efficiency,
 proportionality and cacheability**. Work in your own worktree, <worktree path>, on branch
-chore/test-efficiency from <integration branch>. Merge the base in first if it has moved. Don't
-touch the main checkout or any other worktree.
+chore/test-efficiency. The worktree may start from another branch than <integration branch>, so
+first reset your branch onto the latest <integration branch> (fetch it; don't merge it in, which
+would carry the other branch's commits into your PR). Don't touch the main checkout or any other
+worktree.
 
 ## The owner's words
 <paste the owner's request verbatim, and any earlier complaint about test cost, verbatim>

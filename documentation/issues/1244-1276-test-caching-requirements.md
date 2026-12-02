@@ -69,8 +69,11 @@ merge. The advisory reports what exists, not what a change added.
 
 - R4. The primitive: per test, an undeclared uncacheable cause as `kind`, `site`, `scope`. It
   travels in the JUnit report the recorder already parses, as an optional per-testcase property
-  defined in `docs/test-report-contract.md`, so any runner can emit it. testament is asked to write
-  it (Q1). Declared causes are not carried: declaring is the runner's waiver.
+  defined in `docs/test-report-contract.md`, so any runner can emit it, with a suite-level marker
+  that the run was judged, so zero causes and no data stay distinct. testament is asked to write it
+  (brookstalley/testament#1174). Until it does, the recorder may capture `testament run --json`'s
+  stdout when the declared command is testament's, as a stopgap only. Declared causes are not
+  carried: declaring is the runner's waiver.
 - R5. The record stores the list on the `test-run` fact as an additive, optional field: absent
   means the report carried no cache data; an empty list means zero causes. The two must stay
   distinguishable.
@@ -87,8 +90,9 @@ merge. The advisory reports what exists, not what a change added.
 - R9. No base comparison. A cause present at head is reported whether or not the base had it:
   an opted-in project started at zero, and a cause the base already carries is fixed under "no
   pre-existing exception". The finding says it may predate the change.
-- R10. No run, or a run with no cache data: the review says "could not check" and why. It is never
-  a pass (Q2 asks whether it blocks at the boundary).
+- R10. No run, or a run with no cache data: the review says "could not check" and why, as an
+  observation. It is never a pass and never a blocker, at any stage, because a pool outage would
+  otherwise block every merge; the PR body says the check did not run.
 - R11. One finding per site: where the static detector reports the same site, the review shows one
   finding naming both sources.
 - R12. The review reads recorded facts only; it runs nothing (the Critic's no-execution contract).
@@ -102,6 +106,13 @@ merge. The advisory reports what exists, not what a change added.
   the fix patterns and to the runner's own guide for declaring (testament#1013), so prawduct
   stays runner-neutral. A process-scope cause is fixed at the site it names, not on the test it
   shows on.
+- R16. *Hedged by the owner.* When the switch is turned on, prawduct offers a default section for
+  the product's testing strategy document (several governed products keep a `docs/testing.md`,
+  each written from scratch): the cacheable-tests step of R14 and where the runner's own agent
+  block goes. The agent adds it on the owner's yes, since prawduct writes nothing into a product
+  but its own state; the default lives in `plugin/templates/`. A product without the switch is
+  offered nothing (G2). Whether a fuller default testing document is worth offering to every
+  product is a separate question for the owner, not part of this work.
 
 **Measuring**
 
@@ -117,13 +128,16 @@ merge. The advisory reports what exists, not what a change added.
   one with zero causes records it empty.
 - A4. Fixture: a run with one undeclared cause blocks a `cumulative` review and is an observation
   in a `chunk` review. Seen red with the check disabled.
-- A5. A fallback run reads "could not check", never a pass.
+- A5. A fallback run reads "could not check" as an observation in both a `chunk` and a
+  `cumulative` review: never a pass, never a blocker.
 - A6. A site both detectors report shows as one finding.
 - A7. R15's record exists with its commands.
+- A8. If R16 is built: turning the switch on offers the testing-document section, and the offer
+  can be declined; a product without the switch is offered nothing.
 
 ## Risks
 
-- **testament must emit the property.** Until it does, R4 has no producer. Q1 offers a stopgap.
+- **testament must emit the property.** Until it does, R4's only producer is the stdout stopgap.
 - **Runner noise.** A cause that appears between runs of an unchanged tree reads as one the change
   introduced. Design checks two consecutive runs of an unchanged tree first.
 - **Unseen children.** testament can't yet see children started by `multiprocessing`
@@ -140,13 +154,3 @@ merge. The advisory reports what exists, not what a change added.
   otherwise block every merge), and the PR body says the check did not run (R10).
 - **The authoring reminder:** the briefing line of R13, shown only when the switch is on.
   *Hedged ("maybe"):* also a default for the product's testing strategy document (R16).
-
-**Authoring, continued**
-
-- R16. *Hedged by the owner.* Prawduct offers a default testing strategy document: how the
-  product's tests run (the runner, suites, inner loop against whole suite, recording evidence) and,
-  when the switch is on, the cacheable-tests step of R14 with the runner's own agent block. Several
-  governed products already keep one (`docs/testing.md`), each written from scratch. It is offered,
-  never required, so a product that doesn't care gets no new work. Design settles where the default
-  lives (a `plugin/templates/` file the agent adapts, since prawduct writes nothing into a product
-  but its own state), and whether onboard, doctor or the switch's own offer is where it is offered.

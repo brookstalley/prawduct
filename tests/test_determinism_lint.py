@@ -89,8 +89,10 @@ def _run(tmp_path, base, head):
     repo, changed, base_tree, head_tree = _change(tmp_path, base, head)
     findings, unchecked, no_answer = determinism_lint.check(repo, changed, base_tree, head_tree)
     # A run that left a file unread is partial, and a partial run answers nothing as a
-    # count (record-lint's `_count`): every check is None rather than 0.
-    expected = set(determinism_lint.CHECKS) if unchecked else set()
+    # count (record-lint's `_count`): every check is None rather than 0. A test file in
+    # a language without rules leaves it partial with no unchecked line.
+    unruled = any(determinism_lint._subject(p) == "other" for p in changed if (repo / p).exists())
+    expected = set(determinism_lint.CHECKS) if (unchecked or unruled) else set()
     assert no_answer == expected, "counts must say whether every candidate was read"
     return findings, unchecked
 
@@ -410,10 +412,9 @@ class TestClockAndRandomness:
 
 class TestNothingIsSilentlyPassed:
     def test_a_test_file_in_a_language_without_rules_answers_no_count_and_adds_no_line(self, tmp_path):
-        """Renegotiated 2026-12-02 (owner ruling; architecture.md § Direction amended):
-        such a file used to add an observation to every review, which a product in that
-        language could do nothing about. It still never reads as passed: every count is
-        None, not 0. The janitor's scan lists it (the lookalike test below)."""
+        """No review line: a product in that language could do nothing about one on every
+        change (architecture.md § Direction). It still never reads as passed: every count
+        is None, not 0, and the janitor's scan lists it (the lookalike test below)."""
         repo, changed, base_tree, head_tree = _change(
             tmp_path, {}, {"ios/Tests/AppTests/FooTests.swift": "import XCTest\n"},
         )
@@ -421,6 +422,15 @@ class TestNothingIsSilentlyPassed:
         assert findings == [] and unchecked == []
         assert no_answer == set(determinism_lint.CHECKS), "a file no rule read never counts as 0"
         assert record_lint._count([], no_answer)[determinism_lint.CONFTEST_CHECK] is None
+
+    def test_deleting_a_test_file_in_a_language_without_rules_answers_zero(self, tmp_path):
+        """A deleted file is not one the checks failed to read: the early path judges by
+        HEAD, as the full path does."""
+        repo, changed, base_tree, head_tree = _change(
+            tmp_path, {"ios/Tests/OldTests.swift": "import XCTest\n"}, {"ios/Tests/OldTests.swift": None},
+        )
+        assert changed == ["ios/Tests/OldTests.swift"]
+        assert determinism_lint.check(repo, changed, base_tree, head_tree) == ([], [], set())
 
     def test_a_data_file_under_a_test_tree_is_not_a_test_in_another_language(self, tmp_path):
         """The control: data beside the tests is not code no rule read, so it answers 0."""
@@ -569,8 +579,8 @@ class TestReviewedEdges:
         assert unchecked[0].startswith(f"{determinism_lint.CONFTEST_CHECK} unchecked")
 
     def test_co_located_tests_in_other_languages_are_listed_by_the_scan_and_lookalikes_are_not(self, tmp_path):
-        """Renegotiated 2026-12-02: which files no rule read is said by the janitor's scan,
-        not by a review line; a change of only lookalikes answers 0, not None."""
+        """Which files no rule read is said by the janitor's scan, not by a review line; a
+        change of only lookalikes answers 0, not None."""
         repo, changed, base_tree, head_tree = _change(
             tmp_path,
             {},
@@ -647,6 +657,18 @@ def _scan(repo: Path, *args: str):
 
 
 class TestDeterminismScanCommand:
+    def test_its_text_output_names_the_test_files_no_rule_read(self, tmp_path):
+        """The janitor runs the text form; a review no longer names these files, so
+        this line must, capped with a remainder."""
+        many = {f"web/t{i:02}.test.ts": "test('x', () => {})\n" for i in range(22)}
+        repo, _c, _b, _h = _change(tmp_path, {"ios/Tests/FooTests.swift": "import XCTest\n", **many}, {})
+        result = _scan(repo)
+        assert result.returncode == 0
+        [line] = [l for l in result.stdout.splitlines() if "no rules for the language" in l]
+        assert "23 test file(s): ios/Tests/FooTests.swift, web/t00.test.ts" in line, line
+        assert "web/t18.test.ts" in line and "web/t19.test.ts" not in line
+        assert "and 3 more (--json lists every one)" in line
+
     def test_it_lists_the_sites_at_head_and_exits_zero(self, tmp_path):
         repo, _c, _b, _h = _change(
             tmp_path, {"tests/conftest.py": "import myapp\n"}, {},
@@ -840,8 +862,8 @@ class TestBoundaryReviewEdges:
         assert _sites(findings) == [(determinism_lint.INIT_CHECK, "myapp/__init__.py", 1)]
 
     def test_any_code_file_under_a_test_tree_is_never_counted_and_data_is_not(self, tmp_path):
-        """Renegotiated 2026-12-02: code no rule read answers no count and the scan lists
-        it; data beside it is neither (no review line either way)."""
+        """Code no rule read answers no count and the scan lists it; data beside it is
+        neither, and neither adds a review line."""
         repo, changed, base_tree, head_tree = _change(
             tmp_path,
             {},

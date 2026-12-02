@@ -86,7 +86,8 @@ worth what clearing one costs.
 severity `record_lint.SEVERITY` assigns for the review's stage. **Never raise, restate, re-derive or
 recount one** — your copy would be a second finding about the same record. Read them as context:
 `chunks_graded`/`plan_graded` name whose deliverables were checked, and a `null` count is a check
-that produced no answer, not a zero.
+that produced no answer, not a zero. `not_run_because` gives the reason for a `null` that no
+`unchecked` entry explains (test files in a language without rules): it is not a finding.
 
 ### Governing-Artifact Reconciliation
 
