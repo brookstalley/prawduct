@@ -79,6 +79,13 @@ Route on the status, not on the exit code alone — there are four answers, with
 | `disabled` (exit 1) | **Do not report success.** The plugin is installed, but a settings file's `enabledPlugins` sets it to `false` for the target, so it loads nothing there. Relay the command's own output, which names the file; ask whether that was deliberate before anyone changes it. |
 | `unknown` (exit 3) | The check could not run — a harness-internal file was missing or unreadable. Say that it **was not established**, never that it passed. Tell them to confirm by opening the target and looking for the prawduct session briefing. |
 
+### Mention test caching where testament runs the tests
+
+Where the target has a `.testament.toml`, say in the report that `/prawduct:doctor`, run in the
+target's own session, offers the `Test caching` switch once every suite has no undeclared
+uncacheable tests (its Health Check #27). Onboard does not offer it: the readiness check reads the
+target's state, which a session opened there reads correctly.
+
 ## Finish: commit, then discovery
 
 Onboarding scaffolds the *governance* skeleton — it does **not** capture what is being built.

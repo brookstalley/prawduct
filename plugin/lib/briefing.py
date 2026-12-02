@@ -50,6 +50,7 @@ from . import (
     plan_index,
     plan_status,
     stranded_work,
+    caching_switch,
     work_unit,
 )
 from .backlog import legacy as backlog
@@ -1287,6 +1288,15 @@ def assemble_session_briefing(
         backlog_line = _backlog_pending_line(prawduct_dir, project_dir)
         if backlog_line:
             lines.append(backlog_line)
+    except Exception:  # prawduct:allow prawduct/broad-except -- briefing must never block session start
+        pass
+
+    # Test caching — silent unless the repo runs on testament and its owner
+    # turned the switch on (owner ruling 2026-12-02; lib.caching_switch).
+    try:
+        caching_line = caching_switch.briefing_line(project_dir)
+        if caching_line:
+            lines.append(caching_line)
     except Exception:  # prawduct:allow prawduct/broad-except -- briefing must never block session start
         pass
 

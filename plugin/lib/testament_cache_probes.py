@@ -88,7 +88,7 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import evidence
+from . import evidence, caching_switch
 from .advisory_store import (
     AdvisoryCandidate,
     Codebase,
@@ -149,7 +149,7 @@ REMEDIES: "dict[str, tuple[str, str]]" = {
 _UNMAPPED_REMEDY = "no remedy is mapped for this kind; see prawduct's docs/test-determinism.md"
 
 #: The manifest testament reads at the project root, and so the project's name.
-_MANIFEST = ".testament.toml"
+_MANIFEST = caching_switch.MANIFEST
 
 
 def snapshot_dir() -> Path:
@@ -339,7 +339,41 @@ def probe_uncacheable_tests(state: ProjectState, codebase: Codebase):
     """One advisory per suite whose newest usable snapshot names a cause whose fix
     frees tests. Skips (and names) each suite with no usable file; see the module
     docstring for what that returns."""
-    found = _snapshots(codebase.root)
+    chosen_by_suite = _speaking(codebase.root)
+    if chosen_by_suite is None:
+        return None
+
+    skipped = unusable = 0
+    candidates = []
+    for suite, chosen, problem in chosen_by_suite:
+        if chosen is None:
+            _note(problem, one=True)
+            skipped += 1
+            unusable += 1
+            continue
+        causes, dropped = _causes(chosen["row"])
+        if dropped:
+            print(
+                f"NOTE: testament cacheability probe: suite `{suite}`: {dropped} cause(s) "
+                "failed the token check and are not shown, so its fix order is incomplete "
+                "— no open uncacheable-tests advisory resolves",
+                file=sys.stderr,
+            )
+            skipped += 1
+        if causes:
+            candidates.append(_candidate(suite, causes, dropped))
+    if unusable and unusable == len(chosen_by_suite):
+        return None
+    return CouldNotLook(candidates) if skipped else candidates
+
+
+def _speaking(root: Path) -> "list[tuple[str | None, dict | None, str | None]] | None":
+    """Per suite, the envelope that speaks for it — its newest usable file — or
+    ``None`` and why the newest file is unusable: ``[(suite, envelope, problem)]``.
+    ``None`` when it could not look at all. The one home of that choice, shared by
+    the advisory and :func:`undeclared_by_suite`, so the two never disagree about
+    which run a suite's state is."""
+    found = _snapshots(root)
     if found is None:
         return None
     groups: dict[object, list[tuple[Path, dict]]] = {}
@@ -352,42 +386,48 @@ def probe_uncacheable_tests(state: ProjectState, codebase: Codebase):
 
     def trees() -> "frozenset[str]":
         if not history:
-            listed = _history_trees(codebase.root)
+            listed = _history_trees(root)
             if listed is None:
                 raise _NoHistory
             history.append(listed)
         return history[0]
 
-    skipped = unusable = 0
-    candidates = []
+    out: list = []
     try:
         for key, files in groups.items():
             suite = key if isinstance(key, str) else None
             files.sort(key=lambda item: (_generated(item[1]), str(item[0])), reverse=True)
             problems = [_problem(path, envelope, suite, trees) for path, envelope in files]
             chosen = next((env for (_p, env), why in zip(files, problems) if why is None), None)
-            if chosen is None:
-                _note(problems[0], one=True)
-                skipped += 1
-                unusable += 1
-                continue
-            causes, dropped = _causes(chosen["row"])
-            if dropped:
-                print(
-                    f"NOTE: testament cacheability probe: suite `{suite}`: {dropped} cause(s) "
-                    "failed the token check and are not shown, so its fix order is incomplete "
-                    "— no open uncacheable-tests advisory resolves",
-                    file=sys.stderr,
-                )
-                skipped += 1
-            if causes:
-                candidates.append(_candidate(suite, causes, dropped))
+            out.append((suite, chosen, None if chosen is not None else problems[0]))
     except _NoHistory:
         _note("git could not list this branch's history")
         return None
-    if unusable and unusable == len(groups):
-        return None
-    return CouldNotLook(candidates) if skipped else candidates
+    return out
+
+
+def undeclared_by_suite(root: Path) -> "tuple[dict[str, int] | None, str]":
+    """Each suite's undeclared uncacheable test count, from the snapshot that speaks
+    for it — the `Test caching` switch's precondition (owner ruling 2026-12-02: it
+    turns on only at zero). ``(None, why)`` when the answer cannot be vouched for:
+    no manifest or no snapshot, any suite without a usable one, or a row with no
+    count. A suite's ``uncacheable`` count excludes what the project declared."""
+    if not (root / _MANIFEST).is_file():
+        return None, "no .testament.toml here, so testament does not run these tests"
+    chosen = _speaking(root)
+    if chosen is None:
+        return None, "testament's cacheability snapshots could not be read"
+    if not chosen:
+        return None, "testament has recorded no whole-suite run of this project on this machine"
+    counts: dict[str, int] = {}
+    for suite, envelope, problem in chosen:
+        if envelope is None or suite is None:
+            return None, f"a suite has no usable snapshot ({problem or 'no suite name'}); run it in full here"
+        n = ((envelope.get("row") or {}).get("counts") or {}).get("uncacheable")
+        if not isinstance(n, int) or isinstance(n, bool):
+            return None, f"suite `{suite}`'s snapshot carries no uncacheable count"
+        counts[suite] = n
+    return counts, ""
 
 
 def _order_sentence(causes: "list[tuple[str, str, str, str, str]]") -> str:

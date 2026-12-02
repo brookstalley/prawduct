@@ -27,6 +27,12 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02.** "yes to all recommendations" — answering three asks on wave B: the build plan
+(`.prawduct/artifacts/build-plan-test-caching-wave-b.md`) is approved and Chunk 01 starts now; until
+brookstalley/testament#1174 lands, Chunks 02 and 03 are built against fixture reports and the
+stdout-capture stopgap is not built; R15's first measurement is prawduct itself and one Python product
+already on the pool, each after the janitor's sweep brings it to zero undeclared causes.
+
 **2026-12-02.** "yes to all" — answering two asks on #1277: PR `fix/1277-narrow-verify` into `develop`, merge
 it, and advance `prawduct-live`; and accept the design change from the triage comment — the builder runs the
 fixed tests with their own runner and `test-evidence record --narrow --from-junit <report>` ingests the report,

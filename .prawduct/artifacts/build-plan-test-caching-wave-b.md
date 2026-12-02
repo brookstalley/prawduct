@@ -53,7 +53,14 @@ run whose report carried the suite marker. Absent `cache_judged` is "no data", a
 **Constraints.** testament must write the property (brookstalley/testament#1174, open, no reply yet). The owner
 ruled a stdout-capture stopgap acceptable only if that does not land soon.
 
-**Decisions made mid-build:** (appended while building)
+**Decisions made mid-build:**
+- Owner 2026-12-02: plan approved; Q1 — wait for testament#1174, build 02 and 03 against fixture reports, no stopgap;
+  Q2 — prawduct and one Python product on the pool measure first, each after the janitor's sweep.
+- Chunk 01: readiness reads testament's snapshot through the advisory's own per-suite choice, extracted to
+  `testament_cache_probes._speaking`, so the switch and the advisory never disagree about which run a suite's state
+  is. Doctor writes only `.prawduct/` state, so it writes the row but leaves the testing-document section (R16) to
+  an ordinary agent edit. Onboard mentions the switch and leaves the offer to doctor in the target's own session.
+  `.testament.toml`'s name has one home, `caching_switch.MANIFEST`, which both testament probes now read.
 
 **Level:** Medium. What would raise it: testament#1174's answer on the property shape, and one real report
 carrying it.
@@ -80,9 +87,11 @@ carrying it.
   With the switch on, the session briefing carries one line (R13) pointing to the cacheable-tests step, which
   `docs/test-determinism.md` gains (R14, placed per the departure above). Turning it on also offers the
   testing-document section (R16), a new template the agent adds on the owner's yes.
-- **Deliverables:** `plugin/templates/project-preferences.md`; `plugin/skills/doctor/SKILL.md`;
-  `plugin/skills/onboard/SKILL.md`; `plugin/lib/briefing.py`; `plugin/docs/test-determinism.md`; new
-  `plugin/templates/testing-cacheable-section.md`; new `tests/test_test_caching_switch.py`
+- **Deliverables:** new `plugin/lib/caching_switch.py` (the switch's one owner, and `prawduct-hook test-caching`);
+  `plugin/lib/testament_cache_probes.py` (the per-suite snapshot choice, shared); `plugin/lib/briefing.py`;
+  `plugin/bin/prawduct-hook`; `plugin/templates/project-preferences.md`; `plugin/skills/doctor/SKILL.md`;
+  `plugin/skills/onboard/SKILL.md`; `plugin/docs/test-determinism.md`; new
+  `plugin/templates/testing-cacheable-section.md`; new `tests/test_caching_switch.py`
 - **Tests:** with the row unset and a `.testament.toml` present, no line and no read (R3, A1); the briefing line
   appears only with `on`; the doctor offer refuses with causes outstanding (A2) and names the sweep.
 - **Done when:**

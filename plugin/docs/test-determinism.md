@@ -43,6 +43,26 @@ subject: a test that merely starts a tool in the checkout while aiming it at a t
 is a fixture to fix (P10), not a read to decline. Likewise a file read outside the tree and the
 test's temporary directory that is not the test's subject is fixed by reading it from one of those.
 
+## Cacheable tests
+
+Where a product runs its tests on a runner that reports, per test, why it could not be cached
+(testament: `testament run --json`, `report.items[].cache`), and its owner has turned on
+`project-preferences.md`'s `Test caching` row, the agent keeps that list empty while it works. On
+each run of tests it wrote or changed, it reads each test's cache note. Every test uncacheable for
+a cause nobody declared is either fixed by the pattern above that names the cause, or declared
+(the section above) when the uncached read is the test's subject. Tolerance is zero.
+
+- **Fix the site the note names, not the test it shows on.** A process-scope cause blames every
+  later test in its process; the note's site (testament: `at`) is where it was read.
+- **A run with no cache notes was not checked.** A run that fell back to the local machine carries
+  none, so it says nothing about cacheability; say so rather than report a pass.
+- **The runner's guide says how to declare** (testament: `testament guide`), so this page stays
+  runner-neutral.
+
+The switch turns on only once every suite has no undeclared uncacheable tests
+(`prawduct-hook test-caching` says whether that holds), so every undeclared cause met later is one
+the work brought in.
+
 ## What the review detects, and what a reviewer judges
 
 A mechanical detector reads each changed test-tree file and package `__init__`, and every conftest

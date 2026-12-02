@@ -8166,6 +8166,29 @@ def cmd_determinism_scan(project_dir: Path, argv: list[str]) -> int:
     return determinism_lint.scan_cmd(project_dir, argv)
 
 
+def cmd_test_caching(project_dir: Path, argv: list[str]) -> int:
+    """The `Test caching` switch and whether it may be turned on now: exit 0 ready,
+    1 not ready, 3 could not tell or testament not used. Read-only. Thin wrapper:
+    the body lives in ``lib.caching_switch.status_cmd``; doctor and onboard ask it
+    before offering the switch."""
+    refused = _reject_unknown_args("test-caching", argv, set())
+    if refused is not None:
+        return refused
+    lib_root = _plugin_root()
+    if lib_root not in sys.path:
+        sys.path.insert(0, lib_root)
+    try:
+        from lib import caching_switch  # noqa: PLC0415 — lazy keeps top-level cheap + lib-free
+    except ImportError:
+        print(
+            "test-caching unavailable (could not import the plugin lib/ from "
+            "${CLAUDE_PLUGIN_ROOT})",
+            file=sys.stderr,
+        )
+        return 1
+    return caching_switch.status_cmd(project_dir, argv)
+
+
 def cmd_review_stats(project_dir: Path, argv: list[str]) -> int:
     """Aggregate the governance ledger into review cost / yield numbers.
     Thin wrapper — body lives in ``lib.telemetry.review_stats``
@@ -11723,7 +11746,7 @@ _USAGE = (
     "classify-diff-risk [<base>]|"
     "worktrees [--json] [--prs]|"
     "git-tidy [--offline] [--json] [--apply <fingerprint>] [--after-merge <branch> [--pr <n>]] [--reap <worktree>]|"
-    "stale-plugin-caches [--json]|determinism-scan [--json]|"
+    "stale-plugin-caches [--json]|determinism-scan [--json]|test-caching|"
     "cost-of-commit [--json] [<paths>...]|"
     "check-operator-verification|accept-operator-verification <rationale>|"
     "verify-operator-verification <vrf-id>|"
@@ -12242,6 +12265,8 @@ _EPHEMERAL_SAFE_COMMANDS = frozenset({
     "stale-plugin-caches",
     # Read-only: reads HEAD's tree through git and prints a report.
     "determinism-scan",
+    # Read-only: reads the preferences row and testament's snapshots.
+    "test-caching",
 })
 
 # Read-only reports that mutate only under `--apply` — a third shape, neither
@@ -13060,6 +13085,8 @@ def _dispatch() -> int:
         return cmd_stale_plugin_caches(sys.argv[2:])
     elif command == "determinism-scan":
         return cmd_determinism_scan(project_dir, sys.argv[2:])
+    elif command == "test-caching":
+        return cmd_test_caching(project_dir, sys.argv[2:])
     elif command == "classify-diff-risk":
         return cmd_classify_diff_risk(project_dir, sys.argv[2:])
     elif command == "cost-of-commit":
