@@ -73,8 +73,8 @@ retroactivity). Departing from a norm that already governs your change is a reco
 
 **Establish a clean baseline.** Before the first work cycle of a session:
 
-- *Tests*: `test-status` current is the baseline (exit 0; on `running:`, wait); else one run of the declared suite, all passing. A delegate skips this, inheriting the main agent's baseline.
-- *A red baseline*: establish whether your work caused it before fixing it. If it predates your work, record it (`test-evidence record --degraded`) — and once more in a clean checkout of the merge-base (a detached worktree; the store is clone-shared), which lets consolidation waive its BLOCKING finding — and name it in the handoff rather than folding a fix into your diff; if your work caused it, fix it first.
+- *Tests*: `test-status` current is the baseline (exit 0; on `running:`, wait). Else run nothing yet: a narrow run that fails is rerun on the merge-base to learn whether it predates you. A delegate inherits the main agent's baseline.
+- *A failure that predates you*: establish whether your work caused it before fixing it. If it predates your work, record it (`test-evidence record --degraded`) — and once more in a clean checkout of the merge-base (a detached worktree; the store is clone-shared), which lets consolidation waive its BLOCKING finding — and name it in the handoff rather than folding a fix into your diff; if your work caused it, fix it first.
 - *Git state*: Commit or stash unrelated work. Medium+ work gets a feature branch (`feature/...`, `fix/...`) unless `project-preferences.md` allows direct commits.
 - *Canary findings*: Address or explicitly acknowledge each compliance finding in the session briefing.
 
@@ -86,7 +86,7 @@ There is no "pre-existing" exception: every session starts clean. Recording a pr
 
 **Write tests.** Tests come first or alongside implementation, not after. If you can't write the test, you don't understand the requirement well enough to implement it.
 
-Test at the right level — **unit** (functions, logic), **integration** (component interactions, data flow, state), **end-to-end** (critical user flows, acceptance criteria).
+Test each behaviour once, at the cheapest level that observes it (Test Discipline).
 
 **Implement.** Write the code that makes the tests pass, following `project-preferences.md` conventions. Prefer simplicity — the minimum abstraction the current chunk needs. Add observability alongside features, not after.
 
@@ -175,9 +175,9 @@ Tests are the most important artifact you produce: contracts that define correct
 
 **Tests are independent.** No shared mutable state, no ordering dependency. A test's result depends only on what it exercises and is the same on any machine, any run: `docs/test-determinism.md` names the patterns that break it.
 
-**Tests never weaken.** Consolidation is fine — name the reason in the change-log (Principle 1 — a bright line).
+**Tests never weaken** (Principle 1 — a bright line). Removing a test whose every assertion another makes, at its level or a cheaper one, is consolidation: name the survivor in the change record.
 
-**Test coverage is proportionate.** Every product needs at least: happy path, error handling for likely failures, and edge cases for anything involving money, data, or safety.
+**Test coverage is proportionate, and tests earn their cost.** Every product needs at least: happy path, error handling for likely failures, and edge cases for anything involving money, data, or safety. Prove each behaviour once, at the cheapest level that observes it — unit for logic, integration for a crossing, end-to-end for a core flow's wiring. A duplicate, an over-levelled test or a suite-wide fixture costs every run and covers nothing: delete, merge, move it down, or defer it to a later stage. Size each run to what the change can break; declared stages never overlap.
 
 **Multi-hop behavior needs multi-hop tests.** When tested behavior depends on a subsequent invocation (accumulators, coordinators, cursors, stateful retries), exercise at least one step beyond the immediate post-state.
 
@@ -185,7 +185,7 @@ Tests are the most important artifact you produce: contracts that define correct
 
 **Test strategies match the domain.** When test-specifications call for property-based tests, use the project's configured PBT library. Don't add them speculatively.
 
-**Idiomatic tooling, honest coverage.** Use language-native incremental runners to skip re-runs when nothing changed. `bin/test-reference-verify` is a floor: symbol-grep catches untested new code but can't prove execution. For real coverage, plug in a language-native tool and emit `coverage_level: executed` (the contract: `docs/project-state-keys.md` `coverage_required`).
+**Idiomatic tooling, honest coverage.** Use language-native incremental runners to skip re-runs when nothing changed. `bin/test-reference-verify`'s symbol-grep is a floor that can't prove execution; real coverage is a language-native tool emitting `coverage_level: executed` (`docs/project-state-keys.md` `coverage_required`).
 
 **Every run leaves a machine-readable report, and says what it covered.** The report path belongs in the runner's default-arguments file (pytest `addopts`, a `.runsettings`, Jest `reporters`) rather than in the command someone types, so the last run is never unrecordable and one made outside the recorder is ingested instead of repeated. The schema and the per-ecosystem wiring: `docs/test-report-contract.md`.
 
