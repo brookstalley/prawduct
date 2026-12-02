@@ -27,6 +27,12 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02.** "yes to all" — answering two asks on wave B: PR `feature/test-caching-wave-b` into
+`develop`, merge it, and advance `prawduct-live`; and accept R11's descope (a cause both the static
+detector and the runner report appears as two findings, because the two name a site differently and
+matching them would need a language parser). Lands in `.prawduct/artifacts/build-plan-test-caching-wave-b.md`
+(the R11 [DECISION] is now the owner's).
+
 **2026-12-02.** "yes to all recommendations" — answering three asks on wave B: the build plan
 (`.prawduct/artifacts/build-plan-test-caching-wave-b.md`) is approved and Chunk 01 starts now; until
 brookstalley/testament#1174 lands, Chunks 02 and 03 are built against fixture reports and the

@@ -73,7 +73,7 @@ ruled a stdout-capture stopgap acceptable only if that does not land soon.
 - [DECISION: R11 (one finding per site, naming both detectors) is not built | the static detector keys a site by
   file and line and the runner by file and function, so no sound match exists without a language parser, which the
   architecture norm forbids; folding by file swallowed unrelated static findings and miscounted them | user can
-  veto/override] Both findings appear; A6 is dropped with it.
+  veto/override] Both findings appear; A6 is dropped with it. Accepted by the owner 2026-12-02.
 - Accepted from the verify pass: `cache-verdict` reads the captured tree, not HEAD's commit tree, because the recorder
   keys a run by the captured tree and the review reads the same one; at the PR, with nothing uncommitted, they agree.
   The test-caching readiness reasons are collected through a context variable rather than returned up three call
