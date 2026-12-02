@@ -27,6 +27,27 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02.** "Yes to all. Let's also make janitor more discoverable when a project uses testament
+and gets those advisories" — answering four recommendations on bringing test caching to products
+without adding noise or work for projects that don't use testament or don't care about caching:
+1. #1244 (the boundary's measured check) and #1276 (the authoring-time cacheable-tests step) are
+   built as one piece of work behind one `project-preferences.md` setting, off by default. It is
+   turned on only once the project's suites have no undeclared uncacheable causes, so onboard and
+   doctor never turn it on with causes outstanding (this departs from #1276's "onboard turns it on
+   where `.testament.toml` exists"). Because an opted-in project starts at zero, every undeclared
+   cause at review time is one the work introduced: the check needs no base cause list, and #1096
+   is no longer its gate. This replaces item 1 of the 2026-11-24 #1243 entry below ("gated on
+   #1096's ledger"). The severity is the owner's ruling on #1244 of the same day: blocking at the
+   merge boundary, an observation at mid-build reviews.
+2. The determinism detector stops reporting "unchecked" for test files in languages it has no
+   rules for.
+3. The test-efficiency brief (posted on #1244) ships as a template the janitor offers only where
+   testament is in use, not as a new skill.
+4. The leftover agent worktrees are removed, and `claude/youthful-galileo-cecmrn` is deleted once
+   its #1244 requirements draft is rewritten on `develop`.
+Plus: the janitor is made discoverable from the testament advisories.
+Lands in the requirements for this work, `documentation/issues/1244-1276-test-caching-requirements.md`.
+
 **2026-11-24.** "Yes, and get to prawduct-live as well" — answering whether to open a PR for
 `feature/test-determinism` (#1243). The PR into `develop` is opened through `/prawduct:pr` and merged,
 and `../prawduct-live` is advanced to the new `origin/develop` (the dogfood track, as on 2026-11-22).
