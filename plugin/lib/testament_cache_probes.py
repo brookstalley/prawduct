@@ -252,15 +252,18 @@ class _NoHistory(Exception):
     """git could not list this branch's history, so no tree can be checked."""
 
 
-#: Set while :func:`undeclared_by_suite` reads the snapshots for the switch's
-#: readiness: its own ``why`` says what went unread, and the advisory's notes
-#: would describe the wrong thing (a session's unreported causes) to doctor.
-_QUIET: "contextvars.ContextVar[bool]" = contextvars.ContextVar("testament_cache_quiet", default=False)
+#: Set to a list while :func:`undeclared_by_suite` reads the snapshots for the
+#: switch's readiness: each note's reason is collected there for its ``why``,
+#: because the advisory's own wording (a session's unreported causes) would
+#: describe the wrong thing to doctor.
+_COLLECT: "contextvars.ContextVar[list | None]" = contextvars.ContextVar("testament_cache_collect", default=None)
 
 
 def _note(why: str, *, one: bool = False) -> None:
     """Say on stderr what went unchecked: the whole probe, or (``one``) one snapshot."""
-    if _QUIET.get():
+    collected = _COLLECT.get()
+    if collected is not None:
+        collected.append(why)
         return
     if one:
         print(
@@ -461,13 +464,14 @@ def undeclared_by_suite(root: Path) -> "tuple[dict[str, int] | None, str]":
             # A snapshot under a name the token check refuses belongs to no suite
             # here, so this suite could never be shown at zero.
             return None, f"suite `{name[:60]}` has a name testament's snapshot cannot be matched by (a plain lowercase word)"
-    token = _QUIET.set(True)
+    notes: list = []
+    token = _COLLECT.set(notes)
     try:
         chosen = _speaking(root)
     finally:
-        _QUIET.reset(token)
+        _COLLECT.reset(token)
     if chosen is None:
-        return None, "testament's cacheability snapshots could not be read"
+        return None, "; ".join(notes) or "testament's cacheability snapshots could not be read"
     rc, head, _ = evidence.run_git(root, "rev-parse", "HEAD^{tree}")
     if rc != 0 or not head.strip():
         return None, "HEAD's tree could not be read"

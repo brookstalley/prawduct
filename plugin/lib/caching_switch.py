@@ -13,11 +13,12 @@ only way to know it is unset, and an unset row says nothing. Only
 ``prawduct-hook test-caching``, which a person runs, reports the row as written
 everywhere. A product without the row reads it as off.
 
-**It turns on only at zero.** :func:`status` answers the doctor's and onboard's
-question — may the owner be offered the switch now? — from testament's own
-per-suite snapshot (``testament_cache_probes.undeclared_by_suite``), so an
-opted-in product starts with nothing undeclared and every undeclared cause the
-boundary later meets is one the work brought in.
+**It turns on only at zero.** :func:`status` answers doctor's question — may the
+owner be offered the switch now? — from testament's own per-suite snapshot
+(``testament_cache_probes.undeclared_by_suite``), so an opted-in product starts
+with nothing undeclared, and an undeclared cause the boundary later meets is
+almost always one the work brought in; one the base branch drifted into blocks
+too.
 
 The row is the owner's decision: doctor offers it (its *Test caching* check) and
 writes it only on the owner's yes; onboard only mentions it.
@@ -96,8 +97,8 @@ JUDGED_PROPERTY = "cache-judged"
 CAUSES_KEPT = 50
 TESTS_KEPT = 5
 
-#: What a kept test id may look like: one printable line, bounded.
-_TEST_ID_RE = re.compile(r"^[^\x00-\x1f\x7f]{1,300}$")
+#: What a kept test id may look like: one printable line, bounded (``fullmatch``).
+TEST_ID_RE = re.compile(r"[^\x00-\x1f\x7f]{1,300}")
 
 
 def _properties(element) -> "list[tuple[str, str]]":
@@ -114,9 +115,10 @@ def _properties(element) -> "list[tuple[str, str]]":
 def cache_verdict(roots: list, case_id) -> "dict | None":
     """The runner's cache verdict in parsed JUnit ``roots``, for the run's
     ``test-run`` fact: ``{"cache_judged": True, "uncacheable": [...]}``, or
-    ``None`` when no suite in them says it was judged (a run that fell back to
-    the local machine, or a runner that writes no verdict) — "no data", which
-    the merge check reports as could-not-check, never as zero.
+    ``None`` unless every suite holding tests carries the marker, itself or on a
+    suite or root above it (a run that fell back to the local machine, or a runner
+    that writes no verdict) — "no data", which the merge check reports as
+    could-not-check, never as zero.
 
     Each cause is ``{kind, site, scope, count, tests}``, grouped by its three
     tokens, ``tests`` the first :data:`TESTS_KEPT` test ids (``case_id`` of the
@@ -128,17 +130,21 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
     def marked(element) -> bool:
         return any(n == JUDGED_PROPERTY and v.strip().lower() == "true" for n, v in _properties(element))
 
-    # Judged means every suite that holds tests was judged (or a root above it
-    # says so): one judged suite beside an unjudged one is a partly unjudged run,
-    # whose zero for the unjudged tests would be read as zero causes.
-    leaf_suites = []
+    # Judged means every suite that holds tests was judged, by its own marker or
+    # one on any suite or root above it: one judged suite beside an unjudged one
+    # is a partly unjudged run, whose zero for the unjudged tests would read as
+    # zero causes.
+    leaf_suites: list[bool] = []
+
+    def walk(element, inherited: bool) -> None:
+        here = inherited or marked(element)
+        if element.tag == "testsuite" and element.find("testcase") is not None:
+            leaf_suites.append(here)
+        for child in element.findall("testsuite"):
+            walk(child, here)
+
     for root in roots:
-        root_marked = marked(root)
-        suites = [root] if root.tag == "testsuite" else []
-        suites += list(root.iter("testsuite"))[1 if root.tag == "testsuite" else 0:]
-        for suite in suites:
-            if suite.find("testcase") is not None:
-                leaf_suites.append(root_marked or marked(suite))
+        walk(root, False)
     judged = bool(leaf_suites) and all(leaf_suites)
     groups: dict = {}
     values_dropped = 0
@@ -156,7 +162,7 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
                 test = case_id(case)
                 # A test id is the product's own text, read into reviewer
                 # context: one line, bounded, or it is not kept.
-                if len(entry["tests"]) < TESTS_KEPT and _TEST_ID_RE.match(test):
+                if len(entry["tests"]) < TESTS_KEPT and TEST_ID_RE.fullmatch(test):
                     entry["tests"].append(test)
     if not judged:
         return None

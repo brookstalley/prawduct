@@ -26,7 +26,9 @@ while it writes it. A product without the switch, or not on testament, sees noth
 - **The merge check (`test-uncacheable`).** An undeclared cause on the reviewed tree's whole-suite
   run blocks at the merge boundary and is an observation at mid-build reviews. No run there, or
   one without a verdict, is an observation that the review could not check, never a pass and never
-  a block. A site the static determinism detector also reports is one finding naming both.
+  a block, and `check-pr-hygiene` carries it into the PR description. A newer run without a verdict
+  never hides an older one that has one. A cause the static determinism detector also sees appears
+  as two findings: one names a line and the other a function.
   testament does not write the properties yet (brookstalley/testament#1174), so until it does the
   check reports that it could not check.
 

@@ -3,14 +3,13 @@
 A product whose owner turned on ``project-preferences.md``'s ``Test caching`` row
 started at zero undeclared uncacheable tests (``caching_switch``: the switch turns
 on only then). So every undeclared cause the runner reports on the reviewed
-tree's whole-suite run is one the work brought in — or one the integration branch
-drifted into, which the finding says, and which the owner's zero tolerance blocks
-all the same (owner rulings 2026-12-02, #1244;
+tree's whole-suite run is almost always one the work brought in — or one the
+integration branch drifted into, which the finding says, and which the owner's zero
+tolerance blocks all the same (owner rulings 2026-12-02, #1244;
 ``documentation/issues/1244-1276-test-caching-requirements.md``, R8-R12).
 
 **Read, never run.** The check reads the newest whole-suite ``test-run`` fact
-recorded on the reviewed tree (``evidence.newest_suite_run``, the reader
-consolidate already uses) and its ``uncacheable`` causes, which the recorder kept
+recorded on the reviewed tree that carries a cache verdict (:func:`judged_run`) and its ``uncacheable`` causes, which the recorder kept
 from the runner's report (``caching_switch.cache_verdict``). It runs no test and
 no runner (the Critic's no-execution contract).
 
@@ -20,10 +19,16 @@ blocking at the merge boundary and, like every check outside
 #1244 ruling).
 
 **No data is an observation, never a pass and never a blocker.** No whole-suite
-run on the reviewed tree, or one without the runner's verdict (a local fallback,
-a degraded run, a runner that writes none), is reported under
-:data:`NO_DATA`, a name record-lint rates nothing, with its count ``None``: a
-pool outage must not block every merge (owner ruling 2026-12-02).
+run on the reviewed tree that carries the runner's verdict (a local fallback, a
+degraded run, a runner that writes none) is an ``unchecked`` entry, which
+record-lint rates an observation at every stage, with the count ``None``: a pool
+outage must not block every merge (owner ruling 2026-12-02). The PR says so too
+(:func:`could_not_check`, read by ``check-pr-hygiene``).
+
+**Measured and static findings both appear.** The static detector names a site
+by file and line, the runner by file and function, and no sound match between
+them exists without parsing; folding by file swallowed unrelated findings. So
+R11's one-finding-per-site is not done here (a recorded departure, wave B plan).
 
 **Off is silent.** Without the switch (or without testament) the check reads
 nothing and reports a count of zero, so a product that did not opt in sees no
@@ -36,18 +41,42 @@ from pathlib import Path
 
 from . import caching_switch, evidence
 
-#: The check's id, rated blocking in ``record_lint.SEVERITY``.
+#: The check's id, rated blocking in ``record_lint.SEVERITY``. Its
+#: could-not-check entries start ``test-uncacheable unchecked``, a shape
+#: ``record_lint._UNCHECKED_SHAPES`` rates an observation at every stage.
 CHECK = "test-uncacheable"
-
-#: What an unchecked entry is filed under: deliberately not a rated check, so
-#: "could not check" reaches the review as an observation at every stage.
-NO_DATA = "test-uncacheable-data"
+UNCHECKED_PREFIX = f"{CHECK} unchecked"
 
 CHECKS = (CHECK,)
 
 
+def judged_run(store: dict, tree: str) -> "tuple[dict | None, str]":
+    """The newest whole-suite run on ``tree`` that carries the runner's cache
+    verdict, or ``(None, why)``. A newer run with no verdict (a local fallback, a
+    degraded run) does not hide an older judged one on the same tree: if it did,
+    recording any verdict-less run would clear a blocking result unfixed."""
+    if store.get("status") == "error":
+        return None, f"the evidence store is unreadable ({store.get('reason')})"
+    if any(entry.get("kind") == "test-run" for entry in store.get("schema_ahead") or []):
+        return None, "a newer plugin recorded a test run this reader cannot see"
+    runs = [
+        fact for fact in evidence.facts_of_kind(store, "test-run")
+        if isinstance(fact.get("body"), dict) and fact["body"].get("narrowed") is not True
+        and fact["body"].get("tree") == tree
+    ]
+    if not runs:
+        return None, f"no whole-suite test run is recorded on tree {tree[:12]}"
+    for fact in reversed(runs):  # store order is append order
+        if fact["body"].get("cache_judged") is True:
+            return fact, ""
+    return None, (
+        "no whole-suite run on this tree carries a cache verdict (the runner wrote none, "
+        "the run fell back to this machine, or it reported itself degraded)"
+    )
+
+
 def _detail(cause: dict) -> str:
-    tests = [t for t in cause.get("tests") or [] if isinstance(t, str)]
+    tests = [t for t in cause.get("tests") or [] if isinstance(t, str) and caching_switch.TEST_ID_RE.fullmatch(t)]
     count = cause.get("count") if isinstance(cause.get("count"), int) else len(tests)
     example = f", e.g. {', '.join(tests[:3])}" if tests else ""
     return (
@@ -59,66 +88,53 @@ def _detail(cause: dict) -> str:
     )
 
 
+def _count(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def could_not_check(project_dir: Path, tree: str) -> "str | None":
+    """Why the merge check cannot read a verdict for ``tree``, or ``None`` when it
+    can (or the switch is off). ``check-pr-hygiene`` carries it into the PR
+    description, so a PR says when the check did not run (owner ruling 2026-12-02)."""
+    if not caching_switch.is_on(project_dir):
+        return None
+    _run, why = judged_run(evidence.read_facts(project_dir), tree)
+    return why or None
+
+
 def check(project_dir: Path, head_tree: str) -> "tuple[list[dict], list[str], set[str]]":
     """``(findings, unchecked, no_answer)``, record-lint's arm shape, for the
     reviewed tree ``head_tree``."""
     if not caching_switch.is_on(project_dir):
         return [], [], set()
-    store = evidence.read_facts(project_dir)
-    run, why = evidence.newest_suite_run(store, head_tree)
+    run, why = judged_run(evidence.read_facts(project_dir), head_tree)
     if run is None:
         return [], [
-            f"{NO_DATA} unchecked — {why}, so this review could not check for undeclared "
-            "uncacheable tests; record the whole suite on this tree to check it"
+            f"{UNCHECKED_PREFIX} — {why}, so this review could not check for undeclared "
+            "uncacheable tests; record the whole suite on this tree with the runner's verdict "
+            "to check it"
         ], {CHECK}
-    body = run.get("body") or {}
-    if body.get("cache_judged") is not True:
-        return [], [
-            f"{NO_DATA} unchecked — the whole-suite run on this tree carries no cache "
-            "verdict (the runner wrote none, the run fell back to this machine, or it "
-            "reported itself degraded), so this review could not check for undeclared "
-            "uncacheable tests"
-        ], {CHECK}
+    body = run["body"]
     findings: list[dict] = []
-    unchecked: list[str] = []
+    malformed = 0
     for cause in body.get("uncacheable") or []:
         if not (isinstance(cause, dict) and all(isinstance(cause.get(k), str) for k in ("kind", "site", "scope"))):
+            malformed += 1
             continue
         path = cause["site"].split(":", 1)[0]
         findings.append({"check": CHECK, "path": path, "line": None, "detail": _detail(cause)})
-    left_out = sum(
-        body.get(k) for k in ("causes_left_out", "values_dropped")
-        if isinstance(body.get(k), int) and not isinstance(body.get(k), bool)
-    )
-    if left_out:
-        unchecked.append(
-            f"{NO_DATA} unchecked — {left_out} further cause(s) the recorder did not keep "
-            "(past its cap, or failing its token check); fix the ones shown, then record the "
-            "suite again to see the rest"
-        )
-        return findings, unchecked, {CHECK}
-    return findings, unchecked, set()
-
-
-def merge_static(findings: list[dict], static_checks: "tuple[str, ...]") -> list[dict]:
-    """One finding per site (R11): where the static detector reports a site in a
-    file this check also names, the static finding folds into this one, whose
-    detail then names both sources. The measured finding stays, because the
-    runner saw the cause on the tree under review."""
-    measured_paths = {f["path"] for f in findings if f.get("check") == CHECK}
-    if not measured_paths:
-        return findings
-    folded: dict[str, list[str]] = {}
-    kept: list[dict] = []
-    for finding in findings:
-        if finding.get("check") in static_checks and finding.get("path") in measured_paths:
-            where = f" line {finding['line']}" if finding.get("line") else ""
-            folded.setdefault(finding["path"], []).append(f"{finding['check']}{where}")
-            continue
-        kept.append(finding)
-    for finding in kept:
-        if finding.get("check") == CHECK and finding["path"] in folded:
-            finding["detail"] += (
-                " The static detector reads the same file: " + ", ".join(folded[finding["path"]]) + "."
-            )
-    return kept
+    past_cap = _count(body.get("causes_left_out")) + _count(body.get("uncacheable_left_out"))
+    refused = _count(body.get("values_dropped"))
+    parts = []
+    if past_cap:
+        parts.append(f"{past_cap} further cause(s) past the recorder's cap")
+    if refused:
+        parts.append(f"{refused} property value(s) its token check refused")
+    if malformed:
+        parts.append(f"{malformed} stored cause(s) it cannot read")
+    if parts:
+        return findings, [
+            f"{UNCHECKED_PREFIX} — " + "; ".join(parts) + ": fix the causes shown, then "
+            "record the suite again to see the rest"
+        ], {CHECK}
+    return findings, [], set()

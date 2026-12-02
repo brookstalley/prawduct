@@ -48,7 +48,7 @@ review time. No base comparison: the switch turns on only at zero, so an undecla
 1. Which undeclared causes did the whole-suite run on tree T observe? (the boundary check, R8)
 2. Did that run carry cache data at all, or none? (could-not-check, R10; absent vs empty, R5)
 3. Which tests does each cause block? (the finding's text, so the builder fixes the site, not the test)
-4. Which site, so a static finding on the same site is one finding? (R11)
+4. Which site, for the finding's text and the builder's fix (R11's one-finding-per-site was descoped; see below)
 
 So the field is `uncacheable: [{kind, site, scope, tests: [ids, capped], count}]`, plus `cache_judged: true` on a
 run whose report carried the suite marker. Absent `cache_judged` is "no data", an empty list is "zero causes".
@@ -66,11 +66,23 @@ ruled a stdout-capture stopgap acceptable only if that does not land soon.
   reviewer prose changes (`goals-1-3.md` is untouched, and its payload budget with it); the check's row sits in
   `docs/test-determinism.md`'s detector table. With the switch off it reads nothing and counts 0, so no review in a
   product that did not opt in shows a not-run line for it.
+- From the cumulative review (rev-20261202T173145Z-6141d69a): `check-pr-hygiene` gains `cache-verdict`, which carries
+  "the merge check did not run" into the PR description (R10's second half, owner ruling 2026-12-02); the check reads
+  the newest run carrying a verdict, so a verdict-less run cannot clear a block; a marker on any ancestor suite covers
+  the suites below it; could-not-check is rated by `record_lint._UNCHECKED_SHAPES`.
+- [DECISION: R11 (one finding per site, naming both detectors) is not built | the static detector keys a site by
+  file and line and the runner by file and function, so no sound match exists without a language parser, which the
+  architecture norm forbids; folding by file swallowed unrelated static findings and miscounted them | user can
+  veto/override] Both findings appear; A6 is dropped with it.
+- Accepted from the verify pass: `cache-verdict` reads the captured tree, not HEAD's commit tree, because the recorder
+  keys a run by the captured tree and the review reads the same one; at the PR, with nothing uncommitted, they agree.
+  The test-caching readiness reasons are collected through a context variable rather than returned up three call
+  levels, keeping the advisory's code path unchanged.
 - Chunk 01: readiness reads testament's snapshot through the advisory's own per-suite choice, extracted to
   `testament_cache_probes._speaking`, so the switch and the advisory never disagree about which run a suite's state
   is. Doctor writes only `.prawduct/` state, so it writes the row but leaves the testing-document section (R16) to
   an ordinary agent edit. Onboard mentions the switch and leaves the offer to doctor in the target's own session.
-  `.testament.toml`'s name has one home, `caching_switch.MANIFEST`, which both testament probes now read.
+  `.testament.toml`'s name has one home, `core.TESTAMENT_MANIFEST`, which the switch and both testament probes read.
 - From Chunk 01's review: readiness checks every suite the manifest declares (`[suites.*]`, else testament's
   `default`) and requires a run of HEAD's tree, where the advisory accepts any recent commit; `off` ends doctor's
   offer; a lib/ import failure exits 3, not 1. Confirmed from the real snapshot that `uncacheable` excludes declared
@@ -134,13 +146,13 @@ carrying it.
 - **Description:** a record-lint arm reads the newest whole-suite `test-run` fact that met the reviewed tree. Each
   undeclared cause is a `test-uncacheable` finding: blocking at the boundary, an observation at mid-build reviews
   (R8, record-lint's stage narrowing). No fact, or one without `cache_judged`, is a "could not check" observation
-  naming why (R10). A site the static detector also reports is one finding naming both (R11). The finding says the
+  naming why (R10); the PR description says so too (`check-pr-hygiene`'s `cache-verdict`). The finding says the
   cause may predate the change (R9).
 - **Deliverables:** `plugin/lib/record_lint.py`; new `plugin/lib/cache_verdict_lint.py`;
   `plugin/docs/test-determinism.md` (the check's row and its could-not-check rule); new
   `tests/test_cache_verdict_lint.py`; `.prawduct/changes/test-caching-wave-b.md`
 - **Tests:** A4 (blocks at `cumulative`, observation at `chunk`, seen red with the arm disabled); A5 in both stages;
-  A6.
+  the PR's `cache-verdict` line. (A6 dropped with R11; see the decision above.)
 - **Type:** cumulative-final
 - **Done when:**
   1. Tests pass

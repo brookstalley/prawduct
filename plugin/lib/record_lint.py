@@ -137,7 +137,7 @@ SEVERITY = {
     # An undeclared uncacheable cause on the reviewed tree, where the product
     # turned `Test caching` on at zero: blocking at the boundary, an observation
     # inside (owner ruling on #1244, 2026-12-02). Its could-not-check entries are
-    # filed under `cache_verdict_lint.NO_DATA`, which is unrated on purpose.
+    # an observation at every stage (`_UNCHECKED_SHAPES`), never one step down.
     cache_verdict_lint.CHECK: "blocking",
 }
 
@@ -146,13 +146,17 @@ SEVERITY = {
 #: inner BLOCKING set names. A learnings budget row blocks only at the boundary.
 INNER_BLOCKING = frozenset({"chunk-ref-missing"})
 
-#: The three ``chunk-ref-missing`` ``unchecked`` shapes that do not inherit one
-#: step below the check's severity. A deliverable check that could not run is
+#: The ``unchecked`` shapes that do not inherit one step below the check's
+#: severity: the test-caching check's could-not-check, an observation, and the
+#: three ``chunk-ref-missing`` ones. A deliverable check that could not run is
 #: indistinguishable from one that passed, so it blocks; a plan-less scope the
 #: change-log declares, and a subject half-inferred, are assumptions that no
 #: edit clears, so they are observations.
 _UNCHECKED_SHAPES = (
     ("chunk-ref-missing unchecked", "blocking"),
+    # The test-caching merge check could not read a verdict: an observation at
+    # every stage, because a pool outage must not block a merge (owner, 2026-12-02).
+    (cache_verdict_lint.UNCHECKED_PREFIX, None),
     ("chunk-ref-missing no-subject", None),
     ("chunk-ref-missing graded chunk", None),
 )
@@ -1931,10 +1935,8 @@ def lint_records(
 
     # Not record-scoped either: the reviewed tree's whole-suite run and the
     # runner's cache verdict on it, where the product turned `Test caching` on.
-    # A site both detectors name is one finding (cache_verdict_lint.merge_static).
     cache_findings, cache_gaps, cache_no_answer = cache_verdict_lint.check(project_dir, head_tree)
     findings.extend(cache_findings)
-    findings[:] = cache_verdict_lint.merge_static(findings, determinism_lint.CHECKS)
     unchecked.extend(cache_gaps)
     no_answer.update(cache_no_answer)
     # A no-answer with no unchecked reason has one cause: test files in a language

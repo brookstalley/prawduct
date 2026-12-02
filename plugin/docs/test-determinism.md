@@ -60,17 +60,21 @@ a cause nobody declared is either fixed by the pattern above that names the caus
   runner-neutral.
 
 The switch turns on only once every suite has no undeclared uncacheable tests
-(`prawduct-hook test-caching` says whether that holds), so every undeclared cause met later is one
-the work brought in. The merge check (`test-uncacheable` below) reads the reviewed tree's whole-suite run;
-with no run there, or one carrying no cache verdict, the review says it could not check, as an
-observation at every stage, so an outage never blocks a merge. A site the static detector also
-reports is one finding naming both.
+(`prawduct-hook test-caching` says whether that holds), so an undeclared cause met later is almost
+always one the work brought in; one the base branch drifted into blocks too, and the finding says
+it may predate the change. The merge check (`test-uncacheable` below) reads the newest whole-suite
+run of the reviewed tree that carries a cache verdict; with none, the review says it could not
+check, as an observation at every stage, and so does the PR description, so an outage never blocks
+a merge. The static detector and the runner name a site differently (a line, a function), so a
+cause both see appears as two findings.
 
 ## What the review detects, and what a reviewer judges
 
 A mechanical detector reads each changed test-tree file and package `__init__`, and every conftest
-(deleting one can make another the root), for the shapes a static read can see. Its results arrive in the review the way the record-lint results do: a
-reviewer never raises, restates or re-derives them.
+(deleting one can make another the root), for the shapes a static read can see; the table's last
+row is the measured check instead, which reads the runner's verdict on the reviewed tree (§
+Cacheable tests). Both arrive in the review the way the record-lint results do: a reviewer never
+raises, restates or re-derives them.
 
 | Pattern | Check id | At the merge boundary | At the inner stage |
 |---|---|---|---|
@@ -80,7 +84,7 @@ reviewer never raises, restates or re-derives them.
 | P4 | `test-clock-import` | warning | observation |
 | Any cause the runner reports, on a product with `Test caching` on (§ Cacheable tests) | `test-uncacheable` | blocking | observation |
 
-- Only sites a change introduces count. A product's existing P1 never blocks an unrelated change,
+- For the static checks, only sites a change introduces count. A product's existing P1 never blocks an unrelated change,
   and a renamed file introduces nothing. `prawduct-hook determinism-scan` lists the sites that
   already exist, which `/prawduct:janitor`'s Test Fitness theme reads.
 - What the detector reads today is Python. A *root* conftest is a `conftest.py` with none in any

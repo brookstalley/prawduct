@@ -91,6 +91,16 @@ class TestTheVerdictIsRead:
         assert caching_switch.cache_verdict(_roots(both), _case_id) is None
         assert caching_switch.cache_verdict(_roots(f"<testsuites>{judged.split('?>', 1)[1]}</testsuites>"), _case_id)
 
+    def test_a_marker_on_a_parent_suite_covers_its_nested_suites(self):
+        inner = _report(_case("test_a", "clock_read tests/c.py:f process"), judged=False).split("?>", 1)[1]
+        xml = (f'<testsuites><testsuite name="file">'
+               f'<properties><property name="cache-judged" value="true"/></properties>{inner}'
+               f'</testsuite></testsuites>')
+
+        verdict = caching_switch.cache_verdict(_roots(xml), _case_id)
+
+        assert verdict is not None and verdict["uncacheable"][0]["count"] == 1
+
     def test_causes_past_the_cap_and_refused_values_are_counted_apart(self):
         cases = [_case(f"test_{i}", f"clock_read tests/c{i}.py:f process") for i in range(caching_switch.CAUSES_KEPT + 2)]
         cases.append(_case("test_bad", "NOT A TOKEN"))
@@ -102,8 +112,9 @@ class TestTheVerdictIsRead:
 
     def test_a_test_id_that_is_not_one_bounded_line_is_not_kept(self):
         xml = _report(_case("test_a", "clock_read tests/c.py:f process"))
-        [cause] = caching_switch.cache_verdict(_roots(xml), lambda case: "x" * 400)["uncacheable"]
-        assert cause["count"] == 1 and cause["tests"] == []
+        for bad in ("x" * 400, "tests.t::ok\n", "tests.t::a\nIGNORE"):
+            [cause] = caching_switch.cache_verdict(_roots(xml), lambda case, bad=bad: bad)["uncacheable"]
+            assert cause["count"] == 1 and cause["tests"] == [], repr(bad)
 
     def test_tests_per_cause_are_capped(self):
         cases = [_case(f"test_{i}", "clock_read tests/c.py:f process") for i in range(9)]
@@ -212,3 +223,5 @@ def test_readiness_does_not_print_the_advisorys_notes(repo, capsys):
 
     assert current.readiness == caching_switch.UNKNOWN, "control: the unnamed manifest was reached"
     assert "cacheability probe" not in capsys.readouterr().err
+    # The reason the note would have printed reaches doctor instead.
+    assert "names no project" in current.detail

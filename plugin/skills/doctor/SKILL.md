@@ -165,7 +165,7 @@ Turns a regime this repo **already runs** into rows the next session reads, in o
 
 ## Test Caching Flow (Health Check #27's offer)
 
-Turns on `Test caching` for a product whose tests run on testament, once nothing is undeclared (owner ruling 2026-12-02: it turns on only at zero, so every undeclared cause met later is one the work brought in).
+Turns on `Test caching` for a product whose tests run on testament, once nothing is undeclared (owner ruling 2026-12-02: it turns on only at zero, so an undeclared cause met later is almost always one the work brought in).
 
 1. **Say what turning it on does**: the session briefing tells the agent to fix or declare each uncacheable test while writing it, and an undeclared one blocks at the merge boundary. Quote the per-suite counts `prawduct-hook test-caching` printed.
 2. **One confirmation.** On yes, write `- **Test caching**: on` under `## Workflow` in `project-preferences.md`, replacing an `(unset — …)` row or adding one where the file predates it. A no writes nothing, and the offer returns at the next `/prawduct:doctor`; `Test caching: off` ends it.
