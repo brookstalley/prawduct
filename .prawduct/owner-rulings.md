@@ -27,6 +27,9 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02.** "yes PR and merge, get to prawduct-live" — PR `fix/1285-suite-cache-verdict` into
+`develop`, merge it, and advance `prawduct-live` to the merge.
+
 **2026-12-02.** Relayed by the testament session at the owner's request, and filed by the owner as
 brookstalley/prawduct#1285 (`source: owner`): testament keeps its **suite-level** cache-verdict shape
 (`cache.judged`, `uncacheable` as `ID KIND SITE SCOPE`, `cache.unjudged`, `%XX`-encoded tokens, all in
