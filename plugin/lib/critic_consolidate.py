@@ -1499,18 +1499,6 @@ def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
 #: the WARNING in front of it, because nothing made it recognize THIS finding as
 #: the instance. So the general sentence is followed by the act, by instances
 #: concrete enough to pattern-match against.
-#: Rendered after :data:`VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE` only when the
-#: dispatch passed on a ``--narrow`` clearance (#1277): the inner BLOCKING set's
-#: "a test failure in the evidence" would otherwise re-raise the failures the
-#: narrow run showed fixed, spending the round the relief exists to save. Only
-#: in that case, so no other review pays for it; the set itself, a norm, is
-#: unchanged.
-NARROW_CLEARED_DIRECTIVE = (
-    "PRAWDUCT: the failing tests the saved evidence names passed in a `--narrow` run on this"
-    " tree (`test-status` prints `narrow-cleared:`). They are not a test failure in the"
-    " evidence for this pass; the whole suite still runs before the work lands."
-)
-
 VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     "PRAWDUCT: this pass answers one question — were the prior findings"
     " resolved? A NEW finding here is one of the inner BLOCKING set, or it is"
@@ -1562,6 +1550,19 @@ VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     " and stay BLOCKING: each of them means the tree is ALREADY wrong. Rate a"
     " record gap BLOCKING, and say so, when you meet it while the chunk is"
     " CLOSING with no further commit to ride: it blocks that close."
+)
+
+
+#: Rendered after :data:`VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE` only when the
+#: dispatch passed on a ``--narrow`` clearance (#1277): the inner BLOCKING set's
+#: "a test failure in the evidence" would otherwise re-raise the failures the
+#: narrow run showed fixed, spending the round the relief exists to save. Only
+#: in that case, so no other review pays for it; the set itself, a norm, is
+#: unchanged.
+NARROW_CLEARED_DIRECTIVE = (
+    "PRAWDUCT: the failing tests the saved evidence names passed in a `--narrow` run on this"
+    " tree (`test-status` prints `narrow-cleared:`). They are not a test failure in the"
+    " evidence for this pass; the whole suite still runs before the work lands."
 )
 
 
@@ -4364,6 +4365,7 @@ def begin_review(
             return {
                 "status": "precondition-failed", "reason": stale, "remedy": step.remedy,
                 "narrow_route": narrow_eligible,
+                "narrow_shortfall": gates.narrow_shortfall(project_dir) if narrow_eligible else None,
             }
 
     # CREDENTIAL GUARD — `cumulative` only, before anything is derived. It is the

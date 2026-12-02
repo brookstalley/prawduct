@@ -183,7 +183,9 @@ class TestTheVerifyPassReadsIt:
         _narrow(repo, _junit(tmp_path, {**{i: "pass" for i in FAILING}, "tests.test_y::test_c": "fail"}))
 
         assert gates.narrow_clearance(repo) == (True, None)
-        assert _run_begin(repo, "--mode", "verify-resolutions").returncode == STALE_EVIDENCE_EXIT
+        refused = _run_begin(repo, "--mode", "verify-resolutions")
+        assert refused.returncode == STALE_EVIDENCE_EXIT
+        assert "itself failed a test" in refused.stdout
 
     def test_a_narrow_run_on_another_tree_still_refuses(self, tmp_path):
         repo = _repo_with_a_red_record(tmp_path)
@@ -325,3 +327,59 @@ class TestTheReviewerIsTold:
 
         assert gates.NARROW_CLEARED_LABEL in out
         assert "delegate runs" not in out
+
+
+class TestTheRefusalSaysWhatIsLeft:
+    def test_after_a_narrow_run_that_fell_short_the_refusal_names_what_is_left(self, tmp_path):
+        repo = _repo_with_a_red_record(tmp_path)
+        _narrow(repo, _junit(tmp_path, {FAILING[0]: "pass"}))
+
+        refused = _run_begin(repo, "--mode", "verify-resolutions")
+
+        assert refused.returncode == STALE_EVIDENCE_EXIT
+        assert f"Not cleared yet: the --narrow run on this tree" in refused.stdout
+        assert f"did not clear: {FAILING[1]}" in refused.stdout
+        assert "If your fix was to those failing tests" not in refused.stdout
+
+    def test_a_narrow_run_begun_before_the_record_clears_nothing_however_late_ingested(self, tmp_path):
+        """The run's own start decides, not when its report was ingested: a record
+        stamped after the narrow run began is not cleared by it, though the fact is
+        written, tied to this tree, and names every failure as passing."""
+        repo = _repo_with_a_red_record(tmp_path, timestamp="2099-01-01T00:00:00Z")
+
+        assert _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING})).returncode == 0
+
+        [fact] = _narrow_facts(repo)
+        assert fact["body"]["cleared"] == FAILING and fact["body"]["ran_at"] < "2099"
+        assert gates.narrow_clearance(repo) == (True, None)
+
+
+class TestTheRunsStartDecides:
+    def test_a_run_begun_before_the_record_but_ingested_after_it_clears_nothing(self, tmp_path):
+        """Fix edit, narrow run start, the red record, then ingesting the report: the
+        ingest is after the record, the run is not. Only the run's start may count."""
+        repo = _repo_with_a_red_record(tmp_path)  # record stamped on the suite clock
+        edit, ran = 1_748_736_000, 1_748_822_400  # 2025-06-01, 2025-06-02: before it
+        os.utime(repo / "src/app.py", (edit, edit))
+        report = _junit(tmp_path, {i: "pass" for i in FAILING})
+        os.utime(report, (ran, ran))
+
+        assert _narrow(repo, report).returncode == 0
+        [fact] = _narrow_facts(repo)
+        assert fact["body"]["cleared"] == FAILING
+        record_ts = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())["timestamp"]
+        assert fact["body"]["ran_at"] < record_ts <= fact["ts"], (fact, record_ts)
+        assert gates.narrow_clearance(repo) == (True, None)
+
+    def test_a_fact_that_cannot_say_when_it_ran_clears_nothing(self, tmp_path):
+        """Every --narrow fact written before `ran_at` existed, or from a report whose
+        start could not be read, is not trusted to have come after the record."""
+        repo = _repo_with_a_red_record(tmp_path)
+        appended = evidence.append_test_run(repo, {
+            "tree": evidence.capture_tree(repo)["tree"], "passed": 2, "failed": 0, "skipped": 0,
+            "duration_seconds": 1, "source": "from-junit", "narrowed": True,
+            "ceiling": "--from-junit r.xml", "cleared": list(FAILING),
+        })
+        assert appended["status"] == "appended", appended
+
+        assert gates.narrow_clearance(repo) == (True, None)

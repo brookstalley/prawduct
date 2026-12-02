@@ -2589,7 +2589,9 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
             "(`prawduct-hook test-status` exits 0 once the evidence is current) — "
             "the same mode, never a demotion.\n"
             + (
-                "  If your fix was to those failing tests: run them through your runner "
+                f"  Not cleared yet: {result['narrow_shortfall']}.\n"
+                if result.get("narrow_shortfall")
+                else "  If your fix was to those failing tests: run them through your runner "
                 "with a JUnit report, then `prawduct-hook test-evidence record --narrow "
                 "--from-junit <report>`. Once that run clears every failure on this tree, "
                 "the verify pass dispatches; the whole suite stays owed at the PR.\n"
@@ -5472,6 +5474,7 @@ def _record_narrowed_run(
     run_returncodes: list[int],
     policy_red: bool = False,
     cleared: "list[str] | None" = None,
+    ran_at: "str | None" = None,
 ) -> int:
     """DG2: record a scratch worktree's run into the shared store only — and,
     with ``scratch_kind`` None, a ``--narrow`` report from any worktree (#1277).
@@ -5528,6 +5531,10 @@ def _record_narrowed_run(
         run_fact["flaky"] = record["flaky"]
     if cleared is not None:
         run_fact["cleared"] = cleared
+    if ran_at:
+        # When the narrow run STARTED, not when it was ingested: only a run begun
+        # after the saved record can show that record's failures were fixed.
+        run_fact["ran_at"] = ran_at
     appended = _evidence_mod.append_test_run(project_dir, run_fact)
     if appended.get("status") != "appended":
         print(
@@ -5564,6 +5571,23 @@ def _record_narrowed_run(
         f"  fact {appended.get('id')} — {tail}"
     )
     return suite_rc
+
+
+def _narrow_ran_at(reports: list) -> "str | None":
+    """The earliest start of the runs behind ``reports``, as the plugin's UTC
+    stamp, or ``None`` when one cannot be read (the clearance then refuses)."""
+    from datetime import datetime, timezone  # noqa: PLC0415
+    from lib import evidence as _evidence_mod  # noqa: PLC0415
+
+    starts = []
+    for report in reports:
+        ns, _why = _evidence_mod._report_run_start_ns(Path(report))
+        if ns is None:
+            return None
+        starts.append(ns)
+    if not starts:
+        return None
+    return datetime.fromtimestamp(min(starts) / 1e9, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _narrow_uncleared(project_dir: Path, cleared: list) -> "list[str]":
@@ -6819,6 +6843,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                 evidence_path, roots,
                 [*failed_ids, *(e["id"] for e in flaky if isinstance(e.get("id"), str))],
             ),
+            ran_at=_narrow_ran_at(from_junits),
         )
     if scratch_kind is not None:
         return _record_narrowed_run(
@@ -7812,11 +7837,11 @@ _NARROWED_RUNS_SHOWN = 10
 
 
 def _narrowed_run_lines(project_dir: Path) -> list[str]:
-    """One line per scratch worktree that recorded a narrowed run (DG2) — a
-    ``--narrow`` report's fact, which carries ``cleared``, is not a delegate's
-    run and is left to the ``narrow-cleared:`` line: the
+    """One line per scratch worktree that recorded a narrowed run (DG2): the
     tree, when, the counts and the ceiling — that worktree's NEWEST run, newest
-    worktree first, at most :data:`_NARROWED_RUNS_SHOWN`. Empty when there are
+    worktree first, at most :data:`_NARROWED_RUNS_SHOWN`. A ``--narrow``
+    report's fact, which carries ``cleared``, is not a delegate's run; the
+    ``narrow-cleared:`` line speaks for it. Empty when there are
     none or the store cannot be read (the verdict line above already says what
     the gate thinks; this list is attribution and fails soft)."""
     from lib import evidence  # noqa: PLC0415 — lazy; _gates() seeded sys.path

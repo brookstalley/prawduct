@@ -477,7 +477,8 @@ def narrow_clearance(project_dir: Path) -> "tuple[bool, str | None]":
     ``test-status``, which prints :data:`NARROW_CLEARED_LABEL` after its stale
     verdict and leaves its exit code alone. :func:`tests_are_current` and the
     PR's coverage gate never read it: they still need the whole suite, which the
-    boundary runs once. A fact counts only from after the record it clears.
+    boundary runs once. A fact counts only when its run began after the record it
+    clears (``ran_at``).
     """
     prawduct_dir = gitstate.get_prawduct_dir(project_dir)
     record, _ = _parse_test_evidence(prawduct_dir)
@@ -504,10 +505,12 @@ def narrow_clearance(project_dir: Path) -> "tuple[bool, str | None]":
         body = fact.get("body")
         if not isinstance(body, dict) or body.get("narrowed") is not True:
             continue
-        # Only a run after the record can say its failures were fixed: an older
-        # narrow pass on the same tree is contradicted by the newer red run.
-        ts = fact.get("ts")
-        if not isinstance(ts, str) or ts < timestamp:  # one stamp format: clock.now_iso
+        # Only a run begun after the record can say its failures were fixed: an
+        # older narrow pass on the same tree is contradicted by the newer red run,
+        # however late it was ingested. A fact that cannot say when it ran is not
+        # trusted to have come after.
+        ran_at = body.get("ran_at")
+        if not isinstance(ran_at, str) or ran_at < timestamp:  # one stamp format
             continue
         cleared = body.get("cleared")
         if not isinstance(cleared, list) or not needed <= set(cleared):
@@ -518,6 +521,39 @@ def narrow_clearance(project_dir: Path) -> "tuple[bool, str | None]":
         if isinstance(tree, str) and tree and _test_evidence_tree_valid(project_dir, tree)[0]:
             return True, fact.get("id")
     return True, None
+
+
+def narrow_shortfall(project_dir: Path) -> "str | None":
+    """Why the newest ``--narrow`` run on this tree, begun after the record, did
+    not clear it — for the refusal to name, instead of sending the builder to make
+    a run they already made. ``None`` when there is no such run, or when
+    :func:`narrow_clearance` would accept one.
+    """
+    eligible, cleared_by = narrow_clearance(project_dir)
+    if not eligible or cleared_by:
+        return None
+    record, _ = _parse_test_evidence(gitstate.get_prawduct_dir(project_dir))
+    read = evidence.read_facts(project_dir)
+    if record is None or read.get("status") == "empty" or _store_precheck(read) is not None:
+        return None
+    needed = [i for i in record.get("failed_tests") or [] if isinstance(i, str)]
+    for fact in reversed(evidence.facts_of_kind(read, "test-run")):
+        body = fact.get("body")
+        if not isinstance(body, dict) or not isinstance(body.get("cleared"), list):
+            continue
+        ran_at, tree = body.get("ran_at"), body.get("tree")
+        if not (isinstance(ran_at, str) and ran_at >= record.get("timestamp", "")):
+            continue
+        if not (isinstance(tree, str) and tree and _test_evidence_tree_valid(project_dir, tree)[0]):
+            continue
+        if run_refusal(body):
+            return f"the --narrow run on this tree ({fact.get('id')}) itself failed a test"
+        left = [i for i in needed if i not in set(body["cleared"])]
+        return (
+            f"the --narrow run on this tree ({fact.get('id')}) did not clear: {', '.join(left)}"
+            " — name each as the saved record does, and make sure it passed"
+        )
+    return None
 
 
 def run_refusal(run: dict) -> str:

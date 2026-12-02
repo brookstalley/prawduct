@@ -265,7 +265,7 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   failing ids the report shows passing), and leaves `.test-evidence.json` untouched; `--narrow`
   with any other source or `--rerun-failed` exits 2. A narrowed fact is attribution only —
   the freshness fallback neither vouches nor denies by it. `cleared` is read by the verify-resolutions
-  precondition (a fact postdating this session's record, on this tree, clearing every failure) and by
+  precondition (a fact whose run began after this session's record, `ran_at`, on this tree, clearing every failure) and by
   `test-status`, which then prints `narrow-cleared:` after its stale verdict. `test-status` prints its verdict line
   first, then one line per scratch worktree's newest narrowed run (at most 10; a `--narrow` fact is not
   listed there); its exit code is
@@ -1071,8 +1071,9 @@ Fail-direction is deliberate and per-purpose:
   over the same stale suite; the remedy printed is `gates.suite_remedy`'s (wait for a record attempt
   still running, else run the suite), then the same mode. Absent evidence does not
   refuse. A `test-evidence record --narrow --from-junit <report>` fact on this tree that cleared every
-  failure of this session's record (`gates.narrow_clearance`, #1277) dispatches instead, and the
-  refusal names that route when the record's only problem is failing tests. `--force` dispatches anyway;
+  failure of this session's record (`gates.narrow_clearance`, #1277) dispatches instead. When the
+  record's only problem is failing tests, the refusal names that route, or what a `--narrow` run on
+  this tree left uncleared (`gates.narrow_shortfall`). `--force` dispatches anyway;
   `critic-begin` **8** = `chunk` dispatch refused because, with `--chunks` omitted, its proposal names
   more than one chunk (added 2026-11-23, #1141) — a `chunk` review is one chunk's review, and the
   plan-order rule cannot tell adjacent chunks apart. Refused before the manifest, marker or archive of
