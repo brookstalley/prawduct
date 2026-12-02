@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from urllib.parse import unquote
 from typing import NamedTuple
 
 from . import core
@@ -84,12 +85,14 @@ def briefing_line(project_dir: Path) -> "str | None":
     return BRIEFING_LINE if is_on(project_dir) else None
 
 
-#: The report contract's names (``docs/test-report-contract.md`` § Cache verdict):
-#: a ``<testcase>`` property per undeclared uncacheable cause, its value
-#: ``<kind> <site> <scope>``, and a suite property saying the runner judged
-#: cacheability at all — without it, zero causes and no data look alike.
+#: The report contract's names (``docs/test-report-contract.md`` § Cache verdict),
+#: all in a ``<testsuite>``'s ``<properties>`` (xunit2 allows none in a
+#: ``<testcase>``): the suite was judged; one ``uncacheable`` per undeclared
+#: cause, ``ID KIND SITE SCOPE``; one ``cache.unjudged`` per test in a judged
+#: suite that nobody judged. Tokens are percent-encoded UTF-8, ``-`` is empty.
 UNCACHEABLE_PROPERTY = "uncacheable"
-JUDGED_PROPERTY = "cache-judged"
+JUDGED_PROPERTY = "cache.judged"
+UNJUDGED_PROPERTY = "cache.unjudged"
 
 #: Causes kept per run, and test ids kept per cause. A product that turned the
 #: switch on is at zero, so a run over these caps is broken, and the count of
@@ -112,69 +115,89 @@ def _properties(element) -> "list[tuple[str, str]]":
     ]
 
 
+def _token(raw: str) -> "str | None":
+    """One contract token decoded: ``-`` is empty, otherwise percent-encoded
+    UTF-8. ``None`` when the bytes are not UTF-8."""
+    if raw == "-":
+        return ""
+    try:
+        return unquote(raw, encoding="utf-8", errors="strict")
+    except UnicodeDecodeError:
+        return None
+
+
 def cache_verdict(roots: list, case_id) -> "dict | None":
     """The runner's cache verdict in parsed JUnit ``roots``, for the run's
     ``test-run`` fact: ``{"cache_judged": True, "uncacheable": [...]}``, or
-    ``None`` unless every suite holding tests carries the marker, itself or on a
-    suite or root above it (a run that fell back to the local machine, or a runner
-    that writes no verdict) — "no data", which the merge check reports as
+    ``None`` unless every suite holding tests carries ``cache.judged``, itself or
+    on a suite or root above it (a run that fell back to the local machine, or a
+    runner that writes no verdict) — "no data", which the merge check reports as
     could-not-check, never as zero.
 
     Each cause is ``{kind, site, scope, count, tests}``, grouped by its three
-    tokens, ``tests`` the first :data:`TESTS_KEPT` test ids (``case_id`` of the
-    ``<testcase>``, as the recorder names failures). A value whose tokens fail
-    the shared check is dropped and counted, never stored: the store is read
-    into reviewer context."""
+    tokens, ``tests`` the first :data:`TESTS_KEPT` ids. A cause joins its test by
+    ``ID``, which must name a ``<testcase>`` in the reports (``case_id``, as the
+    recorder names failures); one that names none, or whose tokens fail the
+    shared check, is dropped and counted (``values_dropped``), never stored: the
+    store is read into reviewer context. Tests a judged suite lists as unjudged
+    are counted (``unjudged``) with their first ids, and the merge check reports
+    the run as partly unchecked."""
     from . import testament_cache_probes  # noqa: PLC0415 — lazy, as in status()
 
-    def marked(element) -> bool:
-        return any(n == JUDGED_PROPERTY and v.strip().lower() == "true" for n, v in _properties(element))
+    def props(element, name: str) -> "list[str]":
+        return [v for n, v in _properties(element) if n == name]
 
-    # Judged means every suite that holds tests was judged, by its own marker or
-    # one on any suite or root above it: one judged suite beside an unjudged one
-    # is a partly unjudged run, whose zero for the unjudged tests would read as
-    # zero causes.
     leaf_suites: list[bool] = []
+    known: set = set()
+    values: "list[str]" = []
+    unjudged_values: "list[str]" = []
 
     def walk(element, inherited: bool) -> None:
-        here = inherited or marked(element)
+        here = inherited or any(v.strip().lower() == "true" for v in props(element, JUDGED_PROPERTY))
+        values.extend(props(element, UNCACHEABLE_PROPERTY))
+        unjudged_values.extend(props(element, UNJUDGED_PROPERTY))
         if element.tag == "testsuite" and element.find("testcase") is not None:
             leaf_suites.append(here)
+        for case in element.findall("testcase"):
+            known.add(case_id(case))
         for child in element.findall("testsuite"):
             walk(child, here)
 
     for root in roots:
         walk(root, False)
-    judged = bool(leaf_suites) and all(leaf_suites)
+    if not (leaf_suites and all(leaf_suites)):
+        return None
     groups: dict = {}
     values_dropped = 0
-    for root in roots:
-        for case in root.iter("testcase"):
-            for name, value in _properties(case):
-                if name != UNCACHEABLE_PROPERTY:
-                    continue
-                parts = value.split()
-                if len(parts) != 3 or not testament_cache_probes.checked_cause(*parts):
-                    values_dropped += 1
-                    continue
-                entry = groups.setdefault(tuple(parts), {"count": 0, "tests": []})
-                entry["count"] += 1
-                test = case_id(case)
-                # A test id is the product's own text, read into reviewer
-                # context: one line, bounded, or it is not kept.
-                if len(entry["tests"]) < TESTS_KEPT and TEST_ID_RE.fullmatch(test):
-                    entry["tests"].append(test)
-    if not judged:
-        return None
+    for value in values:
+        raw = value.split(" ")
+        parts = [_token(t) for t in raw] if len(raw) == 4 else []
+        if len(parts) != 4 or None in parts:
+            values_dropped += 1
+            continue
+        test, kind, site, scope = parts
+        if test not in known or not testament_cache_probes.checked_cause(kind, site, scope):
+            values_dropped += 1
+            continue
+        entry = groups.setdefault((kind, site, scope), {"count": 0, "tests": []})
+        entry["count"] += 1
+        # A test id is the product's own text, read into reviewer context: one
+        # line, bounded, or it is not kept.
+        if len(entry["tests"]) < TESTS_KEPT and TEST_ID_RE.fullmatch(test):
+            entry["tests"].append(test)
     causes = [
-        {"kind": k, "site": s, "scope": sc, "count": e["count"], "tests": e["tests"]}
-        for (k, s, sc), e in sorted(groups.items(), key=lambda kv: (-kv[1]["count"], kv[0]))
+        {"kind": k, "site": s_, "scope": sc, "count": e["count"], "tests": e["tests"]}
+        for (k, s_, sc), e in sorted(groups.items(), key=lambda kv: (-kv[1]["count"], kv[0]))
     ]
     out: dict = {"cache_judged": True, "uncacheable": causes[:CAUSES_KEPT]}
     if len(causes) > CAUSES_KEPT:
         out["causes_left_out"] = len(causes) - CAUSES_KEPT  # causes past the cap
     if values_dropped:
-        out["values_dropped"] = values_dropped  # property values the token check refused
+        out["values_dropped"] = values_dropped  # property values the checks refused
+    unjudged = [t for t in (_token(v.strip()) for v in unjudged_values) if t]
+    if unjudged:
+        out["unjudged"] = len(unjudged)
+        out["unjudged_tests"] = [t for t in unjudged if TEST_ID_RE.fullmatch(t)][:TESTS_KEPT]
     return out
 
 

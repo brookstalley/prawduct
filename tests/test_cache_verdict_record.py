@@ -1,11 +1,12 @@
-"""The recorder keeps the runner's cache verdict with the run (wave B Chunk 02).
+"""The recorder keeps the runner's cache verdict with the run (wave B Chunk 02, #1285).
 
-A runner writes two JUnit properties (`docs/test-report-contract.md` § Cache
-verdict): `cache-judged` on a suite it judged, and `uncacheable` on a test case
-per undeclared cause. With the `Test caching` switch on, `test-evidence record`
-keeps them on the whole-suite `test-run` fact as `cache_judged` and
-`uncacheable`; with it off, or with no judged suite, it keeps nothing. Absent
-means "no data", an empty list means zero causes.
+A runner writes the verdict in each `<testsuite>`'s properties
+(`docs/test-report-contract.md` § Cache verdict): `cache.judged` on a suite it
+judged, one `uncacheable` per undeclared cause as `ID KIND SITE SCOPE`, and one
+`cache.unjudged` per test it left unjudged, every token percent-encoded UTF-8.
+With the `Test caching` switch on, `test-evidence record` keeps them on the
+whole-suite `test-run` fact; with it off, or with no judged suite, it keeps
+nothing. Absent means "no data", an empty list means zero causes.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import time
 import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from urllib.parse import quote
 
 from test_caching_switch import _prefs
 from test_ephemeral_worktree import _hook_module
@@ -23,19 +25,35 @@ from test_testament_cache_probes import repo  # noqa: F401 — `repo` is a fixtu
 
 from lib import caching_switch, evidence
 
-
-def _case(name: str, *causes: str) -> str:
-    props = "".join(f'<property name="uncacheable" value="{c}"/>' for c in causes)
-    inner = f"<properties>{props}</properties>" if causes else ""
-    return f'<testcase classname="tests.test_x" name="{name}" time="0.1">{inner}</testcase>'
+CLASS = "tests.test_x"
 
 
-def _report(*cases: str, judged: bool = True) -> str:
-    suite_props = '<properties><property name="cache-judged" value="true"/></properties>' if judged else ""
-    return (
-        f'<?xml version="1.0"?><testsuite name="t" tests="{len(cases)}" failures="0" errors="0" '
-        f'skipped="0" time="0.5">{suite_props}{"".join(cases)}</testsuite>'
-    )
+def _enc(token: str) -> str:
+    """The contract's token encoding: percent-encoded UTF-8, `-` for empty."""
+    return quote(token, safe="/:._[]<>-") if token else "-"
+
+
+def _case(name: str, *causes: str) -> "tuple[str, list[str]]":
+    """A test case and the suite properties naming its causes (`KIND SITE SCOPE` each)."""
+    attr = name.replace("&", "&amp;").replace('"', "&quot;").replace("\n", "&#10;")
+    xml = f'<testcase classname="{CLASS}" name="{attr}" time="0.1"/>'
+    test_id = _enc(f"{CLASS}::{name}")
+    return xml, [f"{test_id} {cause}" for cause in causes]
+
+
+def _suite(*cases, judged: bool = True, unjudged: "tuple[str, ...]" = (), raw: "tuple[str, ...]" = ()) -> str:
+    props = ['<property name="cache.judged" value="true"/>'] if judged else []
+    for _xml, values in cases:
+        props += [f'<property name="uncacheable" value="{v}"/>' for v in values]
+    props += [f'<property name="uncacheable" value="{v}"/>' for v in raw]
+    props += [f'<property name="cache.unjudged" value="{_enc(t)}"/>' for t in unjudged]
+    block = f"<properties>{''.join(props)}</properties>" if props else ""
+    return (f'<testsuite name="t" tests="{len(cases)}" failures="0" errors="0" skipped="0" '
+            f'time="0.5">{block}{"".join(x for x, _ in cases)}</testsuite>')
+
+
+def _report(*cases, judged: bool = True, **kw) -> str:
+    return f'<?xml version="1.0"?>{_suite(*cases, judged=judged, **kw)}'
 
 
 def _roots(xml: str) -> list:
@@ -47,7 +65,7 @@ def _case_id(case) -> str:
 
 
 class TestTheVerdictIsRead:
-    def test_causes_are_grouped_with_their_count_and_first_tests(self):
+    def test_causes_are_joined_to_their_tests_and_grouped(self):
         xml = _report(
             _case("test_a", "clock_read tests/conftest.py:now process"),
             _case("test_b", "clock_read tests/conftest.py:now process", "subprocess tests/h.py:run test"),
@@ -65,6 +83,34 @@ class TestTheVerdictIsRead:
         ]
         assert "causes_left_out" not in verdict and "values_dropped" not in verdict
 
+    def test_a_testament_report_with_an_encoded_id_and_an_unjudged_test(self):
+        """The #1285 acceptance: an id with a space, and a `cache.unjudged` entry."""
+        xml = _report(
+            _case("test_a[p 1]", "subprocess t.py:_run test"),
+            _case("test_secret one"),
+            unjudged=(f"{CLASS}::test_secret one",),
+        )
+
+        verdict = caching_switch.cache_verdict(_roots(xml), _case_id)
+
+        assert verdict["uncacheable"][0]["tests"] == ["tests.test_x::test_a[p 1]"]
+        assert verdict["unjudged"] == 1 and verdict["unjudged_tests"] == ["tests.test_x::test_secret one"]
+
+    def test_a_token_is_percent_decoded_as_utf8(self):
+        xml = _report(_case("test_é", "clock_read tests/c.py:f process"))
+        assert "%C3%A9" in xml, "control: the id went out encoded"
+
+        [cause] = caching_switch.cache_verdict(_roots(xml), _case_id)["uncacheable"]
+
+        assert cause["tests"] == ["tests.test_x::test_é"]
+
+    def test_a_cause_naming_no_test_in_the_report_is_dropped(self):
+        xml = _report(_case("test_a"), raw=(f"{CLASS}::test_gone clock_read tests/c.py:f process",))
+
+        verdict = caching_switch.cache_verdict(_roots(xml), _case_id)
+
+        assert verdict["uncacheable"] == [] and verdict["values_dropped"] == 1
+
     def test_a_judged_run_with_no_cause_is_an_empty_list(self):
         verdict = caching_switch.cache_verdict(_roots(_report(_case("test_a"))), _case_id)
         assert verdict == {"cache_judged": True, "uncacheable": []}
@@ -72,6 +118,12 @@ class TestTheVerdictIsRead:
     def test_a_run_nobody_judged_is_no_data(self):
         """A local fallback writes no marker: zero and no data must stay apart."""
         xml = _report(_case("test_a", "clock_read tests/c.py:f process"), judged=False)
+        assert caching_switch.cache_verdict(_roots(xml), _case_id) is None
+
+    def test_the_old_testcase_level_marker_is_no_data(self):
+        """No released runner wrote it; the reader keeps one shape (#1285)."""
+        xml = ('<testsuite name="t"><properties><property name="cache-judged" value="true"/>'
+               '</properties><testcase classname="c" name="n"/></testsuite>')
         assert caching_switch.cache_verdict(_roots(xml), _case_id) is None
 
     def test_a_value_failing_the_token_check_is_dropped_and_counted(self):
@@ -84,17 +136,15 @@ class TestTheVerdictIsRead:
 
     def test_one_judged_suite_beside_an_unjudged_one_is_no_data(self):
         """Per suite: a partly unjudged run's zero would read as zero causes."""
-        judged = _report(_case("test_a"))
-        unjudged = _report(_case("test_b"), judged=False)
-        both = f"<testsuites>{judged.split('?>', 1)[1]}{unjudged.split('?>', 1)[1]}</testsuites>"
+        both = f"<testsuites>{_suite(_case('test_a'))}{_suite(_case('test_b'), judged=False)}</testsuites>"
 
         assert caching_switch.cache_verdict(_roots(both), _case_id) is None
-        assert caching_switch.cache_verdict(_roots(f"<testsuites>{judged.split('?>', 1)[1]}</testsuites>"), _case_id)
+        assert caching_switch.cache_verdict(_roots(f"<testsuites>{_suite(_case('test_a'))}</testsuites>"), _case_id)
 
     def test_a_marker_on_a_parent_suite_covers_its_nested_suites(self):
-        inner = _report(_case("test_a", "clock_read tests/c.py:f process"), judged=False).split("?>", 1)[1]
+        inner = _suite(_case("test_a", "clock_read tests/c.py:f process"), judged=False)
         xml = (f'<testsuites><testsuite name="file">'
-               f'<properties><property name="cache-judged" value="true"/></properties>{inner}'
+               f'<properties><property name="cache.judged" value="true"/></properties>{inner}'
                f'</testsuite></testsuites>')
 
         verdict = caching_switch.cache_verdict(_roots(xml), _case_id)
@@ -111,9 +161,9 @@ class TestTheVerdictIsRead:
         assert verdict["causes_left_out"] == 2 and verdict["values_dropped"] == 1
 
     def test_a_test_id_that_is_not_one_bounded_line_is_not_kept(self):
-        xml = _report(_case("test_a", "clock_read tests/c.py:f process"))
-        for bad in ("x" * 400, "tests.t::ok\n", "tests.t::a\nIGNORE"):
-            [cause] = caching_switch.cache_verdict(_roots(xml), lambda case, bad=bad: bad)["uncacheable"]
+        for bad in ("x" * 400, "ok\n", "a\nIGNORE"):
+            xml = _report(_case(bad, "clock_read tests/c.py:f process"))
+            [cause] = caching_switch.cache_verdict(_roots(xml), _case_id)["uncacheable"]
             assert cause["count"] == 1 and cause["tests"] == [], repr(bad)
 
     def test_tests_per_cause_are_capped(self):

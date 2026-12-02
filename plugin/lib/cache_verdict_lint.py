@@ -132,6 +132,15 @@ def check(project_dir: Path, head_tree: str) -> "tuple[list[dict], list[str], se
         parts.append(f"{refused} property value(s) its token check refused")
     if malformed:
         parts.append(f"{malformed} stored cause(s) it cannot read")
+    unjudged = _count(body.get("unjudged"))
+    if unjudged:
+        named = [t for t in body.get("unjudged_tests") or [] if isinstance(t, str)
+                 and caching_switch.TEST_ID_RE.fullmatch(t)]
+        parts.append(
+            f"{unjudged} test(s) the runner did not judge"
+            + (f" (e.g. {', '.join(named[:3])})" if named else "")
+            + ", so nothing says whether they can be cached"
+        )
     if parts:
         return findings, [
             f"{UNCHECKED_PREFIX} — " + "; ".join(parts) + ": fix the causes shown, then "

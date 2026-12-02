@@ -59,7 +59,7 @@ ruled a stdout-capture stopgap acceptable only if that does not land soon.
 **Decisions made mid-build:**
 - Owner 2026-12-02: plan approved; Q1 — wait for testament#1174, build 02 and 03 against fixture reports, no stopgap;
   Q2 — prawduct and one Python product on the pool measure first, each after the janitor's sweep.
-- Chunk 02: the property names are final as `cache-judged` (suite) and `uncacheable` (testcase, `<kind> <site>
+- Chunk 02 (superseded by #1285, suite-cache-verdict: testament writes everything at suite level): the property names are final as `cache-judged` (suite) and `uncacheable` (testcase, `<kind> <site>
   <scope>`), the shape proposed on testament#1174; the fact field is documented in `data-model.md` (where the
   `test-run` body lives), not `api-contract.md`.
 - Chunk 03: the check's findings arrive mechanically through record-lint, as the static detector's do, so no

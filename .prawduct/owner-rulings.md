@@ -27,6 +27,13 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02.** Relayed by the testament session at the owner's request, and filed by the owner as
+brookstalley/prawduct#1285 (`source: owner`): testament keeps its **suite-level** cache-verdict shape
+(`cache.judged`, `uncacheable` as `ID KIND SITE SCOPE`, `cache.unjudged`, `%XX`-encoded tokens, all in
+each `<testsuite>`'s `<properties>`, because xunit2 forbids `<properties>` in a `<testcase>`), and
+prawduct's report contract and reader move to it. Not the owner's words to this session; the issue is
+the record. Lands in `.prawduct/artifacts/build-plan-suite-cache-verdict.md`.
+
 **2026-12-02.** "yes to all" — answering two asks on wave B: PR `feature/test-caching-wave-b` into
 `develop`, merge it, and advance `prawduct-live`; and accept R11's descope (a cause both the static
 detector and the runner report appears as two findings, because the two name a site differently and

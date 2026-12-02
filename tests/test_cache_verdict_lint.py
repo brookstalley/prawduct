@@ -192,3 +192,14 @@ def test_the_hygiene_check_runs_it():
     """At the layer the PR flow reads: the check list, not the function alone."""
     assert "cache-verdict" in [name for name, _severity, _check in pr_gate._checks("base", "mb")]
     assert "cache-verdict" in pr_gate.RESULT_MEANINGS
+
+
+def test_tests_the_runner_left_unjudged_are_reported_as_not_checked(repo):
+    """#1285: a judged suite's `cache.unjudged` tests say nothing about caching."""
+    _on(repo)
+    _run(repo, cache_judged=True, uncacheable=[], unjudged=2, unjudged_tests=["tests.t::secret"])
+
+    findings, unchecked, no_answer = cvl.check(repo, _tree(repo))
+
+    assert findings == [] and no_answer == {cvl.CHECK}
+    assert "2 test(s) the runner did not judge (e.g. tests.t::secret)" in unchecked[0]
