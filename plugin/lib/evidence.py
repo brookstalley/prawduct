@@ -733,7 +733,7 @@ def newest_suite_run(store: dict, tree: str) -> "tuple[dict | None, str]":
     ``(fact, "")`` — or ``(None, reason)`` naming why there is none to trust.
 
     The NEWEST run on a tree decides, so a later green run supersedes an older
-    red one. A scratch worktree's narrowed run is skipped, as the freshness
+    red one. A narrowed run (a scratch worktree's, or a ``--narrow`` report) is skipped, as the freshness
     reader (``gates._store_run_vouching``) skips it: a few files' run is not
     the suite, and it must not overrule a run that was.
 

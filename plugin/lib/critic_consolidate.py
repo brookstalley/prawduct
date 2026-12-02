@@ -1553,6 +1553,19 @@ VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
 )
 
 
+#: Rendered after :data:`VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE` only when the
+#: dispatch passed on a ``--narrow`` clearance (#1277): the inner BLOCKING set's
+#: "a test failure in the evidence" would otherwise re-raise the failures the
+#: narrow run showed fixed, spending the round the relief exists to save. Only
+#: in that case, so no other review pays for it; the set itself, a norm, is
+#: unchanged.
+NARROW_CLEARED_DIRECTIVE = (
+    "PRAWDUCT: the failing tests the saved evidence names passed in a `--narrow` run on this"
+    " tree (`test-status` prints `narrow-cleared:`). They are not a test failure in the"
+    " evidence for this pass; the whole suite still runs before the work lands."
+)
+
+
 #: The modes whose reviewer payload is ``skills/critic/goals-1-3.md`` — which is
 #: exactly the set that must be handed a finding-format rule at dispatch,
 #: because the file they read cannot afford to carry one and the file that does
@@ -1663,6 +1676,8 @@ def dispatch_directives(
     directives: list[str] = []
     if is_verify:
         directives.append(VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE)
+        if manifest.get("narrow_cleared"):
+            directives.append(NARROW_CLEARED_DIRECTIVE)
     if verbose_mode in {MODE_TOKEN_TO_VERBOSE[token] for token in GOALS_1_3_MODES}:
         directives.append(FINDING_SCOPE_DIRECTIVE)
     if is_verify:
@@ -3402,8 +3417,10 @@ def _stale_test_evidence(project_dir: Path) -> "str | None":
     BLOCKING finding — permanently behind ``--force``. "Evidence exists" is
     this worktree's record on disk (a red or degraded one included: those are
     what this refuses) or a whole-suite ``test-run`` fact anywhere in the
-    clone's store, which the verdict also consults. A narrowed scratch run is
-    not counted: the verdict neither vouches nor denies on one."""
+    clone's store, which the verdict also consults. A narrowed run (a scratch
+    worktree's, or a ``--narrow`` report) is not counted: the verdict neither
+    vouches nor denies on one, and only :func:`gates.narrow_clearance` reads the
+    latter."""
     record = gitstate.get_prawduct_dir(project_dir) / ".test-evidence.json"
     if not record.exists():
         runs = evidence.facts_of_kind(evidence.read_facts(project_dir), "test-run")
@@ -4324,7 +4341,15 @@ def begin_review(
     # review code whose value does not hang on the suite, and are untouched.
     if mode_token == "verify-resolutions" and not force:
         stale = _stale_test_evidence(project_dir)
-        if stale is not None:
+        # A narrow run on this tree that cleared every failure this session's
+        # record holds lets the verify pass through (#1277): its fix was the
+        # failing test, and the whole suite stays owed at the PR, where it runs
+        # once. `eligible` says the record's only problem is those failures,
+        # so the refusal can name that route.
+        narrow_eligible, narrow_fact = (
+            gates.narrow_clearance(project_dir) if stale is not None else (False, None)
+        )
+        if stale is not None and narrow_fact is None:
             # What to do about it, and the slug, come from one owner
             # (`gates.suite_remedy`): a run in progress is told to wait, never
             # to start a second suite on top of the first (#1178 R-4).
@@ -4337,7 +4362,11 @@ def begin_review(
                  "branch": gitstate.current_branch(project_dir)},
                 reason=step.state,
             )
-            return {"status": "precondition-failed", "reason": stale, "remedy": step.remedy}
+            return {
+                "status": "precondition-failed", "reason": stale, "remedy": step.remedy,
+                "narrow_route": narrow_eligible,
+                "narrow_shortfall": gates.narrow_shortfall(project_dir) if narrow_eligible else None,
+            }
 
     # CREDENTIAL GUARD — `cumulative` only, before anything is derived. It is the
     # review `/prawduct:pr create` composes, and `check-pr-hygiene` refuses the
@@ -5445,6 +5474,10 @@ def begin_review(
     from . import coverage_algebra  # noqa: PLC0415 — lazy; keeps the import graph flat
 
     manifest["stage"] = stage_of(mode_token)
+    if mode_token == "verify-resolutions" and not force and narrow_fact:
+        # The verify reviewers' directive follows this: the failures the saved
+        # record names were cleared on this tree by a --narrow run (#1277).
+        manifest["narrow_cleared"] = narrow_fact
     manifest["judgeable_files"] = len(coverage_algebra.judgeable_files(judged))
     manifest["chunk_type"] = _dispatch_chunk_type(prawduct_dir, lint)
     # Rendered from the three fields above, so the coordinator copies a line
