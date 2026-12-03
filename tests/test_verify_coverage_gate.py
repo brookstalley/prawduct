@@ -250,6 +250,34 @@ class TestOutOfRemitFilesAreNotGated:
         assert control.returncode == 1
         assert "missing-coverage: web/app.ts" in control.stderr
 
+    def test_a_change_in_only_an_unread_language_is_never_called_covered(
+        self, gated_repo: Path
+    ):
+        """A product whose change is all Swift: the verifier read none of it,
+        so the gate judged nothing. It must not gate on files it cannot vouch
+        for (exit 0), and must not close on an `ok:` that reads as a coverage
+        pass either — architecture.md's per-file dispatch norm: a language
+        with no rules is never reported as passed. A prose-only change keeps
+        its `ok: 0` (the precedence test above): nothing there needed a test."""
+        (gated_repo / "Sources").mkdir()
+        (gated_repo / "Sources" / "App.swift").write_text("let a = 1\n")
+        _git(gated_repo, "add", ".")
+        _git(gated_repo, "commit", "-q", "-m", "swift only")
+        _write_evidence(
+            gated_repo,
+            changes_referenced=[],
+            changes_out_of_remit=["Sources/App.swift", ".prawduct/.test-evidence.json"],
+        )
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 0, result.stderr
+        assert "ok:" not in result.stdout
+        assert (
+            "unchecked: no changed file was judged; 1 changed source file(s) "
+            "the verifier does not read were not checked for coverage"
+        ) in result.stdout
+
     def test_wrong_typed_out_of_remit_fields_are_schema_violations(
         self, gated_repo: Path
     ):

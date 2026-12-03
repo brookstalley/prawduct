@@ -5169,9 +5169,26 @@ def verify_coverage(project_dir: Path) -> int:
             f"gated ({preview})."
         )
     if not missing:
+        judged = len(changed) - len(skipped) - len(out_of_remit_changed) - len(nonexecutable)
+        # Source the verifier never read (a Swift-only change under a symbol-grep
+        # verifier that reads Python) is not gated, but closing on "ok … covered"
+        # when nothing at all was judged reads as a coverage pass, and
+        # architecture.md's per-file dispatch norm says a language without rules
+        # is never reported as passed. Prose out of remit needs no test, so it
+        # keeps the plain "ok: 0".
+        unread_source = [
+            f for f in out_of_remit_changed
+            if coverage_algebra.is_executable_path(f, static, coupled_prefixes)
+        ]
+        if judged == 0 and unread_source:
+            print(
+                f"unchecked: no changed file was judged; {len(unread_source)} changed "
+                f"source file(s) the verifier does not read were not checked for "
+                f"coverage. Not a pass, and not gated (level: {coverage_level})."
+            )
+            return 0
         print(
-            f"ok: {len(changed) - len(skipped) - len(out_of_remit_changed) - len(nonexecutable)} judged "
-            f"changed file(s) covered (level: {coverage_level})"
+            f"ok: {judged} judged changed file(s) covered (level: {coverage_level})"
         )
         return 0
 
