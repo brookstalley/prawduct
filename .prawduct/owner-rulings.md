@@ -27,6 +27,37 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02 (test proportionality, wave 1).** "yes to your recommendations, and update prawduct-live and its
+version" — answering two asks: (1) R4 stands as built: a session runs no suite at start; a narrow run that
+fails is rerun on the merge-base to learn whether it predates the work (the plan's "Inferred" mark on R4 is
+now the owner's ruling); (2) push `feature/test-proportionality` and open its PR into `develop`. Added by
+the owner: advance `prawduct-live` to it and move its version. Read as: merge the PR (prawduct-live follows
+`develop`), with develop's dev version moving to `3.11.1-dev.1`: every repo's plugin cache keys on the
+version, and the conservative-versioning norm (`operational-spec.md`) keeps a dev version at the next
+patch unless the owner records a minor. A first reading of `3.12.0-dev` was the agent's, not the owner's,
+and was withdrawn before merge.
+
+**2026-12-02 (test proportionality).** The owner's complaint, verbatim: "pretty much all projects I built
+with prawduct spend far too much time testing -- running huge test suites after small changes, setting up
+staged test regimed for unit, module, integration, and pre-release, whre there's tons of overlap so the same
+tests get run four times in a row, not using testament's caching capabiltiies, etc. [...] Today the critic
+often suggests new tests, but it never suggests removing duplicative tests, deferring a test to a later
+testing stage, combining similar tests, etc. How can we fix this once and for all, for all prawduct
+consumers, for existing repos and for new ones?" Named examples: "../discodon is a good example of this
+problem, but so is ../testament and even prawduct itself". Answering three asks:
+1. Critic blocking on test cost — "Yes, that's a good balance": a duplicate, wrong-level or wrong-stage test,
+   or a new suite-wide cost, is a WARNING at the boundary review (remedy: delete, merge or defer) and an
+   observation inside a chunk review.
+2. Declared, non-overlapping stages — "Yes, but we should not require a ladder. Small projects don't work
+   that way. Detecting when a ladder is appropriate should be our job, but not enforcing it. If a 500k LOC
+   project has 50k tests and no ladder, that's a flag we should fix. If the owner says they want it that
+   way, so be it. If there is a latter, that no-overlap is good." Reading: the framework ships the stage
+   mechanism and a detector that flags a large suite with no ladder; the owner's "keep it as it is" ends
+   the flag; where stages are declared, overlap between them is a defect.
+3. Rerun economics (#1096 ledger composition, #1278 per-command records) — "Yes we should do that as part of
+   this work".
+Landed in: `.prawduct/artifacts/test-proportionality-requirements.md` and the program's backlog items.
+
 **2026-12-02.** "yes PR and merge, get to prawduct-live" — PR `fix/1285-suite-cache-verdict` into
 `develop`, merge it, and advance `prawduct-live` to the merge.
 

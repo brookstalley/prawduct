@@ -17,7 +17,7 @@ Artifacts are specification files that guide building — catching issues at the
 - **Project Preferences** — Developer conventions: language, code style, testing approach, tooling, architecture patterns. Captured during discovery, read before writing any code (see `templates/project-preferences.md`).
 - **Data Model** — Entities, relationships, constraints, state machines, access paths.
 - **Security Model** — Authentication, authorization, data privacy, abuse prevention.
-- **Test Specifications** — Concrete test scenarios at unit, integration, and e2e levels, risk-proportionate.
+- **Test Specifications** — Concrete test scenarios, each behaviour at its cheapest level, risk-proportionate.
 - **Non-Functional Requirements** — Performance, scalability, uptime, cost constraints.
 - **Operational Specification** — Deployment, monitoring, alerting, failure recovery.
 - **Observability Strategy** — Signal types, correlation context, sensitive data filtering, instrumentation. Scales from "error logging" to full three-signal architecture.

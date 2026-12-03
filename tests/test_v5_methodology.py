@@ -612,7 +612,14 @@ LAST_MEASURED_TOKENS = {
     # +27 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the Critic paragraph says how a
     # commit subject or `--chunks` names a chunk. No other file a builder reads before committing
     # said it, and 1261's archives are what that cost, so nothing was cut to fund it.
-    "methodology/building.md": 5714,
+    # +106 on 2026-12-02 (test-proportionality Chunk 01, owner ruling "test proportionality"),
+    # DECLARED: Test Discipline says a test earns its cost (one proof per behaviour at the cheapest
+    # level, runs sized to the change, stages never overlap) and defines consolidation, and the
+    # baseline stops buying a suite run. Paid in part in place: the build cycle's three-level list
+    # became a pointer to Test Discipline, the coverage paragraph absorbed the new one's heading,
+    # and the coverage-floor sentence lost what `docs/project-state-keys.md` states. The rest is
+    # the rule itself, which no other file a builder reads says.
+    "methodology/building.md": 5820,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -833,7 +840,14 @@ LAST_MEASURED_TOKENS = {
     # into review-cycle.md (which no reviewer loads). Pinned identical in both carriers. A READING.
     # +6 on 2026-12-02 (narrow-verify, #1277), DECLARED: the failing-evidence rule's "none in
     # `verify-resolutions` after `narrow-cleared:`", pinned identical in both carriers.
-    "skills/critic/review-protocol.md": 4228,
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check (a test repeating another's assertion, over-levelled, run
+    # more often than its subject needs, or adding a suite-wide cost → WARNING, remedy delete, merge,
+    # move down or defer), and the deletion bullet states consolidation in the words every carrier
+    # shares (pinned identical in `test_tests_earn_their_cost.py`). Paid in
+    # part in place: "Tests verify behavior, not implementation" went, since the well-structured
+    # bullet says it. Priced in the reviewer payload test against the SUM.
+    "skills/critic/review-protocol.md": 4321,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -971,7 +985,14 @@ LAST_MEASURED_TOKENS = {
     # A READING.
     # +6 on 2026-12-02 (narrow-verify, #1277), DECLARED: the failing-evidence rule's "none in
     # `verify-resolutions` after `narrow-cleared:`", pinned identical in both carriers.
-    "skills/critic/goals-1-3.md": 2655,
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check (a test repeating another's assertion, over-levelled, run
+    # more often than its subject needs, or adding a suite-wide cost → WARNING, remedy delete, merge,
+    # move down or defer), and the deletion bullet states consolidation in the words every carrier
+    # shares (pinned identical in `test_tests_earn_their_cost.py`). Paid in
+    # part in place: "Tests verify behavior, not implementation" went, since the well-structured
+    # bullet says it. Priced in the reviewer payload test against the SUM.
+    "skills/critic/goals-1-3.md": 2748,
     # +9 on 2026-08-13: the PR-gate section gained the base-advance transfer —
     # a computed pass the gate can now print, which a reader who only knows
     # "uncovered means run a cumulative" will otherwise re-review straight
@@ -2568,8 +2589,14 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # handoff notes are sufficient ... the agent should say so"), and the live-review rule moved
     # after it, behind "but", so it reads as the exception. Paid in place: "whose reason cites"
     # became "citing", "would kill" became "kills", and "also" and "that" were cut.
-    "framework": 3053,
-    "product": 2174,
+    # framework 3053 -> 3072, product 2174 -> 2193 on 2026-12-02 (test-proportionality Chunk 01,
+    # owner ruling "test proportionality"): a DECLARED RAISE. The "Tests are contracts" rule
+    # names the cost rule (one proof per behaviour, runs sized to the change) and points at its
+    # one home, building.md Test Discipline, rather than restating it: the digest is the one
+    # surface every onboarded repo re-reads, so the rule's name rides here. Paid in part in
+    # place: "not after" went, since "alongside" already says it. Digest 9432 -> 9548 characters.
+    "framework": 3072,
+    "product": 2193,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2742,8 +2769,10 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # reading above, one over each.
     # 3065 -> 3054, 2186 -> 2175 on 2026-11-18 (#686): ratcheted with the reading's cut,
     # one over each.
-    "framework": 3054,
-    "product": 2175,
+    # 3054 -> 3073, 2175 -> 2194 on 2026-12-02 (test-proportionality Chunk 01): raised with the
+    # declared raise in the reading above, one over each.
+    "framework": 3073,
+    "product": 2194,
 }
 
 
@@ -3742,27 +3771,33 @@ class TestBuildingMethodology:
         (not hand-edits) — workflow wiring, Chunk 09. Guards the routing."""
         assert "/prawduct:backlog" in self.content
 
-    def test_the_baseline_leads_with_the_evidence_check(self):
-        """The baseline stopped prescribing a suite run, and still fails closed.
+    def test_the_baseline_runs_nothing_until_a_failure_asks_whether_it_predates(self):
+        """The baseline buys no suite run, and a failure still finds its origin.
 
-        `test-status` already answers "is this tree green?", so a session that
-        re-ran the declared suite to establish a baseline paid for an answer it
-        had. The NEGATIVE half matches the exact sentence that carried the
-        unconditional run; it is paired with the positive that the fallback and
-        the no-exception rule both survive, because DELETING the fallback
-        satisfies the negative just as well and would leave no baseline at all.
+        `test-status` already answers "is this tree green?". When it is not
+        current, a session used to run the whole declared suite to learn what
+        the boundary run would tell it anyway (owner, 2026-12-02, "test
+        proportionality": suites run far more than changes need). The baseline's
+        one job is to say whether a failure predates the work, and that question
+        only exists once something fails: the narrow run that failed is rerun on
+        the merge-base. Both retired fallbacks are pinned ABSENT; the positive
+        half pins the merge-base check, because deleting the fallback outright
+        satisfies the negatives and leaves no way to learn a failure's origin.
         """
         cycle = self.content.split("## The Build Cycle", 1)[1].split("\n## ", 1)[0]
         assert "*Tests*: Run the full suite." not in cycle, (
             "the baseline prescribes a suite run again — `test-status` current "
             "IS the baseline, and re-running it is the cost this removed"
         )
+        assert "else one run of the declared suite" not in cycle, (
+            "the baseline buys a whole-suite run at session start again"
+        )
         assert "`test-status` current is the baseline" in cycle, (
             "the baseline no longer leads with the check that answers it"
         )
-        assert "one run of the declared suite" in cycle, (
-            "the baseline dropped its fallback — with no run when `test-status` "
-            "is not current, there is no baseline at all"
+        assert re.search(r"narrow run that fails, unless written to fail first, is rerun on the merge-base", cycle), (
+            "the baseline lost its on-demand check — with no suite run and no "
+            "merge-base rerun, nothing says whether a failure predates the work"
         )
         assert 'There is no "pre-existing" exception: every session starts clean.' in self.content, (
             "the no-exception rule went with the suite run; it is the half that "
@@ -4224,7 +4259,8 @@ class TestBuildingMethodology:
         # likely-duplicate group is handled once and resolved per id, the rule `next_action`
         # carries; no clause there restates another file, so nothing was cut to fund it. Declared.
         # RAISED 5688 -> 5715 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 5715, f"building.md is ~{tokens} tokens, should be <5715"
+        # RAISED 5715 -> 5821 (test-proportionality Chunk 01) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 5821, f"building.md is ~{tokens} tokens, should be <5821"
 
 
 # =============================================================================
@@ -6102,7 +6138,8 @@ class TestCriticSkill:
         # good-faith cap, a rule that removes review work, net of in-place cuts — see
         # LAST_MEASURED_TOKENS. Declared.
         # RAISED 4223 -> 4229 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 4229, f"review-protocol.md is ~{tokens} tokens, should be <4229"
+        # RAISED 4229 -> 4322 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 4322, f"review-protocol.md is ~{tokens} tokens, should be <4322"
 
 
 # =============================================================================
@@ -6418,7 +6455,8 @@ class TestCriticGoals13:
         # good-faith cap, a rule that removes review work, net of in-place cuts — see
         # LAST_MEASURED_TOKENS. Declared.
         # RAISED 2650 -> 2656 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 2656, f"goals-1-3.md is ~{tokens} tokens, should be <2656"
+        # RAISED 2656 -> 2749 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 2749, f"goals-1-3.md is ~{tokens} tokens, should be <2749"
 
     def test_is_self_contained(self):
         """No follow-the-pointer reads at review time — the acceptance criterion
