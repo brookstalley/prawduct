@@ -27,6 +27,22 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02 (question framing, the delegate's forks).** Answering five asks on `question-framing-design.md`:
+(1) "No, context is important. A simple "proceed: yes/no" doesn't need the same level of framing. I'm trying to
+capture register matching where a question needs to be framed in terms that the user can undertand." (2) "Yes
+agreed." (3) "Yes, acceptable, but it shouldn't be huge. Accept 21 tokens, try to save elsewhere." (4) "Yes keep
+as starting pount, and make it more dynamic and learnign. If the user us constantly asking implicstions of a large
+tcp window size, not a networking expert. If they are asking what size buttons to use, not a UI expert, etc." (5)
+"Yes confirmed". Read as: (1) the rule is register matching — a question is framed in terms the owner can
+understand, and the obligation scales with how much understanding the question needs; a bare proceed yes/no
+needs none, so the design's enumerated carve-out is replaced by that criterion rather than kept as a list; (2)
+the skills that question the owner from their own context (report-bug, doctor, onboard, backlog migration-scrub)
+carry a pointer to the rule; (3) the +21-token digest raise is accepted, and should be offset by savings
+elsewhere; (4) `user_expertise` in `project-state.yaml` stays as a starting point, and the read of the owner's
+expertise is per domain and learned from what they ask: a person repeatedly asking what something in a domain
+implies is not expert in that domain; (5) the rest of the design stands. Supersedes the cosmetic reading of
+"ALWAYS" in the 2026-12-02 "question framing" entry. Landed in: `feature/question-framing`.
+
 **2026-12-02 (test proportionality, wave 1).** "yes to your recommendations, and update prawduct-live and its
 version" — answering two asks: (1) R4 stands as built: a session runs no suite at start; a narrow run that
 fails is rerun on the merge-base to learn whether it predates the work (the plan's "Inferred" mark on R4 is
