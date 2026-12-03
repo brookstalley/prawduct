@@ -150,3 +150,35 @@ class TestStatusSizeLine:
 
         assert evidence._cmd_status(repo) == 0
         assert "size: " in capsys.readouterr().out
+
+
+class TestThePerTestFilesBesideTheStore:
+    """The per-test result files sit beside the store and are no part of the parse threshold;
+    their size is reported beside it, by the probe when it fires and by `evidence status`."""
+
+    def test_reported_beside_the_store_and_silent_without_them(self, tmp_path, capsys):
+        from lib import suite_ledger
+
+        repo = _repo(tmp_path, "1")
+        _store(repo, 2_000_000)
+        assert "per-test" not in _probe(repo)[0].trigger_summary  # control: no files yet
+
+        suite_ledger.write_sidecars(repo, {"t::a": ("p", 0.1, None)}, {})
+        summary = _probe(repo)[0].trigger_summary
+
+        assert (
+            "; the per-test result files beside it hold 0.0 MB in 2 file(s), which the recorder "
+            "deletes once 30 days old unless they are a live branch's newest run"
+        ) in summary
+        assert evidence._cmd_status(repo) == 0
+        assert "per-test result files: 0.00 MB in 2 file(s)" in capsys.readouterr().out
+
+    def test_they_do_not_count_toward_the_threshold(self, tmp_path):
+        from lib import suite_ledger
+
+        repo = _repo(tmp_path, "1")
+        _store(repo, 900_000)
+        directory = suite_ledger.sidecar_dir(repo)
+        directory.mkdir(parents=True)
+        (directory / "big").write_bytes(b"x" * 2_000_000)
+        assert _probe(repo) == []

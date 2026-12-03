@@ -68,11 +68,46 @@ def test_counts_only_branch_suite_runs_and_stale_refusals_since_the_date(tmp_pat
         "branches": 2,
         "runs_per_branch_median": 2.5,
         "runs_per_branch_max": 3,
+        "command_runs": 0,
+        "wall": {"facts": 0, "median_min": 0, "sum_h": 0},
+        "tests": {"facts": 0, "median_min": 0, "sum_h": 0},
         "duration_median_min": 2.5,
         "duration_mean_min": 2.5,
         "duration_sum_h": 0.2,
         "stale_evidence_refusals": 2,
     }
+
+
+def _command_run(ts: str, branch: str, wall=None, tests=None, **body) -> dict:
+    fields = {"command_id": "abc", "command": "pytest", **body}
+    if wall is not None:
+        fields["wall_seconds"] = wall
+    if tests is not None:
+        fields["tests_seconds"] = tests
+    return {"kind": tool.COMMAND_RUN, "id": f"c-{ts}", "ts": ts,
+            "actor": {"branch": branch, "worktree": "/repo"}, "body": fields}
+
+
+def test_a_record_attempt_is_one_run_however_many_facts_it_wrote():
+    """A whole record writes its suite's `test-run` and a `test-command-run` per command, all
+    naming its attempt: one run. A `--command` record names none and is a run of its own; a
+    narrow rerun is none. Wall and summed test time are read apart, from the command facts."""
+    facts = [
+        {**_run("2026-11-02T00:00:00Z", "a", 300), "id": "t1"},
+        _command_run("2026-11-02T00:00:01Z", "a", wall=120, tests=600),
+        _command_run("2026-11-02T00:00:02Z", "a", wall=60, tests=60),
+        _command_run("2026-11-02T01:00:00Z", "a", wall=60, tests=60),  # `--command`: its own run
+        _command_run("2026-11-02T02:00:00Z", "a", tests=6, narrowed=True),  # a rerun: no run
+    ]
+    for f in facts[:3]:
+        f["body"]["attempt"] = "x1"
+
+    summary = tool.summarize(facts)
+
+    assert (summary["runs"], summary["command_runs"]) == (2, 3)
+    assert summary["wall"] == {"facts": 3, "median_min": 1.0, "sum_h": 0.1}
+    assert summary["tests"] == {"facts": 3, "median_min": 1.0, "sum_h": 0.2}
+    assert summary["duration_sum_h"] == 0.1  # the suite fact's own duration, apart
 
 
 def test_without_since_every_fact_counts(tmp_path):

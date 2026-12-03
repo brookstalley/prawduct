@@ -43,7 +43,7 @@ written before ``machine`` existed, or on a platform that yields none, falls
 back to the hostname.
 
 **One probe per stamp per verdict.** One gate evaluation reads the record
-through several readers (the freshness verdict, the store fallback, the tree
+through several readers (the freshness verdict, the suite composition, the tree
 question, the remedy), and each used to run ``ps`` again. The local probe is
 memoised on the stamp's identity (pid and start) until :func:`forget`, which
 ``test-status --wait`` calls before every poll — the one long-lived caller that

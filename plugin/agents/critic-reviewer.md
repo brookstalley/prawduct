@@ -27,7 +27,7 @@ your **assigned goals**, the **project directory**, the **manifest path** — th
 file sets are read from the manifest, never from your prompt (the split is explained below), a
 **`Signals:` line**, the **commit under review** (a
 SHA), the **review id**, and the **two paths you write** — your started marker and your partial.
-The `Signals:` line reads `Stage: <inner|boundary> · Judgeable files: <n> · Type: <chunk type>`, plus `· Span: …` on a cumulative;
+The `Signals:` line reads `Stage: <inner|boundary> · Judgeable files: <n> · Type: <chunk type>`, plus `· Span: …` on a cumulative, `· test-economy: slow tests in changed test files…`;
 `critic-begin` rendered it from the manifest (`signals`) and the coordinator copied it — nobody
 composed it. **`Stage` decides what is a finding** (your protocol file says how): at `inner`, what
 you rate outside the inner BLOCKING set goes in your partial's `observations` array, and at every

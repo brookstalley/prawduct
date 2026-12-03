@@ -4,7 +4,10 @@
 ``evidence.read_facts`` parses all of it on every gate call. Parse cost tracks
 bytes — a review fact averages ~9 KB and a session-start fact ~280 bytes — so the
 threshold is in bytes, and the probe reads one ``stat``: no line count, and never
-``read_facts``, so measuring the store never pays the cost it reports.
+``read_facts``, so measuring the store never pays the cost it reports. When it fires it also
+reports the size of the per-test result files beside the store (``suite_ledger.sidecar_footprint``,
+a ``stat`` per file and no read), which the recorder prunes once 30 days old unless a branch
+that still exists has no newer run, and which no gate parses whole.
 
 The growth is in kinds a gate composes (``review``, ``resolution``,
 ``disposition``), which no command drops today and no age rule can drop safely.
@@ -92,6 +95,17 @@ def probe_oversized_evidence_store(state: ProjectState, codebase: Codebase):
     if size <= threshold:
         return []
     megabytes = size / 1_000_000
+    # The per-test files beside the store are read only by the suite composer, never parsed by
+    # every gate, so they do not count against the threshold; their size is reported beside it.
+    from . import suite_ledger  # noqa: PLC0415 — lazy, as above
+
+    footprint = suite_ledger.sidecar_footprint(root)
+    beside = (
+        f"; the per-test result files beside it hold {footprint[0] / 1_000_000:.1f} MB in "
+        f"{footprint[1]} file(s), which the recorder deletes once 30 days old unless they are "
+        "a live branch's newest run"
+        if footprint and footprint[1] else ""
+    )
     return [
         AdvisoryCandidate(
             type=PROBE_TYPE,
@@ -102,6 +116,7 @@ def probe_oversized_evidence_store(state: ProjectState, codebase: Codebase):
                 f"{threshold // 1_000_000} MB nudge threshold — every gate parses all of it, "
                 f"about {round(megabytes * _MS_PER_MB)} ms per read at the measured rate; the "
                 "growth is review, resolution and disposition facts, which no command drops today"
+                + beside
             ),
             owner_action=(
                 "Decide whether the gate slowdown is worth reporting upstream to prawduct, so "
