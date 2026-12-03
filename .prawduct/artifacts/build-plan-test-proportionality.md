@@ -42,7 +42,7 @@ suite-wide-costly tests; new specs and plans stop asking for every level and for
 Later waves (evidence that composes, stages and detectors, dogfood) are separate plans.
 
 **Architecture.** Prose and protocol only. The norm lives in one home (`building.md` "Test
-Discipline"); the digest and principles carry it in a line each. The Critic check is one Goal 1
+Discipline"); the digest and principles name it and point there. The Critic check is one Goal 1
 bullet per carrier, stage-keyed like every other.
 
 **Constraints.** The digest has a hard 10,000-character wall and token budgets; the reviewer payload
@@ -84,7 +84,7 @@ consumer repos, which the yield token counts.
   the cheapest level that observes it; a run sized to what the change can break; consolidation that
   names the surviving test is not weakening) and replaces "Test at the right level — unit,
   integration, end-to-end". The baseline step stops buying a suite run at session start. Principles 1
-  and 11 and the digest's standing rule each carry it in a line. `tools/measure-test-runs.py` is the
+  and 11 and the digest's standing rule name it and point there. `tools/measure-test-runs.py` is the
   requirements' derivation.
 - **Deliverables:** `plugin/methodology/building.md`; `plugin/docs/principles.md`;
   `plugin/methodology/session-digest.md`; new `tools/measure-test-runs.py`;
