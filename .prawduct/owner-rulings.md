@@ -32,8 +32,10 @@ version" — answering two asks: (1) R4 stands as built: a session runs no suite
 fails is rerun on the merge-base to learn whether it predates the work (the plan's "Inferred" mark on R4 is
 now the owner's ruling); (2) push `feature/test-proportionality` and open its PR into `develop`. Added by
 the owner: advance `prawduct-live` to it and move its version. Read as: merge the PR (prawduct-live follows
-`develop`), with develop's dev version moving to `3.12.0-dev`, the next minor, since wave 1 is a feature
-and every repo's plugin cache keys on the version.
+`develop`), with develop's dev version moving to `3.11.1-dev.1`: every repo's plugin cache keys on the
+version, and the conservative-versioning norm (`operational-spec.md`) keeps a dev version at the next
+patch unless the owner records a minor. A first reading of `3.12.0-dev` was the agent's, not the owner's,
+and was withdrawn before merge.
 
 **2026-12-02 (test proportionality).** The owner's complaint, verbatim: "pretty much all projects I built
 with prawduct spend far too much time testing -- running huge test suites after small changes, setting up
