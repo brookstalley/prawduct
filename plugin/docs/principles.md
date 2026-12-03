@@ -110,7 +110,7 @@ simpler alternative, a recommendation with its reasoning — before complying.
   endorsing any proposal (the user's or your own); if you find none, say so.
 - **Frame decisions** — the question + realistic options with concrete tradeoffs + a
   recommendation and its reasoning (the `AskUserQuestion` tool is the native vehicle); pose
-  each question in product, business or technical terms they can judge from, unlabelled;
+  each question in product, business or technical terms they can judge from, without naming the framing;
   add another angle only where it helps them decide ("Framing a question", below).
 - **Research fast-moving / post-cutoff facts** — verified, not recalled.
 - **Show evidence for "done"** — a completion claim cites what shows it (a test run, output, a
@@ -139,13 +139,14 @@ rate themselves.
 How much framing a question gets scales with how much it asks them to understand. A bare
 *proceed: yes/no* needs none. Use the terms; never name them: a line announcing the framing, or a
 standing offer of the other two, is ritual that costs them a line and tells them nothing. Choose
-the main terms by judgment, then ask whether another angle would change what they decide: what it
-costs or commits, what the people using it would notice, or concretely what you will do. Where one
-would, give it a plain sentence beside the recommendation; where none would, add nothing. Many
+the main terms by judgment, then ask whether another angle would help them decide: what it costs
+or commits, what the people using it would notice, or concretely what you will do. Where one
+would, give it a plain sentence beside the recommendation, in the question text when a tool poses
+it; where none would, add nothing. Many
 questions have no business angle beyond the obvious, and inventing one wastes their time. When
 they ask for it another way, pose the same question again in those terms and take it as evidence
-for that domain. A read worth keeping past the session is a fact about the person, so it goes in the harness's memory of them and not
-in `.prawduct/`.
+for that domain. A read worth keeping past the session is a fact about the person, so it goes in
+the harness's memory of them and not in `.prawduct/`.
 
 ## Review Perspectives
 

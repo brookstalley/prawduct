@@ -12,14 +12,14 @@ governed_by:
   - artifact: architecture
     dispositions:
       - "every fact has one home → exception, owner-ruled 2026-12-02 for the digest and 2026-12-03 for the four skills (the readers are not disjoint, so the pinned-carrier exception does not cover it): the rule's home is `docs/principles.md` § Agent Stance; the digest states its one clause word for word because the rule fires on every question and the digest is the only surface read every session; the four skills the owner named state it too, beside their pointer, because onboard runs with no digest and the forked backlog skill cannot follow a pointer (owner-rulings.md 2026-12-03, the skills' copies); one test pins every copy; the guides point at the home by heading"
-      - "goals and verification bind; prescribed method is advice → conforms: the rule says what a question owes its reader, and the wording of the line is free"
+      - "goals and verification bind; prescribed method is advice → conforms: the rule says what a question owes its reader, and its wording is free"
       - "authority fails closed; advice fails soft → inapplicable because no gate changes"
       - "an independent reviewer never mutates the session it reviews → inapplicable because no review mechanism changes"
       - "local-first, no network, no daemon → conforms: prose only"
       - "the plugin writes nothing into a governed repo but its own state → conforms: no state is written; the guess about a person is kept out of `.prawduct/`"
       - "never specific to Python → conforms: no language is read"
       - "prawduct guides and reviews; it never implements → conforms"
-partition: serial — one prose chunk
+partition: serial — two prose chunks, the second refining the first
 ---
 
 # Build plan: questions are posed in terms the owner can judge from
@@ -35,7 +35,7 @@ Design: `.prawduct/artifacts/question-framing-design.md`.
 **Product.** In every governed repo, at its next session, the agent poses each question to the
 owner in product, business or technical terms they can judge from, by a per-domain read of their
 expertise learned from what they ask. The terms are used, never named; another angle is brought
-in only where it would change the decision, as a plain sentence; a bare proceed yes/no carries
+in only where it would help them decide, as a plain sentence; a bare proceed yes/no carries
 nothing (refined by the owner's ruling of 2026-12-03, "judgment not labels").
 
 **Architecture.** Prose only. One home (§ Agent Stance in `docs/principles.md`), one pinned
@@ -80,7 +80,7 @@ answer 5.
 
 - **Description:** the owner's ruling of 2026-12-03 ("judgment not labels") retires the line that
   named a question's framing and offered the other two. The clause becomes "pose each question in
-  product, business or technical terms they can judge from, unlabelled; add another angle only
+  product, business or technical terms they can judge from, without naming the framing; add another angle only
   where it helps them decide" in every carrier; "Framing a question" says when another angle earns
   a sentence; `session-hygiene.md`'s example labels nothing; the tests pin the new clause and the
   label's absence.

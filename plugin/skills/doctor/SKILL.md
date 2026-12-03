@@ -24,7 +24,7 @@ For the product's **own codebase craft** — code/docs/tests/dependency quality 
 2. Else if the current directory has `.prawduct/` (is a product repo) → **Health Check**, and route to Enable-Gate / Verify / Ratify-Norms on explicit request.
 3. Else → ask the user what they want to do.
 
-Here and in every flow below, pose each question in product, business or technical terms they can judge from, unlabelled; add another angle only where it helps them decide (`/prawduct:methodology principles` § Agent Stance, "Framing a question").
+Here and in every flow below, pose each question in product, business or technical terms they can judge from, without naming the framing; add another angle only where it helps them decide (`/prawduct:methodology principles` § Agent Stance, "Framing a question").
 
 | Request | Action |
 |---|---|

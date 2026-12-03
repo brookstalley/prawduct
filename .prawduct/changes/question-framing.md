@@ -14,7 +14,7 @@ question to the owner is put.
   technical terms the person can judge from. How much framing a question gets scales with how much
   it asks them to understand, and a bare proceed yes/no carries none. The agent uses the terms and
   never names them; it brings in another angle (a cost, what users would notice, concretely what it
-  will do) only where that would change the decision, as a plain sentence. `plugin/docs/principles.md`
+  will do) only where it would help them decide, as a plain sentence. `plugin/docs/principles.md`
   § Agent Stance is its home: the "Frame decisions" bar carries the clause, and a new paragraph,
   "Framing a question", defines the three framings and when another angle earns a sentence.
 - **The read of expertise is per domain and learned.** It comes from what the person shows, most
@@ -40,6 +40,15 @@ its framing and offering the other two (*Framed as a product question. Say "busi
 owner, reading it in this session's own closes, found it rote: the label told them nothing, and
 for a question like moving a plugin copy forward there was no business angle to offer. The line
 and the standing offer are gone; another angle now has to earn its sentence.
+
+**Observed 2026-12-03, one trial of the refined rule.** A fresh Sonnet-class subagent was given
+only the digest's stance block and the "Framing a question" paragraph, an owner who writes product
+requirements and twice asked what a larger TCP window would mean for users, and three asks to
+pose. No ask named its framing or offered another. The TCP window choice came back as upload speed
+for far-away users against the worst-case server bill, recommending the middle setting; the
+plugin-copy ask said what moving does for the other repos and how to undo it, with no business
+angle; deleting a scratch branch came back as one plain line. Not tried: a question posed through
+a tool, and an owner who asks for a question in other terms.
 
 ## Consumer note
 

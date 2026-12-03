@@ -79,7 +79,7 @@ Confirmed by answer 5: the other evidence (the words they use, what they wrote i
 correct), that what the person has shown since discovery outranks the profile, and that the agent
 never asks them to rate themselves (the `user_expertise` template already said so).
 
-Confirmed by answer 5: taking the offer is evidence for that domain. The agent poses the same question again
+Confirmed by answer 5: asking for it in other terms is evidence for that domain. The agent poses the same question again
 in the terms asked for.
 
 **Where a durable read is kept.** Ruled 2026-12-03: in the harness's per-account memory, as a fact about
@@ -94,7 +94,7 @@ session, which is cheap because the read is learned from questions as they come.
 Stated once, word for word, in the home and in the digest:
 
 > pose each question in product, business or technical terms they can judge from,
-> unlabelled; add another angle only where it helps them decide
+> without naming the framing; add another angle only where it helps them decide
 
 The owner's: the obligation scales with how much understanding the question needs. This replaces
 the first draft's list of exempt question kinds (go-aheads, access requests) with a criterion.
@@ -104,7 +104,7 @@ one line naming its framing and offering the other two (*Framed as a product que
 "business" or "technical" for that version.*), one line per batch, in the question text when a
 tool posed it. In use the owner found it rote: the label told them nothing, and the offer of a
 frame with nothing to add cost a line. Now the agent uses the frames without naming them, chooses
-the main terms by judgment, and brings in another angle only where it would change what they
+the main terms by judgment, and brings in another angle only where it would help them
 decide, as a plain sentence beside the recommendation (for example, concretely what the agent will
 do). A frame with nothing to add is left out. The owner's worked example is quoted in the ruling.
 

@@ -676,6 +676,15 @@ class TestReaderSkills:
         assert "before writing ANY code" in text or "before writing any code" in text
 
 
+#: A line naming a question's framing or offering another one by name, in any
+#: of the forms the retired rule taught ("Framed as a product question",
+#: 'Say "business"'). Owner ruling 2026-12-03, "judgment not labels".
+_FRAMING_LABEL = re.compile(
+    r"\b(?:framed|framing) as (?:an? )?(?:product|business|technical)\b"
+    r'|\bsay "(?:product|business|technical)"',
+    re.IGNORECASE,
+)
+
 class TestAgentStance:
     """The agent stance operationalizes the principles into communication and
     conduct. prose-diet Chunk 03 (STN-4W7R part a) made the always-injected
@@ -720,7 +729,8 @@ class TestAgentStance:
         # resolves from a product repo, which a bare `docs/` path does not.
         clause = (
             "pose each question in product, business or technical terms they can "
-            "judge from, unlabelled; add another angle only where it helps them decide"
+            "judge from, without naming the framing; add another angle only where it "
+            "helps them decide"
         )
         home = "`/prawduct:methodology principles` § Agent Stance"
         pointer = home + ', "Framing a question"'
@@ -733,7 +743,9 @@ class TestAgentStance:
             )
             # Owner ruling 2026-12-03 ("judgment not labels"): the frames are
             # used, never named, so no carrier teaches a labelling line.
-            assert "Framed as" not in text, f"{carrier} teaches a line naming the framing"
+            assert not _FRAMING_LABEL.search(text), (
+                f"{carrier} teaches a line naming the framing"
+            )
         principles = (ROOT / "docs" / "principles.md").read_text(encoding="utf-8")
         assert "**Framing a question.**" in principles, (
             "§ Agent Stance lost the rule's home paragraph"
@@ -747,6 +759,9 @@ class TestAgentStance:
         assert not bare.search(digest), "the digest cites the home by a bare path"
         for carrier in ("methodology/session-hygiene.md", "methodology/discovery.md", *skills):
             text = " ".join((ROOT / carrier).read_text(encoding="utf-8").split())
+            assert not _FRAMING_LABEL.search(text), (
+                f"{carrier} teaches a line naming the framing"
+            )
             assert pointer in text, (
                 f"{carrier} questions the owner and no longer points at the framing rule"
             )

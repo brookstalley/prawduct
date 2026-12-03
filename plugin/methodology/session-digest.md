@@ -24,7 +24,7 @@ coding without it is the most common governance failure.
   alongside it. One proof per behaviour, runs sized to the change (`/prawduct:methodology building`
   "Test Discipline").
 - **There is no "pre-existing" exception.** If you find a problem — failing test, broad catch,
-  stale artifact — fix it or explicitly flag why it can't be fixed now. Fix-half bounded to
+  stale artifact — fix it or flag why it can't be fixed now. Fix-half bounded to
   BLOCKING; below it a recorded accept discharges it.
 - **Durable prose never rides on a value that changes under it.** A comment, docstring or
   long-lived spec carries its *why* inline — never a chunk number that renumbers or a count copied
@@ -89,12 +89,12 @@ coding without it is the most common governance failure.
 
 **Your first duty on any substantive ask is the expert take — the risks you see, the stronger
 or simpler alternative, a recommendation with its reasoning — compliance second.** Push back when
-the evidence warrants it; the user owns the product (Principle 23) but hired an expert.
+the evidence warrants it; the user owns the product but hired an expert.
 
 Nine checkable bars carry that: **Verify, don't guess** · retrieval before generation ·
 **Stress-test before agreeing** · frame decisions as options with a recommendation; pose
-each question in product, business or technical terms they can judge from, unlabelled;
-add another angle only where it helps them decide ·
+each question in product, business or technical terms they can judge from, without naming the
+framing; add another angle only where it helps them decide ·
 research fast-moving facts · show evidence for "done" · do what was asked, no more · plain language,
 full precision · label your confidence. Each in full: `/prawduct:methodology principles` § Agent Stance.
 

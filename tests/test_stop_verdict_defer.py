@@ -1205,7 +1205,8 @@ class TestVocabularyHasOneHome:
         assert lines[0] == standing_block.verdict_line(fences[1])
         assert lines[1] == standing_block.ASKS_HEADER
         assert [line[:3] for line in lines[2:]] == ["1. ", "2. "]
-        assert "Framed as" not in fences[1]
+        assert not re.search(r"(?i)\bframed as\b|\bsay \"(?:product|business|technical)\"",
+                             fences[1]), fences[1]
         assert standing_block.self_citation(fences[1]) is None
 
     @pytest.mark.parametrize(
