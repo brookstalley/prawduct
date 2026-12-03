@@ -27,6 +27,16 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02 (test proportionality, wave 2 ledger design).** "Agreed on all. I think we need to figure out a
+principled decision between client declaration and passive detection, not today" — answering three asks on
+`.prawduct/artifacts/test-evidence-ledger-design.md`: (1) F1, per-command path scope, is deferred to wave 3
+(#1290); (2) F2: verify-resolutions passes on a green narrow run on the current tree that includes the
+failures it was fixing and every test file the fix changed, with the whole suite owed once at the PR (L6);
+(3) L1–L5 and L7–L9 stand as written, including the 30-day sidecar window and the Critic's slow-test line.
+L6's and L9's "Inferred" marks are now the owner's ruling. Added by the owner: when prawduct should rely on
+what a repo declares versus what it detects passively is a question for its own principled decision, not
+settled here; filed to the backlog. Landed in: the design's status and section 5.
+
 **2026-12-02 (consumer-repo names in public prawduct artifacts).** "Yeah leave as is, none are secret" —
 answering whether to generalise the consumer-repo names and test-regime descriptions in
 `.prawduct/artifacts/test-proportionality-requirements.md` (public repo). They stay as written; the

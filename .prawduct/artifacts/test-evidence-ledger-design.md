@@ -2,7 +2,7 @@
 artifact: design
 scope: test-proportionality
 drawn: 2026-12-02
-status: draft — consumer queries and decisions for wave 2 (#1289); forks F1–F2 await the owner
+status: ruled 2026-12-02 (`.prawduct/owner-rulings.md`, "wave 2 ledger design") — wave 2 (#1289) builds to it
 refs: .prawduct/artifacts/test-proportionality-requirements.md (R5–R7, and R2/R8/R9/R11 as consumers)
 ---
 
@@ -243,6 +243,11 @@ Seeded with `prawduct-hook jurisdiction --artifacts-only` on this file; the gove
   today's behaviour and the 5 / 43 / 20 refusals the requirements measured.
 
 Bulk-confirm: L1–L5 and L7–L9 as written, including the 30-day window and the Critic duration line.
+
+**Ruled 2026-12-02:** F1 deferred to wave 3 (#1290); F2 as recommended; the rest as written. The
+owner also set aside a broader question this design meets twice (F1's declared scope, L6's
+detected coverage): when prawduct should rely on what a repo declares versus what it detects
+passively. It is filed for its own decision, and nothing here settles it.
 
 ## 6. What this deletes
 
