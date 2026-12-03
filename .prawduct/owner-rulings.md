@@ -27,6 +27,22 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-03 (lapsed stopgaps and the #987 re-run).** "Yes to your recommendations" — answering two
+asks:
+1. #987: run the full escape re-run now, including the multi-agent fix-or-evolution classification
+   on the batch's rework edges. Lands in `.prawduct/artifacts/governance-roi-study-2026-10.md`
+   (a dated re-run section) and on #984 and #989.
+2. The four in-transition norms whose 2026-09-01 Stopgaps lapsed on 2026-12-01 (LNG-5W8R: no
+   Python-specific framework code, guides never implement a linter's rules, proportionality ratchets
+   both ways; GOV-2R8K: every fact has one home) are renewed to 2027-03-01 with fresh reasons, and
+   the proportionality norm's stale premise ("the yield query does not exist yet") is corrected.
+   Alongside: the one live harm, `test-reference-verify` reading only Python so `verify-coverage`
+   passes vacuously on a non-Python product, is pulled forward as its own piece of work now; and
+   the GOV-2R8K requirements doc is restored from tag `archive/docs/one-home-per-fact` onto develop
+   (executing the owner's 2026-09-22 decision that was never carried out). Lands in
+   `.prawduct/artifacts/architecture.md` and `nonfunctional-requirements.md` § Direction (the
+   Stopgap lines), on #164 and #342, and in the fix's own plan.
+
 **2026-12-03 (asks: the recommendation visible).** "Let's take one more pass -- this looks great except your
 recommendation is buried in a long paragraph. Can we get it formatted more clearly? Again, judgment not
 templates. [...] How can we make the action, recommendation, and explanation more clear and easier for human eyes
