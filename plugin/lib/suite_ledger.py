@@ -3,7 +3,7 @@ results in content-addressed files beside the evidence store.
 
 Design: ``.prawduct/artifacts/test-evidence-ledger-design.md`` (L1-L4, L7-L9). The consumers'
 questions it answers are listed there; this module writes what they read, composes the verdicts,
-prunes the per-test files, and names the slow changed tests the Critic is handed.
+prunes the per-test files, and names the slow tests in changed test files the Critic is handed.
 
 **Why a kind of its own.** A run of one of several declared commands is not the suite. Today's
 readers take every ``test-run`` fact as a whole-suite run, so a per-command run written under
@@ -303,10 +303,12 @@ def prune_sidecars(project_dir: Path) -> dict:
     what was left undone. Facts are never touched.
 
     A results file is kept while a ``test-command-run`` fact naming it is the newest of its
-    (command, branch) — the newest whole run and the newest narrow rerun each, since a gate reads
-    both — or was recorded within :data:`RETENTION_DAYS`; a manifest while a kept results file
-    names it. A file written within the window is kept whatever names it, because its fact may
-    not have landed yet. Everything else under the directory that reads as a results file or a
+    (command, branch) and that branch still exists — the newest whole run and the newest narrow
+    rerun each, since a gate reads both — or was recorded within :data:`RETENTION_DAYS`; a
+    manifest while a kept results file names it. A deleted branch's files fall to the window:
+    every reader of per-test rows asks about a branch that is checked out, so nothing reads
+    them. A file written within the window is kept whatever names it, because its fact may not
+    have landed yet. Everything else under the directory that reads as a results file or a
     manifest is deleted. A file that cannot be read, or that is neither, is left alone: nothing
     is deleted on a guess. So is everything, when the store cannot be read whole or holds facts
     a newer plugin wrote, which may name files this reader cannot see.
@@ -336,8 +338,14 @@ def prune_sidecars(project_dir: Path) -> dict:
         newest[key] = named  # store order is append order
         if str(fact.get("ts") or "") >= cutoff:
             kept |= named
-    for named in newest.values():
-        kept |= named
+    live: dict = {}  # branch -> whether its ref still resolves, asked once per branch
+    for (_command, branch, _narrowed), named in newest.items():
+        if isinstance(branch, str) and branch and branch not in live:
+            live[branch] = evidence.run_git(
+                project_dir, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"
+            )[0] == 0
+        if live.get(branch):
+            kept |= named
     # A file's mtime is on the filesystem's clock, so its age is too (`lib/clock.py`).
     horizon = time.time() - RETENTION_DAYS * 86400
     old: list = []
@@ -447,9 +455,6 @@ def run_body(
     failing = [i for i, (o, _s, _f) in rows.items() if o in (FAIL, ERROR)] + policy_failed
     if failing:
         body["failed_tests"] = failing[:FACT_IDS_CAP]
-    retried_ids = [i for i, (o, _s, _f) in rows.items() if o == RETRIED]
-    if retried_ids:
-        body["retried_tests"] = retried_ids[:FACT_IDS_CAP]
     if len(rows) != counts[0] + counts[1] + counts[2]:
         return body, (
             f"{len(rows)} test case(s) in the report of {body['command']!r} for "
@@ -546,7 +551,9 @@ def compose(
     commands, candidates, met, refusal, *, overlays=(), results=None, flaky_policy="warn"
 ) -> "list[dict]":
     """Each command's verdict from the runs that could answer for it: the ONE rule every suite
-    reader applies, per declared command.
+    currency reader applies, per declared command. ``gates.tests_are_current``,
+    ``gates.suite_vouches_for_tree`` and ``gates.branch_run_vouching`` build the candidates and
+    render this answer; none decides beside it.
 
     ``candidates`` are dicts with ``order`` (sortable, newer greater; store order breaks a tie in
     one second), ``tree`` (``None`` when the run met no tree), ``run`` (the body or record),
@@ -563,21 +570,26 @@ def compose(
     newer denies.
 
     **Overlays** (design L4 rules 2-4). ``overlays`` are narrow reruns, dicts with ``command``,
-    ``tree``, ``ran_at`` (when the run began, the plugin's UTC stamp) and ``run``; ``results(run)``
-    reads a run's per-test rows, ``{id: (outcome, seconds, file)}``, or ``None``. On a base that
-    met the target, its command's reruns that also met it and began no earlier than the base
-    (``order[0]``; a rerun naming no time is not trusted to be later) are composed onto it,
-    oldest first: per test the latest result wins, so a later failure always turns a green base
-    red. A test that failed on this tree and then passed on it is FLAKY, not fixed: under
-    ``flaky_policy`` ``block`` (or a value that is none of the three) it stays failed, under
-    ``warn`` and ``accept`` it passes, and ``warn`` names it in ``why``. A rerun cannot add tests:
-    an id outside the base's results is reported in ``outside``, and its pass is not composed,
-    but its failure denies the command (authority fails closed), named in ``why``. A base whose
-    results cannot be read composes as a whole and takes no overlay (rule 6), and ``results`` is
-    called only once a rerun applies, so a gate with nothing to overlay opens no per-test file.
+    ``tree``, ``ran_at`` (when the run began, the plugin's UTC stamp), ``run`` and optionally
+    ``where``; ``results(run)`` reads a run's per-test rows, ``{id: (outcome, seconds, file)}``,
+    or ``None``. On a base that met the target, its command's reruns that also met it and began
+    no earlier than the base (``order[0]``; a rerun naming no time is not trusted to be later) are
+    composed onto it, oldest first: per test the latest result wins, so a later failure always
+    turns a green base red. A test that failed on this tree and then passed on it is FLAKY, not
+    fixed: under ``flaky_policy`` ``block`` (or a value that is none of the three) it stays
+    failed, under ``warn`` and ``accept`` it passes, and ``warn`` names it in ``why``. A rerun
+    cannot add tests: an id outside the base's results is reported in ``outside``, and its pass is
+    not composed, but its failure denies the command (authority fails closed), named in ``why``.
+    A rerun refused for anything but its failures (``degraded``) contributes no pass; its failures
+    still deny. A base whose results cannot be read composes as a whole and takes no passing
+    overlay (rule 6), and ``results`` is called only once a rerun applies, so a gate with nothing
+    to overlay opens no per-test file. With NO base, a rerun that met the target and failed still
+    decides its command: a failure on this tree is the newest word on it.
 
-    Returns one ``{"command", "vouches", "why", "where", "order", "flaky", "outside"}`` per
-    command, in the given order; ``why`` is ``""`` when no run met the tree."""
+    Returns one ``{"command", "vouches", "why", "where", "order", "run", "flaky", "outside"}`` per
+    command, in the given order. ``where`` is ``None`` exactly when no run decided the command,
+    and ``why`` is then ``""``; a verdict with a ``where`` that does not vouch is a refused run's,
+    and ``run`` is the run that decided."""
     verdicts = []
     memo: dict = {}
 
@@ -598,7 +610,7 @@ def compose(
         reruns = [o for o in overlays if o.get("command") == command]
         verdict = {
             "command": command, "vouches": False, "why": "", "where": None, "order": None,
-            "flaky": [], "outside": [],
+            "run": None, "flaky": [], "outside": [],
         }
         for candidate in mine:
             refused = refusal(candidate["run"])
@@ -610,17 +622,41 @@ def compose(
                     candidate, refused, why, reruns, met_once, refusal, results, flaky_policy
                 )
                 if overlaid is not None:
-                    verdict.update(overlaid, where=candidate["where"], order=candidate["order"])
+                    verdict.update(
+                        overlaid, where=candidate["where"], order=candidate["order"],
+                        run=candidate["run"],
+                    )
                     break
             if not met_it:
                 continue
             verdict.update(
                 vouches=not refused, why=refused or why,
-                where=candidate["where"], order=candidate["order"],
+                where=candidate["where"], order=candidate["order"], run=candidate["run"],
             )
             break
+        if verdict["where"] is None:
+            failed_here = [
+                o for o in reruns
+                if _failed_refusal(o["run"], refusal) and o.get("tree") is not None
+                and met_once(o["tree"])[0] is True
+            ]
+            if failed_here:
+                newest = max(failed_here, key=lambda o: str(o.get("ran_at") or ""))
+                verdict.update(
+                    why=f"a narrow rerun on this tree is refused: {refusal(newest['run'])}",
+                    where=newest.get("where") or "by a narrow rerun",
+                    order=(str(newest.get("ran_at") or ""), 0), run=newest["run"],
+                )
         verdicts.append(verdict)
     return verdicts
+
+
+def _failed_refusal(run, refusal) -> bool:
+    """Whether ``refusal`` refuses ``run`` for its FAILURES (a failing count, or a count that is
+    not one), as against only for something else such as ``degraded``: the refusal that may
+    deny on a test's behalf."""
+    refused = refusal(run)
+    return bool(refused) and refused != refusal({**run, "failed": 0, "failed_tests": []})
 
 
 def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_policy) -> "dict | None":
@@ -644,7 +680,7 @@ def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_polic
     # A later failure always beats an earlier pass, and denying needs no per-test rows: a red
     # rerun that met the target denies even a base whose results cannot be read (rule 6 stops
     # only a rerun's PASS from answering for failures it cannot see).
-    red_later = next((o for o in later if refusal(o["run"])), None)
+    red_later = next((o for o in later if _failed_refusal(o["run"], refusal)), None)
     base_rows = results(base["run"])
     if base_rows is None:
         if red_later is not None:
@@ -665,26 +701,28 @@ def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_polic
     for rerun in later:
         rows = results(rerun["run"])
         if rows is None:
-            rerun_refused = refusal(rerun["run"])
-            if rerun_refused:
+            if _failed_refusal(rerun["run"], refusal):
                 # Its failures cannot be placed, but it is this command's latest word.
                 return {"vouches": False, "flaky": [], "outside": outside, "why": (
                     "a narrow rerun on this tree, whose per-test results cannot be read, "
-                    f"is refused: {rerun_refused}"
+                    f"is refused: {refusal(rerun['run'])}"
                 )}
             continue
         rerun_failed = failing_ids(rows, rerun["run"])
+        # A rerun refused for anything but its failures (it reports itself degraded) is not
+        # trusted to have run what it passed: its failures count, its passes do not.
+        passes_count = not refusal({**rerun["run"], "failed": 0, "failed_tests": []})
         for test_id, (outcome, _seconds, _file) in rows.items():
             if test_id not in base_rows:
                 if test_id not in outside:
                     outside.append(test_id)
                 if test_id in rerun_failed:
                     outside_seen.setdefault(test_id, []).append(True)
-                elif outcome != SKIP and test_id in outside_seen:
+                elif passes_count and outcome != SKIP and test_id in outside_seen:
                     outside_seen[test_id].append(False)
             elif test_id in rerun_failed:
                 history[test_id].append(True)
-            elif outcome != SKIP:  # a skip says nothing about whether the test passes
+            elif passes_count and outcome != SKIP:  # a skip says nothing about whether it passes
                 history[test_id].append(False)
     history.update(outside_seen)  # only outside ids that failed at least once
     flaky = sorted(i for i, seen in history.items() if not seen[-1] and any(seen))
@@ -720,8 +758,8 @@ def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_polic
 
 # --- what the Critic gets (design L9) -------------------------------------------------------
 
-#: A changed test whose newest recorded time is over this many seconds is named to the Critic,
-#: whatever the suite's spread.
+#: A test in a changed test file whose newest recorded time is over this many seconds is named
+#: to the Critic, whatever the suite's spread.
 SLOW_TEST_SECONDS = 1.0
 
 #: The most slow tests the Critic's line names; the rest are counted.
@@ -729,8 +767,14 @@ SLOW_TESTS_SHOWN = 10
 
 
 def slow_changed_tests(project_dir: Path, facts: list, branch: "str | None", changed) -> "list[dict]":
-    """The tests in ``changed`` files whose newest recorded time is slow, slowest first:
-    ``{"id", "seconds", "file", "command"}`` each, or ``[]``.
+    """The slow tests in changed test files: the tests in ``changed`` files whose newest
+    recorded time is slow, slowest first: ``{"id", "seconds", "file", "command"}`` each, or
+    ``[]``.
+
+    By FILE, not by test: design L9 asks for the tests the diff adds or changes, and knowing which
+    test functions a diff touched needs a parser per language, which the architecture forbids. So
+    every slow test in a file the diff changed is named, and the words say so (plan decision,
+    review rev-20261203T070937Z-97a6935d R-5).
 
     Per declared command, the times are read from its newest whole run on ``branch`` whose
     per-test files can be read; narrow reruns are selections, so they set no spread. A test is
@@ -777,7 +821,7 @@ def slow_tests_clause(slow, left_out: int = 0) -> str:
     if not named:
         return ""
     more = f" (+{left_out} more)" if isinstance(left_out, int) and left_out > 0 else ""
-    return "test-economy: slow changed tests, newest recorded run: " + ", ".join(
+    return "test-economy: slow tests in changed test files, newest recorded run: " + ", ".join(
         f"{t['id']} {t['seconds']:.1f}s" for t in named
     ) + more
 

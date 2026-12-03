@@ -93,7 +93,7 @@ SUPPORTED_SCHEMAS = frozenset({1})
 # run for a tree after the per-worktree ``.test-evidence.json`` has moved on to
 # another branch. Like ``guard-refusal`` it is observational to the COVERAGE
 # data plane — ``coverage_algebra`` never reads it. Its readers are the
-# test-evidence freshness fallback (``gates._store_run_vouching``),
+# test-evidence composition (``gates._suite_composition``),
 # :func:`newest_suite_run` (through which consolidate waives a failure the base
 # tree already had, and checks the reviewed tree's own run accounts for every
 # failure), and ``evidence list``, which only displays it.
@@ -448,18 +448,6 @@ def append_fact(
     return {"status": "appended", "path": str(path), "id": fact_id, "envelope": envelope}
 
 
-def same_worktree(stamped: object, project_dir: Path) -> bool:
-    """Whether a fact's ``actor.worktree`` names the worktree at ``project_dir``.
-
-    :func:`append_fact` stamps ``str(project_dir)`` as the caller spelled it, and the same
-    checkout has several spellings (a symlink, macOS's ``/tmp`` and ``/private/tmp``), so the
-    paths are compared resolved: a reader asking "is this fact mine?" must not miss its own
-    worktree's fact because the writer spelled the path another way."""
-    if not isinstance(stamped, str) or not stamped:
-        return False
-    return os.path.realpath(stamped) == os.path.realpath(str(project_dir))
-
-
 def envelope_line(envelope: dict) -> str:
     """The store's serialisation of one envelope: one JSON object on one
     newline-terminated line. The one home of that format, shared by the store's
@@ -765,7 +753,7 @@ def newest_suite_run(store: dict, tree: str) -> "tuple[dict | None, str]":
 
     The NEWEST run on a tree decides, so a later green run supersedes an older
     red one. A narrowed run (a scratch worktree's, or a ``--narrow`` report) is skipped, as the freshness
-    reader (``gates._store_run_vouching``) skips it: a few files' run is not
+    reader (``gates._suite_composition``) skips it: a few files' run is not
     the suite, and it must not overrule a run that was.
 
     ``store`` is :func:`read_facts`' answer. Fails closed when that read failed,

@@ -166,7 +166,10 @@ class TestThePerTestFilesBesideTheStore:
         suite_ledger.write_sidecars(repo, {"t::a": ("p", 0.1, None)}, {})
         summary = _probe(repo)[0].trigger_summary
 
-        assert "; the per-test result files beside it hold 0.0 MB in 2 file(s)" in summary
+        assert (
+            "; the per-test result files beside it hold 0.0 MB in 2 file(s), which the recorder "
+            "deletes once 30 days old unless they are a live branch's newest run"
+        ) in summary
         assert evidence._cmd_status(repo) == 0
         assert "per-test result files: 0.00 MB in 2 file(s)" in capsys.readouterr().out
 

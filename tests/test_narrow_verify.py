@@ -281,6 +281,52 @@ class TestAFixRoundRefusesNamingWhatIsMissing:
 
         assert gates.fix_round_clearance(repo).cleared is clears
 
+    def test_another_commands_pass_of_the_same_id_reruns_nothing(self, tmp_path):
+        """Two declared commands are often one suite under two environments, sharing ids: a
+        failure is rerun only by its own command (review rev-20261203T070937Z-97a6935d R-2)."""
+        repo = _repo(tmp_path)
+        other = f"{COMMAND} -p no:cacheprovider"
+        (repo / ".prawduct" / "project-state.yaml").write_text(
+            f"test_commands:\n  - {COMMAND}\n  - {other}\n"
+        )
+        _git(repo, "commit", "-qam", "two environments")
+        base = _run_in(
+            repo, "test-evidence", "record",
+            "--from-junit", str(_report(repo, "a", _cases(BASE))),
+            "--from-junit", str(_report(repo, "b", _cases({**BASE, X_B: "pass"}))),
+        )
+        assert base.returncode == 1, base.stdout + base.stderr  # red in the first command only
+        _edit(repo, CODE_FIX)
+
+        _narrow(repo, "nb", {X_B: "pass"}, "--command", "2")
+
+        round_ = gates.fix_round_clearance(repo)
+        assert round_.cleared is False
+        assert f"not rerun green on this tree by {suite_ledger.command_id(COMMAND)}: {X_B}" in round_.why
+
+        _narrow(repo, "na", {X_B: "pass"}, "--command", "1")  # control: its own command reruns it
+        assert gates.fix_round_clearance(repo).cleared is True
+
+
+class TestARestampKeepsItsRunsMoment:
+    def test_a_fix_round_after_a_restamp_still_finds_the_run_it_restamped(self, tmp_path, monkeypatch):
+        """A restamp writes no fact, by design; the record names the moment of the run it reused
+        (`run_timestamp`), so the round still reads that run as the branch's base."""
+        from conftest import set_suite_clock
+
+        repo = _repo(tmp_path)
+        assert _record(repo, "base", BASE).returncode == 1
+        set_suite_clock(monkeypatch, 60)
+        restamp = _run_in(repo, "test-evidence", "record", "--restamp")
+        assert "restamped" in restamp.stdout, restamp.stdout + restamp.stderr
+        _edit(repo, CODE_FIX)
+        set_suite_clock(monkeypatch, 120)
+
+        _narrow(repo, "n", {X_B: "pass"})
+
+        round_ = gates.fix_round_clearance(repo)
+        assert round_.cleared is True, round_.why
+
 
 class TestTheVerifyPassReadsIt:
     def test_the_precondition_dispatches_on_a_cleared_round_and_refuses_naming_what_is_missing(self, tmp_path):

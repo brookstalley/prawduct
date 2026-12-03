@@ -669,7 +669,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
     # +10 on 2026-12-02 (test-ledger Chunk 04, owner ruling "test proportionality, wave 2 ledger
     # design" L9), DECLARED: critic-reviewer.md's description of the `Signals:` line names the
-    # `· test-economy: …` part code now renders for changed tests a recorded run timed slow. The
+    # `· test-economy: …` part code now renders for slow tests in changed test files. The
     # part itself rides the code-rendered line, so a review whose tests are cheap pays nothing for
     # it and no protocol carrier grew. Priced against the SUM: ~10 tokens per dispatched review
     # against a slow test rated blind to its measured cost.
@@ -957,7 +957,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
     # +10 on 2026-12-02 (test-ledger Chunk 04, owner ruling "test proportionality, wave 2 ledger
     # design" L9), DECLARED: critic-reviewer.md's description of the `Signals:` line names the
-    # `· test-economy: …` part code now renders for changed tests a recorded run timed slow. The
+    # `· test-economy: …` part code now renders for slow tests in changed test files. The
     # part itself rides the code-rendered line, so a review whose tests are cheap pays nothing for
     # it and no protocol carrier grew. Priced against the SUM: ~10 tokens per dispatched review
     # against a slow test rated blind to its measured cost.
