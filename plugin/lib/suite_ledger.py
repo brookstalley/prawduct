@@ -1,8 +1,9 @@
 """The test ledger: one ``test-command-run`` fact per declared command run, with its per-test
 results in content-addressed files beside the evidence store.
 
-Design: ``.prawduct/artifacts/test-evidence-ledger-design.md`` (L1-L3, L7). The consumers'
-questions it answers are listed there; this module writes what they read.
+Design: ``.prawduct/artifacts/test-evidence-ledger-design.md`` (L1-L4, L7-L9). The consumers'
+questions it answers are listed there; this module writes what they read, composes the verdicts,
+prunes the per-test files, and names the slow changed tests the Critic is handed.
 
 **Why a kind of its own.** A run of one of several declared commands is not the suite. Today's
 readers take every ``test-run`` fact as a whole-suite run, so a per-command run written under
@@ -25,6 +26,9 @@ import gzip
 import hashlib
 import json
 import os
+import re
+import time
+from datetime import timedelta
 from pathlib import Path
 
 from . import clock
@@ -286,6 +290,110 @@ def read_results(project_dir: Path, fact_body: dict) -> "dict[str, tuple[str, fl
     }
 
 
+# --- retention (design L8) -----------------------------------------------------------------
+
+#: Days a per-test results file is kept after its fact was recorded, whatever newer runs exist.
+RETENTION_DAYS = 30
+
+_SIDECAR_NAME = re.compile(r"([0-9a-f]{64})\.json\.gz")
+
+
+def prune_sidecars(project_dir: Path) -> dict:
+    """Delete the per-test files no reader is owed: ``{"deleted": n}``, with ``"error"`` naming
+    what was left undone. Facts are never touched.
+
+    A results file is kept while a ``test-command-run`` fact naming it is the newest of its
+    (command, branch) — the newest whole run and the newest narrow rerun each, since a gate reads
+    both — or was recorded within :data:`RETENTION_DAYS`; a manifest while a kept results file
+    names it. A file written within the window is kept whatever names it, because its fact may
+    not have landed yet. Everything else under the directory that reads as a results file or a
+    manifest is deleted. A file that cannot be read, or that is neither, is left alone: nothing
+    is deleted on a guess. So is everything, when the store cannot be read whole or holds facts
+    a newer plugin wrote, which may name files this reader cannot see.
+
+    A pruned file reads as no per-test data, so a verdict replayed after pruning can only read
+    staler (design L4 rule 6), never greener."""
+    directory = sidecar_dir(project_dir)
+    if directory is None or not directory.is_dir():
+        return {"deleted": 0}
+    read = evidence.read_facts(project_dir)
+    if read.get("status") == "error":
+        return {"deleted": 0, "error": f"the evidence store is unreadable ({read.get('reason')})"}
+    if read.get("schema_ahead"):
+        return {"deleted": 0, "error": "a newer plugin wrote facts this one cannot read, which may name these files"}
+    now = clock.now()
+    cutoff = (now - timedelta(days=RETENTION_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    newest: dict = {}
+    kept: set = set()
+    for fact in read.get("facts") or []:
+        body = fact.get("body")
+        pointer = body.get("tests") if fact.get("kind") == KIND and isinstance(body, dict) else None
+        if not isinstance(pointer, dict):
+            continue
+        named = {pointer.get("results"), pointer.get("manifest")} - {None}
+        actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+        key = (body.get("command_id"), actor.get("branch"), body.get("narrowed") is True)
+        newest[key] = named  # store order is append order
+        if str(fact.get("ts") or "") >= cutoff:
+            kept |= named
+    for named in newest.values():
+        kept |= named
+    # A file's mtime is on the filesystem's clock, so its age is too (`lib/clock.py`).
+    horizon = time.time() - RETENTION_DAYS * 86400
+    old: list = []
+    try:
+        for entry in os.scandir(directory):
+            match = _SIDECAR_NAME.fullmatch(entry.name)
+            if match is None or match.group(1) in kept or not entry.is_file(follow_symlinks=False):
+                continue
+            digest = match.group(1)
+            if entry.stat(follow_symlinks=False).st_mtime < horizon:
+                old.append(digest)
+                continue
+            document = read_document(project_dir, digest)  # recent: keep what it names
+            if document is not None and isinstance(document.get("manifest"), str):
+                kept.add(document["manifest"])
+    except OSError as exc:
+        return {"deleted": 0, "error": f"the per-test directory could not be listed ({exc})"}
+    deleted, failures = 0, []
+    for digest in old:
+        if digest in kept:
+            continue
+        document = read_document(project_dir, digest)
+        is_results = document is not None and "manifest" in document and "outcome" in document
+        is_manifest = document is not None and "ids" in document and "files" in document
+        if not (is_results or is_manifest):
+            continue  # unreadable or unknown: left alone
+        try:
+            (directory / f"{digest}.json.gz").unlink()
+            deleted += 1
+        except OSError as exc:
+            failures.append(str(exc))
+    result: dict = {"deleted": deleted}
+    if failures:
+        result["error"] = f"{len(failures)} file(s) could not be deleted ({failures[0]})"
+    return result
+
+
+def sidecar_footprint(project_dir: Path) -> "tuple[int, int] | None":
+    """``(bytes, files)`` under the per-test directory, ``(0, 0)`` when it does not exist, or
+    ``None`` outside git or when it cannot be listed. One ``stat`` per file, no file read."""
+    directory = sidecar_dir(project_dir)
+    if directory is None:
+        return None
+    if not directory.is_dir():
+        return 0, 0
+    total = count = 0
+    try:
+        for entry in os.scandir(directory):
+            if entry.is_file(follow_symlinks=False):
+                total += entry.stat(follow_symlinks=False).st_size
+                count += 1
+    except OSError:
+        return None
+    return total, count
+
+
 def run_body(
     project_dir: Path,
     *,
@@ -463,7 +571,8 @@ def compose(
     red. A test that failed on this tree and then passed on it is FLAKY, not fixed: under
     ``flaky_policy`` ``block`` (or a value that is none of the three) it stays failed, under
     ``warn`` and ``accept`` it passes, and ``warn`` names it in ``why``. A rerun cannot add tests:
-    an id outside the base's results is reported in ``outside``, not composed. A base whose
+    an id outside the base's results is reported in ``outside``, and its pass is not composed,
+    but its failure denies the command (authority fails closed), named in ``why``. A base whose
     results cannot be read composes as a whole and takes no overlay (rule 6), and ``results`` is
     called only once a rerun applies, so a gate with nothing to overlay opens no per-test file.
 
@@ -549,6 +658,10 @@ def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_polic
         return None  # failures the rows cannot place: no rerun can show them answered
     history = {test_id: [test_id in failed_first] for test_id in base_rows}  # True = failed
     outside: list[str] = []
+    # A rerun cannot ADD a test to what the base vouches for, so an outside id's pass is only
+    # reported; its failure still denies: authority fails closed, and a later failure always
+    # beats an earlier pass, wherever the test was selected.
+    outside_seen: dict = {}
     for rerun in later:
         rows = results(rerun["run"])
         if rows is None:
@@ -565,18 +678,24 @@ def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_polic
             if test_id not in base_rows:
                 if test_id not in outside:
                     outside.append(test_id)
+                if test_id in rerun_failed:
+                    outside_seen.setdefault(test_id, []).append(True)
+                elif outcome != SKIP and test_id in outside_seen:
+                    outside_seen[test_id].append(False)
             elif test_id in rerun_failed:
                 history[test_id].append(True)
             elif outcome != SKIP:  # a skip says nothing about whether the test passes
                 history[test_id].append(False)
+    history.update(outside_seen)  # only outside ids that failed at least once
     flaky = sorted(i for i, seen in history.items() if not seen[-1] and any(seen))
     failing = sorted(i for i, seen in history.items() if seen[-1])
     if flaky_policy not in ("warn", "accept"):
         failing = sorted({*failing, *flaky})
+    reported = [i for i in outside if i not in failing]
     note = (
-        f"; narrow rerun(s) named {len(outside)} test(s) outside the base run, not composed: "
-        + ", ".join(outside[:5]) + ("…" if len(outside) > 5 else "")
-    ) if outside else ""
+        f"; narrow rerun(s) named {len(reported)} test(s) outside the base run, not composed: "
+        + ", ".join(reported[:5]) + ("…" if len(reported) > 5 else "")
+    ) if reported else ""
     # The base may be refused for more than its failures (degraded, an in-progress stamp); a
     # rerun can answer only for failures.
     others = refusal({**base["run"], "failed": 0, "failed_tests": []}) if refused else ""
@@ -597,6 +716,70 @@ def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_polic
         + ", ".join(flaky[:5]) + ("…" if len(flaky) > 5 else "")
     ) if flaky and flaky_policy == "warn" else ""
     return {"vouches": True, "why": met_why + flaky_note + note, "flaky": flaky, "outside": outside}
+
+
+# --- what the Critic gets (design L9) -------------------------------------------------------
+
+#: A changed test whose newest recorded time is over this many seconds is named to the Critic,
+#: whatever the suite's spread.
+SLOW_TEST_SECONDS = 1.0
+
+#: The most slow tests the Critic's line names; the rest are counted.
+SLOW_TESTS_SHOWN = 10
+
+
+def slow_changed_tests(project_dir: Path, facts: list, branch: "str | None", changed) -> "list[dict]":
+    """The tests in ``changed`` files whose newest recorded time is slow, slowest first:
+    ``{"id", "seconds", "file", "command"}`` each, or ``[]``.
+
+    Per declared command, the times are read from its newest whole run on ``branch`` whose
+    per-test files can be read; narrow reruns are selections, so they set no spread. A test is
+    slow when it took over :data:`SLOW_TEST_SECONDS`, or sits in that run's slowest decile (a
+    run of fewer than ten timed tests has none). A skip, a test whose file is unknown, and a
+    file outside ``changed`` are never named. Advice only: nothing here can refuse a review,
+    and with nothing to name it returns ``[]``, so a review with cheap tests pays no tokens."""
+    wanted = {path for path in changed or () if isinstance(path, str)}
+    if not wanted or not branch:
+        return []
+    commands = set(declared_commands(project_dir))
+    newest: dict = {}
+    for fact in reversed(facts or []):  # store order is append order
+        if fact.get("kind") != KIND:
+            continue
+        weighed, command = run_scope(fact)
+        actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+        if not weighed or command not in commands or command in newest or actor.get("branch") != branch:
+            continue
+        rows = read_results(project_dir, fact["body"])
+        if rows is not None:
+            newest[command] = rows
+            if len(newest) == len(commands):
+                break
+    found: list = []
+    for command, rows in newest.items():
+        timed = sorted((secs for code, secs, _file in rows.values() if code != SKIP), reverse=True)
+        decile = timed[len(timed) // 10 - 1] if len(timed) >= 10 else None
+        for test_id, (code, secs, file) in rows.items():
+            if code == SKIP or file not in wanted:
+                continue
+            if secs > SLOW_TEST_SECONDS or (decile is not None and decile > 0 and secs >= decile):
+                found.append({"id": test_id, "seconds": secs, "file": file, "command": command_label(command)})
+    return sorted(found, key=lambda t: (-t["seconds"], t["id"]))
+
+
+def slow_tests_clause(slow, left_out: int = 0) -> str:
+    """The reviewer-facing words for :func:`slow_changed_tests`' answer, or ``""`` for none."""
+    named = [
+        t for t in slow or ()
+        if isinstance(t, dict) and isinstance(t.get("id"), str)
+        and isinstance(t.get("seconds"), (int, float)) and not isinstance(t.get("seconds"), bool)
+    ]
+    if not named:
+        return ""
+    more = f" (+{left_out} more)" if isinstance(left_out, int) and left_out > 0 else ""
+    return "test-economy: slow changed tests, newest recorded run: " + ", ".join(
+        f"{t['id']} {t['seconds']:.1f}s" for t in named
+    ) + more
 
 
 # --- unfinished --command attempts ----------------------------------------------------------

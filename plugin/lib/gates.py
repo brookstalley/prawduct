@@ -305,15 +305,20 @@ def _load_test_evidence(prawduct_dir: Path) -> "tuple[dict | None, str]":
     # only through `_store_run_vouching`, where the attempt denies its command.
     if suite_ledger.open_attempts(prawduct_dir.parent):
         return None, "a `test-evidence record --command` attempt in this worktree has not finished"
-    # A narrow rerun begun after this record that FAILED is newer word on some test, and the
-    # record, which holds no per-test rows, cannot say which: the record then answers only
-    # through `_store_run_vouching`, whose composer lets that failure deny where it met the
-    # tree. A store read, no git: the common path pays nothing more.
+    # A narrow rerun from THIS worktree begun after this record that FAILED is newer word on
+    # some test, and the record, which holds no per-test rows, cannot say which: the record then
+    # answers only through `_store_run_vouching`, whose composer lets that failure deny where it
+    # met the tree. Another worktree's rerun is its own checkout's word, not this record's: the
+    # store is clone-shared, and `actor.worktree` is the path `evidence.append_fact` stamped.
+    # A store read, no git: the common path pays nothing more.
     stamp = record.get("timestamp")
     if isinstance(stamp, str) and stamp:
+        here = str(prawduct_dir.parent)
         read = evidence.read_facts(prawduct_dir.parent)
         for fact in read.get("facts") or []:
             if suite_ledger.narrow_scope(fact) is None:
+                continue
+            if (fact.get("actor") or {}).get("worktree") != here:
                 continue
             body = fact["body"]
             ran_at = body.get("ran_at")
@@ -535,7 +540,8 @@ def fix_round_clearance(project_dir: Path) -> FixRound:
         those narrow runs' manifests. A changed path is a test file when any
         base or narrow manifest lists it, or when it lies under ``tests_dirs``
         (default ``tests``); one no manifest maps is unchecked, and refuses:
-        authority fails closed.
+        authority fails closed. So does a T1 whose files cannot be listed, since
+        a changed file it holds would otherwise read as deleted.
 
     The refusal names everything missing: a command with no base, a failure
     not rerun, a changed test file not covered. A code-only fix is checked only
@@ -700,7 +706,13 @@ def fix_round_clearance(project_dir: Path) -> FixRound:
             continue
         if changed and present is None:
             entries = evidence.tree_entries(project_dir, current)
-            present = {path for _m, _o, path in entries} if entries is not None else set()
+            if entries is None:
+                # Unlisted, every changed path would read as deleted and owe no rerun.
+                problems.append(
+                    "this tree's files cannot be listed, so which changed test files remain is unknown"
+                )
+                break
+            present = {path for _m, _o, path in entries}
         for path in changed:
             if path not in (present or set()):
                 continue  # deleted: nothing left on this tree to rerun

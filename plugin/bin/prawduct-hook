@@ -5467,7 +5467,8 @@ def _append_command_runs(
 ) -> "list[str]":
     """Append one ``test-command-run`` fact per declared command whose report is in ``roots``
     (design L2), and return a note for each that could not be kept whole. ``extra`` joins
-    each body: a ``--narrow`` run's ``narrowed`` and ``ran_at``.
+    each body: a ``--narrow`` run's ``narrowed`` and ``ran_at``. Then prunes the per-test files
+    no reader is owed (``suite_ledger.prune_sidecars``), best effort.
 
     Soft, as the ``test-run`` fact is: a lost one costs a later run, never a wrong verdict,
     because a gate reads a run it cannot find as one that never vouched."""
@@ -5502,6 +5503,14 @@ def _append_command_runs(
                 f"the run of {body['command']!r} was not recorded "
                 f"({appended.get('reason', 'unknown')})"
             )
+    # Retention (design L8), once this run's files are named by its facts. Maintenance, never
+    # part of the record: whatever it cannot do is a note.
+    try:
+        pruned = suite_ledger.prune_sidecars(project_dir)
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- best-effort maintenance must never fail a record that landed
+        pruned = {"error": f"{type(exc).__name__}: {exc}"}
+    if pruned.get("error"):
+        notes.append(f"old per-test files were not pruned: {pruned['error']}")
     return notes
 
 
@@ -7201,6 +7210,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             "skipped": skipped,
             "duration_seconds": record["duration_seconds"],
             "source": "from-junit" if from_junits else "run",
+            # The record attempt its per-command facts also name, so a counter of runs
+            # (`tools/measure-test-runs.py`) reads the suite and its commands as one run.
+            "attempt": attempt,
         }
         # The commit checked out, so a detached second worktree at the same
         # commit — which shares no branch name — can find this run. Omitted on

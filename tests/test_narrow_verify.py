@@ -186,6 +186,18 @@ class TestAFixRoundRefusesNamingWhatIsMissing:
         assert round_.cleared is False
         assert "no run's manifest maps to a test, so unchecked: tests/helpers.py" in round_.why
 
+    def test_a_tree_whose_files_cannot_be_listed(self, tmp_path, monkeypatch):
+        """Unlisted, every changed path would read as deleted and owe no rerun."""
+        repo = _fixed(tmp_path, {**CODE_FIX, "tests/test_y.py": "def test_c():\n    assert 2\n"})
+        _narrow(repo, "n", {X_B: "pass"})
+        assert "no narrow run on this tree selected: tests/test_y.py" in gates.fix_round_clearance(repo).why
+
+        monkeypatch.setattr(gates.evidence, "tree_entries", lambda *_a, **_k: None)
+        round_ = gates.fix_round_clearance(repo)
+
+        assert (round_.cleared, round_.route) == (False, True)
+        assert "this tree's files cannot be listed" in round_.why
+
     def test_no_base_on_this_branch(self, tmp_path):
         repo = _fixed(tmp_path)
         _git(repo, "switch", "-qc", "other")

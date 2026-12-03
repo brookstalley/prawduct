@@ -667,7 +667,13 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # well-structured bullet below it already says; the deletion bullet states consolidation in the
     # words every carrier shares. Priced against the SUM: ~93 tokens per review
     # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
-    "dispatched-reviewer": 9886,
+    # +10 on 2026-12-02 (test-ledger Chunk 04, owner ruling "test proportionality, wave 2 ledger
+    # design" L9), DECLARED: critic-reviewer.md's description of the `Signals:` line names the
+    # `· test-economy: …` part code now renders for changed tests a recorded run timed slow. The
+    # part itself rides the code-rendered line, so a review whose tests are cheap pays nothing for
+    # it and no protocol carrier grew. Priced against the SUM: ~10 tokens per dispatched review
+    # against a slow test rated blind to its measured cost.
+    "dispatched-reviewer": 9896,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -949,16 +955,22 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # well-structured bullet below it already says; the deletion bullet states consolidation in the
     # words every carrier shares. Priced against the SUM: ~93 tokens per review
     # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
-    "dispatched-reviewer-inner": 5497,
+    # +10 on 2026-12-02 (test-ledger Chunk 04, owner ruling "test proportionality, wave 2 ledger
+    # design" L9), DECLARED: critic-reviewer.md's description of the `Signals:` line names the
+    # `· test-economy: …` part code now renders for changed tests a recorded run timed slow. The
+    # part itself rides the code-rendered line, so a review whose tests are cheap pays nothing for
+    # it and no protocol carrier grew. Priced against the SUM: ~10 tokens per dispatched review
+    # against a slow test rated blind to its measured cost.
+    "dispatched-reviewer-inner": 5507,
 }
 
 PAYLOAD_CEILINGS = {
     "single-pass-inner": 6190,
     "single-pass-full": 10579,
-    "dispatched-reviewer": 9887,
+    "dispatched-reviewer": 9897,
     "coordinator-fork": 11296,
     "coordinator-fork-inner": 6907,
-    "dispatched-reviewer-inner": 5498,
+    "dispatched-reviewer-inner": 5508,
 }
 
 

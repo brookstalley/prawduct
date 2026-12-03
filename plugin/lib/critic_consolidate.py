@@ -2583,7 +2583,9 @@ def signals_line(manifest: dict) -> str:
     """The one-line signals summary a coordinator hands each reviewer —
     ``Stage: <stage> · Judgeable files: <n> · Type: <chunk type>``, then
     ``· Span: bounded from <review id>``, ``· Span: full`` or
-    ``· Span: release from <anchor commit>`` on a cumulative.
+    ``· Span: release from <anchor commit>`` on a cumulative, and
+    ``· test-economy: slow changed tests, …`` when the manifest names some
+    (``slow_tests``, design L9).
 
     Rendered FROM the manifest, by code, so no coordinator composes it: the
     freeform ``Signals: [summary]`` it replaces was the one substitution in the
@@ -2614,6 +2616,12 @@ def signals_line(manifest: dict) -> str:
         since = manifest.get("files_since_anchor")
         if since:
             line += "; " + since_anchor_rule(manifest.get("release_anchor"), manifest.get("head_commit"), since)
+    # Test-economy evidence, only when the ledger timed a changed test as slow.
+    from . import suite_ledger  # noqa: PLC0415 — lazy; keeps the import graph flat
+
+    slow = suite_ledger.slow_tests_clause(manifest.get("slow_tests"), manifest.get("slow_tests_left_out") or 0)
+    if slow:
+        line += f" · {slow}"
     return line
 
 
@@ -5477,8 +5485,20 @@ def begin_review(
         manifest["narrow_cleared"] = narrow_fact
     manifest["judgeable_files"] = len(coverage_algebra.judgeable_files(judged))
     manifest["chunk_type"] = _dispatch_chunk_type(prawduct_dir, lint)
-    # Rendered from the three fields above, so the coordinator copies a line
-    # rather than composing one.
+    # Test-economy evidence (design L9): the changed tests the ledger timed as slow.
+    # Present only when there are some, so a review whose tests are cheap pays nothing.
+    from . import suite_ledger  # noqa: PLC0415 — lazy; keeps the import graph flat
+
+    slow = suite_ledger.slow_changed_tests(
+        project_dir, read_store().get("facts") or [], manifest["branch"],
+        [f for f in files_changed if (project_dir / f).is_file()],
+    )
+    if slow:
+        manifest["slow_tests"] = slow[: suite_ledger.SLOW_TESTS_SHOWN]
+        if len(slow) > suite_ledger.SLOW_TESTS_SHOWN:
+            manifest["slow_tests_left_out"] = len(slow) - suite_ledger.SLOW_TESTS_SHOWN
+    # Rendered from the fields above, so the coordinator copies a line rather
+    # than composing one.
     manifest["signals"] = signals_line(manifest)
     # The paired native review (#1130), decided here once so the dispatch fires
     # on code's answer and not on a skill remembering to. A development build's
@@ -5953,7 +5973,9 @@ def validate_manifest(data) -> tuple[bool, str]:
     None on a detached HEAD — PDT-WT9K). Optional and typed: ``stage``
     (``inner``/``boundary`` — the severity rule keys on it), ``judgeable_files``,
     ``chunk_type`` and ``signals`` (the code-rendered reviewer line), absent
-    only on a manifest written before they existed.
+    only on a manifest written before they existed; ``slow_tests`` and
+    ``slow_tests_left_out`` (the test-economy evidence ``signals`` renders),
+    absent when the ledger timed no changed test as slow.
 
     The v2 (model-written) manifest shape carries none of the v3 interval
     fields, so it fails here loudly — a stale cached skill hand-authoring a

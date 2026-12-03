@@ -25,6 +25,14 @@ questions in `.prawduct/artifacts/test-evidence-ledger-design.md`.
   `flaky_policy`. After a fix, `verify-resolutions` dispatches once narrow runs on the current tree
   rerun green every test the branch's last whole run failed and every test file changed since,
   and the refusal names what is still missing. `test-status` and the PR still owe the whole suite.
+- **Old per-test results are pruned, and the cost is visible.** After each record the recorder
+  deletes per-test result files older than 30 days, keeping each command's newest run per branch;
+  `evidence status` and the store's size advisory report what is left. `stats` counts command runs
+  beside suite runs, and `tools/measure-test-runs.py` counts a record as one run and reports wall
+  time apart from summed test time.
+- **The Critic sees slow changed tests.** When a recorded run timed a test in a changed file at over
+  a second, or among its slowest tenth, the review's signals line names it as `test-economy:`
+  evidence. Nothing is added when there are none.
 
 ## Consumer note
 
@@ -40,3 +48,7 @@ test file you changed, with a JUnit report, and ingest it with `test-evidence re
 --from-junit <report>` (add `--command <n>` if you declare several commands). The follow-up
 `/prawduct:critic verify-resolutions` then dispatches without a whole-suite run; if something is
 missing, its refusal says which test or file. The whole suite still runs once before the PR.
+
+Per-test result files are kept 30 days, or while they are a command's newest run on a branch, and
+the recorder prunes the rest itself. A review may now name changed tests your recorded runs timed
+as slow; it is evidence for the reviewer, and nothing is blocked by it.

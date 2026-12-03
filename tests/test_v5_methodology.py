@@ -1263,7 +1263,9 @@ LAST_MEASURED_TOKENS = {
     # writer's comment owns it). A READING; ceiling unchanged.
     # +10 on 2026-11-30 (chunks-named-at-boundary, #1268), DECLARED: mid-plan excludes a fully built
     # plan under a `cumulative-final` last chunk, the one condition the sentence did not state.
-    "skills/critic/review-cycle.md": 8252,
+    # +1 on 2026-12-02 (test-ledger Chunk 04): the manifest key list names `slow_tests`, the
+    # test-economy evidence the `signals` line renders. A READING; ceiling unchanged.
+    "skills/critic/review-cycle.md": 8253,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
