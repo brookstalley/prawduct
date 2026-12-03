@@ -2589,13 +2589,15 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
             "(`prawduct-hook test-status` exits 0 once the evidence is current) — "
             "the same mode, never a demotion.\n"
             + (
-                f"  Not cleared yet: {result['narrow_shortfall']}.\n"
-                if result.get("narrow_shortfall")
-                else "  If your fix was to those failing tests: run them through your runner "
-                "with a JUnit report, then `prawduct-hook test-evidence record --narrow "
-                "--from-junit <report>`. Once that run clears every failure on this tree, "
-                "the verify pass dispatches; the whole suite stays owed at the PR.\n"
-                if result.get("narrow_route") else ""
+                f"  Or clear it as a fix round — not yet: {result['fix_round']}.\n"
+                "  A fix round clears once `--narrow` runs on this tree rerun green every test "
+                "the branch's last whole run failed and every test file changed since: run them "
+                "through your runner with a JUnit report, then `prawduct-hook test-evidence "
+                "record --narrow --from-junit <report>` (with `--command <n>` when several "
+                "commands are declared). The whole suite stays owed at the PR.\n"
+                if result.get("fix_round_route") and result.get("fix_round")
+                else f"  No fix round to clear it: {result['fix_round']}.\n"
+                if result.get("fix_round") else ""
             )
             +
             "  To review anyway (only if the user asks): "
@@ -5461,12 +5463,14 @@ def _append_command_runs(
     degraded: "str | None",
     blocked: "set[str]",
     attempt: "str | None" = None,
+    extra: "dict | None" = None,
 ) -> "list[str]":
     """Append one ``test-command-run`` fact per declared command whose report is in ``roots``
-    (design L2), and return a note for each that could not be kept whole.
+    (design L2), and return a note for each that could not be kept whole. ``extra`` joins
+    each body: a ``--narrow`` run's ``narrowed`` and ``ran_at``.
 
-    Soft, as the ``test-run`` fact is: until the gates read these facts, a lost one costs a
-    later run, never a wrong verdict."""
+    Soft, as the ``test-run`` fact is: a lost one costs a later run, never a wrong verdict,
+    because a gate reads a run it cannot find as one that never vouched."""
     from lib import evidence as _evidence_mod  # noqa: PLC0415 — lazy keeps top-level cheap
     from lib import suite_ledger  # noqa: PLC0415
 
@@ -5491,6 +5495,7 @@ def _append_command_runs(
             notes.append(note)
         if attempt:
             body["attempt"] = attempt
+        body.update(extra or {})
         appended = suite_ledger.append_run(project_dir, body)
         if appended.get("status") != "appended":
             notes.append(
@@ -5531,9 +5536,11 @@ def _record_narrowed_run(
 
     Appends one ``test-run`` fact with ``narrowed: true`` and ``ceiling`` (the
     command run, so the delegate's test paths and args) and writes nothing in
-    this tree. A ``--narrow`` fact also carries ``cleared``: the failing ids of
-    this worktree's saved record that the report shows passing, which
-    ``gates.narrow_clearance`` reads for the verify pass. A run whose tree could not be pinned has no fact to give — the
+    this tree. A ``--narrow`` fact also carries ``cleared`` (the failing ids of
+    this worktree's saved record that the report shows passing) and ``ran_at``,
+    which an older plugin reads for the verify pass; this one reads the
+    command's narrowed ``test-command-run`` fact the caller appended
+    (``gates.fix_round_clearance``). A run whose tree could not be pinned has no fact to give — the
     store indexes runs by tree — so it says it recorded nothing rather than
     "recorded". Exit status mirrors the suite, as ``record``'s does.
     """
@@ -5602,17 +5609,16 @@ def _record_narrowed_run(
             "vouches for no suite."
         )
     else:
-        left = _narrow_uncleared(project_dir, cleared or [])
+        # The gate the next step meets, asked here, so the line names what it will say.
+        fix_round = _gates().fix_round_clearance(project_dir)
         tail = (
-            f"cleared {len(cleared or [])} of the saved record's failing test(s) on this "
-            "tree. It lets `/prawduct:critic verify-resolutions` dispatch once every "
-            "failure is cleared; .test-evidence.json was NOT written, so `test-status` "
-            "and the PR still need the whole suite."
+            ".test-evidence.json was NOT written, so `test-status` and the PR still need "
+            "the whole suite.\n  "
             + (
-                f"\n  not cleared by this report: {', '.join(left)} — name each as the saved "
-                "record does (its id is `classname::name` in the JUnit report), and make "
-                "sure it passed rather than failed, flaked or skipped."
-                if left else ""
+                f"fix round cleared: {fix_round.why}; `/prawduct:critic verify-resolutions` "
+                "may dispatch."
+                if fix_round.cleared
+                else f"fix round not cleared yet: {fix_round.why}."
             )
         )
     print(
@@ -5638,17 +5644,6 @@ def _narrow_ran_at(reports: list) -> "str | None":
     if not starts:
         return None
     return datetime.fromtimestamp(min(starts) / 1e9, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _narrow_uncleared(project_dir: Path, cleared: list) -> "list[str]":
-    """The saved record's failing ids this narrow report did not clear, for the
-    recorder to name (a mismatched id is the likeliest reason)."""
-    record, _ = _gates()._parse_test_evidence(get_prawduct_dir(project_dir))
-    ids = record.get("failed_tests") if isinstance(record, dict) else None
-    if not isinstance(ids, list):
-        return []
-    done = set(cleared)
-    return [i for i in ids if isinstance(i, str) and i not in done]
 
 
 def _narrow_cleared(evidence_path: Path, roots: list, not_clean: list) -> "list[str]":
@@ -5889,10 +5884,12 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # `record --from-junit r.xml` and `record -- --from-junit r.xml` work.
     # --no-rerun/--restamp: reuse the existing record's counts (no run, no new
     # counts supplied) and refresh the timestamp + F4a half against the tree.
-    # --narrow (#1277): the report is of a selection, run to show tests the saved
-    # record holds failing now pass on this tree. It becomes one narrowed fact,
-    # read only by the verify-resolutions precondition; the saved record, and so
-    # `test-status` and the PR gate, are untouched.
+    # --narrow (#1277): the report is of a selection, run to show a fix holds on
+    # this tree. It becomes one command's narrowed `test-command-run` fact (the
+    # command `--command` names, or the only one declared) — an overlay on that
+    # command's whole run and what a fix round reads — plus the narrowed
+    # `test-run` fact an older plugin reads. It is never a base: the saved
+    # record is untouched, and the PR gate still needs the whole suite.
     narrow = "--narrow" in rest
     rest = [t for t in rest if t != "--narrow"]
     # --parallel: run the declared commands side by side, each still recorded
@@ -5905,7 +5902,8 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # its id (`lib.suite_ledger.command_id`), as a `test-command-run` fact alone.
     # One command's run is not the suite, so the saved record, which every
     # suite reader still takes for the whole suite, is neither voided nor
-    # rewritten, and no `test-run` fact is written.
+    # rewritten, and no whole `test-run` fact is written. With --narrow it names
+    # the command the narrow report reran.
     command_selector = None
     if "--command" in rest:
         at = rest.index("--command")
@@ -6033,15 +6031,15 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         )
         return 2
 
-    if narrow and (not from_junits or _sources != ["--from-junit"] or rerun_attempts):
-        # The narrow run is the builder's own, through their own runner: the
-        # saved failing ids carry no command, so on a product with several
-        # suites the recorder could not tell which command's rerun selects one.
+    if narrow and (len(from_junits) != 1 or _sources != ["--from-junit"] or rerun_attempts):
+        # The narrow run is the builder's own, through their own runner, and one
+        # command's: its one report is attributed to the command `--command` names,
+        # or to the only one declared.
         print(
             "error: --narrow ingests a report of the run you made: run the fixed tests "
             "through your runner with a JUnit report, then `prawduct-hook test-evidence "
-            "record --narrow --from-junit <report>`. It runs nothing itself, and takes no "
-            "other evidence source or --rerun-failed.",
+            "record --narrow --from-junit <report>` (once, one command's report). It runs "
+            "nothing itself, and takes no other evidence source or --rerun-failed.",
             file=sys.stderr,
         )
         return 2
@@ -6049,11 +6047,10 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # DG2: from a harness scratch worktree the shared-store fact is the ONLY
     # write (the ephemeral guard admits `record` on that promise), so a source
     # that records no fact would write nothing and still print "recorded".
-    if command_selector is not None and (no_rerun or from_counts is not None or narrow):
+    if command_selector is not None and (no_rerun or from_counts is not None):
         print(
             "error: --command records one declared command's run with its per-test "
-            "results; --no-rerun/--restamp and --from-counts carry no results, and "
-            "--narrow records a selection, not a command.",
+            "results; --no-rerun/--restamp and --from-counts carry no results.",
             file=sys.stderr,
         )
         return 2
@@ -6285,7 +6282,8 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # there is nothing of its own to void. A single `--command` never writes the
     # record, so it voids its own command instead: a marker the gates read as
     # that command's newest, refused word until its fact lands.
-    if selected_index is not None and scratch_kind is None:
+    # A narrow run is never a command's newest whole word, so it voids nothing.
+    if selected_index is not None and scratch_kind is None and not narrow:
         from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
 
         _ledger.mark_attempt(project_dir, declared_commands[0])
@@ -7046,6 +7044,42 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             ledger_commands = [None]
         else:
             ledger_commands = []
+    if narrow:
+        ran_at = _narrow_ran_at(from_junits)
+        if evidence_tree and ledger_commands:
+            # The command's narrow run, with its per-test results: an overlay on that
+            # command's base and what a fix round reads. Never a base itself.
+            for note in _append_command_runs(
+                project_dir, ledger_commands, roots, command_counts,
+                tree=evidence_tree,
+                source="from-junit",
+                walls=command_walls,
+                retried_by_root=retried_by_root,
+                degraded=degraded_reason,
+                blocked={e["id"] for e in blocked_flakes},
+                extra={"narrowed": True, **({"ran_at": ran_at} if ran_at else {})},
+            ):
+                print(f"note: {note}", file=sys.stderr)
+        elif evidence_tree:
+            print(
+                "note: several test commands are declared and --command named none, so this "
+                "run is no command's and cannot compose or answer a fix round. Record it "
+                "again as `test-evidence record --narrow --command <n|id> --from-junit <report>`.",
+                file=sys.stderr,
+            )
+        # The `test-run` fact an older plugin reads; this plugin reads the command's.
+        return _record_narrowed_run(
+            project_dir, None, record, evidence_tree,
+            source="from-junit",
+            degraded_reason=degraded_reason,
+            run_returncodes=run_returncodes,
+            policy_red=bool(blocked_flakes),
+            cleared=_narrow_cleared(
+                evidence_path, roots,
+                [*failed_ids, *(e["id"] for e in flaky if isinstance(e.get("id"), str))],
+            ),
+            ran_at=ran_at,
+        )
     if selected_index is not None:
         notes = _append_command_runs(
             project_dir, ledger_commands, roots, command_counts,
@@ -7076,19 +7110,6 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         if run_returncodes:
             return 0 if all(rc == 0 for rc in run_returncodes) else 1
         return 0 if command_failed == 0 else 1
-    if narrow:
-        return _record_narrowed_run(
-            project_dir, None, record, evidence_tree,
-            source="from-junit",
-            degraded_reason=degraded_reason,
-            run_returncodes=run_returncodes,
-            policy_red=bool(blocked_flakes),
-            cleared=_narrow_cleared(
-                evidence_path, roots,
-                [*failed_ids, *(e["id"] for e in flaky if isinstance(e.get("id"), str))],
-            ),
-            ran_at=_narrow_ran_at(from_junits),
-        )
     if scratch_kind is not None:
         return _record_narrowed_run(
             project_dir, scratch_kind, record, evidence_tree,
@@ -8210,12 +8231,12 @@ def cmd_test_status(project_dir: Path, argv: list[str]) -> int:
     rc = _gates().test_status(project_dir, wait=wait, timeout=timeout)
     if rc != 0:
         # The verdict stands (the suite is still owed); this line is for the
-        # verify pass, whose reviewer would otherwise rate the cleared failures.
-        _eligible, cleared_by = _gates().narrow_clearance(project_dir)
-        if cleared_by:
+        # verify pass, whose reviewer would otherwise rate the failures the fix
+        # round's narrow runs showed fixed. The precondition asks the same function.
+        fix_round = _gates().fix_round_clearance(project_dir)
+        if fix_round.cleared:
             print(
-                f"{_gates().NARROW_CLEARED_LABEL}: every failing test above passed in a "
-                f"--narrow run on this tree (fact {cleared_by}); a verify-resolutions "
+                f"{_gates().NARROW_CLEARED_LABEL}: {fix_round.why}; a verify-resolutions "
                 "pass may proceed, and the whole suite is still owed before the work lands."
             )
     for line in _narrowed_run_lines(project_dir):

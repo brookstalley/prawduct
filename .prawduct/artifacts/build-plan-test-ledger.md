@@ -98,6 +98,20 @@ dev tests use temporary repos. Never specific to Python.
 - The same-tree flaky guard over narrow reruns moves to Chunk 03, beside the narrow per-command
   runs it composes; in-run retries are already judged by `flaky_policy` at record time, and a
   per-command fact carries that verdict in its counts.
+- Chunk 03: `compose` does no IO; the gates hand it a per-test reader it calls only once an overlay
+  applies (began no earlier than the base, met the target). Settled by "gate cost scales with the diff".
+- Chunk 03: the worktree's record holds no per-test results, so it composes whole and takes no
+  overlay (L4 rule 6); a red narrow rerun after a tree-valid green record turns `test-status` red
+  only through the store's facts, which the record answers before. Reported, not built around.
+- Chunk 03: in overlays a skip carries no result and a retry-pass (`r`) is a pass; in a fix round
+  neither reruns a failure (a pass on retry is not a fix). An unreadable green overlay is ignored,
+  an unreadable red one denies its command; an unknown `flaky_policy` reads `block`.
+- Chunk 03: a fix round also refuses, failing closed, while a record attempt is unfinished, when
+  this worktree's newest record wrote no run the store holds, when a base is red on the current
+  tree itself (the flaky guard's question), and for a narrow run begun before the newest base; a
+  test file the fix deleted owes no rerun. Settled by "authority fails closed".
+- Chunk 03: `--narrow` takes exactly one `--from-junit` and writes no `--command` attempt marker (a
+  narrow run is never a command's newest whole word).
 
 **Level:** Medium. The design is ruled and the readers are enumerated from the call sites, but the
 reader conversion in Chunk 02 touches the gate code with the longest history of subtle freshness

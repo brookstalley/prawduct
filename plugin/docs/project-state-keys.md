@@ -307,10 +307,14 @@ classname (pytest's module path, or the class's own file in any language). One w
 diff cannot be read counts as touched, and its status line says why. The policy's answer is
 decided then and printed with the flake: `accept` notes it; `warn` has the boundary Critic warn;
 `block` leaves it failed, so the record stays red. A flake outside the branch's diff is noted
-under every policy. An unknown value is refused.
+under every policy. An unknown value is refused. A test that failed in a whole run and then
+passed in a `record --narrow` rerun of the same tree is a flake too, judged when the gates compose
+the rerun: `block` keeps it failed; `warn` and `accept` let it pass, and `warn` names it.
 
 **`tests_dirs:`** — whitespace-separated test trees for the coverage verifier (default: `tests`).
-One verifier run unions discovery across all of them.
+One verifier run unions discovery across all of them. A fix round reads it too: a changed file
+under it that no recorded run maps to a test keeps `verify-resolutions` from dispatching on narrow
+runs.
 
 ```yaml
 tests_dirs: engine/tests server/tests
