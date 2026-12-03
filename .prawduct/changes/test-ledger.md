@@ -4,7 +4,7 @@ type: feature
 scope: test-ledger
 date: 2026-12-02
 title: Each declared test command is recorded on its own, with per-test results
-closes: [brookstalley/prawduct#1289, brookstalley/prawduct#1096, brookstalley/prawduct#1278]
+closes: [brookstalley/prawduct#1096, brookstalley/prawduct#1278]
 ---
 Owner ruling 2026-12-02 ("test proportionality, wave 2 ledger design"); design and its consumers'
 questions in `.prawduct/artifacts/test-evidence-ledger-design.md`.
