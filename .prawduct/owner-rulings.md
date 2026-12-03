@@ -27,6 +27,16 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02 (question framing).** "Please launch a subagent to investigate and update prawduct so questions
+can be posed to users as product questions, business questions, or technical questions. Prawduct should take
+best guess at the user's expertise and frame accordingly, but ALWAYS acknowledge the framing and offer the user
+more business level or more technical level descriptions. Use a fable/medium subagent to figure out how to make
+this work within the prawduct context". Read as: a requirement on how prawduct poses questions to owners (three
+framings, a best guess at expertise, the framing always named with an offer of the other levels), with its
+placement in prawduct left to a delegate's proposal, which the owner ratifies at integration. The model and
+effort are the owner's choice, overriding `delegation.md`'s Opus- or Sonnet-class default. Landed in: the
+delegate's branch `feature/question-framing` (requirements marked proposed until ratified).
+
 **2026-12-02 (test proportionality, wave 2 ledger design).** "Agreed on all. I think we need to figure out a
 principled decision between client declaration and passive detection, not today" — answering three asks on
 `.prawduct/artifacts/test-evidence-ledger-design.md`: (1) F1, per-command path scope, is deferred to wave 3
