@@ -51,6 +51,7 @@ from . import (
     host,
     plan_status,
     standing_block,
+    test_ledger,
     tree_key_memo,
     verdict_cache,
     work_unit,
@@ -872,15 +873,19 @@ def _store_run_vouching(
     worktree's own evidence for its own environment, and a red run on the same
     judgeable tree elsewhere says "flaky, or environment-specific", not "wrong".
 
-    **One decision, one loop.** The candidates are this worktree's own record
-    plus at most three facts — the newest for the exact target tree, for the
-    commit checked out, and for the current branch (a working tree rarely
+    **One decision, one rule, per declared command.** The candidates are this
+    worktree's own record (a whole-suite run) plus, for whole-suite ``test-run``
+    facts and for each command's ``test-command-run`` facts alike, at most three —
+    the newest for the exact target tree, for the commit checked out, and for the
+    current branch (a working tree rarely
     matches a run byte-for-byte, a second worktree is often detached, and the
     commit is what both share; diffing every fact would be O(store)). Newest
     first, each is asked whether it met the target by :func:`_tree_met`, the
     judgeable diff the worktree's own record is judged by, and the first that
-    did DECIDES: green vouches, anything :func:`run_refusal` refuses denies.
-    Two runs on the same code rarely share a byte-identical tree (the record
+    did DECIDES: green vouches, anything :func:`run_refusal` refuses denies —
+    applied per declared command by :func:`test_ledger.compose`, where a
+    whole-suite run answers for every command and the suite vouches only when
+    every command does. Two runs on the same code rarely share a byte-identical tree (the record
     itself is in it), so "newest that met" is what lets a red re-run supersede
     an earlier green.
 
@@ -908,36 +913,32 @@ def _store_run_vouching(
         local, _ = _parse_test_evidence(gitstate.get_prawduct_dir(project_dir))
         if local is None:
             return False, ""
-
-    newest_for_tree: dict[str, dict] = {}
-    newest_for_head: dict[str, dict] = {}
-    newest_for_branch: dict[str, dict] = {}
-    for fact in evidence.facts_of_kind(read, "test-run"):
-        body = fact.get("body")
-        if not isinstance(body, dict):
-            continue
-        if body.get("narrowed") is True:
+    # The newest fact per (scope, key): a whole-suite `test-run` has scope None and
+    # answers for every command; a `test-command-run` answers for its command.
+    newest: dict = {}
+    for index, fact in enumerate(read.get("facts") or []):
+        weighed, scope = test_ledger.run_scope(fact)
+        if not weighed:
             # A narrowed run of a few files (a scratch worktree's, DG2, or a
-            # `--narrow` report, #1277) is attribution
-            # only: it neither vouches — a green 3-file run is not the suite —
-            # nor denies, which would let the newest narrowed fact overrule a
-            # real run on the same tree.
+            # `--narrow` report, #1277) is attribution only: it neither vouches —
+            # a green 3-file run is not the suite — nor denies, which would let
+            # the newest narrowed fact overrule a real run on the same tree.
             continue
+        body = fact["body"]
         tree = body.get("tree")
         if not isinstance(tree, str) or not tree:
             continue
         # Store order is append order, so the last write per key is the newest.
-        newest_for_tree[tree] = fact
+        newest[(scope, "tree", tree)] = (index, fact)
         head = body.get("head")
         if isinstance(head, str) and head:
-            newest_for_head[head] = fact
+            newest[(scope, "head", head)] = (index, fact)
         actor = fact.get("actor")
         branch = actor.get("branch") if isinstance(actor, dict) else None
         if isinstance(branch, str) and branch:
-            newest_for_branch[branch] = fact
-    if not newest_for_tree:
+            newest[(scope, "branch", branch)] = (index, fact)
+    if not newest:
         return False, ""
-
     if target_tree is None:
         capture = evidence.capture_tree(project_dir)
         if capture.get("status") != "ok":
@@ -946,56 +947,80 @@ def _store_run_vouching(
     rc, head_out, _ = evidence.run_git(project_dir, "rev-parse", "--verify", "-q", "HEAD")
     head = head_out.strip() if rc == 0 else ""
     branch = gitstate.current_branch(project_dir) or ""
-
     candidates: list[dict] = []
     if local is not None and isinstance(local.get("timestamp"), str):
         local_tree = local.get("evidence_tree")
+        attempt = local.get("attempt")
         candidates.append({
-            "ts": local["timestamp"],
+            # The record wins a tie in one second: it is this worktree's newest
+            # word, and a red one whose fact never landed must still deny.
+            "order": (local["timestamp"], float("inf")),
             "tree": local_tree if isinstance(local_tree, str) and local_tree else None,
             "run": local,
             "where": "in this worktree",
+            "command": None,
+            # Except for a command whose own run this same attempt recorded: that
+            # fact says the same moment command by command, so a suite record red
+            # in one command does not deny the others its attempt ran green.
+            "excludes": frozenset(
+                f["body"]["command"] for f in read.get("facts") or []
+                if f.get("kind") == test_ledger.KIND and isinstance(attempt, str)
+                and isinstance(f.get("body"), dict) and f["body"].get("attempt") == attempt
+                and isinstance(f["body"].get("command"), str)
+            ),
         })
-    for fact in (
-        newest_for_tree.get(target_tree),
-        newest_for_head.get(head) if head else None,
-        newest_for_branch.get(branch) if branch else None,
-    ):
-        if fact is None:
-            continue
+    picked: dict = {}
+    for scope in {key[0] for key in newest}:
+        for kind, value in (("tree", target_tree), ("head", head), ("branch", branch)):
+            hit = newest.get((scope, kind, value)) if value else None
+            if hit is not None:
+                picked[hit[0]] = hit[1]
+    for index, fact in picked.items():
         actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
         candidates.append({
-            "ts": fact.get("ts") if isinstance(fact.get("ts"), str) else "",
+            "order": (fact.get("ts") if isinstance(fact.get("ts"), str) else "", index),
             "tree": fact["body"]["tree"],
             "run": fact["body"],
             "where": (
                 f"on {actor['branch']}" if isinstance(actor.get("branch"), str)
                 else f"in {actor.get('worktree', 'another worktree')}"
             ),
+            "command": test_ledger.run_scope(fact)[1],
         })
-    candidates.sort(key=lambda c: c["ts"], reverse=True)
+    base: "list[coverage.IntegrationBase]" = []  # resolved once, on first use
 
-    seen: set = set()
-    base: "coverage.IntegrationBase | None" = None  # resolved once, on first use
-    for candidate in candidates:
-        tree = candidate["tree"]
-        key = tree if tree is not None else ("no-tree", candidate["ts"])
-        if key in seen:
-            continue
-        seen.add(key)
-        refused = bool(run_refusal(candidate["run"]))
-        if tree is not None and base is None:
-            base = coverage.integration_base(project_dir)
-        met, why = (None, "") if tree is None else _tree_met(project_dir, tree, target_tree, base=base)
-        if met is None:
-            met = refused  # cannot tell: a refused run denies, a green one proves nothing
-        if not met:
-            continue
-        if refused:
-            return False, ""
-        return True, (
-            f"a run recorded {candidate['where']} at {candidate['ts'] or '(unknown)'} "
-            f"(evidence store): {why}"
+    def met(tree):
+        if not base:
+            base.append(coverage.integration_base(project_dir))
+        return _tree_met(project_dir, tree, target_tree, base=base[0])
+
+    commands = test_ledger.declared_commands(project_dir)
+    verdicts = test_ledger.compose(commands, candidates, met, run_refusal)
+    return _composed_answer(verdicts)
+
+
+def _composed_answer(verdicts: "list[dict]") -> "tuple[bool, str]":
+    """:func:`test_ledger.compose`'s verdicts as a reader's ``(vouches, reason)``: every
+    declared command vouched for, with the run(s) that did; else ``False``, naming the commands
+    left uncovered when some were covered (one command's answer reads as it always has)."""
+    vouched = [v for v in verdicts if v["vouches"]]
+    if len(vouched) == len(verdicts):
+        reasons = []
+        for v in vouched:
+            reason = (
+                f"a run recorded {v['where']} at {v['order'][0] or '(unknown)'} "
+                f"(evidence store): {v['why']}"
+            )
+            if reason not in reasons:
+                reasons.append(reason)
+        return True, "; ".join(reasons)
+    if vouched:
+        missing = ", ".join(
+            test_ledger.command_id(v["command"]) for v in verdicts if not v["vouches"]
+        )
+        return False, (
+            f"runs vouch for {len(vouched)} of {len(verdicts)} declared commands; "
+            f"not for {missing}"
         )
     return False, ""
 
@@ -1079,8 +1104,9 @@ def branch_run_vouching(
     (the release's boundary-coverage op) is not asking about its checkout, so
     that record must neither answer nor deny here.
 
-    The candidates are the store's ``test-run`` facts recorded at one of the
-    branch's ``commits`` or on ``target_tree`` itself, newest first, and each is
+    The candidates are the store's ``test-run`` and ``test-command-run`` facts
+    recorded at one of the branch's ``commits`` or on ``target_tree`` itself, newest
+    first, composed per declared command (:func:`test_ledger.compose`), and each is
     asked :func:`_tree_met`, the tolerance the PR gate's own check gives: a run
     whose tree differs from the tip only in paths that cannot change a test
     outcome (a records-only commit after the run) met it. The first that met
@@ -1096,37 +1122,40 @@ def branch_run_vouching(
     if precheck is not None:
         return False, f"evidence store not consulted: {precheck[1]}"
     candidates = []
-    for fact in evidence.facts_of_kind(read, "test-run"):
-        body = fact.get("body")
-        if not isinstance(body, dict) or body.get("narrowed") is True:
+    for index, fact in enumerate(read.get("facts") or []):
+        weighed, scope = test_ledger.run_scope(fact)
+        if not weighed:
             continue  # attribution only, as in _store_run_vouching
+        body = fact["body"]
         tree, head = body.get("tree"), body.get("head")
         if not isinstance(tree, str) or not tree:
             continue
         if tree == target_tree or (isinstance(head, str) and head in commits):
-            candidates.append(fact)
-    candidates.sort(key=lambda f: f.get("ts") if isinstance(f.get("ts"), str) else "", reverse=True)
-    seen: set = set()
-    base: "coverage.IntegrationBase | None" = None
-    for fact in candidates:
-        body = fact["body"]
-        if body["tree"] in seen:
-            continue
-        seen.add(body["tree"])
-        if base is None:
-            base = coverage.integration_base(project_dir)
-        met, why = _tree_met(project_dir, body["tree"], target_tree, base=base)
-        refusal = run_refusal(body)
-        if met is None:
-            met = bool(refusal)
-        if not met:
-            continue
-        actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
-        where = f"on {actor['branch']}" if isinstance(actor.get("branch"), str) else "for the branch"
-        if refusal:
-            return False, f"the newest run recorded {where} that met its tip is refused: {refusal}"
-        return True, f"a run recorded {where} at {fact.get('ts') or '(unknown)'} (evidence store): {why}"
-    return False, "no suite run recorded for the branch in this clone's evidence store met its tip"
+            actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+            candidates.append({
+                "order": (fact.get("ts") if isinstance(fact.get("ts"), str) else "", index),
+                "tree": tree,
+                "run": body,
+                "where": f"on {actor['branch']}" if isinstance(actor.get("branch"), str) else "for the branch",
+                "command": scope,
+            })
+    base: "list[coverage.IntegrationBase]" = []
+
+    def met(tree):
+        if not base:
+            base.append(coverage.integration_base(project_dir))
+        return _tree_met(project_dir, tree, target_tree, base=base[0])
+
+    verdicts = test_ledger.compose(
+        test_ledger.declared_commands(project_dir), candidates, met, run_refusal
+    )
+    refused = next((v for v in verdicts if v["where"] is not None and not v["vouches"]), None)
+    if refused is not None:
+        return False, f"the newest run recorded {refused['where']} that met its tip is refused: {refused['why']}"
+    vouches, reason = _composed_answer(verdicts)
+    if vouches:
+        return True, reason
+    return False, reason or "no suite run recorded for the branch in this clone's evidence store met its tip"
 
 
 #: :func:`base_advance_transfer`'s decisions. Only ``granted`` grants.

@@ -245,6 +245,12 @@ Seeded with `prawduct-hook jurisdiction --artifacts-only` on this file; the gove
 
 Bulk-confirm: L1–L5 and L7–L9 as written, including the 30-day window and the Critic duration line.
 
+**Amended mid-build, 2026-12-02** (`build-plan-test-ledger.md`, decisions made mid-build, each
+reported to the owner): full records keep writing `test-run` beside the per-command facts (L7);
+`.test-evidence.json` stays a whole-suite candidate for its worktree, linked to its own facts by an
+`attempt` id, rather than a derived view (L5); the overlay flaky guard lands with the narrow
+per-command runs (L4 rules 2-4, with L6).
+
 **Ruled 2026-12-02:** F1 deferred to wave 3 (#1290); F2 as recommended; the rest as written. The
 owner also set aside a broader question this design meets twice (F1's declared scope, L6's
 detected coverage): when prawduct should rely on what a repo declares versus what it detects

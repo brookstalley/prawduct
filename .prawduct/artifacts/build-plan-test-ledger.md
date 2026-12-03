@@ -81,6 +81,18 @@ dev tests use temporary repos. Never specific to Python.
   keys on the command's text, which `command_id` hashes. Wave 3 needs the mapping for `stage:`, so
   the migration happens once. Settled by the goal "must stay possible: wave 3's stages"; not one the
   owner's ruling foresaw, so it is reported to them.
+- Full records keep writing the legacy `test-run` fact beside the per-command facts (design L7 said
+  it stops). Consolidate's inherited-failure waiver and saved flaky lines then need no conversion,
+  older plugins keep working, and the composer reads it as a whole-suite run anyway; the cost is one
+  small fact per record. Settled by "authority fails closed" and the skew constraint above.
+- `.test-evidence.json` stays a whole-suite candidate for its own worktree rather than becoming a
+  derived view (design L5): in-progress, void and the session clause keep their one home, and the
+  record wins a same-second tie except for a command a fact of its own attempt (`attempt`) covers.
+  No gate reads its counts alone any more: the composer weighs it among the facts. Not settled by
+  the goals as written; reported to the owner.
+- The same-tree flaky guard over narrow reruns moves to Chunk 03, beside the narrow per-command
+  runs it composes; in-run retries are already judged by `flaky_policy` at record time, and a
+  per-command fact carries that verdict in its counts.
 
 **Level:** Medium. The design is ruled and the readers are enumerated from the call sites, but the
 reader conversion in Chunk 02 touches the gate code with the longest history of subtle freshness
@@ -113,24 +125,24 @@ bugs (#679, #848, #1178). What raises it: Chunk 02's per-chunk review, and runni
 
 ### Chunk 02: one composer, and the gates read it
 
-- **Description:** Design L4, L5 and the read half of L7. `test_ledger.compose(project_dir, tree)`
-  answers per command and for the suite: base (newest whole-command run that met the tree, legacy
-  `test-run` facts read as summary-only bases for every command), overlay (later narrow runs on the
-  same tree, latest result wins), the flaky guard judged by `flaky_policy`, no tests added by an
-  overlay, and the session-fresh clause per command. Readers converted to it: `tests_are_current`,
-  `_store_run_vouching` (deleted into the composer), `suite_vouches_for_tree`,
-  `branch_run_vouching`, `release_readiness._suite_verdict`, `suite_remedy` and
-  `record_in_progress` (per-command stamps), `critic_consolidate._stale_test_evidence`,
-  `evidence.newest_suite_run` and `inherited_failures`, `saved_flaky_lines`. `.test-evidence.json`
-  becomes the derived view, written under a file lock. The recorder stops writing `test-run`.
-- **Deliverables:** `plugin/lib/test_ledger.py`; `plugin/lib/gates.py`; `plugin/lib/evidence.py`;
-  `plugin/lib/release_readiness.py`; `plugin/lib/critic_consolidate.py`; `plugin/lib/record_progress.py`;
-  `plugin/bin/prawduct-hook`; their tests; `.prawduct/changes/test-ledger.md`
-- **Tests:** the composition rules, one proof each at the composer (base meets / does not meet; an
-  overlay's later failure wins; same-tree pass after fail is flaky under each `flaky_policy`; an
-  overlay id outside the manifest is reported, not composed; a missing sidecar composes as a whole
-  and takes no overlay); one wiring proof per converted reader that it renders the composer's
-  answer; the derived view of a two-command repo is green only when both are.
+- **Description:** Design L4 and the read half of L7, as amended mid-build (Decisions made
+  mid-build). `test_ledger.compose` is the one rule: per declared command, the newest run that met
+  the tree decides, a whole-suite run (the worktree's record, a `test-run` fact) answering for every
+  command; the suite vouches when every command does. `gates._store_run_vouching` and
+  `gates.branch_run_vouching` build candidates and ask it, so `tests_are_current`,
+  `suite_vouches_for_tree`, the transfer and `release_readiness._suite_verdict` follow.
+  `critic_consolidate._stale_test_evidence` counts a command run as evidence. A policy-blocked
+  flake counts as failed in its command's fact. The record and its facts share an `attempt`.
+- **Deliverables:** `plugin/lib/test_ledger.py`; `plugin/lib/gates.py`; `plugin/lib/critic_consolidate.py`;
+  `plugin/bin/prawduct-hook`; `.prawduct/artifacts/data-model.md`; `tests/test_test_ledger.py`;
+  `.prawduct/changes/test-ledger.md`
+- **Tests:** the composition rules, one proof each at the composer (a newer command run supersedes
+  an older red suite run for its command alone; a green suite run answers for every command; a run
+  that did not meet the tree is passed over; cannot-tell denies red and proves nothing green; a
+  record steps aside for its own attempt's command runs); one wiring proof per converted reader
+  (re-recording the one red command makes `test-status` current; a branch vouches only when every
+  command has a run; a fix round sees command-only evidence); a policy-blocked flake is a failure
+  in its command's fact.
 - **Done when:**
   1. The changed files' tests pass (inner loop), and `python3 plugin/bin/prawduct-hook test-status`
      gives the same verdict on this repo's real store as the installed plugin's
@@ -138,7 +150,11 @@ bugs (#679, #848, #1178). What raises it: Chunk 02's per-chunk review, and runni
 
 ### Chunk 03: a fix round passes on a narrow run
 
-- **Description:** Design L6. The verify-resolutions precondition asks the composer: a base green for
+- **Description:** Design L6, and the overlays and flaky guard of design L4 (moved here: Decisions
+  made mid-build). `record --narrow --command <n>` records a narrow per-command run; the composer
+  overlays narrow runs that met the tree on the base, latest result per test winning, ids outside
+  the base's manifest reported not composed, and a same-tree pass after a base failure composed as
+  flaky under `flaky_policy`. The verify-resolutions precondition asks the composer: a base green for
   every command on an earlier tree of this branch, and a narrow run on the current tree, begun after
   its last judgeable change, green, selecting every test the base failed and every test file the
   diff since the base changes. An unmapped changed test file refuses, as today. `narrow_clearance`

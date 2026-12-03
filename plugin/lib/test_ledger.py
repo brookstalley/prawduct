@@ -298,6 +298,7 @@ def run_body(
     wall_seconds: "float | None",
     retried: "set[str] | None" = None,
     degraded: "str | None" = None,
+    blocked: "set[str] | None" = None,
 ) -> "tuple[dict, str | None]":
     """The body of one command's ``test-command-run`` fact, and a note when its per-test files
     could not be kept.
@@ -307,11 +308,17 @@ def run_body(
     every counted test, the per-test rows would describe less than the run, so none are kept and
     the fact is summary-only, as a ``test-run`` fact always was.
 
+    ``blocked`` names tests that passed only on a retry and that ``flaky_policy: block`` counts as
+    failed: the counts and ``failed_tests`` carry that verdict, as the suite's record does, so a
+    reader of this fact agrees with it; the results file keeps what happened (``r``).
+
     ``tree`` is ``None`` when the run could not be shown to have met one (the tree moved while it
     ran, or an ingested report predates a file the suite reads). The fact is still kept, without
     a tree: it vouches for no tree, and says only that the command ran, when and how it went."""
     passed, failed, skipped = counts
     rows = rows_from_root(root, retried)
+    policy_failed = [i for i, (o, _s, _f) in rows.items() if o == RETRIED and i in (blocked or set())]
+    passed, failed = passed - len(policy_failed), failed + len(policy_failed)
     body: dict = {
         "command_id": command_id(command),
         "command": command if command is not None else "(interpreter fallback)",
@@ -329,16 +336,16 @@ def run_body(
         body["wall_seconds"] = round(wall_seconds, 3)
     if degraded:
         body["degraded"] = degraded
-    failing = [i for i, (o, _s, _f) in rows.items() if o in (FAIL, ERROR)]
+    failing = [i for i, (o, _s, _f) in rows.items() if o in (FAIL, ERROR)] + policy_failed
     if failing:
         body["failed_tests"] = failing[:FACT_IDS_CAP]
     retried_ids = [i for i, (o, _s, _f) in rows.items() if o == RETRIED]
     if retried_ids:
         body["retried_tests"] = retried_ids[:FACT_IDS_CAP]
-    if len(rows) != passed + failed + skipped:
+    if len(rows) != counts[0] + counts[1] + counts[2]:
         return body, (
             f"{len(rows)} test case(s) in the report of {body['command']!r} for "
-            f"{passed + failed + skipped} counted, so its per-test results were not kept"
+            f"{sum(counts)} counted, so its per-test results were not kept"
         )
     tracked = evidence.tree_entries(project_dir, tree) if tree else None
     files = resolve_files(rows, [path for _m, _o, path in tracked] if tracked else [])
@@ -356,3 +363,91 @@ def append_run(project_dir: Path, body: dict) -> dict:
         entropy.token_hex(8),
     )
     return evidence.append_fact(project_dir, KIND, fact_id, body)
+
+
+# --- composition (design L4) ---------------------------------------------------------------
+
+#: The ``command`` a fallback run records, and the key a repo with nothing declared composes on.
+FALLBACK_COMMAND_TEXT = "(interpreter fallback)"
+
+
+def declared_commands(project_dir: Path) -> "tuple[str, ...]":
+    """The commands a suite verdict must cover, as the recorder resolves the declaration:
+    each declared command's text, or :data:`FALLBACK_COMMAND_TEXT` alone when nothing is
+    declared or the declaration is one the recorder refuses (it then records no command run,
+    so only whole-suite runs can answer)."""
+    from . import gitstate  # noqa: PLC0415 — lazy, as the rest of lib
+    from . import testament_evidence_probes  # noqa: PLC0415
+
+    state = gitstate.get_prawduct_dir(project_dir) / "project-state.yaml"
+    declared = testament_evidence_probes.resolve_declared(state)
+    if declared is None or not declared.commands:
+        return (FALLBACK_COMMAND_TEXT,)
+    return tuple(declared.commands)
+
+
+def run_scope(fact: dict) -> "tuple[bool, str | None]":
+    """Whether a store fact is a run a suite verdict may weigh, and which command it ran:
+    ``(True, None)`` for a whole-suite ``test-run``, ``(True, command)`` for a
+    ``test-command-run``, ``(False, None)`` for anything else. A narrowed run of either kind
+    is a selection, not a command's run, and is never weighed here."""
+    body = fact.get("body")
+    if not isinstance(body, dict) or body.get("narrowed") is True:
+        return False, None
+    if fact.get("kind") == "test-run":
+        return True, None
+    if fact.get("kind") == KIND and isinstance(body.get("command"), str):
+        return True, body["command"]
+    return False, None
+
+
+def compose(commands, candidates, met, refusal) -> "list[dict]":
+    """Each command's verdict from the runs that could answer for it: the ONE rule every suite
+    reader applies, per declared command.
+
+    ``candidates`` are dicts with ``order`` (sortable, newer greater; store order breaks a tie in
+    one second), ``tree`` (``None`` when the run met no tree), ``run`` (the body or record),
+    ``where`` (prose) and ``command`` (``None`` for a whole-suite run, which answers for every
+    command, else the command it ran), and optionally ``excludes``: commands a whole-suite run
+    does not answer for, because a run of their own from the same record attempt does.
+    ``met(tree)`` answers ``(True|False|None, why)`` for a
+    tree; ``refusal(run)`` is why a run may not vouch, or ``""``.
+
+    Per command, newest first, the first run that met the target DECIDES: a green one vouches, a
+    refused one denies. "Cannot tell" (``met`` is ``None``, or the run names no tree) denies for a
+    refused run and proves nothing for a green one. So a newer green run of one command
+    supersedes an older red suite run for that command alone, and a red run anywhere newer
+    denies. Returns one ``{"command", "vouches", "why", "where", "order"}`` per command, in the
+    given order; ``why`` is ``""`` when no run met the tree."""
+    verdicts = []
+    memo: dict = {}
+
+    def met_once(tree):
+        if tree not in memo:
+            memo[tree] = met(tree)
+        return memo[tree]
+
+    for command in commands:
+        mine = sorted(
+            (
+                c for c in candidates
+                if (c["command"] is None and command not in c.get("excludes", ()))
+                or c["command"] == command
+            ),
+            key=lambda c: c["order"], reverse=True,
+        )
+        verdict = {"command": command, "vouches": False, "why": "", "where": None, "order": None}
+        for candidate in mine:
+            refused = refusal(candidate["run"])
+            met_it, why = (None, "") if candidate["tree"] is None else met_once(candidate["tree"])
+            if met_it is None:
+                met_it = bool(refused)
+            if not met_it:
+                continue
+            verdict.update(
+                vouches=not refused, why=refused or why,
+                where=candidate["where"], order=candidate["order"],
+            )
+            break
+        verdicts.append(verdict)
+    return verdicts

@@ -14,11 +14,16 @@ questions in `.prawduct/artifacts/test-evidence-ledger-design.md`.
   pointer to its per-test results, kept in content-addressed files beside the evidence store.
   `record --command <n|id>` runs or ingests one command alone and leaves the saved suite record
   untouched; `record --parallel` runs the declared commands side by side. A kind of its own, so no
-  reader of suite runs, in this plugin or an older one, takes one command's run for the suite.
+  older plugin takes one command's run for the suite.
+- **The gates judge each command.** Test freshness and the branch-run check compose the suite's
+  verdict command by command (`test_ledger.compose`): the newest run of each command that met the
+  tree decides it, and a re-recorded command supersedes the suite run that was red in it.
 
 ## Consumer note
 
-If you declare more than one test command, each is now recorded on its own as well as together.
-`test-evidence record --command 2` runs or ingests just the second one, and
-`test-evidence record --parallel` runs them all at once, which suits suites on a remote test
-pool. Nothing you rely on reads these records yet, so your gates behave as before.
+If you declare more than one test command, each is now recorded on its own as well as together,
+and the gates judge each command by its own newest run. When one command fails, fix it and
+re-record that command alone (`test-evidence record --command 2`); if nothing else changed, your
+evidence is current again without re-running the rest. `test-evidence record --parallel` runs
+all your commands at once, which suits suites on a remote test pool. A repo with one command
+behaves exactly as before.

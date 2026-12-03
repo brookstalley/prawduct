@@ -337,7 +337,12 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   within the run). A file missing or not hashing to its name is no data; `tests` is absent when the
   report's cases do not account for its counts. Written by `test-evidence record` for each declared
   command whose report it read (`--command` records one alone), beside the suite's `test-run`
-  fact. No reader decides anything by it yet. **Observational to the coverage data plane**, one of
+  fact; `attempt` names the record attempt that wrote it, as the worktree's record does. Read by
+  the suite readers through `test_ledger.compose`: `gates._store_run_vouching` and
+  `gates.branch_run_vouching` decide per declared command, newest run that met the tree first, a
+  whole-suite run answering for every command, and the suite vouches when every command does.
+  The worktree's record wins a tie in one second, except for a command a fact of its own attempt
+  covers; consolidate's `_stale_test_evidence` counts it as evidence a suite exists. **Observational to the coverage data plane**, one of
   `evidence.OBSERVATIONAL_KINDS`, and never transported.
 
 **Tree-keying (the load-bearing idea).** Facts reference git *tree SHAs*, captured via a temporary

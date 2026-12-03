@@ -5457,6 +5457,8 @@ def _append_command_runs(
     walls: list,
     retried_by_root: dict,
     degraded: "str | None",
+    blocked: "set[str]",
+    attempt: "str | None" = None,
 ) -> "list[str]":
     """Append one ``test-command-run`` fact per declared command whose report is in ``roots``
     (design L2), and return a note for each that could not be kept whole.
@@ -5481,9 +5483,12 @@ def _append_command_runs(
             wall_seconds=walls[index] if index < len(walls) else None,
             retried=retried_by_root.get(index),
             degraded=degraded,
+            blocked=blocked,
         )
         if note:
             notes.append(note)
+        if attempt:
+            body["attempt"] = attempt
         appended = test_ledger.append_run(project_dir, body)
         if appended.get("status") != "appended":
             notes.append(
@@ -6951,6 +6956,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # fields, so the file is self-sufficient even if the F4a overlay below is
     # skipped (verifier absent on a broken install). The overlay fills the real
     # coverage half.
+    from lib import entropy as _entropy  # noqa: PLC0415 — lazy keeps top-level cheap
+
+    attempt = _entropy.token_hex(8)
     record = {
         "timestamp": _clock().now_iso(),
         "command": (
@@ -6969,6 +6977,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         "skipped": skipped,
         "duration_seconds": round(duration, 2),
         "verifier": "test-reference-verify (F4a overlay pending)",
+        # Names this record attempt on the per-command facts it appends, so a suite
+        # reader lets each command's own fact speak for it (`gates._store_run_vouching`).
+        "attempt": attempt,
         "coverage_level": "referenced",
         "tests_executed": [],
         "changes_referenced": [],
@@ -7032,6 +7043,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             walls=command_walls,
             retried_by_root=retried_by_root,
             degraded=degraded_reason,
+            blocked={e["id"] for e in blocked_flakes},
         )
         for note in notes:
             print(f"note: {note}", file=sys.stderr)
@@ -7192,6 +7204,8 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             walls=command_walls,
             retried_by_root=retried_by_root,
             degraded=degraded_reason,
+            blocked={e["id"] for e in blocked_flakes},
+            attempt=attempt,
         ):
             print(f"note: {note}", file=sys.stderr)
 

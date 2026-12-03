@@ -286,3 +286,106 @@ class TestParallel:
         runs = [f["body"] for f in _runs(repo, test_ledger.KIND)]
         assert [(r["command"], r["passed"], r["source"]) for r in runs] == [(a, 1, "run"), (b, 2, "run")]
         assert all(isinstance(r["wall_seconds"], float) for r in runs)
+
+
+# --- composition ----------------------------------------------------------------------------
+
+
+def _candidate(order, command=None, tree="T", red=False):
+    return {"order": (order, 0), "tree": tree, "run": {"red": red}, "where": f"run{order}", "command": command}
+
+
+def _compose(commands, candidates, met=lambda tree: (tree == "T", f"met {tree}")):
+    return test_ledger.compose(commands, candidates, met, lambda run: "red" if run["red"] else "")
+
+
+class TestComposition:
+    def test_a_newer_green_run_of_one_command_supersedes_an_older_red_suite_run_for_it_alone(self):
+        verdicts = _compose(["unit", "web"], [_candidate("1", red=True), _candidate("2", "web")])
+        assert [(v["command"], v["vouches"], v["where"]) for v in verdicts] == [
+            ("unit", False, "run1"), ("web", True, "run2"),
+        ]
+
+    def test_a_green_suite_run_answers_for_every_command_and_a_newer_red_command_run_denies_its_own(self):
+        verdicts = _compose(["unit", "web"], [_candidate("1"), _candidate("2", "unit", red=True)])
+        assert [(v["vouches"], v["why"]) for v in verdicts] == [(False, "red"), (True, "met T")]
+
+    def test_a_run_that_did_not_meet_the_tree_is_passed_over(self):
+        verdicts = _compose(["unit"], [_candidate("1"), _candidate("2", tree="OTHER", red=True)])
+        assert verdicts[0]["vouches"] is True and verdicts[0]["where"] == "run1"
+
+    def test_cannot_tell_denies_for_a_red_run_and_proves_nothing_for_a_green_one(self):
+        unknown = lambda tree: (None, "no diff")  # noqa: E731
+        assert _compose(["unit"], [_candidate("1", tree=None)], unknown)[0]["where"] is None
+        red = _compose(["unit"], [_candidate("1"), _candidate("2", red=True)], unknown)[0]
+        assert (red["vouches"], red["where"]) == (False, "run2")
+
+    def test_a_suite_run_steps_aside_for_a_command_its_own_attempt_recorded_on_its_own(self):
+        record = {**_candidate("1", red=True), "excludes": frozenset({"web"})}
+        verdicts = _compose(["unit", "web"], [_candidate("0", "web"), record])
+        assert [(v["vouches"], v["where"]) for v in verdicts] == [(False, "run1"), (True, "run0")]
+
+    def test_a_command_no_run_answers_for_is_unvouched_with_no_reason(self):
+        assert _compose(["unit"], [_candidate("1", "web")]) == [
+            {"command": "unit", "vouches": False, "why": "", "where": None, "order": None}
+        ]
+
+
+class TestTheGatesComposePerCommand:
+    def test_re_recording_the_one_red_command_on_the_same_tree_makes_the_suite_current(self, tmp_path):
+        repo = _declared_repo(tmp_path, UNIT, WEB)
+        red_web = WEB_CASES.replace("/>", "><failure/></testcase>")
+        _run_in(
+            repo, "test-evidence", "record",
+            "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))),
+            "--from-junit", str(_report(repo, "web", red_web)),
+        )
+        assert _run_in(repo, "test-status").returncode == 1
+
+        _run_in(repo, "test-evidence", "record", "--command", "2",
+                "--from-junit", str(_report(repo, "web2", WEB_CASES)))
+
+        status = _run_in(repo, "test-status")
+        assert status.returncode == 0, status.stdout + status.stderr
+        assert status.stdout.startswith("current (tree-valid)")
+
+    def test_a_branch_is_vouched_for_only_when_every_command_has_a_green_run_on_its_tip(self, tmp_path):
+        from lib import gates
+
+        repo = _declared_repo(tmp_path, UNIT, WEB)
+        _run_in(repo, "test-evidence", "record", "--command", "1",
+                "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
+        tip = evidence.capture_tree(repo)["tree"]
+        head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+        half = gates.branch_run_vouching(repo, tip, frozenset({head}))
+        _run_in(repo, "test-evidence", "record", "--command", "2",
+                "--from-junit", str(_report(repo, "web", WEB_CASES)))
+        whole = gates.branch_run_vouching(repo, tip, frozenset({head}))
+
+        assert half[0] is False and "1 of 2 declared commands" in half[1], half
+        assert whole[0] is True, whole
+
+    def test_a_flake_the_policy_blocks_is_a_failure_in_its_commands_record(self, tmp_path):
+        repo = _declared_repo(tmp_path, UNIT, WEB)
+        state = repo / ".prawduct" / "project-state.yaml"
+        state.write_text(state.read_text() + "flaky_policy: block\n")
+        _git(repo, "commit", "-qam", "block flakes")
+        # A flake in a file this repo lacks is unknown to the branch judgment, which blocks it.
+        flake = '<testcase classname="tests.test_x" name="test_a" file="gone/test_x.py"><flakyFailure/></testcase>'
+        _run_in(repo, "test-evidence", "record",
+                "--from-junit", str(_report(repo, "unit", flake)),
+                "--from-junit", str(_report(repo, "web", WEB_CASES)))
+        unit = _runs(repo, test_ledger.KIND)[0]["body"]
+        assert (unit["passed"], unit["failed"], unit["failed_tests"]) == (0, 1, ["tests.test_x::test_a"])
+        assert test_ledger.read_results(repo, unit)["tests.test_x::test_a"][0] == "r"
+
+    def test_a_repo_recorded_only_command_by_command_has_evidence_a_fix_round_must_answer_to(self, tmp_path):
+        from lib import critic_consolidate
+
+        repo = _declared_repo(tmp_path, UNIT, WEB)
+        assert critic_consolidate._stale_test_evidence(repo) is None  # no suite recorded at all
+        _run_in(repo, "test-evidence", "record", "--command", "1",
+                "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
+        stale = critic_consolidate._stale_test_evidence(repo)
+        assert stale is not None and "1 of 2 declared commands" in stale, stale

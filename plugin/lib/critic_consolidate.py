@@ -80,7 +80,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-from . import clock, coverage, coverage_algebra, critic_marker, dispositions, entropy, evidence, evidence_notes, gates, gitstate, ledger, model_tier
+from . import clock, coverage, coverage_algebra, critic_marker, dispositions, entropy, evidence, evidence_notes, gates, gitstate, ledger, model_tier, test_ledger
 from .core import GITIGNORE_ENTRIES, TEMP_SUFFIX, atomic_write_text
 
 PARTIALS_DIRNAME = ".critic-partials"
@@ -3416,18 +3416,17 @@ def _stale_test_evidence(project_dir: Path) -> "str | None":
     there would put ``verify-resolutions`` — the only command that clears a
     BLOCKING finding — permanently behind ``--force``. "Evidence exists" is
     this worktree's record on disk (a red or degraded one included: those are
-    what this refuses) or a whole-suite ``test-run`` fact anywhere in the
-    clone's store, which the verdict also consults. A narrowed run (a scratch
+    what this refuses) or a whole-suite ``test-run`` or a ``test-command-run``
+    fact anywhere in the clone's store, which the verdict also consults. A narrowed run (a scratch
     worktree's, or a ``--narrow`` report) is not counted: the verdict neither
     vouches nor denies on one, and only :func:`gates.narrow_clearance` reads the
     latter."""
     record = gitstate.get_prawduct_dir(project_dir) / ".test-evidence.json"
     if not record.exists():
-        runs = evidence.facts_of_kind(evidence.read_facts(project_dir), "test-run")
-        if not any(
-            isinstance(f.get("body"), dict) and f["body"].get("narrowed") is not True
-            for f in runs
-        ):
+        # A run of one declared command (`test-command-run`) is evidence that a
+        # suite exists too: a repo recorded only command by command has a suite.
+        facts = evidence.read_facts(project_dir).get("facts") or []
+        if not any(test_ledger.run_scope(f)[0] for f in facts):
             return None
     current, reason, _clause = gates.tests_are_current(project_dir)
     return None if current else reason
