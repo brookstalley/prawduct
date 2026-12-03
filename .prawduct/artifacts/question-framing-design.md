@@ -2,10 +2,10 @@
 artifact: design
 scope: question-framing
 drawn: 2026-12-02
-status: built on `feature/question-framing`; the owner ruled on five forks 2026-12-02 (`.prawduct/owner-rulings.md`, "question framing, the delegate's forks"); lines still marked *Inferred:* are the agent's
+status: built on `feature/question-framing`; the owner ruled on five forks 2026-12-02 (`.prawduct/owner-rulings.md`, "question framing, the delegate's forks"); the one line still marked *Inferred:* waits on the owner
 ---
 
-# Question framing: every question says how it is pitched and offers the other levels
+# Question framing: questions are posed in terms the owner can judge from
 
 ## The request
 
@@ -25,8 +25,11 @@ So the owner's are: three framings; the rule is register matching, a question pu
 reader can understand; how much framing a question gets depends on how much understanding it
 needs, and a bare proceed yes/no needs none; the read of expertise is per domain and learned from
 what the person asks; `user_expertise` is its starting point; the skills that question the owner
-point at the rule; the digest raise is accepted and to be offset. Everything below that goes
-further is marked *Inferred:*.
+point at the rule; the digest raise is accepted and to be offset. Answer 5 ("Yes confirmed")
+confirmed the rest of the design as it stood: the definitions of the three framings, that a
+framing never changes the options or the recommendation, the evidence for the read, one framing
+line per batch, and the line's form and place. One thing it did not explicitly confirm stays
+marked *Inferred:* below: where a durable read of the person is kept.
 
 ## What already existed
 
@@ -57,10 +60,9 @@ decides it are the same in each; only the terms change.
 | Business | what it costs, earns, risks or commits: money, time, exposure, obligations | a budget or a contract changes |
 | Technical | how it works: architecture, data, interfaces, failure modes, named technologies | an engineer would name the mechanism |
 
-*Inferred:* the definitions and the tells. The owner named the three and did not define them.
+The definitions and the tells are the agent's, confirmed by answer 5. The owner named the three and did not define them.
 
-*Inferred, confirmed with the rest of the design 2026-12-02:* a framing changes terms and never
-substance. The same options and the same
+Confirmed by answer 5: a framing changes terms and never substance. The same options and the same
 recommendation appear at every level. This is "Plain language, full precision" applied to
 questions; without it the product version of a question could quietly drop the option that only
 makes sense technically.
@@ -73,14 +75,14 @@ asking what size the buttons should be is not a UI expert. `user_expertise` in
 `project-state.yaml`, where discovery filled it, is the starting point, and that block gains its
 first reader here.
 
-*Inferred:* the other evidence (the words they use, what they wrote in the repo, what they
+Confirmed by answer 5: the other evidence (the words they use, what they wrote in the repo, what they
 correct), that what the person has shown since discovery outranks the profile, and that the agent
 never asks them to rate themselves (the `user_expertise` template already said so).
 
-*Inferred:* taking the offer is evidence for that domain. The agent poses the same question again
+Confirmed by answer 5: taking the offer is evidence for that domain. The agent poses the same question again
 in the terms asked for.
 
-**Where a durable read is kept.** *Inferred:* in the harness's per-account memory, as a fact about
+**Where a durable read is kept.** *Inferred:*, pending the owner: in the harness's per-account memory, as a fact about
 the person, and never in prawduct state beyond the profile discovery already writes. `.prawduct/`
 is per repo and committed, so a read written there describes whoever was asked, is served to
 every collaborator's agent, and is published with the repo. The digest already reserves the
@@ -97,14 +99,14 @@ Stated once, word for word, in the home and in the digest:
 The owner's: the obligation scales with how much understanding the question needs. This replaces
 the first draft's list of exempt question kinds (go-aheads, access requests) with a criterion.
 
-*Inferred:* its form is one line at the end of the question, for example *Framed as a product
+Covered by answer 5: its form is one line at the end of the question, for example *Framed as a product
 question. Say "business" or "technical" for that version.* The wording is free; the two parts
 (the framing named, the other two offered) are not.
 
-*Inferred, confirmed 2026-12-02:* one line covers a batch whose questions share a framing, so a
+Confirmed by answer 5: one line covers a batch whose questions share a framing, so a
 `**Needs you:**` block of four technical asks carries one line, not four.
 
-*Inferred:* when a tool poses the question (`AskUserQuestion`), the line goes in the question
+Covered by answer 5: when a tool poses the question (`AskUserQuestion`), the line goes in the question
 text.
 
 ## Where it lives
@@ -115,8 +117,8 @@ text.
 | `plugin/methodology/session-digest.md` stance block | the clause, word for word | the only surface an already-onboarded repo's agent reads every session; the rule fires on every question, so a pointer to an on-demand file would leave it unread when it applies |
 | `plugin/methodology/session-hygiene.md` | a pointer in the `**Needs you:**` paragraph, and the line added to its example block | the asks' own guide; the example is what agents copy |
 | `plugin/methodology/discovery.md` | a pointer in "Ask the fewest questions", and four words on the expertise-profile bullet | where owners are questioned most |
-| `plugin/skills/report-bug/SKILL.md`, `skills/doctor/SKILL.md`, `skills/onboard/SKILL.md`, `skills/backlog/migration-scrub.md` | one pointer line each, at the skill's first question to the owner, worded to cover the rest of the skill | owner ruling 2026-12-02: they question the owner from their own context, where the digest may not be |
-| `tests/test_plugin_methodology_digest.py` | one test: the clause is identical in both carriers, the home paragraph exists, the two guides and the four skills point at it | a reworded carrier is a second rule |
+| `plugin/skills/report-bug/SKILL.md`, `skills/doctor/SKILL.md`, `skills/onboard/SKILL.md`, `skills/backlog/migration-scrub.md` | the clause, word for word, and the pointer, in one line at the skill's first question to its user, worded to cover the rest of the skill | owner ruling 2026-12-02 names these four. Two of them can run with no digest (onboarding an ungoverned directory; the backlog skill's forked context), so a pointer alone, or half the clause, would be the whole rule there |
+| `tests/test_plugin_methodology_digest.py` | one test: the clause is identical in the home, the digest and the four skills; the home paragraph exists; the two guides and the four skills point at it by a route that resolves from a product repo | a reworded carrier is a second rule |
 
 The digest and the principles are read by the same agent, so this is not the disjoint-readers
 case `architecture.md` Direction excuses. The digest's stance block already restates every bar it
@@ -124,10 +126,11 @@ summarises, on the ground that the bars must be present when they apply; this fo
 pattern and pins the copy. Confirmed with the rest of the design, 2026-12-02.
 
 **What it costs every session.** The clause is paid by three cuts in place in the digest, each of
-text another surface states: "each operationalizing a principle" (§ Agent Stance says it), the
-stance block's second route to the principles guide ("Read on demand" carries it), and the
-report-bug line's account of outbound bytes and approval (the skill's own description carries it
-into every session's skill list). The readings that show the net are
+text another surface states: "each operationalizing a principle" and "with what it forbids"
+(§ Agent Stance says both of its own bars), the bare `docs/principles.md` path beside the
+skill route (one route is kept, the one that resolves from a product repo), and the report-bug
+line's account of outbound bytes and approval (the skill's own description carries it into
+every session's skill list). The readings that show the net are
 `LAST_MEASURED_INJECTED_TOKENS` in `tests/test_v5_methodology.py`.
 
 ## Left out, on purpose
@@ -145,5 +148,6 @@ into every session's skill list). The readings that show the net are
 
 ## Open, for the owner
 
-Nothing. The five forks this section raised were ruled on 2026-12-02; the entry is quoted at the
-top.
+One. **Where is a durable read of the person kept?** Recommended, and built as an *Inferred:*
+line in the home paragraph: the harness's per-account memory, never `.prawduct/`. The other
+forks this section raised were ruled on 2026-12-02; the entry is quoted at the top.

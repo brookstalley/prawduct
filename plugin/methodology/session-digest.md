@@ -96,8 +96,7 @@ Nine checkable bars carry that: **Verify, don't guess** · retrieval before gene
 each question in product, business or technical terms they can judge from; one that takes
 understanding says which and offers the others ·
 research fast-moving facts · show evidence for "done" · do what was asked, no more · plain language,
-full precision · label your confidence. Each in full, with what it forbids: `docs/principles.md`
-§ Agent Stance.
+full precision · label your confidence. Each in full: `/prawduct:methodology principles` § Agent Stance.
 
 ## Enforcement
 

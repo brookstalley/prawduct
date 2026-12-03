@@ -91,7 +91,13 @@ DIGEST_SECTION_PLACEMENT = {
         "every substantive ask); the nine bars RELOCATED to docs/principles.md "
         "§ Agent Stance, reached by the pointer here and by "
         "/prawduct:methodology principles. A bar is consulted when you are "
-        "checking yourself against it, which is a lookup, not a trigger"
+        "checking yourself against it, which is a lookup, not a trigger. "
+        "EXCEPTION, owner-ruled 2026-12-02 (owner-rulings.md, question framing, "
+        "answer 3): the question-framing clause of the 'frame decisions' bar "
+        "stays inline, in full, because it fires on every question put to the "
+        "owner rather than when the agent checks itself; it is not relocatable "
+        "in a relief pass, and test_question_framing_is_one_clause_in_every_carrier "
+        "pins it word for word"
     ),
     "Enforcement": (
         "inline -- names the Stop hook gates; a blocked session with no idea "
@@ -694,33 +700,50 @@ class TestAgentStance:
         digest = DIGEST_SRC.read_text(encoding="utf-8")
         assert "Verify, don't guess" in digest, "digest must carry the condensed stance"
         assert "Stress-test before agreeing" in digest
-        assert "principles.md" in digest, "stance block must point back at the principles"
+        # By the skill route, not a bare `docs/principles.md`: a product repo
+        # resolves a bare path against its own tree.
+        assert "`/prawduct:methodology principles` § Agent Stance" in digest, (
+            "stance block must point back at the principles"
+        )
 
-    def test_question_framing_is_one_clause_in_both_carriers(self):
-        # The digest is the only surface an onboarded repo's agent reads every
-        # session, and § Agent Stance is where the rule is defined, so the
-        # obligation is stated in both. One clause, word for word: a paraphrase
-        # in either is a second rule. The guides that pose questions, and the
-        # skills that question the owner from a context the digest may not
-        # reach, point at the home by its heading instead of restating it.
+    def test_question_framing_is_one_clause_in_every_carrier(self):
+        # § Agent Stance defines the rule. The digest states its clause because
+        # it is the only surface an onboarded repo's agent reads every session,
+        # and each skill the owner ruled in (2026-12-02) states it because the
+        # skill may run where no digest is: onboarding an ungoverned directory,
+        # or the backlog skill's forked context. One clause, word for word: a
+        # paraphrase or a half of it in any carrier is a second rule. Every
+        # carrier but the home also names the home in the one form that
+        # resolves from a product repo, which a bare `docs/` path does not.
         clause = (
             "pose each question in product, business or technical terms they can judge "
             "from; one that takes understanding says which and offers the others"
         )
-        principles = (ROOT / "docs" / "principles.md").read_text(encoding="utf-8")
-        for name, text in (("session-digest.md", DIGEST_SRC.read_text(encoding="utf-8")),
-                           ("docs/principles.md", principles)):
-            assert clause in " ".join(text.split()), (
-                f"{name} no longer states the question-framing clause word for word"
+        home = "`/prawduct:methodology principles` § Agent Stance"
+        pointer = home + ', "Framing a question"'
+        skills = ("skills/report-bug/SKILL.md", "skills/doctor/SKILL.md",
+                  "skills/onboard/SKILL.md", "skills/backlog/migration-scrub.md")
+        for carrier in ("methodology/session-digest.md", "docs/principles.md", *skills):
+            text = " ".join((ROOT / carrier).read_text(encoding="utf-8").split())
+            assert clause in text, (
+                f"{carrier} no longer states the question-framing clause word for word"
             )
-        heading = "**Framing a question.**"
-        assert heading in principles, "§ Agent Stance lost the rule's home paragraph"
-        for pointer in ("methodology/session-hygiene.md", "methodology/discovery.md",
-                        "skills/report-bug/SKILL.md", "skills/doctor/SKILL.md",
-                        "skills/onboard/SKILL.md", "skills/backlog/migration-scrub.md"):
-            text = (ROOT / pointer).read_text(encoding="utf-8")
-            assert '`docs/principles.md` § Agent Stance, "Framing a question"' in text, (
-                f"{pointer} questions the owner and no longer points at the framing rule"
+        principles = (ROOT / "docs" / "principles.md").read_text(encoding="utf-8")
+        assert "**Framing a question.**" in principles, (
+            "§ Agent Stance lost the rule's home paragraph"
+        )
+        assert home in DIGEST_SRC.read_text(encoding="utf-8"), (
+            "the digest's stance block no longer names the home by a route that "
+            "resolves from a product repo"
+        )
+        for carrier in ("methodology/session-hygiene.md", "methodology/discovery.md", *skills):
+            text = (ROOT / carrier).read_text(encoding="utf-8")
+            assert pointer in text, (
+                f"{carrier} questions the owner and no longer points at the framing rule"
+            )
+            assert "`docs/principles.md` § Agent Stance, \"Framing" not in text, (
+                f"{carrier} cites the home by a bare path, which a product repo resolves "
+                "against its own tree"
             )
 
     def test_digest_carries_rigor_scaling(self):

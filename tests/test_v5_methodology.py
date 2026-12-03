@@ -1634,10 +1634,10 @@ LAST_MEASURED_TOKENS = {
     # Interrogation mode: Infer, confirm, proceed; Ignoring developer preferences and Domain
     # blindness: Bring expertise / Detect domain-specific concerns) and the feature-level line's
     # restatement of the four responses building.md owns. A READING.
-    # +26 on 2026-12-02 (question-framing): "Ask the fewest questions" points at the framing rule
-    # in `docs/principles.md` § Agent Stance, and the expertise-profile bullet says framing
-    # starts from it. Pointers, not the rule. A READING.
-    "methodology/discovery.md": 5508,
+    # +22 on 2026-12-02 (question-framing): "Ask the fewest questions" points at the framing rule
+    # (`/prawduct:methodology principles` § Agent Stance), and the expertise-profile bullet says
+    # framing starts from it. Pointers, not the rule. A READING.
+    "methodology/discovery.md": 5504,
     # 4301 -> 4791 on 2026-08-21 (Chunk 02): `### Partition: Serial or
     # Delegated`, the plan-time half of the placement bet. The partition prompt
     # where chunk boundaries are drawn (R6), the `partition:` field the decision
@@ -1988,10 +1988,11 @@ LAST_MEASURED_TOKENS = {
     # the close names the record in its `SAFE TO CLEAR`, the owner's "the agent should say so", and
     # the Stop-hook paragraph says a firing over nothing at risk adds an advisory that a clear is
     # safe. A DECLARED RAISE on an on-demand guide; the digest's half of the same rule was paid in place.
-    # +51 on 2026-12-02 (question-framing): the `**Needs you:**` paragraph says that where the
+    # +52 on 2026-12-02 (question-framing): the `**Needs you:**` paragraph says that where the
     # asks take understanding the framing line goes under the last one, and points at
-    # `docs/principles.md` § Agent Stance; the example block shows the line. A READING.
-    "methodology/session-hygiene.md": 3701,
+    # `/prawduct:methodology principles` § Agent Stance; the example block shows the line.
+    # A READING.
+    "methodology/session-hygiene.md": 3702,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
@@ -2601,18 +2602,19 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # one home, building.md Test Discipline, rather than restating it: the digest is the one
     # surface every onboarded repo re-reads, so the rule's name rides here. Paid in part in
     # place: "not after" went, since "alongside" already says it. Digest 9432 -> 9548 characters.
-    # Unchanged at 3072 / 2193 on 2026-12-02 (question-framing, owner request and ruling that
-    # day: "Accept 21 tokens, try to save elsewhere"). The stance block's "frame decisions" bar
-    # gains the register-matching clause: each question in product, business or technical terms
-    # the reader can judge from, one that takes understanding saying which and offering the
-    # others. Stated in full rather than named, because it fires on every question and the
-    # principles guide is read on demand. Paid in place by three cuts of text another surface
-    # states: "each operationalizing a principle" (§ Agent Stance says it of its own bars), the
-    # stance block's second route to the principles guide ("Read on demand" carries it), and the
-    # report-bug line's account of outbound bytes and approval (the skill's description, listed
-    # in every session, carries it). Digest 9548 -> 9518 characters.
-    "framework": 3072,
-    "product": 2193,
+    # framework 3072 -> 3068, product 2193 -> 2189 on 2026-12-02 (question-framing, owner request
+    # and ruling that day: "Accept 21 tokens, try to save elsewhere"). The stance block's "frame
+    # decisions" bar gains the register-matching clause: each question in product, business or
+    # technical terms the reader can judge from, one that takes understanding saying which and
+    # offering the others. Stated in full rather than named, because it fires on every question
+    # and the principles guide is read on demand. Paid in place, and a little over, by cuts of
+    # text another surface states: "each operationalizing a principle" and "with what it
+    # forbids" (§ Agent Stance says both of its own bars), the bare `docs/principles.md` path
+    # beside the skill route (the route that resolves from a product repo is the one kept), and
+    # the report-bug line's account of outbound bytes and approval (the skill's description,
+    # listed in every session, carries it). Digest 9548 -> 9510 characters.
+    "framework": 3068,
+    "product": 2189,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2787,8 +2789,10 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # one over each.
     # 3054 -> 3073, 2175 -> 2194 on 2026-12-02 (test-proportionality Chunk 01): raised with the
     # declared raise in the reading above, one over each.
-    "framework": 3073,
-    "product": 2194,
+    # 3073 -> 3069, 2194 -> 2190 on 2026-12-02 (question-framing): ratcheted with the reading's
+    # cut, one over each.
+    "framework": 3069,
+    "product": 2190,
 }
 
 

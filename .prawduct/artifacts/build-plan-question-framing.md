@@ -11,7 +11,7 @@ depends_on:
 governed_by:
   - artifact: architecture
     dispositions:
-      - "every fact has one home → conforms, with one pinned copy the owner confirmed 2026-12-02: the rule's home is `docs/principles.md` § Agent Stance; the digest states its one clause word for word because the rule fires on every question and the digest is the only surface read every session; one test pins the two; the guides and the four skills that question the owner point at the home by heading"
+      - "every fact has one home → exception, owner-ruled 2026-12-02 (the readers are not disjoint, so the pinned-carrier exception does not cover it): the rule's home is `docs/principles.md` § Agent Stance; the digest states its one clause word for word because the rule fires on every question and the digest is the only surface read every session; the four skills the owner named state it too, because two of them can run with no digest; one test pins every copy; the guides point at the home by heading"
       - "goals and verification bind; prescribed method is advice → conforms: the rule says what a question owes its reader, and the wording of the line is free"
       - "authority fails closed; advice fails soft → inapplicable because no gate changes"
       - "an independent reviewer never mutates the session it reviews → inapplicable because no review mechanism changes"
@@ -22,7 +22,7 @@ governed_by:
 partition: serial — one prose chunk
 ---
 
-# Build plan: every question says how it is pitched and offers the other levels
+# Build plan: questions are posed in terms the owner can judge from
 
 ## Goals
 
@@ -38,8 +38,8 @@ expertise learned from what they ask; a question that takes understanding says w
 uses and offers the other two, and a bare proceed yes/no carries nothing.
 
 **Architecture.** Prose only. One home (§ Agent Stance in `docs/principles.md`), one pinned
-clause in the always-injected digest, pointers from the two guides that pose questions and
-the four skills that question the owner.
+clause in the always-injected digest and in the four skills the owner named, and pointers from
+the two guides that pose questions.
 
 **Constraints.** The digest keeps a 500-character reserve under its 10,000-character wall
 (`tests/test_plugin_methodology_digest.py`) and has token ceilings; `discovery.md` and
@@ -48,9 +48,9 @@ the four skills that question the owner.
 **Constraint from the ruling.** The digest's cost is offset by cuts in place, and the ceilings are
 lowered with them in the same commit.
 
-**Agent-originated (no owner ruling):** the lines still marked *Inferred:* in the design. The ones
-that shape behaviour: a durable read of the person goes in the harness's memory and not in
-`.prawduct/`; the form is one closing line; with a tool, the line goes in the question text.
+**Inferred, pending the owner:** a durable read of the person goes in the harness's memory and
+not in `.prawduct/`. Everything else in the design is the owner's request or covered by the
+ruling's answer 5.
 
 **Out of scope:** code, state keys, a Critic check and advisory `owner →` lines.
 
@@ -59,14 +59,14 @@ that shape behaviour: a durable read of the person goes in the harness's memory 
 ### Chunk 01: the rule, its digest clause and the pointers
 
 - **Description:** § Agent Stance gains the clause and the paragraph "Framing a question"; the
-  digest's stance block carries the clause; `session-hygiene.md`, `discovery.md` and the four
-  skills that question the owner point at the paragraph; one test pins the clause in both
-  carriers and the pointers.
+  digest's stance block and the four skills carry the clause; `session-hygiene.md` and
+  `discovery.md` point at the paragraph; one test pins the clause in every carrier and the
+  pointers.
 - **Deliverables:** `plugin/docs/principles.md`; `plugin/methodology/session-digest.md`;
   `plugin/methodology/session-hygiene.md`; `plugin/methodology/discovery.md`;
   `plugin/skills/report-bug/SKILL.md`; `plugin/skills/doctor/SKILL.md`;
   `plugin/skills/onboard/SKILL.md`; `plugin/skills/backlog/migration-scrub.md`;
-  `tests/test_stop_verdict_defer.py`;
+  `tests/test_stop_verdict_defer.py`; `.prawduct/cross-cutting-concerns.md`;
   `tests/test_plugin_methodology_digest.py`; `tests/test_v5_methodology.py` (readings);
   `.prawduct/changes/question-framing.md`
 - **Tests:** the clause guard, seen red with the digest clause reworded and with a pointer removed.

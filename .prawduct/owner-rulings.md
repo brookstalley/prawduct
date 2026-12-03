@@ -41,7 +41,8 @@ carry a pointer to the rule; (3) the +21-token digest raise is accepted, and sho
 elsewhere; (4) `user_expertise` in `project-state.yaml` stays as a starting point, and the read of the owner's
 expertise is per domain and learned from what they ask: a person repeatedly asking what something in a domain
 implies is not expert in that domain; (5) the rest of the design stands. Supersedes the cosmetic reading of
-"ALWAYS" in the 2026-12-02 "question framing" entry. Landed in: `feature/question-framing`.
+"ALWAYS" in the 2026-12-02 "question framing" entry, which is recorded on
+`feature/test-proportionality-wave2` and is not yet on this branch. Landed in: `feature/question-framing`.
 
 **2026-12-02 (test proportionality, wave 1).** "yes to your recommendations, and update prawduct-live and its
 version" — answering two asks: (1) R4 stands as built: a session runs no suite at start; a narrow run that
