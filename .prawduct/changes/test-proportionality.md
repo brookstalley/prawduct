@@ -21,6 +21,11 @@ for fewer.
   often than its subject needs, or adds a suite-wide cost is a WARNING whose remedy is delete,
   merge, move down or defer. Inside a chunk review it is an observation. Its findings open with
   `test-economy:`, a registered token, so the check's yield is countable.
+- **The templates stop asking for every level.** `templates/test-specifications.md`'s floor proves
+  each behaviour once, at the cheapest level that observes it, with one end-to-end test per core
+  flow proving its wiring rather than re-asserting lower levels; a test above unit says what the
+  lower level could not observe. `templates/build-plan.md`'s Done-when names the chunk's inner-loop
+  run, and the last chunk's names the one recorded boundary run.
 - **The baseline buys no suite run.** At session start, `test-status` current is the baseline;
   otherwise nothing runs until a narrow run fails, and that failure is rerun on the merge-base to
   learn whether it predates the work.

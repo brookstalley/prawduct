@@ -153,7 +153,7 @@ Routes never touch SQLite directly — persistence goes through `store.py`. Temp
 - **Tests:** unit — `store.py` CRUD; integration — GET / renders seeded items (httpx)
 - **Acceptance criteria:** the chunk's own tests pass; browser shows the seeded list at /
 - **Done when:**
-  1. Acceptance criteria met and tests pass
+  1. Acceptance criteria met; the chunk's inner-loop run passes
   2. `/prawduct:critic` run and blocking findings resolved
   3. Committed as `feat(pantry-v1): … (Chunk 01)`
 
@@ -170,7 +170,7 @@ Routes never touch SQLite directly — persistence goes through `store.py`. Temp
        state-machine keystone — worth the full review now. -->
 - **Visual change:** yes — form layout and section grouping need a human look before merge
 - **Done when:**
-  1. Acceptance criteria met and tests pass
+  1. Acceptance criteria met; the chunk's inner-loop run passes
   2. `/prawduct:critic` run and blocking findings resolved
   3. Committed as `feat(pantry-v1): … (Chunk 02)`
 
@@ -190,7 +190,7 @@ Routes never touch SQLite directly — persistence goes through `store.py`. Temp
 - **Foreign API:** openfoodfacts-http
 - **Done when:**
   0. verify-api — probe the live API for two barcodes; capture the actual response shape in `.prawduct/artifacts/api-notes-off.md`
-  1. Acceptance criteria met and tests pass
+  1. Acceptance criteria met; the declared suite runs once and is recorded (the boundary run)
   2. Committed as `feat(pantry-v1): … (Chunk 03)`, then `/prawduct:critic cumulative` run and blocking findings resolved
 
 <!-- Rarely-used optional fields, shown once for syntax:

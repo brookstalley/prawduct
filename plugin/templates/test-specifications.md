@@ -28,14 +28,16 @@ last_validated: null
      approach for the product — what levels of testing exist, how they're isolated,
      and how coverage is measured.
 
-     ALL products with programmatic features get multi-level testing. This is the
-     testing floor — proportionality scales depth and sophistication, not whether
-     a level exists.
+     Each behaviour is proven once, at the cheapest level that can observe it; a
+     higher level tests only what a lower one cannot (wiring, a seam, a real
+     dependency). Proportionality scales depth, never duplication: a test that
+     repeats a lower level's assertion costs every run and covers nothing.
 
      **Testing floor (all products):**
      - Unit tests for core logic and business rules (mock external dependencies)
      - Integration tests for data persistence and service boundaries
-     - At least one E2E test per core flow (proves the system works end-to-end)
+     - At least one E2E test per core flow, proving its wiring end to end — not
+       re-asserting what unit and integration tests already hold
      - Coverage measurement configured
 
      **The floor is a PRODUCT floor, met by the product's suite and checked at the
@@ -68,7 +70,8 @@ last_validated: null
 
      Use the following format for each test.
      Each test carries a Level annotation (unit, integration, or e2e) that tells
-     the Builder which test runner and directory to target:
+     the Builder which test runner and directory to target. Above unit, say what
+     the lower level could not observe:
 
      **Test: [descriptive name]**
      - Level: unit | integration | e2e

@@ -117,3 +117,25 @@ class TestTheCriticRatesTestEconomy:
             line = next(ln for ln in text.splitlines() if ln.startswith("- Tests deleted or assertions weakened"))
             assert "→ **BLOCKING**" in line
             assert "Consolidation names, in the change record, the test keeping each assertion" in line
+
+
+class TestTheTemplatesStopAskingForEveryLevel:
+    """Templates reach new specs and plans: the floor no longer reads as "test every level", and a
+    chunk's Done-when names the inner-loop run, since plans in governed repos copied "tests pass"
+    and agents read it as the whole suite at every chunk."""
+
+    def test_the_spec_floor_proves_each_behaviour_once(self):
+        template = _read("templates/test-specifications.md")
+        strategy = template.split("## Test Strategy", 1)[1].split("**Low-risk:**", 1)[0]
+        assert "Each behaviour is proven once, at the cheapest level that can observe it" in strategy
+        assert "get multi-level testing" not in strategy
+        assert "proving its wiring end to end" in strategy
+        assert "not\n       re-asserting what unit and integration tests already hold" in strategy
+
+    def test_no_chunk_is_done_on_a_bare_tests_pass(self):
+        template = _read("templates/build-plan.md")
+        done_items = [ln.strip() for ln in template.splitlines() if ln.strip().startswith("1. Acceptance criteria met")]
+        assert len(done_items) == 3, done_items  # the set was reached: one per example chunk
+        assert not any("and tests pass" in ln for ln in done_items), done_items
+        assert done_items.count("1. Acceptance criteria met; the chunk's inner-loop run passes") == 2
+        assert "the declared suite runs once and is recorded (the boundary run)" in done_items[-1]

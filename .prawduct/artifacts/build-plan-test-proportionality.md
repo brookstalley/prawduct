@@ -110,7 +110,8 @@ consumer repos, which the yield token counts.
   not observe. `templates/build-plan.md`'s Done-when names the inner-loop run. `methodology/planning.md`'s
   Test Specifications line matches.
 - **Deliverables:** `plugin/templates/test-specifications.md`; `plugin/templates/build-plan.md`;
-  `plugin/methodology/planning.md`
+  `plugin/methodology/planning.md`; `tests/test_tests_earn_their_cost.py`;
+  `.prawduct/changes/test-proportionality.md`
 - **Type:** cumulative-final
 - **Done when:**
   1. The declared suite passes once, recorded (`prawduct-hook test-evidence record`) — the boundary run
