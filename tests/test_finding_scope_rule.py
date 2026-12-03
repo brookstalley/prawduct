@@ -404,8 +404,13 @@ def _governed_protocol_ceiling() -> int:
 #: `flaky_policy: warn`. +18 per inner review — the same clause, and the same
 #: price, declared on the route sums in `test_reviewer_payload_budget.py`.
 #: verify-resolutions stays under its ceiling, so it is not raised.
+#: RAISED 2026-12-02 (chunk 2829 -> 2873), DECLARED (test-proportionality Chunk 02, owner
+#: ruling "test proportionality"): `goals-1-3.md` gains the `test-economy:` check, net of a
+#: duplicated Goal 1 line, +67 per inner review — the same clause and price declared on the
+#: route sums in `test_reviewer_payload_budget.py`. One over the reading. verify-resolutions
+#: stays under its ceiling, so it is not raised.
 CEILINGS = {
-    "chunk": 2829,
+    "chunk": 2873,
     "verify-resolutions": 3940,
     "final": _governed_protocol_ceiling(),
     "cumulative": _governed_protocol_ceiling(),

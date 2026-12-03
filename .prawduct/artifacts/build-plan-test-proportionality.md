@@ -95,7 +95,7 @@ consumer repos, which the yield token counts.
   surviving test as documented. The yield token is registered.
 - **Deliverables:** `plugin/skills/critic/review-protocol.md`; `plugin/skills/critic/goals-1-3.md`;
   `plugin/lib/control_checks.py` (the closed token registry); `tests/test_control_checks.py`;
-  `tests/test_reviewer_payload_budget.py`; `tests/test_v5_methodology.py`;
+  `tests/test_reviewer_payload_budget.py`; `tests/test_finding_scope_rule.py`; `tests/test_v5_methodology.py`;
   `tests/test_tests_earn_their_cost.py`; `.prawduct/changes/test-proportionality.md`
 - **Tests:** both carriers carry the check and its severities (a guard reading both); the yield token is
   listed.
