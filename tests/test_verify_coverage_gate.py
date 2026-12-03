@@ -250,6 +250,79 @@ class TestOutOfRemitFilesAreNotGated:
         assert control.returncode == 1
         assert "missing-coverage: web/app.ts" in control.stderr
 
+    def test_a_change_in_only_an_unread_language_is_never_called_covered(
+        self, gated_repo: Path
+    ):
+        """A product whose change is all Swift: the verifier read none of it,
+        so the gate judged nothing. It must not gate on files it cannot vouch
+        for (exit 0), and must not close on an `ok:` that reads as a coverage
+        pass either — architecture.md's per-file dispatch norm: a language
+        with no rules is never reported as passed. A prose-only change keeps
+        its `ok: 0` (`test_a_declared_bucket_still_takes_precedence`): nothing
+        there needed a test."""
+        (gated_repo / "Sources").mkdir()
+        (gated_repo / "Sources" / "App.swift").write_text("let a = 1\n")
+        _git(gated_repo, "add", ".")
+        _git(gated_repo, "commit", "-q", "-m", "swift only")
+        _write_evidence(
+            gated_repo,
+            changes_referenced=[],
+            changes_out_of_remit=["Sources/App.swift", ".prawduct/.test-evidence.json"],
+        )
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 0, result.stderr
+        assert "ok:" not in result.stdout
+        assert (
+            "unchecked: no changed file was judged; 1 of the 2 out-of-remit "
+            "file(s) could be executed by a test and were not read"
+        ) in result.stdout
+
+    def test_a_config_only_change_is_unchecked_too(self, gated_repo: Path):
+        """Config a test could execute (`is_executable_path`) is just as unread
+        as Swift: the line names what was not read, not a language."""
+        (gated_repo / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+        _git(gated_repo, "add", ".")
+        _git(gated_repo, "commit", "-q", "-m", "config only")
+        _write_evidence(
+            gated_repo,
+            changes_referenced=[],
+            changes_out_of_remit=["pyproject.toml", ".prawduct/.test-evidence.json"],
+        )
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 0, result.stderr
+        assert "unchecked: no changed file was judged; 1 of the 2" in result.stdout
+        assert "ok:" not in result.stdout
+
+    def test_a_deleted_out_of_remit_file_leaves_nothing_unchecked(
+        self, gated_repo: Path
+    ):
+        """A verifier may list a deleted path as out of remit. Nothing is left
+        on disk to test, so it does not turn the result into `unchecked:`."""
+        (gated_repo / "Sources").mkdir()
+        (gated_repo / "Sources" / "Old.swift").write_text("let a = 1\n")
+        _git(gated_repo, "add", ".")
+        _git(gated_repo, "commit", "-q", "-m", "add swift")
+        _git(gated_repo, "checkout", "-q", "main")
+        _git(gated_repo, "merge", "-q", "--ff-only", "feature/x")
+        _git(gated_repo, "checkout", "-q", "feature/x")
+        _git(gated_repo, "rm", "-q", "Sources/Old.swift")
+        _git(gated_repo, "commit", "-q", "-m", "delete swift")
+        _write_evidence(
+            gated_repo,
+            changes_referenced=[],
+            changes_out_of_remit=["Sources/Old.swift", ".prawduct/.test-evidence.json"],
+        )
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 0, result.stderr
+        assert "unchecked:" not in result.stdout
+        assert "ok: 0 judged changed file(s) covered" in result.stdout
+
     def test_wrong_typed_out_of_remit_fields_are_schema_violations(
         self, gated_repo: Path
     ):
@@ -651,3 +724,19 @@ class TestVoidRecordGetsTheSuiteRemedy:
         result = _run_gate(gated_repo)
         assert "record attempt" not in result.stderr
         assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "rel", ["skills/critic/goals-1-3.md", "skills/critic/review-protocol.md"]
+)
+def test_the_critic_reads_unchecked_as_neither_a_pass_nor_a_finding(rel: str):
+    """The Critic is the gate's reader, and its Symbol coverage row once acted
+    only on exit 1, so an exit-0 `unchecked:` would be recorded as covered. Both
+    payloads carry the row (chunk mode reads goals-1-3.md alone), so both are
+    read, each bound to its own Symbol coverage line."""
+    rows = [
+        line for line in (ROOT / rel).read_text().splitlines()
+        if line.startswith("- **Symbol coverage:**")
+    ]
+    assert len(rows) == 1, rel
+    assert "Exit 0 with `unchecked:` → neither a pass nor a finding." in rows[0]

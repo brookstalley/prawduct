@@ -847,7 +847,11 @@ LAST_MEASURED_TOKENS = {
     # shares (pinned identical in `test_tests_earn_their_cost.py`). Paid in
     # part in place: "Tests verify behavior, not implementation" went, since the well-structured
     # bullet says it. Priced in the reviewer payload test against the SUM.
-    "skills/critic/review-protocol.md": 4321,
+    # +14 on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03), DECLARED: the
+    # Symbol coverage row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.",
+    # pinned in both carriers by test_verify_coverage_gate.py. Priced in the reviewer payload
+    # test against the SUM.
+    "skills/critic/review-protocol.md": 4335,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -992,7 +996,11 @@ LAST_MEASURED_TOKENS = {
     # shares (pinned identical in `test_tests_earn_their_cost.py`). Paid in
     # part in place: "Tests verify behavior, not implementation" went, since the well-structured
     # bullet says it. Priced in the reviewer payload test against the SUM.
-    "skills/critic/goals-1-3.md": 2748,
+    # +14 on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03), DECLARED: the
+    # Symbol coverage row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.",
+    # pinned in both carriers by test_verify_coverage_gate.py. Priced in the reviewer payload
+    # test against the SUM.
+    "skills/critic/goals-1-3.md": 2762,
     # +9 on 2026-08-13: the PR-gate section gained the base-advance transfer —
     # a computed pass the gate can now print, which a reader who only knows
     # "uncovered means run a cumulative" will otherwise re-review straight
@@ -6183,7 +6191,8 @@ class TestCriticSkill:
         # LAST_MEASURED_TOKENS. Declared.
         # RAISED 4223 -> 4229 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 4229 -> 4322 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 4322, f"review-protocol.md is ~{tokens} tokens, should be <4322"
+        # RAISED 4322 -> 4336 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 4336, f"review-protocol.md is ~{tokens} tokens, should be <4336"
 
 
 # =============================================================================
@@ -6500,7 +6509,8 @@ class TestCriticGoals13:
         # LAST_MEASURED_TOKENS. Declared.
         # RAISED 2650 -> 2656 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 2656 -> 2749 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 2749, f"goals-1-3.md is ~{tokens} tokens, should be <2749"
+        # RAISED 2749 -> 2763 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 2763, f"goals-1-3.md is ~{tokens} tokens, should be <2763"
 
     def test_is_self_contained(self):
         """No follow-the-pointer reads at review time — the acceptance criterion

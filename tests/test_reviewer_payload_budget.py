@@ -330,7 +330,14 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # well-structured bullet below it already says; the deletion bullet states consolidation in the
     # words every carrier shares. Priced against the SUM: ~93 tokens per review
     # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
-    "single-pass-inner": 6189,
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    "single-pass-inner": 6203,
     # RAISED +43 (reviewer-prompt-file-list, 2026-09-22), DECLARED: all of it the
     # `review-protocol.md` template change that sends coordinator reviewers to the
     # manifest for their file sets; see the dispatched-reviewer entry for the price.
@@ -506,7 +513,14 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # well-structured bullet below it already says; the deletion bullet states consolidation in the
     # words every carrier shares. Priced against the SUM: ~93 tokens per review
     # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
-    "single-pass-full": 10578,
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    "single-pass-full": 10592,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -673,7 +687,14 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # part itself rides the code-rendered line, so a review whose tests are cheap pays nothing for
     # it and no protocol carrier grew. Priced against the SUM: ~10 tokens per dispatched review
     # against a slow test rated blind to its measured cost.
-    "dispatched-reviewer": 9896,
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    "dispatched-reviewer": 9910,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -821,7 +842,14 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # well-structured bullet below it already says; the deletion bullet states consolidation in the
     # words every carrier shares. Priced against the SUM: ~93 tokens per review
     # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
-    "coordinator-fork": 11295,
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    "coordinator-fork": 11309,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -902,7 +930,14 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # well-structured bullet below it already says; the deletion bullet states consolidation in the
     # words every carrier shares. Priced against the SUM: ~93 tokens per review
     # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
-    "coordinator-fork-inner": 6906,
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    "coordinator-fork-inner": 6920,
     # +23 on 2026-11-11 (bounded-cumulative review round), DECLARED: the reviewer contract's pointer and `Span` field. Priced against the SUM: tens of
     # tokens per review against reviewers dropping, or double-rating, the stale prose a bounded delta leaves behind.
     # +50 on 2026-11-11 (review-round-cost Chunk 01, #961), DECLARED: the same agent-definition edit as `dispatched-reviewer`. Priced against
@@ -961,16 +996,23 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # part itself rides the code-rendered line, so a review whose tests are cheap pays nothing for
     # it and no protocol carrier grew. Priced against the SUM: ~10 tokens per dispatched review
     # against a slow test rated blind to its measured cost.
-    "dispatched-reviewer-inner": 5507,
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    "dispatched-reviewer-inner": 5521,
 }
 
 PAYLOAD_CEILINGS = {
-    "single-pass-inner": 6190,
-    "single-pass-full": 10579,
-    "dispatched-reviewer": 9897,
-    "coordinator-fork": 11296,
-    "coordinator-fork-inner": 6907,
-    "dispatched-reviewer-inner": 5508,
+    "single-pass-inner": 6204,
+    "single-pass-full": 10593,
+    "dispatched-reviewer": 9911,
+    "coordinator-fork": 11310,
+    "coordinator-fork-inner": 6921,
+    "dispatched-reviewer-inner": 5522,
 }
 
 
