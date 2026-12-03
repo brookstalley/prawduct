@@ -27,12 +27,20 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-03 (question framing, the skills' copies).** "Yes keep it" — answering whether the four skills that
+question the owner (report-bug, doctor, onboard, backlog's migration scrub) carry the framing rule's one-sentence
+clause beside their pointer, or only the pointer the 2026-12-02 answer (2) named. Read as: each keeps the clause
+word for word with its pointer, because onboard runs before any digest is loaded and the backlog skill runs
+forked, where the pointer cannot be followed; one test pins every copy. Extends answer (2) of the 2026-12-02
+"delegate's forks" entry, which named pointers only. Landed in: `build-plan-question-framing.md`'s
+"every fact has one home" disposition.
+
 **2026-12-03 (question framing, where the read is kept, and its PR).** "Yes agreed on all", answering four
 asks, two of which govern this branch: (1) a durable read of the owner's expertise is kept in the assistant's
 memory of the person, never in a repo's files, with `user_expertise` only the starting guess; (2) open the
 question-framing PR into `develop`. Read as: the one line the design marked *Inferred:* is now ruled, and the
 marks come off. Asks (3) and (4) govern `feature/test-proportionality-wave2` and are recorded there. Landed in:
-`question-framing-design.md` "Where a durable read is kept", `build-plan-question-framing.md`, the change record.
+`plugin/docs/principles.md` "Framing a question" (its last sentence states it as the rule), `question-framing-design.md` "Where a durable read is kept", `build-plan-question-framing.md`, the change record.
 
 **2026-12-03 (wave 2 departures and its PR).** "Yes agreed on all", answering four asks, two of which govern
 this branch: (3) open the wave 2 PR into `develop`, after one more whole-suite record at its final commit; (4)

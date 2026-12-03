@@ -1199,7 +1199,11 @@ class TestVocabularyHasOneHome:
         # The hand-over example opens on the line and ENDS with its asks,
         # numbered, under the header — the asks are the last thing it shows,
         # closed by the one line that names their framing and offers the other
-        # two (`docs/principles.md` § Agent Stance, "Framing a question").
+        # two (`/prawduct:methodology principles` § Agent Stance, "Framing a
+        # question"). A blank line sets that line apart, or markdown renders it
+        # inside the last ask instead of under the whole batch.
+        raw = fences[1].rstrip("\n").splitlines()
+        assert raw[-2] == "" and raw[-1].startswith("Framed as"), raw[-3:]
         lines = [line for line in fences[1].splitlines() if line.strip()]
         assert lines[0] == standing_block.verdict_line(fences[1])
         assert lines[1] == standing_block.ASKS_HEADER

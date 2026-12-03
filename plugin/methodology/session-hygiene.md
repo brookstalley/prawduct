@@ -22,6 +22,7 @@ The disposition, then the clear verdict, then a short reason after the dash. The
 **Needs you:**
 1. Merge the release branch with a merge commit or squash? Recommended: merge commit — the chunk commits stay reviewable.
 2. Keep the `--legacy` flag for one more release? Recommended: yes — it costs one test.
+
 Framed as technical questions. Say "product" or "business" for that version.
 ```
 

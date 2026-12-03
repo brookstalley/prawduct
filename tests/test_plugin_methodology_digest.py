@@ -15,6 +15,7 @@ These enforce the load-bearing invariants of the guidance layer (design §4):
 from __future__ import annotations
 
 import json
+import re
 import os
 import subprocess
 import sys
@@ -92,12 +93,14 @@ DIGEST_SECTION_PLACEMENT = {
         "§ Agent Stance, reached by the pointer here and by "
         "/prawduct:methodology principles. A bar is consulted when you are "
         "checking yourself against it, which is a lookup, not a trigger. "
-        "EXCEPTION, owner-ruled 2026-12-02 (owner-rulings.md, question framing, "
-        "answer 3): the question-framing clause of the 'frame decisions' bar "
+        "EXCEPTION: the question-framing clause of the 'frame decisions' bar "
         "stays inline, in full, because it fires on every question put to the "
-        "owner rather than when the agent checks itself; it is not relocatable "
-        "in a relief pass, and test_question_framing_is_one_clause_in_every_carrier "
-        "pins it word for word"
+        "owner rather than when the agent checks itself, and the digest is the "
+        "one surface every session reads; the owner accepted its token cost "
+        "(owner-rulings.md 2026-12-02, question framing, the delegate's forks, "
+        "answer 3). A relief pass that relocates it drops the rule from that "
+        "surface; test_question_framing_is_one_clause_in_every_carrier pins it "
+        "word for word"
     ),
     "Enforcement": (
         "inline -- names the Stop hook gates; a blocked session with no idea "
@@ -732,16 +735,19 @@ class TestAgentStance:
         assert "**Framing a question.**" in principles, (
             "§ Agent Stance lost the rule's home paragraph"
         )
-        assert home in DIGEST_SRC.read_text(encoding="utf-8"), (
+        digest = " ".join(DIGEST_SRC.read_text(encoding="utf-8").split())
+        assert home in digest, (
             "the digest's stance block no longer names the home by a route that "
             "resolves from a product repo"
         )
+        bare = re.compile(r"`(?:plugin/)?docs/principles\.md`\s*§\s*Agent Stance")
+        assert not bare.search(digest), "the digest cites the home by a bare path"
         for carrier in ("methodology/session-hygiene.md", "methodology/discovery.md", *skills):
-            text = (ROOT / carrier).read_text(encoding="utf-8")
+            text = " ".join((ROOT / carrier).read_text(encoding="utf-8").split())
             assert pointer in text, (
                 f"{carrier} questions the owner and no longer points at the framing rule"
             )
-            assert "`docs/principles.md` § Agent Stance, \"Framing" not in text, (
+            assert not bare.search(text), (
                 f"{carrier} cites the home by a bare path, which a product repo resolves "
                 "against its own tree"
             )

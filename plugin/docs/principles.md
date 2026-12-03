@@ -139,10 +139,10 @@ rate themselves.
 How much framing a question gets scales with how much it asks them to understand. A bare
 *proceed: yes/no* needs none. A question whose answer rests on understanding the choice ends with
 one line that names its framing and offers the other two, in the question text when a tool poses
-it: *Framed as a product question. Say "business" or "technical" for that version.* One line
-covers a batch whose questions share a framing. When they take the offer, pose the same question
-again in those terms and take it as evidence for that domain. *Inferred:* a read worth keeping
-past the session is a fact about the person, so it goes in the harness's memory of them and not
+it: *Framed as a product question. Say "business" or "technical" for that version.* One line, in
+the plural, covers a batch whose questions share a framing; a question that mixes framings is named
+by the one it leans on. When they take the offer, pose the same question again in those terms and
+take it as evidence for that domain. A read worth keeping past the session is a fact about the person, so it goes in the harness's memory of them and not
 in `.prawduct/`.
 
 ## Review Perspectives

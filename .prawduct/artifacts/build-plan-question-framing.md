@@ -11,7 +11,7 @@ depends_on:
 governed_by:
   - artifact: architecture
     dispositions:
-      - "every fact has one home → exception, owner-ruled 2026-12-02 (the readers are not disjoint, so the pinned-carrier exception does not cover it): the rule's home is `docs/principles.md` § Agent Stance; the digest states its one clause word for word because the rule fires on every question and the digest is the only surface read every session; the four skills the owner named state it too, because two of them can run with no digest; one test pins every copy; the guides point at the home by heading"
+      - "every fact has one home → exception, owner-ruled 2026-12-02 for the digest and 2026-12-03 for the four skills (the readers are not disjoint, so the pinned-carrier exception does not cover it): the rule's home is `docs/principles.md` § Agent Stance; the digest states its one clause word for word because the rule fires on every question and the digest is the only surface read every session; the four skills the owner named state it too, beside their pointer, because onboard runs with no digest and the forked backlog skill cannot follow a pointer (owner-rulings.md 2026-12-03, the skills' copies); one test pins every copy; the guides point at the home by heading"
       - "goals and verification bind; prescribed method is advice → conforms: the rule says what a question owes its reader, and the wording of the line is free"
       - "authority fails closed; advice fails soft → inapplicable because no gate changes"
       - "an independent reviewer never mutates the session it reviews → inapplicable because no review mechanism changes"
