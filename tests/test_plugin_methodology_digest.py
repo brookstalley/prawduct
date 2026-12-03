@@ -700,11 +700,12 @@ class TestAgentStance:
         # The digest is the only surface an onboarded repo's agent reads every
         # session, and § Agent Stance is where the rule is defined, so the
         # obligation is stated in both. One clause, word for word: a paraphrase
-        # in either is a second rule. The guides that pose questions point at
-        # the home by its heading instead of restating it.
+        # in either is a second rule. The guides that pose questions, and the
+        # skills that question the owner from a context the digest may not
+        # reach, point at the home by its heading instead of restating it.
         clause = (
-            "pose every question in product, business or technical terms by your "
-            "best guess of their expertise, say which and offer the others"
+            "pose each question in product, business or technical terms they can judge "
+            "from; one that takes understanding says which and offers the others"
         )
         principles = (ROOT / "docs" / "principles.md").read_text(encoding="utf-8")
         for name, text in (("session-digest.md", DIGEST_SRC.read_text(encoding="utf-8")),
@@ -714,10 +715,12 @@ class TestAgentStance:
             )
         heading = "**Framing a question.**"
         assert heading in principles, "§ Agent Stance lost the rule's home paragraph"
-        for guide in ("session-hygiene.md", "discovery.md"):
-            text = (ROOT / "methodology" / guide).read_text(encoding="utf-8")
-            assert '§ Agent Stance, "Framing a question"' in text, (
-                f"{guide} poses questions to the owner and no longer points at the framing rule"
+        for pointer in ("methodology/session-hygiene.md", "methodology/discovery.md",
+                        "skills/report-bug/SKILL.md", "skills/doctor/SKILL.md",
+                        "skills/onboard/SKILL.md", "skills/backlog/migration-scrub.md"):
+            text = (ROOT / pointer).read_text(encoding="utf-8")
+            assert '`docs/principles.md` § Agent Stance, "Framing a question"' in text, (
+                f"{pointer} questions the owner and no longer points at the framing rule"
             )
 
     def test_digest_carries_rigor_scaling(self):

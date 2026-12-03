@@ -14,7 +14,7 @@ never silently degraded to a zeroed backlog count.
 
 This is a **workflow over the deterministic ops** (`provision` / `list` / `status` /
 `merge` / `import`), **not a single command**. Run it interactively with
-the owner.
+the owner. Pose each question to the owner in terms they can judge from (`docs/principles.md` § Agent Stance, "Framing a question").
 
 ## The one invariant: the model decides, it never touches the data plane
 

@@ -44,7 +44,7 @@ Before anything else, decide: is the defect in **prawduct's own machinery**
 - **Prawduct bug** → continue.
 
 If you're unsure, say which way you're leaning and why, and ask the user to
-confirm before filing.
+confirm before filing. Here and in step 4, pose each question to the owner in terms they can judge from (`docs/principles.md` § Agent Stance, "Framing a question").
 
 **In the prawduct checkout itself, this skill is also the wrong channel.** A bug
 in prawduct found while working *on* prawduct is ordinary backlog work —

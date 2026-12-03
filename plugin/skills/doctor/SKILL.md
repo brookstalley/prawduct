@@ -24,6 +24,8 @@ For the product's **own codebase craft** — code/docs/tests/dependency quality 
 2. Else if the current directory has `.prawduct/` (is a product repo) → **Health Check**, and route to Enable-Gate / Verify / Ratify-Norms on explicit request.
 3. Else → ask the user what they want to do.
 
+In every flow below, pose each question to the owner in terms they can judge from (`docs/principles.md` § Agent Stance, "Framing a question").
+
 | Request | Action |
 |---|---|
 | Set up a new or existing repo | **Use `/prawduct:onboard`** (not this skill) |
