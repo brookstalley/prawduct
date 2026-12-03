@@ -2594,7 +2594,8 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
                 "the branch's last whole run failed and every test file changed since: run them "
                 "through your runner with a JUnit report, then `prawduct-hook test-evidence "
                 "record --narrow --from-junit <report>` (with `--command <n>` when several "
-                "commands are declared). The whole suite stays owed at the PR.\n"
+                "commands are declared, each rerunning its own failures). The whole suite stays "
+                "owed at the PR.\n"
                 if result.get("fix_round_route") and result.get("fix_round")
                 else f"  No fix round to clear it: {result['fix_round']}.\n"
                 if result.get("fix_round") else ""
@@ -4899,9 +4900,10 @@ def _void_test_evidence(evidence_path: Path, attempt: str) -> dict:
     record carrying a non-empty ``degraded`` — so the void is written there,
     and no reader had to learn a new key. Three more edits make it hold:
 
-    * ``timestamp`` is now, so the void is the newest candidate in
-      ``gates._store_run_vouching``'s sort and a green ``test-run`` fact for this
-      tree from another worktree cannot answer over it;
+    * ``timestamp`` is now, and ``run_timestamp`` (a restamp's) is dropped, so the
+      void is the newest candidate in ``gates._suite_composition``'s sort and a
+      green ``test-run`` fact for this tree from another worktree cannot answer
+      over it;
     * ``evidence_tree`` is removed, so the void claims no tree, and a refused run
       with no tree denies there ("cannot tell" counts as met when refused);
     * ``void`` names the attempt. No gate reads it; the restamp does, and refuses
@@ -4977,8 +4979,11 @@ def _void_test_evidence(evidence_path: Path, attempt: str) -> dict:
         if not already_void and isinstance(prior_degraded, str) and prior_degraded.strip():
             degraded += f"; that run was already reported degraded: {prior_degraded.strip()}"
         # `attempt` goes with the tree: it names the run whose per-command facts
-        # speak for it, and the void is not that run.
-        voided = {k: v for k, v in prior.items() if k not in ("evidence_tree", "attempt")}
+        # speak for it, and the void is not that run. So does `run_timestamp`: the
+        # void is ordered by now, the moment its attempt began.
+        voided = {
+            k: v for k, v in prior.items() if k not in ("evidence_tree", "attempt", "run_timestamp")
+        }
         voided.update(
             timestamp=now, void=void, void_counts_from=counts_from, degraded=degraded
         )
@@ -6409,7 +6414,13 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             )
         duration = prior.get("duration_seconds", 0)
         prior_command = prior.get("command", "(unknown)")
-        prior_timestamp = prior.get("timestamp", "(unknown)")
+        # The run whose counts these are, which an earlier restamp may already have carried:
+        # the record is ordered by it (`run_timestamp`), never by this rewrite, so a run
+        # recorded after it (a red narrow rerun) still overlays it, and a fix round still finds
+        # the run in the store. And the attempt that run recorded, whose per-command facts
+        # speak for the same counts.
+        prior_timestamp = _gates()._run_stamp(prior) or "(unknown)"
+        prior_attempt = prior.get("attempt") if isinstance(prior.get("attempt"), str) else None
         # A restamp reuses the prior run's COUNTS, so it inherits whatever those
         # counts failed to cover. Letting the flag drop here would make
         # `--no-rerun` a laundry: one command turning a degraded record into a
@@ -6976,7 +6987,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # coverage half.
     from lib import entropy as _entropy  # noqa: PLC0415 — lazy keeps top-level cheap
 
-    attempt = _entropy.token_hex(8)
+    attempt = (prior_attempt if no_rerun else None) or _entropy.token_hex(8)
     record = {
         "timestamp": _clock().now_iso(),
         "command": (
@@ -6996,7 +7007,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         "duration_seconds": round(duration, 2),
         "verifier": "test-reference-verify (F4a overlay pending)",
         # Names this record attempt on the per-command facts it appends, so a suite
-        # reader lets each command's own fact speak for it (`gates._store_run_vouching`).
+        # reader lets each command's own fact speak for it (`gates._suite_composition`).
         "attempt": attempt,
         "coverage_level": "referenced",
         "tests_executed": [],
@@ -7007,6 +7018,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # Omit (never null) when uncaptured, so a record without the field falls
         # through to timestamp-only freshness — the clause is additive.
         record["evidence_tree"] = evidence_tree
+    if no_rerun and prior_timestamp != "(unknown)":
+        # A restamp measured nothing: omitted on a record that ran, whose timestamp is its run's.
+        record["run_timestamp"] = prior_timestamp
     if failed_ids:
         # Omitted (never `[]`) when no failing id was visible: absence means
         # "no per-test ids" — a pass, `--from-counts`, a summary-only suite —

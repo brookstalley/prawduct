@@ -102,7 +102,7 @@ _EVIDENCE_OPTIONAL_FIELDS: dict[str, tuple[type, ...]] = {
     # changed before it ended — ``_test_evidence_tree_valid``'s test, a superset of
     # judgeable except for declared static content), or at ingest for ``--from-junit`` and a restamp. Read by the
     # tree-validity clause of ``tests_are_current`` and ``suite_vouches_for_tree``
-    # (each directly and through ``_store_run_vouching``), and by the restamp guard
+    # (through ``_suite_composition``, where the record is one candidate), and by the restamp guard
     # in ``test-evidence record``. A str when present, always omitted (never null)
     # when capture failed or the on-ramp is ``--from-counts``, so old and
     # count-only records keep exactly their pre-clause timestamp-only behavior.
@@ -120,8 +120,8 @@ _EVIDENCE_OPTIONAL_FIELDS: dict[str, tuple[type, ...]] = {
     # why — and the emptiness check in ``_validate_evidence_schema`` makes that
     # true of ``""`` too. Omitted entirely (never null, never false) on an
     # ordinary run, which is what keeps every pre-existing record's behavior
-    # exactly what it was. Both evidence readers refuse a record carrying it
-    # (:func:`_load_test_evidence`), so a degraded run reads as stale rather
+    # exactly what it was. Every evidence reader refuses a record carrying it
+    # (:func:`run_refusal`), so a degraded run reads as stale rather
     # than as a pass.
     #
     # **It moves a verdict current → stale, which is the direction the standing
@@ -273,65 +273,17 @@ def saved_flaky_lines(project_dir: Path, *, prefix: str = "flaky: ") -> list[str
     return flaky_lines((record or {}).get("flaky"), prefix=prefix)
 
 
-def _load_test_evidence(prawduct_dir: Path) -> "tuple[dict | None, str]":
-    """The saved test-evidence record, or ``(None, reason)`` saying why not.
-
-    The prologue both evidence readers need: on disk, parseable, an object, a
-    valid schema, no failures, and not self-reported ``degraded``. It lives here
-    rather than in each because the two gates that read it — session-freshness
-    and the base-advance transfer — must agree about what a saved run SAYS
-    before they can disagree about what it vouches FOR; a new schema field or a
-    different reading of ``failed`` landing in one reader and not the other is
-    how they come to answer differently about the same file.
-
-    ``degraded`` belongs here for exactly that reason. A run that dropped part
-    of its suite is not evidence for either question — neither "may this session
-    stop re-running" nor "did a run meet this tree" — so both readers have to
-    refuse it, and refusing in one body is what makes them agree.
+def _parse_test_evidence(prawduct_dir: Path) -> "tuple[dict | None, str]":
+    """The saved test-evidence record, or ``(None, reason)`` saying why there is none: on
+    disk, parseable, an object, a valid schema — WHAT the saved run says, before anything
+    decides whether it may vouch (:func:`run_refusal`) or is current (the composition,
+    :func:`_suite_composition`, where a refused record is still a candidate and so is parsed
+    through this same validation rather than a second, laxer one).
 
     The schema check catches writer typos (``ran_at`` for ``timestamp``,
     ``num_passed`` for ``passed``): without it a missing field falls through
     ``.get()`` and the record parses as "no failures, no timestamp", which the
-    caller then rejects for the wrong reason.
-    """
-    record, why_not = _parse_test_evidence(prawduct_dir)
-    if record is None:
-        return None, why_not
-    refusal = run_refusal(record)
-    if refusal:
-        return None, refusal
-    # A `--command` attempt still open here may be this checkout's newest word on
-    # its command, and the record knows nothing of it: the record then answers
-    # only through `_store_run_vouching`, where the attempt denies its command.
-    if suite_ledger.open_attempts(prawduct_dir.parent):
-        return None, "a `test-evidence record --command` attempt in this worktree has not finished"
-    # A narrow rerun from THIS worktree begun after this record that FAILED is newer word on
-    # some test, and the record, which holds no per-test rows, cannot say which: the record then
-    # answers only through `_store_run_vouching`, whose composer lets that failure deny where it
-    # met the tree. Another worktree's rerun is its own checkout's word, not this record's: the
-    # store is clone-shared, and `actor.worktree` is the path `evidence.append_fact` stamped.
-    # A store read, no git: the common path pays nothing more.
-    stamp = record.get("timestamp")
-    if isinstance(stamp, str) and stamp:
-        read = evidence.read_facts(prawduct_dir.parent)
-        for fact in read.get("facts") or []:
-            if suite_ledger.narrow_scope(fact) is None:
-                continue
-            if not evidence.same_worktree((fact.get("actor") or {}).get("worktree"), prawduct_dir.parent):
-                continue
-            body = fact["body"]
-            ran_at = body.get("ran_at")
-            if isinstance(ran_at, str) and ran_at >= stamp and run_refusal(body):
-                return None, "a narrow rerun begun after the saved run failed"
-    return record, ""
-
-
-def _parse_test_evidence(prawduct_dir: Path) -> "tuple[dict | None, str]":
-    """The first half of :func:`_load_test_evidence`: on disk, parseable, an
-    object, a valid schema — WHAT the saved run says, before anything decides
-    whether it may vouch. Split out so a reader that needs a refused record's
-    timestamp (the store fallback, :func:`_store_run_vouching`) gets it through
-    the same validation rather than a second, laxer parse."""
+    caller then rejects for the wrong reason."""
     evidence_path = prawduct_dir / ".test-evidence.json"
     if not evidence_path.is_file():
         return None, "no .test-evidence.json on disk"
@@ -524,31 +476,37 @@ def fix_round_clearance(project_dir: Path) -> FixRound:
     """Whether a fix round on this tree is covered by narrow runs (design L6,
     owner-ruled F2), so ``verify-resolutions`` may dispatch over a stale suite.
 
-    The current tree T1 clears when all three hold:
+    The current tree T1 clears when all three hold, per declared command:
 
     (a) every declared command has a BASE on this branch: its newest whole run
         recorded on the current branch (``actor.branch``; a whole-suite
         ``test-run`` fact counts for every command, as in
         :func:`suite_ledger.compose`), not degraded, naming every test it
-        failed (the set F), and not red on T1 itself (a rerun on the tree
-        that failed is the flaky guard's question, never a fix);
-    (b) narrow command runs (``record --narrow``) met T1, began no earlier
-        than the newest base, are read through their per-test files, are all
-        green, and together passed every id in F;
+        failed (that command's set F), and not red on T1 itself (a rerun on the
+        tree that failed is the flaky guard's question, never a fix);
+    (b) that command's OWN narrow runs (``record --narrow --command``) that met
+        T1 and began no earlier than its base are read through their per-test
+        files, are all green, and together passed every id in its F. A pass of
+        the same id by another command's narrow run reruns nothing here: the
+        commands a repo declares are often one suite under two environments,
+        sharing ids (review rev-20261203T070937Z-97a6935d R-2). A narrow run of
+        a command no longer declared is ignored, as the composer ignores it;
     (c) every test file the diff T0→T1 changes, and T1 still holds, is in
-        those narrow runs' manifests. A changed path is a test file when any
-        base or narrow manifest lists it, or when it lies under ``tests_dirs``
-        (default ``tests``); one no manifest maps is unchecked, and refuses:
-        authority fails closed. So does a T1 whose files cannot be listed, since
-        a changed file it holds would otherwise read as deleted.
+        the manifests of those narrow runs (any declared command's). A changed
+        path is a test file when any base or narrow manifest lists it, or when
+        it lies under ``tests_dirs`` (default ``tests``); one no manifest maps
+        is unchecked, and refuses: authority fails closed. So does a T1 whose
+        files cannot be listed, since a changed file it holds would otherwise
+        read as deleted.
 
     The refusal names everything missing: a command with no base, a failure
-    not rerun, a changed test file not covered. A code-only fix is checked only
-    for the failures it was fixing; which tests exercise a source line is not
-    knowable from the ledger. The PR gate never reads this: it asks
-    :func:`tests_are_current`, so the whole suite is still owed, once, at the
-    boundary. ``test-status`` prints :data:`NARROW_CLEARED_LABEL` when this
-    clears, and leaves its exit code alone.
+    not rerun (by its command, when several are declared), a changed test file
+    not covered. A code-only fix is checked only for the failures it was
+    fixing; which tests exercise a source line is not knowable from the ledger.
+    The PR gate never reads this: it asks :func:`tests_are_current`, so the
+    whole suite is still owed, once, at the boundary. ``test-status`` prints
+    :data:`NARROW_CLEARED_LABEL` when this clears, and leaves its exit code
+    alone.
     """
     read = evidence.read_facts(project_dir)
     if read.get("status") == "empty":
@@ -573,9 +531,10 @@ def fix_round_clearance(project_dir: Path) -> FixRound:
         )
     current = capture["tree"]
     commands = suite_ledger.declared_commands(project_dir)
+    several = len(commands) > 1
 
     bases: dict = {}  # command -> the newest whole run of it on this branch
-    narrow: list = []
+    narrow: dict = {command: [] for command in commands}  # command -> its narrow runs
     for fact in read.get("facts") or []:
         weighed, scope = suite_ledger.run_scope(fact)
         if weighed:
@@ -584,8 +543,8 @@ def fix_round_clearance(project_dir: Path) -> FixRound:
                 for command in commands if scope is None else (scope,):
                     if command in commands:
                         bases[command] = fact  # store order is append order
-        elif suite_ledger.narrow_scope(fact) is not None:
-            narrow.append(fact)
+        elif suite_ledger.narrow_scope(fact) in narrow:
+            narrow[suite_ledger.narrow_scope(fact)].append(fact)
     missing = [c for c in commands if c not in bases]
     if missing:
         return FixRound(False, (
@@ -593,8 +552,10 @@ def fix_round_clearance(project_dir: Path) -> FixRound:
             f"is recorded on {branch}, so nothing says what a fix round fixed"
         ), False)
     newest_base = max(str(f.get("ts") or "") for f in bases.values())
-    stamp = record.get("timestamp") if record is not None else None
-    if isinstance(stamp, str) and stamp > newest_base:
+    # Ordered by the run its counts came from: a restamp measured nothing and wrote no fact,
+    # so its own moment would read as a run the store does not hold (native review #6).
+    stamp = _run_stamp(record) if record is not None else None
+    if stamp is not None and stamp > newest_base:
         # A record that met a tree writes its run to the store in the same
         # second; one newer than every base wrote none, so its failures are
         # nowhere a fix round can read them.
@@ -611,7 +572,7 @@ def fix_round_clearance(project_dir: Path) -> FixRound:
         return met_memo[tree]
 
     problems: list[str] = []
-    failures: set = set()
+    failures: dict = {}  # command -> the ids its base failed
     mapped: set = set()  # every path a manifest names as a test's file
     base_trees: list = []
     for command, fact in bases.items():
@@ -645,53 +606,61 @@ def fix_round_clearance(project_dir: Path) -> FixRound:
                 "here is judged as flaky (flaky_policy), never as a fix"
             )
             continue
-        failures |= ids
+        failures[command] = ids
         if met_it is not True:
             base_trees.append((label, tree))
 
-    passed: set = set()
     covered: set = set()
     cleared_by: list = []
     narrow_problem = False
-    for fact in narrow:
-        body = fact["body"]
-        ran_at, tree = body.get("ran_at"), body.get("tree")
-        # A run naming no start is not trusted to have come after the base.
-        if not (isinstance(ran_at, str) and ran_at >= newest_base and isinstance(tree, str) and tree):
-            continue
-        if met(tree)[0] is not True:
-            continue
-        rows = suite_ledger.read_results(project_dir, body)
-        if rows is None:
-            narrow_problem = True
-            problems.append(
-                f"the --narrow run {fact.get('id')} on this tree has no readable per-test results"
+    rerun_total = 0
+    unrerun: list[str] = []
+    for command in commands:
+        base_at = str(bases[command].get("ts") or "")
+        passed: set = set()
+        for fact in narrow[command]:
+            body = fact["body"]
+            ran_at, tree = body.get("ran_at"), body.get("tree")
+            # A run naming no start is not trusted to have come after its command's base.
+            if not (isinstance(ran_at, str) and ran_at >= base_at and isinstance(tree, str) and tree):
+                continue
+            if met(tree)[0] is not True:
+                continue
+            rows = suite_ledger.read_results(project_dir, body)
+            if rows is None:
+                narrow_problem = True
+                problems.append(
+                    f"the --narrow run {fact.get('id')} on this tree has no readable per-test results"
+                )
+                continue
+            red = suite_ledger.failing_ids(rows, body)
+            refused = run_refusal(body)
+            if red or refused:
+                narrow_problem = True
+                problems.append(
+                    f"the --narrow run {fact.get('id')} on this tree is not green: "
+                    + (", ".join(sorted(red)) if red else refused)
+                )
+                continue
+            cleared_by.append(str(fact.get("id")))
+            passed |= {i for i, (outcome, _s, _f) in rows.items() if outcome == suite_ledger.PASS}
+            files = {path for _o, _s, path in rows.values() if path}
+            covered |= files
+            mapped |= files
+        owed = failures.get(command, set())
+        rerun_total += len(owed)
+        not_rerun = sorted(owed - passed)
+        if not_rerun:
+            by = f" by {suite_ledger.command_label(command)}" if several else ""
+            unrerun.append(
+                f"not rerun green on this tree{by}: {', '.join(not_rerun[:10])}"
+                + ("…" if len(not_rerun) > 10 else "")
             )
-            continue
-        red = suite_ledger.failing_ids(rows, body)
-        refused = run_refusal(body)
-        if red or refused:
-            narrow_problem = True
-            problems.append(
-                f"the --narrow run {fact.get('id')} on this tree is not green: "
-                + (", ".join(sorted(red)) if red else refused)
-            )
-            continue
-        cleared_by.append(str(fact.get("id")))
-        passed |= {i for i, (outcome, _s, _f) in rows.items() if outcome == suite_ledger.PASS}
-        files = {path for _o, _s, path in rows.values() if path}
-        covered |= files
-        mapped |= files
     if not cleared_by and not narrow_problem:
         problems.append(
             "no --narrow run of a declared command met this tree after the branch's last whole run"
         )
-    not_rerun = sorted(failures - passed)
-    if not_rerun:
-        problems.append(
-            f"not rerun green on this tree: {', '.join(not_rerun[:10])}"
-            + ("…" if len(not_rerun) > 10 else "")
-        )
+    problems.extend(unrerun)
 
     present: "set | None" = None
     changed_tests: set = set()
@@ -732,7 +701,7 @@ def fix_round_clearance(project_dir: Path) -> FixRound:
         return FixRound(False, "; ".join(problems), True)
     return FixRound(True, (
         f"narrow run(s) {', '.join(cleared_by)} on this tree reran green the "
-        f"{len(failures)} test(s) the branch's last whole run failed and the "
+        f"{rerun_total} test(s) the branch's last whole run failed and the "
         f"{len(changed_tests)} test file(s) changed since"
     ), True, tuple(cleared_by))
 
@@ -740,7 +709,7 @@ def fix_round_clearance(project_dir: Path) -> FixRound:
 def run_refusal(run: dict) -> str:
     """Why a recorded run may not vouch for anything, or ``""`` if it may.
 
-    The second half of :func:`_load_test_evidence`, and the ONE statement of the
+    The ONE statement of the
     rule for every run a freshness check can consult — the worktree's record
     and a ``test-run`` fact alike — so the store cannot come to trust a run the
     record's own reader would refuse. A count that is not an integer refuses:
@@ -786,142 +755,98 @@ CURRENT_SESSION_LABEL = "current (session-fresh, not tree-vouched)"
 def tests_are_current(project_dir: Path) -> tuple[bool, str, str]:
     """Decide whether saved test evidence is fresh enough to trust.
 
-    Two ways evidence is current, either sufficient (a disjunction), with
-    ``failed == 0`` and no self-reported ``degraded`` required for both:
+    One composition answers (:func:`_suite_composition`: this worktree's record and the
+    clone's store, per declared command, by :func:`suite_ledger.compose`), and ``clause`` says
+    which of three things it showed:
 
-    1. **Session-fresh** — written during this session (timestamp >= session
-       start). The "trust the cycle" model: write code → run tests → Critic
-       reviews is the trust boundary.
-    2. **Tree-valid** — the judgeable-scoped working tree is byte-identical to
-       the tree the recorded run ran against (:func:`_test_evidence_tree_valid`).
-       An *additive* clause (spike-tree-validated-test-evidence.md) that only
-       ever relaxes a timestamp-stale verdict to current, never the reverse:
-       structurally incapable of a false stale, the failure class that retired
-       the removed content-hash "fingerprint" and ``git_sha`` mechanisms. It
-       classifies *paths* (git tree-diff + ``affects_test_outcome``, which is
-       a superset of ``is_judgeable_path`` except for declared static content, and the predicate
-       :func:`_test_evidence_tree_valid` actually calls), never file
-       *contents* — the standing ``coverage_algebra`` rule that kept those
-       mechanisms dead. Records without ``evidence_tree`` (pre-clause, or a
-       ``--from-counts`` on-ramp) skip clause 2 and behave exactly as before.
-       When this worktree's own record does not vouch — or there is none, or a
-       ``--command`` attempt here has not finished — clause 2 also asks the
-       shared store's ``test-run`` and ``test-command-run`` facts, per declared
-       command (:func:`_store_run_vouching`), so a run recorded from another
-       branch or worktree of the clone that met this tree still counts. Same diff, same
-       relax-only direction: the store can turn stale into current, never the
-       reverse.
+    - ``"tree"``: every declared command is vouched for by a run that met the working tree.
+      A run *met* the tree when the judgeable-scoped diff between them is empty
+      (:func:`_tree_met`, the comparison the review gates trust). This is the additive clause
+      (spike-tree-validated-test-evidence.md) that only ever relaxes a timestamp-stale verdict
+      to current, never the reverse: structurally incapable of a false stale, the failure class
+      that retired the removed content-hash "fingerprint" and ``git_sha`` mechanisms. It
+      classifies *paths* (git tree-diff + ``affects_test_outcome``), never file *contents* — the
+      standing ``coverage_algebra`` rule that kept those mechanisms dead. A run recorded from
+      another branch or worktree of the clone that met this tree counts like this worktree's
+      own, and the newest run that met it decides, so a red run newer than a green one denies
+      wherever it was recorded.
+    - ``"session"``: the weaker answer. No command's deciding run is refused (no red, void,
+      attempt or unfinished run, and no failing narrow rerun on this tree, decided any
+      command), and this worktree's record is green and was written during this session
+      (timestamp >= session start). The "trust the cycle" model: write code → run tests →
+      Critic reviews is the trust boundary.
+    - ``"none"`` otherwise.
 
-    **With no session-start marker, clause 2 is the only clause** (STH-6D4Q).
-    An unanchored working copy has no session clock to compare against, so
-    clause 1 cannot be asked — and the answer used to be an unconditional
-    ``True`` on nothing but a schema check, a zero failure count, and the
-    presence of a timestamp. That fail-open was survivable only while the old
-    boundary reset accidentally re-anchored a worktree on its way through
-    ``resume``; that repair is gone by design, so the path is now reachable
-    indefinitely. Clause 2 answers "has anything judgeable changed since the
-    recorded run" without needing a clock, which is exactly the question the
-    missing marker made unaskable. Evidence with no ``evidence_tree`` (a
-    ``--from-counts`` on-ramp, or a pre-clause record) therefore reads STALE
-    on the unanchored path — nothing about it can be verified, and the
-    documented commitment for an absent anchor is that freshness gates fail
-    closed. The remedy is one command: re-record the run.
+    **With no session-start marker, ``"session"`` cannot be answered** (STH-6D4Q). An
+    unanchored working copy has no session clock to compare against, and the answer used to
+    be an unconditional ``True`` on nothing but a schema check, a zero failure count, and the
+    presence of a timestamp. That fail-open was survivable only while the old boundary reset
+    accidentally re-anchored a worktree on its way through ``resume``; that repair is gone by
+    design, so the path is reachable indefinitely. The tree question needs no clock, which is
+    exactly the question the missing marker made unaskable. Evidence with no ``evidence_tree``
+    (a ``--from-counts`` on-ramp, or a pre-clause record) therefore reads STALE on the
+    unanchored path: nothing about it can be verified, and the documented commitment for an
+    absent anchor is that freshness gates fail closed. The remedy is one command: re-record.
 
-    Returns ``(is_current, reason, clause)``. ``reason`` is a short
-    human-readable string suitable for printing back to the agent — the finding
-    only; the remedy is :func:`suite_remedy`'s, appended by whoever prints it. ``clause``
-    names which disjunct answered — ``"session"``, ``"tree"``, or ``"none"``
-    when neither did — because the two are **different guarantees** and a
-    caller that prints only "current" tells its reader the stronger one.
-    Clause 1 answers *when* a run happened; clause 2 answers *which tree* it
-    covered. Both are sufficient to skip a re-run under the trust-the-cycle
-    model, and the field exists so a surface can say which it rests on rather
-    than implying tree coverage it does not have.
+    Returns ``(is_current, reason, clause)``. ``reason`` is a short human-readable string
+    suitable for printing back to the agent — the finding only; the remedy is
+    :func:`suite_remedy`'s, appended by whoever prints it. ``clause`` exists because the two
+    current answers are **different guarantees** and a caller that prints only "current" tells
+    its reader the stronger one: ``"session"`` answers *when* a run happened, ``"tree"`` *which
+    tree* it covered. The tree question is always asked first, so ``"session"`` means it was
+    ASKED and could not vouch, never that nobody looked; reporting "session-fresh" of evidence
+    that is also tree-identical under-claims, and a caller reading an under-claim pays the
+    re-run this exists to avoid. A structural field rather than a marker inside ``reason``:
+    ``reason`` is prose a later wording pass is free to change.
 
-    **Clause 2 is asked first and unconditionally**, so ``"session"`` means the
-    tree question was ASKED and could not vouch — never that nobody looked.
-    That ordering is what makes the weaker label honest: reporting
-    "session-fresh" of evidence that is ALSO tree-identical under-claims, and a
-    caller reading an under-claim pays the re-run this disjunction exists to
-    avoid.
-
-    A structural field rather than a marker inside ``reason``: ``reason`` is
-    human-readable prose that a later wording pass is free to change, and a
-    consumer branching on it would break silently.
+    When the runs that decided every command are this worktree's own record and the facts its
+    attempt wrote, the reason reads as the record's ("tree-valid, and recorded this session
+    …"), as it always has for a one-command repo; otherwise it names the runs that answered.
     """
     prawduct_dir = gitstate.get_prawduct_dir(project_dir)
-    evidence, why_not = _load_test_evidence(prawduct_dir)
-    if evidence is None:
-        # No usable run of this worktree's own — a fresh worktree has none at
-        # all — but a run recorded from another branch or worktree of the
-        # clone may still have met this tree.
-        stored, stored_reason = _store_run_vouching(project_dir)
-        if stored:
-            return True, stored_reason, "tree"
-        return False, why_not + (f"; {stored_reason}" if stored_reason else ""), "none"
+    suite = _suite_composition(project_dir)
+    record, refusal = suite["record"], suite["refusal"]
+    vouched, composed = _composed_answer(suite["verdicts"])
+    if vouched and not suite["own"]:
+        return True, composed, "tree"
+    if record is None or refusal:
+        refused = _refused_runs(suite["verdicts"], skip_own=True)
+        note = "; ".join(x for x in (refused, suite["note"], composed) if x)
+        return False, refusal + (f"; {note}" if note else ""), "none"
 
-    # Timestamp check — evidence must have been written during this session.
-    evidence_ts = evidence.get("timestamp")
+    evidence_ts = record.get("timestamp")
     if not isinstance(evidence_ts, str) or not evidence_ts:
         return False, "no timestamp in evidence", "none"
-
     session_start = _read_session_start(prawduct_dir)
     session_fresh = bool(session_start and evidence_ts >= session_start)
-
-    # Clause 2, asked on BOTH paths — including the session-fresh one, which
-    # used to short-circuit before reading ``evidence_tree`` at all. Asking it
-    # there buys the STRONGER answer whenever it is available: evidence that is
-    # both session-fresh and tree-identical is tree-valid, and saying only
-    # "session-fresh" of it under-claims, which costs a caller the suite re-run
-    # this disjunction exists to avoid. The check is a git tree-diff plus a path
-    # classification — ~0.1s on this repo, ~0.4s on a 42k-file worktree —
-    # against minutes for the run a false under-claim invites, so it is paid
-    # unconditionally rather than saved on the common path.
-    recorded_tree = evidence.get("evidence_tree")
-    if isinstance(recorded_tree, str) and recorded_tree:
-        tree_valid, tree_reason = _test_evidence_tree_valid(project_dir, recorded_tree)
-    else:
-        tree_valid, tree_reason = False, (
-            "the saved run records no evidence_tree, so nothing can say which "
-            "tree it ran against"
-        )
-
-    if tree_valid:
+    if vouched:
+        why = suite["own_why"]
         if session_fresh:
-            return (
-                True,
-                f"tree-valid, and recorded this session ({evidence_ts}): {tree_reason}",
-                "tree",
-            )
+            return True, f"tree-valid, and recorded this session ({evidence_ts}): {why}", "tree"
         if session_start:
-            return True, f"tree-valid despite predating session: {tree_reason}", "tree"
-        return (
-            True,
-            f"tree-valid, no session marker to date it against: {tree_reason}",
-            "tree",
-        )
+            return True, f"tree-valid despite predating session: {why}", "tree"
+        return True, f"tree-valid, no session marker to date it against: {why}", "tree"
 
-    # The stronger answer first: a run recorded elsewhere in the clone that met
-    # this tree is tree-valid, which a session-fresh label would under-claim.
-    stored, stored_reason = _store_run_vouching(project_dir)
-    if stored:
-        return True, stored_reason, "tree"
-
+    # A refused run decided some command: the newest word on it is not green, whenever this
+    # worktree's record was written, so the weaker clause is not asked.
+    refused = _refused_runs(suite["verdicts"], skip_own=False)
+    if refused:
+        note = "; ".join(x for x in (suite["note"], composed) if x)
+        return False, refused + (f"; {note}" if note else ""), "none"
     if session_fresh:
-        return (
-            True,
-            f"evidence from this session ({evidence_ts}), but {tree_reason}",
-            "session",
+        tree_reason = suite["record_why"] if suite["record_met"] is not True else (
+            composed or "not every declared command has a run that met this tree"
         )
+        return True, f"evidence from this session ({evidence_ts}), but {tree_reason}", "session"
 
-    store_note = f"; {stored_reason}" if stored_reason else ""
+    note = "; ".join(x for x in (suite["note"], composed) if x)
+    store_note = f"; {note}" if note else ""
     if session_start:
         return (
             False,
             f"evidence predates session ({evidence_ts} < {session_start}){store_note}",
             "none",
         )
-
     return False, (
         f"no session marker to date the evidence against ({evidence_ts}), and "
         f"it does not vouch for the current tree{store_note}"
@@ -931,15 +856,14 @@ def tests_are_current(project_dir: Path) -> tuple[bool, str, str]:
 def _test_evidence_tree_valid(
     project_dir: Path, recorded_tree: str, target_tree: "str | None" = None
 ) -> tuple[bool, str]:
-    """Additive tree-validity clause for :func:`tests_are_current` (clause 2).
+    """Did the saved record's run, on ``recorded_tree``, meet the tree? The recorder's question
+    (the restamp guard, and a live record's stamp: see below); the suite readers ask the same
+    comparison of the record, in the same words (:func:`_record_wording`), as one candidate
+    among the store's runs (:func:`_suite_composition`).
 
     ``target_tree`` names the tree the recorded run is compared AGAINST;
-    ``None`` (the default, and every ``tests_are_current`` call) captures the
-    current working tree. :func:`suite_vouches_for_tree` passes the tree its
-    calling gate composes to, which is not always the working tree — so the two
-    differ only in *which* tree, and share this one body. They read the same
-    comparison because it is the same comparison; the wording differs because
-    the reason is printed to a builder who needs to know which tree was meant.
+    ``None`` (the default) captures the current working tree. The wording differs by target
+    because the reason is printed to a builder who needs to know which tree was meant.
 
     Test evidence is *tree-valid* when the judgeable-scoped diff between the
     working tree the recorded run ran against (``recorded_tree``) and the
@@ -977,23 +901,32 @@ def _test_evidence_tree_valid(
     ``False``. Read this before widening the ``False`` cases: each one is now a
     refusal or a withheld stamp somewhere, not only a stale verdict.
     """
+    wording = _record_wording(recorded_tree, target_tree)
     if target_tree is None:
         capture = evidence.capture_tree(project_dir)
         if capture.get("status") != "ok":
             return False, f"cannot capture the working tree ({capture.get('reason', 'unknown')})"
         target_tree = capture["tree"]
-        same = f"working tree identical to the recorded run ({recorded_tree[:12]})"
-        differ = "changed since the run"
-        clean = "only paths that cannot change the suite's outcome changed since the run"
-    else:
-        same = f"the suite ran against this exact tree ({recorded_tree[:12]})"
-        differ = "differ between the saved run and the tree this gate vouches for"
-        clean = (
-            "only paths that cannot change the suite's outcome differ between the "
-            f"saved run and {target_tree[:12]}"
-        )
-    met, reason = _tree_met(project_dir, recorded_tree, target_tree, same, differ, clean)
+    met, reason = _tree_met(project_dir, recorded_tree, target_tree, *wording)
     return bool(met), reason
+
+
+def _record_wording(recorded_tree: str, target_tree: "str | None") -> "tuple[str, str, str]":
+    """:func:`_tree_met`'s ``(same, differ, clean)`` for the saved record's run, as a builder
+    reads it: against the working tree when ``target_tree`` is ``None``, else against the tree
+    a gate vouches for. One home, so the recorder's guard and the suite readers say the same."""
+    if target_tree is None:
+        return (
+            f"working tree identical to the recorded run ({recorded_tree[:12]})",
+            "changed since the run",
+            "only paths that cannot change the suite's outcome changed since the run",
+        )
+    return (
+        f"the suite ran against this exact tree ({recorded_tree[:12]})",
+        "differ between the saved run and the tree this gate vouches for",
+        "only paths that cannot change the suite's outcome differ between the "
+        f"saved run and {target_tree[:12]}",
+    )
 
 
 def _tree_met(
@@ -1009,7 +942,7 @@ def _tree_met(
     """Did a run on ``recorded_tree`` meet ``target_tree``? ``True`` / ``False``,
     or ``None`` when the comparison itself could not run (a missing object, a
     git failure) — the third answer :func:`_test_evidence_tree_valid` folds into
-    ``False`` for its callers, and :func:`_store_run_vouching` must keep apart:
+    ``False`` for its callers, and :func:`_suite_composition` must keep apart:
     "cannot tell" has to deny a red run's claim to this tree, never waive it.
     ``base`` is the integration base when the caller already resolved it."""
     if target_tree == recorded_tree:
@@ -1040,126 +973,166 @@ def _tree_met(
     return True, f"{clean} ({len(changed)} metadata/doc file(s))"
 
 
-def _store_run_vouching(
-    project_dir: Path, target_tree: "str | None" = None
-) -> "tuple[bool, str]":
-    """Does a run recorded elsewhere in the clone vouch for this tree?
+def _run_stamp(record: dict) -> "str | None":
+    """When the run whose counts ``record`` carries began to be recorded: its ``run_timestamp``,
+    which a restamp carries forward from the run it reuses, else its ``timestamp`` (a record
+    that ran, or one written before the field existed). A restamp measured nothing, so it is
+    ordered by the run it restamped, never by the moment it rewrote the file."""
+    stamp = record.get("run_timestamp")
+    # A void (an older plugin's voider keeps every field) is the moment its attempt began.
+    if isinstance(stamp, str) and stamp and not record.get("void"):
+        return stamp
+    stamp = record.get("timestamp")
+    return stamp if isinstance(stamp, str) and stamp else None
 
-    ``.test-evidence.json`` holds one run per worktree, so a branch switch
-    replaces it; the shared store keeps every recorded run as a ``test-run``
-    fact, for every worktree of the clone. This is the fallback both evidence
-    readers ask AFTER this worktree's own record has declined to vouch for
-    ``target_tree`` (the working tree when ``None``). A green record that met
-    the tree answers first and is never overruled from here: it is this
-    worktree's own evidence for its own environment, and a red run on the same
-    judgeable tree elsewhere says "flaky, or environment-specific", not "wrong".
 
-    **One decision, one rule, per declared command.** The candidates are this
-    worktree's own record (a whole-suite run) plus, for whole-suite ``test-run``
-    facts and for each command's ``test-command-run`` facts alike, at most three —
-    the newest for the exact target tree, for the commit checked out, and for the
-    current branch (a working tree rarely
-    matches a run byte-for-byte, a second worktree is often detached, and the
-    commit is what both share; diffing every fact would be O(store)). Newest
-    first, each is asked whether it met the target by :func:`_tree_met`, the
-    judgeable diff the worktree's own record is judged by, and the first that
-    did DECIDES: green vouches, anything :func:`run_refusal` refuses denies —
-    applied per declared command by :func:`suite_ledger.compose`, where a
-    whole-suite run answers for every command and the suite vouches only when
-    every command does. Two runs on the same code rarely share a byte-identical tree (the record
-    itself is in it), so "newest that met" is what lets a red re-run supersede
-    an earlier green. A command's ``--narrow`` reruns are never candidates: on
-    the same three keys they are overlays on that command's base, composed
-    per test under ``flaky_policy`` (:func:`suite_ledger.compose`).
+def _suite_composition(project_dir: Path, target_tree: "str | None" = None) -> dict:
+    """Every suite verdict's one path: this worktree's record and the clone's store, composed
+    per declared command by :func:`suite_ledger.compose` (design L4) against ``target_tree``
+    (the working tree when ``None``). :func:`tests_are_current` and
+    :func:`suite_vouches_for_tree` render its answer; nothing decides currency beside it.
 
-    **"Cannot tell" is never a waiver.** A run that names no tree (a
-    ``--from-counts`` record), or whose comparison could not be made, is
-    treated as having met the target when it is refused — it may be this
-    tree's newest word, so it denies — and as not having met it when it is
-    green, because nothing can show it covered this tree.
+    ``.test-evidence.json`` holds one run per worktree, so a branch switch replaces it; the
+    shared store keeps every recorded run as a ``test-run`` fact (a whole-suite run, which
+    answers for every command) or a ``test-command-run`` fact (one command's), for every
+    worktree of the clone. **The record is one candidate among them**, ordered by the run it
+    carries (:func:`_run_stamp`) and winning a tie in one second, as this worktree's newest
+    word: so a red run of one command recorded after a green record, here or elsewhere, denies
+    that command (review rev-20261203T070937Z-97a6935d R-1/R-4: the record used to answer
+    alone, ahead of the store, and a newer red run went unweighed). It steps aside, command
+    by command, only where a fact its own attempt wrote is itself a candidate: that fact says
+    the same moment command by command, so a suite record red in one command does not deny the
+    others its attempt ran green. Each ``--command`` attempt still open here denies its command
+    (an unreadable marker, every command), as the void denies the suite.
 
-    Fails toward *not vouching*: a store the gate precheck refuses (unreadable,
-    or holding a fact written by a newer schema, which this reader cannot
-    interpret and so must not pass over), a failed capture, or a record that
-    cannot be validated all answer ``False``. The reason is returned when there
-    is one worth printing, for the caller to add to its own.
+    From the store, per (scope, key), the newest fact for the exact target tree, for the commit
+    checked out, and for the current branch (a working tree rarely matches a run byte-for-byte,
+    a second worktree is often detached, and the commit is what both share; diffing every fact
+    would be O(store)). A fact that names no tree (its tree moved while it ran) is a candidate
+    on the same commit and branch keys, as "cannot tell": refused, it denies, since it may be
+    this tree's newest word; green, it proves nothing. A command's ``--narrow`` reruns are never
+    candidates: on the same keys they are overlays on that command's base (``flaky_policy``).
+
+    Fails toward *not vouching*: a record on disk that cannot be validated lets nothing through,
+    and a capture that fails leaves every run "cannot tell". A store the gate precheck refuses
+    (unreadable, or holding a fact a newer schema wrote) is not consulted, and ``note`` says
+    why; the record and open attempts are then the only candidates.
+
+    Returns ``record`` (parsed, or ``None``), ``refusal`` (why the record may not vouch, or why
+    there is none: ``run_refusal``'s finding or the parse failure), ``verdicts`` (compose's, each
+    with ``own``: decided by the record or a fact of its attempt), ``own`` (the record is usable
+    and decided every command, itself or through its attempt's facts), ``own_why`` (their
+    reasons), ``record_met`` / ``record_why`` (the record's run against the target, or why it
+    names no tree) and ``note``.
     """
+    prawduct_dir = gitstate.get_prawduct_dir(project_dir)
+    record, parse_failure = _parse_test_evidence(prawduct_dir)
+    answer: dict = {
+        "record": record, "refusal": parse_failure if record is None else run_refusal(record),
+        "verdicts": [], "own": False, "own_why": "", "record_met": None,
+        "record_why": "", "note": "",
+    }
+    if record is None and (prawduct_dir / ".test-evidence.json").exists():
+        return answer  # a record that cannot be validated lets nothing through
     read = evidence.read_facts(project_dir)
-    if read.get("status") == "empty":
-        return False, ""
-    precheck = _store_precheck(read)
-    if precheck is not None:
-        return False, f"evidence store not consulted: {precheck[1]}"
-    record_path = gitstate.get_prawduct_dir(project_dir) / ".test-evidence.json"
-    local = None
-    if record_path.exists():
-        local, _ = _parse_test_evidence(gitstate.get_prawduct_dir(project_dir))
-        if local is None:
-            return False, ""
-    # The newest fact per (scope, key): a whole-suite `test-run` has scope None and
-    # answers for every command; a `test-command-run` answers for its command.
-    newest: dict = {}
-    reruns: list = []  # narrowed command runs: overlays on their command's base
-    for index, fact in enumerate(read.get("facts") or []):
-        weighed, scope = suite_ledger.run_scope(fact)
-        if not weighed:
-            # A narrowed run of a few files (a scratch worktree's, DG2, or a
-            # `--narrow` report, #1277) is never a base: a green 3-file run is not
-            # the suite. One attributed to a command overlays that command's base.
-            if suite_ledger.narrow_scope(fact) is not None:
-                reruns.append(fact)
-            continue
-        body = fact["body"]
-        tree = body.get("tree")
-        if not isinstance(tree, str) or not tree:
-            continue
-        # Store order is append order, so the last write per key is the newest.
-        newest[(scope, "tree", tree)] = (index, fact)
-        head = body.get("head")
-        if isinstance(head, str) and head:
-            newest[(scope, "head", head)] = (index, fact)
-        actor = fact.get("actor")
-        branch = actor.get("branch") if isinstance(actor, dict) else None
-        if isinstance(branch, str) and branch:
-            newest[(scope, "branch", branch)] = (index, fact)
-    if not newest:
-        return False, ""
+    facts: list = []
+    if read.get("status") != "empty":
+        precheck = _store_precheck(read)
+        if precheck is not None:
+            answer["note"] = f"evidence store not consulted: {precheck[1]}"
+        else:
+            facts = read.get("facts") or []
+
+    explicit = target_tree is not None
+    cannot = ""
     if target_tree is None:
         capture = evidence.capture_tree(project_dir)
-        if capture.get("status") != "ok":
-            return False, ""
-        target_tree = capture["tree"]
-    rc, head_out, _ = evidence.run_git(project_dir, "rev-parse", "--verify", "-q", "HEAD")
-    head = head_out.strip() if rc == 0 else ""
-    branch = gitstate.current_branch(project_dir) or ""
+        if capture.get("status") == "ok":
+            target_tree = capture["tree"]
+        else:
+            cannot = f"cannot capture the working tree ({capture.get('reason', 'unknown')})"
+    record_tree = record.get("evidence_tree") if record is not None else None
+    record_tree = record_tree if isinstance(record_tree, str) and record_tree else None
+    base: "list[coverage.IntegrationBase]" = []  # resolved once, on first use
+    memo: dict = {}
+
+    def met(tree):
+        if tree not in memo:
+            if target_tree is None:
+                memo[tree] = (None, cannot)
+            else:
+                if not base:
+                    base.append(coverage.integration_base(project_dir))
+                wording = _record_wording(tree, target_tree if explicit else None) if tree == record_tree else ()
+                memo[tree] = _tree_met(project_dir, tree, target_tree, *wording, base=base[0])
+        return memo[tree]
+
     candidates: list[dict] = []
-    if local is not None and isinstance(local.get("timestamp"), str):
-        local_tree = local.get("evidence_tree")
-        # Only a record that LANDED names a run its facts speak for: a void or an
-        # attempt in flight is this worktree's newest word on every command.
-        finished = not local.get("void") and record_in_progress(local) is None
-        attempt = local.get("attempt") if finished else None
+    picked: dict = {}
+    reruns: list = []
+    if facts:
+        rc, head_out, _ = evidence.run_git(project_dir, "rev-parse", "--verify", "-q", "HEAD")
+        head = head_out.strip() if rc == 0 else ""
+        branch = gitstate.current_branch(project_dir) or ""
+        wanted = {key for key in (("tree", target_tree), ("head", head), ("branch", branch)) if key[1]}
+        newest: dict = {}  # (scope, names a tree, key kind, value) -> (index, fact)
+        for index, fact in enumerate(facts):
+            weighed, scope = suite_ledger.run_scope(fact)
+            body = fact.get("body") if isinstance(fact.get("body"), dict) else {}
+            actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+            keys = (("tree", body.get("tree")), ("head", body.get("head")), ("branch", actor.get("branch")))
+            if not weighed:
+                # A narrowed run of a few files (a scratch worktree's, DG2, or a `--narrow` report,
+                # #1277) is never a base: a green 3-file run is not the suite. One attributed to a
+                # command overlays that command's base, bounded by the same keys.
+                if suite_ledger.narrow_scope(fact) is not None and any(k in wanted for k in keys):
+                    reruns.append(fact)
+                continue
+            treed = isinstance(body.get("tree"), str) and bool(body["tree"])
+            for kind, value in keys:
+                if isinstance(value, str) and value:
+                    # Store order is append order, so the last write per key is the newest.
+                    newest[(scope, treed, kind, value)] = (index, fact)
+        picked = {hit[0]: hit[1] for (_s, _t, kind, value), hit in newest.items() if (kind, value) in wanted}
+        for index, fact in sorted(picked.items()):
+            body, actor = fact["body"], fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+            candidates.append({
+                "order": (fact.get("ts") if isinstance(fact.get("ts"), str) else "", index),
+                "tree": body["tree"] if isinstance(body.get("tree"), str) and body["tree"] else None,
+                "run": body,
+                "where": (
+                    f"on {actor['branch']}" if isinstance(actor.get("branch"), str)
+                    else f"in {actor.get('worktree', 'another worktree')}"
+                ),
+                "command": suite_ledger.run_scope(fact)[1],
+            })
+
+    # Only a record that LANDED names a run its facts speak for: a void or an attempt in flight
+    # is this worktree's newest word on every command.
+    landed = record is not None and not record.get("void") and record_in_progress(record) is None
+    attempt = record.get("attempt") if landed and isinstance(record.get("attempt"), str) else None
+    stamp = _run_stamp(record) if record is not None else None
+    if stamp is not None:
         candidates.append({
-            # The record wins a tie in one second: it is this worktree's newest
-            # word, and a red one whose fact never landed must still deny.
-            "order": (local["timestamp"], float("inf")),
-            "tree": local_tree if isinstance(local_tree, str) and local_tree else None,
-            "run": local,
+            # Ordered by the run it carries, and winning a tie in one second: this worktree's
+            # newest word, so a red one whose fact never landed still denies.
+            "order": (stamp, float("inf")),
+            "tree": record_tree,
+            "run": record,
             "where": "in this worktree",
             "command": None,
-            # Except for a command whose own run this same attempt recorded: that
-            # fact says the same moment command by command, so a suite record red
-            # in one command does not deny the others its attempt ran green.
+            # A whole-suite run, except for a command a fact of its own attempt can speak for:
+            # one naming the record's own tree, or one weighed here as "cannot tell". A
+            # tree-less fact this composition does not weigh speaks for nothing, so there the
+            # record answers (review rev-20261203T070937Z-97a6935d, native #2).
             "excludes": frozenset(
-                f["body"]["command"] for f in read.get("facts") or []
-                if f.get("kind") == suite_ledger.KIND and isinstance(attempt, str)
-                and isinstance(f.get("body"), dict) and f["body"].get("attempt") == attempt
-                and isinstance(f["body"].get("command"), str)
+                fact["body"]["command"] for index, fact in enumerate(facts)
+                if attempt is not None and fact.get("kind") == suite_ledger.KIND
+                and suite_ledger.run_scope(fact)[0] and fact["body"].get("attempt") == attempt
+                and (isinstance(fact["body"].get("tree"), str) and fact["body"]["tree"] or index in picked)
             ),
         })
     for unfinished in suite_ledger.open_attempts(project_dir):
-        # An attempt of one command that has not landed denies that command, as
-        # the void denies the suite; an unreadable marker denies every command.
         candidates.append({
             "order": (unfinished["timestamp"], float("inf")),
             "tree": None,
@@ -1171,42 +1144,35 @@ def _store_run_vouching(
             "where": "in this worktree",
             "command": unfinished["command"],
         })
-    picked: dict = {}
-    for scope in {key[0] for key in newest}:
-        for kind, value in (("tree", target_tree), ("head", head), ("branch", branch)):
-            hit = newest.get((scope, kind, value)) if value else None
-            if hit is not None:
-                picked[hit[0]] = hit[1]
-    for index, fact in picked.items():
-        actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
-        candidates.append({
-            "order": (fact.get("ts") if isinstance(fact.get("ts"), str) else "", index),
-            "tree": fact["body"]["tree"],
-            "run": fact["body"],
-            "where": (
-                f"on {actor['branch']}" if isinstance(actor.get("branch"), str)
-                else f"in {actor.get('worktree', 'another worktree')}"
-            ),
-            "command": suite_ledger.run_scope(fact)[1],
-        })
-    base: "list[coverage.IntegrationBase]" = []  # resolved once, on first use
 
-    def met(tree):
-        if not base:
-            base.append(coverage.integration_base(project_dir))
-        return _tree_met(project_dir, tree, target_tree, base=base[0])
-
-    commands = suite_ledger.declared_commands(project_dir)
     verdicts = suite_ledger.compose(
-        commands, candidates, met, run_refusal,
-        **_overlay_inputs(project_dir, [
-            fact for fact in reruns
-            if fact["body"].get("tree") == target_tree
-            or (head and fact["body"].get("head") == head)
-            or (branch and isinstance(fact.get("actor"), dict) and fact["actor"].get("branch") == branch)
-        ]),
+        suite_ledger.declared_commands(project_dir), candidates, met, run_refusal,
+        **_overlay_inputs(project_dir, reruns),
     )
-    return _composed_answer(verdicts)
+
+    def is_own(verdict) -> bool:
+        run = verdict["run"]
+        return verdict["where"] is not None and (
+            run is record or (attempt is not None and isinstance(run, dict) and run.get("attempt") == attempt)
+        )
+
+    answer["verdicts"] = [{**v, "own": is_own(v)} for v in verdicts]
+    usable = record is not None and not answer["refusal"]
+    answer["own"] = usable and bool(verdicts) and all(v["own"] for v in answer["verdicts"])
+    whys: list = []
+    for v in answer["verdicts"]:
+        if v["own"] and v["why"] not in whys:
+            whys.append(v["why"])
+    answer["own_why"] = "; ".join(whys)
+    if usable:
+        if record_tree is not None:
+            answer["record_met"], answer["record_why"] = met(record_tree)
+        else:
+            answer["record_why"] = (
+                "the saved run records no evidence_tree, so nothing can say which "
+                "tree it ran against"
+            )
+    return answer
 
 
 def _overlay_inputs(project_dir: Path, reruns: "list[dict]") -> dict:
@@ -1217,16 +1183,21 @@ def _overlay_inputs(project_dir: Path, reruns: "list[dict]") -> dict:
     trees than it did."""
     if not reruns:
         return {}
+    overlays = []
+    for fact in reruns:
+        actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+        overlays.append({
+            "command": suite_ledger.narrow_scope(fact),
+            "tree": fact["body"]["tree"] if isinstance(fact["body"].get("tree"), str) else None,
+            "ran_at": fact["body"].get("ran_at"),
+            "run": fact["body"],
+            "where": (
+                f"by a narrow rerun on {actor['branch']}" if isinstance(actor.get("branch"), str)
+                else "by a narrow rerun"
+            ),
+        })
     return {
-        "overlays": [
-            {
-                "command": suite_ledger.narrow_scope(fact),
-                "tree": fact["body"]["tree"] if isinstance(fact["body"].get("tree"), str) else None,
-                "ran_at": fact["body"].get("ran_at"),
-                "run": fact["body"],
-            }
-            for fact in reruns
-        ],
+        "overlays": overlays,
         "results": lambda run: suite_ledger.read_results(project_dir, run),
         "flaky_policy": flaky_policy(project_dir),
     }
@@ -1237,7 +1208,7 @@ def _composed_answer(verdicts: "list[dict]") -> "tuple[bool, str]":
     declared command vouched for, with the run(s) that did; else ``False``, naming the commands
     left uncovered when some were covered (one command's answer reads as it always has)."""
     vouched = [v for v in verdicts if v["vouches"]]
-    if len(vouched) == len(verdicts):
+    if verdicts and len(vouched) == len(verdicts):
         reasons = []
         for v in vouched:
             reason = (
@@ -1249,7 +1220,7 @@ def _composed_answer(verdicts: "list[dict]") -> "tuple[bool, str]":
         return True, "; ".join(reasons)
     if vouched:
         missing = ", ".join(
-            suite_ledger.command_id(v["command"]) for v in verdicts if not v["vouches"]
+            suite_ledger.command_label(v["command"]) for v in verdicts if not v["vouches"]
         )
         return False, (
             f"runs vouch for {len(vouched)} of {len(verdicts)} declared commands; "
@@ -1258,17 +1229,38 @@ def _composed_answer(verdicts: "list[dict]") -> "tuple[bool, str]":
     return False, ""
 
 
+def _refused_runs(verdicts: "list[dict]", *, skip_own: bool) -> str:
+    """The refused runs that decided a command, as one clause each, or ``""``: the reason a
+    newer red, void, unfinished or failing narrow run denies. ``skip_own`` leaves out those the
+    record's own refusal already states. A run deciding several commands is named once; its
+    commands are named only when it did not decide them all."""
+    grouped: dict = {}
+    for v in verdicts:
+        if v["vouches"] or v["where"] is None or (skip_own and v.get("own")):
+            continue
+        order = v.get("order") or ("",)
+        grouped.setdefault((v["where"], str(order[0]), v["why"]), []).append(v["command"])
+    parts = []
+    for (where, stamp, why), commands in grouped.items():
+        of = (
+            "" if len(commands) == len(verdicts)
+            else " of " + ", ".join(suite_ledger.command_label(c) for c in commands)
+        )
+        at = f" at {stamp}" if stamp[:1].isdigit() else ""
+        parts.append(f"the newest run{of} that could have met this tree, recorded {where}{at}, is refused: {why}")
+    return "; ".join(parts)
+
+
 def suite_vouches_for_tree(
     project_dir: Path, target_tree: "str | None" = None
 ) -> tuple[bool, str]:
-    """Did the saved suite run actually run against *this* tree?
+    """Did a suite run actually run against *this* tree?
 
     Deliberately STRICTER than :func:`tests_are_current`, and the difference is
-    the whole point. That function is a disjunction, and its first disjunct —
-    session-freshness — asks only *when* the run happened. That is the right
-    question for "should this session re-run the suite": the trust model there
-    is write code → run tests → Critic reviews, and a run from earlier in the
-    same session is inside the cycle.
+    the whole point. That function's weaker answer — session-freshness — asks only *when*
+    the run happened. That is the right question for "should this session re-run the suite":
+    the trust model there is write code → run tests → Critic reviews, and a run from earlier
+    in the same session is inside the cycle.
 
     It is the wrong question for the base-advance transfer
     (:func:`coverage.diagnose_base_advance_transfer`), whose third condition
@@ -1279,14 +1271,12 @@ def suite_vouches_for_tree(
     cover, and the pass message's "suite current" would be true of the clock and
     false of the repo.
 
-    So only the tree-validity clause counts here: the run's recorded
-    ``evidence_tree`` must be judgeable-identical to the tree in question — see
-    ``target_tree`` below for which tree that is. Evidence with no ``evidence_tree`` —
-    pre-clause records, and the ``--from-counts`` on-ramp — cannot answer the
-    question at all, so it denies rather than falling back to timing. When the
-    worktree's own record declines, a ``test-run`` fact on the shared store may
-    still answer (:func:`_store_run_vouching`) — the same tree question, asked
-    of a run recorded from another branch or worktree, never a timing one.
+    So only the tree question counts here, asked through the same composition
+    (:func:`_suite_composition`): every declared command vouched for by a run, this
+    worktree's record or a run recorded from another branch or worktree of the clone, that
+    met the tree in question — see ``target_tree`` below for which tree that is. Evidence
+    with no ``evidence_tree`` — pre-clause records, and the ``--from-counts`` on-ramp —
+    cannot answer the question at all, so it never vouches, and a refused one denies.
 
     **``target_tree`` is the tree the CALLING GATE vouches for, and the two
     gates do not agree on it.** The PR gate composes to ``HEAD^{tree}``; the
@@ -1300,29 +1290,15 @@ def suite_vouches_for_tree(
     denial here is the cheapest remedy the gate has to offer. The reason is the
     finding only: :func:`transfer_remedy` writes the remedy after it.
     """
-    prawduct_dir = gitstate.get_prawduct_dir(project_dir)
-    record, why_not = _load_test_evidence(prawduct_dir)
-    if record is not None:
-        recorded_tree = record.get("evidence_tree")
-        if not isinstance(recorded_tree, str) or not recorded_tree:
-            why_not = (
-                "the saved run records no evidence_tree, so nothing can say which "
-                "tree it ran against"
-            )
-        else:
-            # `None` means the working tree, which is the Stop gate's own target
-            # and which the comparison captures for itself.
-            vouches, why_not = _test_evidence_tree_valid(
-                project_dir, recorded_tree, target_tree
-            )
-            if vouches:
-                return True, why_not
-    # This worktree's own run does not vouch; a run recorded from another
-    # branch or worktree of the clone may.
-    stored, stored_reason = _store_run_vouching(project_dir, target_tree)
-    if stored:
-        return True, stored_reason
-    return False, why_not + (f"; {stored_reason}" if stored_reason else "")
+    suite = _suite_composition(project_dir, target_tree)
+    vouched, composed = _composed_answer(suite["verdicts"])
+    if vouched:
+        return True, suite["own_why"] if suite["own"] else composed
+    usable = suite["record"] is not None and not suite["refusal"]
+    record_part = suite["refusal"] or (suite["record_why"] if suite["record_met"] is not True else "")
+    refused = _refused_runs(suite["verdicts"], skip_own=not usable)
+    reason = "; ".join(x for x in (record_part, refused, suite["note"], composed) if x)
+    return False, reason
 
 
 def branch_run_vouching(
@@ -1331,7 +1307,7 @@ def branch_run_vouching(
     """Did a suite run recorded for a BRANCH meet its tip ``target_tree``?
 
     :func:`suite_vouches_for_tree` asks on behalf of a checkout: this
-    worktree's own record answers first, and a void one (a record attempt in
+    worktree's own record is one of its runs, and a void one (a record attempt in
     flight, or one that died) denies every tree, by design, because it is the
     checkout's newest word. A reader asking about a branch that already merged
     (the release's boundary-coverage op) is not asking about its checkout, so
@@ -1343,7 +1319,7 @@ def branch_run_vouching(
     asked :func:`_tree_met`, the tolerance the PR gate's own check gives: a run
     whose tree differs from the tip only in paths that cannot change a test
     outcome (a records-only commit after the run) met it. The first that met
-    decides, as in :func:`_store_run_vouching`: green vouches, anything
+    decides, as in :func:`_suite_composition`: green vouches, anything
     :func:`run_refusal` refuses denies, and "cannot tell" denies a refused run
     and proves nothing for a green one. Runs are clone-local (``test-run`` is
     not a transported kind), so a denial may mean the run was recorded in
@@ -1361,7 +1337,7 @@ def branch_run_vouching(
         body = fact.get("body")
         tree, head = (body.get("tree"), body.get("head")) if isinstance(body, dict) else (None, None)
         if not weighed:
-            # Never a base, as in _store_run_vouching; a command's narrow rerun overlays.
+            # Never a base, as in _suite_composition; a command's narrow rerun overlays.
             if suite_ledger.narrow_scope(fact) is not None and (
                 tree == target_tree or (isinstance(head, str) and head in commits)
             ):

@@ -328,7 +328,7 @@ class TestComposition:
     def test_a_command_no_run_answers_for_is_unvouched_with_no_reason(self):
         assert _compose(["unit"], [_candidate("1", "web")]) == [
             {"command": "unit", "vouches": False, "why": "", "where": None, "order": None,
-             "flaky": [], "outside": []}
+             "run": None, "flaky": [], "outside": []}
         ]
 
 
@@ -456,6 +456,47 @@ class TestNarrowRerunsOverlayTheirBase:
         )
         assert verdict["vouches"] is True
 
+    @pytest.mark.parametrize("degraded", [True, False], ids=["degraded", "control"])
+    def test_a_rerun_refused_for_more_than_its_failures_passes_nothing_and_its_failures_deny(self, degraded):
+        """A rerun that reports itself degraded is not trusted to have run what it passed."""
+        from lib import gates
+
+        def composed(base_rows, rerun_rows):
+            base = {"order": (BASE_AT, 0), "tree": "T", "where": "base", "command": "unit",
+                    "run": _with_rows(base_rows)}
+            rerun = _overlay(AFTER, rerun_rows)
+            if degraded:
+                rerun["run"]["degraded"] = "workers died"
+            [verdict] = suite_ledger.compose(
+                ["unit"], [base], lambda tree: (True, "met"), gates.run_refusal,
+                overlays=[rerun], results=lambda run: run["rows"],
+            )
+            return verdict
+
+        cleared = composed(_rows(a="f"), _rows(a="p"))
+        # Not degraded, the pass makes `a` a flake `warn` accepts; degraded, it clears nothing.
+        assert (cleared["vouches"], cleared["flaky"]) == ((False, []) if degraded else (True, ["a"]))
+        assert composed(_rows(a="p"), _rows(a="f"))["vouches"] is False  # its failure denies
+
+    def test_with_no_base_a_rerun_that_failed_on_the_tree_decides_its_command(self):
+        """No run met the tree, so the command is not vouched for either way; but a failure on
+        this tree is the newest word on it, and a reader must be able to tell that apart."""
+        def composed(*overlays):
+            [verdict] = suite_ledger.compose(
+                ["unit"], [{**_candidate("1", "unit", tree="OLD"), "run": _with_rows(_rows(a="p"))}],
+                lambda tree: (tree == "T", f"met {tree}"),
+                lambda run: f"{run['failed']} failing" if run["failed"] else "",
+                overlays=list(overlays), results=lambda run: run["rows"],
+            )
+            return verdict
+
+        red = composed(_overlay(AFTER, _rows(a="f")))
+        assert (red["vouches"], red["where"]) == (False, "by a narrow rerun")
+        assert red["why"] == "a narrow rerun on this tree is refused: 1 failing"
+        # Controls: a green rerun, and a red one on another tree, decide nothing.
+        assert composed(_overlay(AFTER, _rows(a="p")))["where"] is None
+        assert composed(_overlay(AFTER, _rows(a="f"), tree="OTHER"))["where"] is None
+
 
 def _narrow_command_runs(repo: Path) -> list[dict]:
     return [f["body"] for f in _runs(repo, suite_ledger.KIND) if f["body"].get("narrowed") is True]
@@ -578,6 +619,112 @@ class TestTheGatesComposePerCommand:
         assert stale is not None and "1 of 2 declared commands" in stale, stale
 
 
+class TestTheRecordIsOneCandidateAmongTheRuns:
+    """Every suite verdict comes from the composer, with this worktree's record weighed among the
+    store's runs rather than answering ahead of them (review rev-20261203T070937Z-97a6935d R-1,
+    R-4)."""
+
+    def _green(self, tmp_path):
+        repo = _declared_repo(tmp_path, UNIT, WEB)
+        _run_in(
+            repo, "test-evidence", "record",
+            "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))),
+            "--from-junit", str(_report(repo, "web", WEB_CASES)),
+        )
+        return repo
+
+    def test_a_red_command_run_after_a_green_record_denies_at_both_readers(self, tmp_path):
+        from lib import gates
+
+        repo = self._green(tmp_path)
+        tree = evidence.capture_tree(repo)["tree"]
+        assert gates.tests_are_current(repo)[0] is True  # control
+        assert gates.suite_vouches_for_tree(repo, tree)[0] is True  # control
+
+        _run_in(repo, "test-evidence", "record", "--command", "2", "--from-junit",
+                str(_report(repo, "web2", WEB_CASES.replace("/>", "><failure/></testcase>"))))
+
+        assert evidence.capture_tree(repo)["tree"] == tree  # the same tree, so the run met it
+        current, reason, clause = gates.tests_are_current(repo)
+        assert (current, clause) == (False, "none"), reason
+        assert "web::renders" in reason
+        vouches, why = gates.suite_vouches_for_tree(repo, tree)
+        assert vouches is False and "web::renders" in why, why
+
+    def test_a_red_command_run_that_met_no_tree_still_denies_its_command(self, tmp_path):
+        """A run whose report predates the tree lands with no tree: it may be this tree's newest
+        word, so a red one denies ("cannot tell" is never a waiver)."""
+        import os
+
+        from conftest import TEST_NOW_EPOCH
+        from lib import gates
+
+        repo = self._green(tmp_path)
+        assert gates.tests_are_current(repo)[0] is True  # control
+        report = repo.parent / "web2.xml"
+        report.write_text(
+            '<?xml version="1.0"?><testsuite name="web2" time="1">'
+            + WEB_CASES.replace("/>", "><failure/></testcase>") + "</testsuite>"
+        )
+        old = TEST_NOW_EPOCH - 3600  # begun before the files the suite reads were written
+        os.utime(report, (old, old))
+
+        res = _run_in(repo, "test-evidence", "record", "--command", "2", "--from-junit", str(report))
+
+        assert "on no tree" in res.stdout, res.stdout + res.stderr
+        assert "tree" not in _runs(repo, suite_ledger.KIND)[-1]["body"]
+        assert suite_ledger.open_attempts(repo) == []  # it landed, so its marker is gone
+        current, reason, _clause = gates.tests_are_current(repo)
+        assert current is False and "web::renders" in reason, reason
+
+    def test_a_failing_rerun_on_this_tree_denies_the_session_answer(self, tmp_path):
+        """No run met the edited tree, so the green record of this session was enough for the
+        weaker answer; a narrow rerun that failed on that tree is the newest word on it."""
+        from lib import gates
+
+        repo = _declared_repo(tmp_path, UNIT)
+        _run_in(repo, "test-evidence", "record",
+                "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
+        (repo / ".prawduct" / ".session-start").write_text("2000-01-01T00:00:00Z")
+        (repo / "tests" / "test_x.py").write_text("def test_a():\n    assert 2\n")
+        assert gates.tests_are_current(repo)[2] == "session"  # control
+
+        _run_in(repo, "test-evidence", "record", "--narrow",
+                "--from-junit", str(_report(repo, "rerun", UNIT_CASES)))
+
+        current, reason, clause = gates.tests_are_current(repo)
+        assert (current, clause) == (False, "none"), reason
+        assert "tests.test_x::test_b" in reason
+
+    @pytest.mark.parametrize("facts_kept", [True, False], ids=["with-its-facts", "its-facts-lost"])
+    def test_a_restamp_after_a_failing_rerun_stays_not_current(self, tmp_path, monkeypatch, facts_kept):
+        """A restamp measured nothing, so the record is ordered by the run whose counts it
+        carries (`run_timestamp`), and a rerun that failed after that run still overlays it."""
+        from conftest import set_suite_clock
+        from lib import gates
+
+        repo = _declared_repo(tmp_path, UNIT)
+        store = evidence.store_path(repo)
+        before = store.read_bytes() if store.exists() else b""
+        _run_in(repo, "test-evidence", "record",
+                "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
+        if not facts_kept:
+            store.write_bytes(before)  # the record alone carries its run
+        set_suite_clock(monkeypatch, 60)
+        _run_in(repo, "test-evidence", "record", "--narrow",
+                "--from-junit", str(_report(repo, "rerun", UNIT_CASES)))
+        assert gates.tests_are_current(repo)[0] is False  # control
+
+        set_suite_clock(monkeypatch, 120)
+        restamp = _run_in(repo, "test-evidence", "record", "--restamp")
+
+        assert restamp.returncode == 0, restamp.stderr
+        record = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
+        assert record["run_timestamp"] < record["timestamp"]
+        current, reason, _clause = gates.tests_are_current(repo)
+        assert current is False, reason
+
+
 class TestAnUnfinishedAttemptDenies:
     """A record attempt that never landed is the checkout's newest word (#679): a whole attempt
     voids the suite record, a `--command` attempt its own command, and neither may let an older
@@ -675,9 +822,9 @@ class TestALaterFailureBeatsAGreenRecord:
         current, reason, _clause = gates.tests_are_current(repo)
         assert current is False, reason
 
-    def test_a_red_narrow_rerun_from_another_worktree_leaves_this_worktrees_green_record_current(self, tmp_path):
-        """The store is clone-shared: another worktree's rerun is its own checkout's word, so
-        it does not unseat the record here, though it ran the same tree."""
+    def test_a_red_narrow_rerun_from_another_worktree_on_the_same_tree_denies_too(self, tmp_path):
+        """The newest run that met the tree decides wherever it was recorded: a rerun that
+        failed on this tree in a sibling worktree is a failure on this tree."""
         from lib import gates
 
         repo = _declared_repo(tmp_path, UNIT)
@@ -685,6 +832,7 @@ class TestALaterFailureBeatsAGreenRecord:
                 "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
         other = tmp_path / "sibling"
         _git(repo, "worktree", "add", "-q", "--detach", str(other))
+        assert gates.tests_are_current(repo)[0] is True  # control: the green record
         res = _run_in(other, "test-evidence", "record", "--narrow",
                       "--from-junit", str(_report(other, "rerun", UNIT_CASES)))  # test_b fails there
         [fact] = [f for f in _runs(repo, suite_ledger.KIND) if f["body"].get("narrowed")]
@@ -692,7 +840,8 @@ class TestALaterFailureBeatsAGreenRecord:
         assert fact["body"].get("failed") == 1 and fact["body"].get("tree")
 
         current, reason, _clause = gates.tests_are_current(repo)
-        assert current is True, reason
+        assert current is False, reason
+        assert "tests.test_x::test_b" in reason
 
 
 # --- retention (design L8) --------------------------------------------------------------------
@@ -790,6 +939,25 @@ class TestRetention:
         directory = suite_ledger.sidecar_dir(repo)
         assert not (directory / f"{orphan['results']}.json.gz").exists()
         assert suite_ledger.read_results(repo, {"tests": landing}) is not None
+
+    def test_a_deleted_branchs_newest_run_loses_its_files_after_the_window(self, tmp_path, monkeypatch):
+        """Newest per (command, branch) keeps a file only while that branch exists: no reader
+        asks about a branch that is gone, so its files fall to the 30-day rule."""
+        repo = _store_repo(tmp_path)
+        _git(repo, "switch", "-qc", "gone")
+        gone = self._run(repo, monkeypatch, 40, {"t::a": ("p", 0.1, None)})
+        _git(repo, "switch", "-qc", "alive")
+        alive = self._run(repo, monkeypatch, 40, {"t::b": ("p", 0.1, None)})
+        _git(repo, "switch", "-q", "main")
+        _git(repo, "branch", "-D", "gone")
+        _age(repo)
+
+        result = suite_ledger.prune_sidecars(repo)
+
+        left = {p.name.split(".")[0] for p in suite_ledger.sidecar_dir(repo).iterdir()}
+        assert result == {"deleted": 2}, result
+        assert not {gone["results"], gone["manifest"]} & left
+        assert {alive["results"], alive["manifest"]} <= left  # control: its branch exists
 
     def test_a_store_holding_a_newer_plugins_facts_prunes_nothing(self, tmp_path, monkeypatch):
         repo = _store_repo(tmp_path)
@@ -894,28 +1062,7 @@ class TestSlowChangedTests:
         assert result.returncode == 0, f"stdout={result.stdout!r} stderr={result.stderr!r}"
         manifest = json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
         assert manifest["signals"].endswith(
-            " · test-economy: slow changed tests, newest recorded run: x::slow 1.5s, x::mid 0.5s"
+            " · test-economy: slow tests in changed test files, newest recorded run: x::slow 1.5s, x::mid 0.5s"
         )
         assert f"PRAWDUCT: signals — {manifest['signals']}" in result.stdout
         assert "x::fast" not in manifest["signals"]
-
-
-def test_a_reader_spelling_this_worktree_another_way_still_finds_its_own_red_rerun(tmp_path):
-    """The early answer steps aside for THIS worktree's failed rerun. The recorder stamps the
-    resolved path; a gate handed another spelling of the same checkout (a symlink) must still
-    see that rerun as its own."""
-    from lib import gates
-
-    repo = _declared_repo(tmp_path, UNIT)
-    alias = tmp_path / "alias"
-    alias.symlink_to(repo)
-    _run_in(repo, "test-evidence", "record",
-            "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
-    assert gates.tests_are_current(alias)[0] is True  # control: the green record, via the alias
-
-    _run_in(repo, "test-evidence", "record", "--narrow",
-            "--from-junit", str(_report(repo, "rerun", UNIT_CASES)))
-    stamped = [f["actor"]["worktree"] for f in _runs(repo, suite_ledger.KIND) if f["body"].get("narrowed")]
-    assert stamped and stamped[-1] != str(alias), "the alias spells the stamp; this proves nothing"
-
-    assert gates.tests_are_current(alias)[0] is False

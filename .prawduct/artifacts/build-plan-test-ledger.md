@@ -112,10 +112,10 @@ dev tests use temporary repos. Never specific to Python.
   narrow run is never a command's newest whole word).
 - A red narrow rerun that met the tree denies its command even when the base has no per-test rows
   (design L4 rule 6 kept a rowless base from taking ANY overlay, so a failure after a green worktree
-  record left it current). Rule 6 now stops only a rerun's PASS; the record's early answer declines
-  when a narrow rerun from its own worktree, begun after it, failed (another worktree's rerun is
-  that checkout's word). Settled by "a later failure always beats an earlier pass" (design L4 rule
-  2) and "authority fails closed"; found by the Chunk 03 delegate, reported.
+  record left it current). Rule 6 now stops only a rerun's PASS. Settled by "a later failure always
+  beats an earlier pass" (design L4 rule 2) and "authority fails closed"; found by the Chunk 03
+  delegate, reported. (The record's early answer this bullet also patched is gone: see "One owner"
+  below.)
 - A narrow rerun's failure on a test outside its base's results denies the command, named; an
   outside pass is still only reported. Design L4 rule 3 ("an id outside the base's manifest is
   reported, not composed") read either way; this follows the architecture norm "authority fails
@@ -123,7 +123,12 @@ dev tests use temporary repos. Never specific to Python.
 - Chunk 04: retention keeps the newest whole run and the newest narrow run of each (command,
   branch) apart, since a gate reads both, and keeps any file written within the 30 days whatever
   names it, since a run's files land before its fact; the window is `suite_ledger.RETENTION_DAYS`.
-  Both keep more than L8 as written, never less. Settled by "authority fails closed".
+  Both keep more than L8 as written. Settled by "authority fails closed". But the newest of a
+  (command, branch) is kept only while that branch exists (`git rev-parse --verify
+  refs/heads/<branch>`, once per branch): a deleted branch's files fall to the window, since no
+  reader asks about a branch that is gone, and otherwise they accumulated without bound. Less
+  than L8 as written, for deleted branches only; amendment note under L8. Review
+  rev-20261203T070937Z-97a6935d R-7; reported to the owner.
 - Chunk 04: the whole-suite `test-run` fact names its record `attempt`, so
   `tools/measure-test-runs.py` counts a record (its suite fact and its command facts) as one run.
   Additive: no gate reads it.
@@ -132,6 +137,41 @@ dev tests use temporary repos. Never specific to Python.
   description of that line names the part (+10 tokens per dispatched review, declared in
   `tests/test_reviewer_payload_budget.py`). A slowest decile needs ten timed tests; the line names
   at most ten tests and counts the rest. Settled by "review wall-clock is P0".
+- The slow-test line names every slow test in a test file the diff changes, not "each test the diff
+  adds or changes" (design L9 as ruled). Knowing which test functions a diff touched needs a parser
+  per language, which "never specific to Python" forbids; the file is the runner-neutral
+  approximation, and every description now says "slow tests in changed test files", so a reviewer
+  is not told an untouched test changed. Amendment note under L9. Review
+  rev-20261203T070937Z-97a6935d R-5; reported to the owner.
+- **One owner for every suite verdict** (review rev-20261203T070937Z-97a6935d, blocking R-1/R-4
+  and its native pair #1-#2, the third round to find a red run that failed to deny because a
+  verdict was derived beside `suite_ledger.compose`). The record's early answer is deleted, with
+  the special cases bolted onto it (the narrow-rerun scan, the open-attempt decline, and
+  `evidence.same_worktree`, which only it read). `tests_are_current` and `suite_vouches_for_tree`
+  render one composition (`gates._suite_composition`) in which the record is a candidate among the
+  store's runs. So: a red `record --command` run after a green record denies; a red narrow rerun
+  from ANOTHER worktree on the same tree denies too (reversing the a4b6d11c carve-out, which the
+  design's "newest run that met T decides" never had); a fact that met no tree is weighed on its
+  commit and branch as "cannot tell"; the record steps aside for a command only where a fact of
+  its attempt can speak (one naming a tree, or a tree-less one weighed there); with no base on the
+  tree a failing narrow rerun still decides its command; and `session` is answered only when no
+  command's deciding run is refused. A one-command repo's messages are unchanged where the record's
+  own attempt decided. Settled by the Architecture goal "one function derives every suite verdict"
+  and "authority fails closed". Residual: a refused run on a tree that neither the record nor the
+  current tree is (an intermediate edit) decides nothing, so it no longer withholds `session`; the
+  old narrow-rerun scan withheld it for a failing narrow rerun from this worktree only.
+- A restamp is ordered by the run it reused: the record carries `run_timestamp` (that run's stamp,
+  carried across restamps; absent on a record that ran, which falls back to `timestamp`) and that
+  run's `attempt`. The composer and `fix_round_clearance` read it, so a narrow rerun that failed
+  after the run still overlays it, and a fix round after a restamp still finds its base. A void
+  drops it. Native review #3, #6.
+- A fix round is per command: each declared command's failures must be rerun green by that
+  command's own narrow runs, and narrow runs of commands no longer declared are ignored; changed
+  test files are covered by the union of every declared command's narrow manifests. Review R-2,
+  native #4, #7. A narrow rerun refused for more than its failures (`degraded`) composes no pass,
+  and its failures still deny (native #5); the fix round already refused it whole.
+- `retried_tests` is deleted from the `test-command-run` body: nothing read it, and the results
+  file's `r` codes carry it (review R-6).
 
 **Level:** Medium. The design is ruled and the readers are enumerated from the call sites, but the
 reader conversion in Chunk 02 touches the gate code with the longest history of subtle freshness

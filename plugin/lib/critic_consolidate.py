@@ -2584,7 +2584,7 @@ def signals_line(manifest: dict) -> str:
     ``Stage: <stage> · Judgeable files: <n> · Type: <chunk type>``, then
     ``· Span: bounded from <review id>``, ``· Span: full`` or
     ``· Span: release from <anchor commit>`` on a cumulative, and
-    ``· test-economy: slow changed tests, …`` when the manifest names some
+    ``· test-economy: slow tests in changed test files, …`` when the manifest names some
     (``slow_tests``, design L9).
 
     Rendered FROM the manifest, by code, so no coordinator composes it: the

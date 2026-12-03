@@ -260,13 +260,26 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   From a harness scratch worktree, `test-evidence record` is admitted through the ephemeral guard
   into the shared store only: it appends the `test-run` fact with `narrowed: true` and `ceiling`
   (the paths/args run) and writes no per-worktree `.test-evidence.json`; `--no-rerun` and
-  `--from-counts` there exit 2, since neither records a fact. From any worktree, `record --narrow
-  --from-junit <report>` (#1277) writes the same kind of fact, plus `cleared` (the saved record's
-  failing ids the report shows passing), and leaves `.test-evidence.json` untouched; `--narrow`
-  with any other source or `--rerun-failed` exits 2. A narrowed fact is attribution only —
-  the freshness fallback neither vouches nor denies by it. `cleared` is read by the verify-resolutions
-  precondition (a fact whose run began after this session's record, `ran_at`, on this tree, clearing every failure) and by
-  `test-status`, which then prints `narrow-cleared:` after its stale verdict. `test-status` prints its verdict line
+  `--from-counts` there exit 2, since neither records a fact. Each `record` that reads one report
+  per declared command also appends one `test-command-run` fact per command (#1289), with its per-test
+  results beside the store. `record --command <n|id>` runs or ingests (one `--from-junit`) that
+  declared command alone, appends its fact and leaves `.test-evidence.json` untouched; until the fact
+  lands, a marker the gates read as that command's newest, refused run stands. `--parallel` runs the
+  declared commands concurrently. `--command` with `--no-rerun`/`--from-counts`, and `--parallel`
+  with an ingest, a restamp, counts or a single `--command`, exit 2. `record --narrow --command <n|id>
+  --from-junit <report>` (#1277; `--command` may be omitted when one command is declared) appends a
+  narrowed `test-command-run` fact (`narrowed: true`, `ran_at`, per-test results) and, for older
+  plugins, a narrowed `test-run` fact with `cleared`, and leaves `.test-evidence.json` untouched;
+  `--narrow` with any other source or `--rerun-failed` exits 2. A narrowed command run is never a
+  base: the suite readers compose it per test onto its command's newest whole run that met the tree
+  (`suite_ledger.compose`), so a failure there denies its command, a same-tree pass after a failure
+  is a flake judged by `flaky_policy`, and with no base it can deny but never vouch. Every suite
+  verdict (`test-status`, the Stop and PR gates, release readiness) comes from that one composition,
+  per declared command, the worktree's record weighed among the store's runs. A fix round reads the
+  narrowed runs too (`gates.fix_round_clearance`): each declared command's narrow runs on this tree,
+  begun after its newest whole run on the branch, green, and rerunning that command's failures,
+  their manifests covering every test file changed since. When it clears, `test-status` prints
+  `narrow-cleared:` after its stale verdict. `test-status` prints its verdict line
   first, then one line per scratch worktree's newest narrowed run (at most 10; a `--narrow` fact is not
   listed there); its exit code is
   unchanged. A record attempt that has not landed prints `running:` (its recorder alive) or
@@ -1070,10 +1083,11 @@ Fail-direction is deliberate and per-purpose:
   from **1** because exit 1 on `verify-resolutions` demotes, and a wider mode reviews the same tree
   over the same stale suite; the remedy printed is `gates.suite_remedy`'s (wait for a record attempt
   still running, else run the suite), then the same mode. Absent evidence does not
-  refuse. A `test-evidence record --narrow --from-junit <report>` fact on this tree that cleared every
-  failure of this session's record (`gates.narrow_clearance`, #1277) dispatches instead. When the
-  record's only problem is failing tests, the refusal names that route, or what a `--narrow` run on
-  this tree left uncleared (`gates.narrow_shortfall`). `--force` dispatches anyway;
+  refuse. A fix round that clears dispatches instead (`gates.fix_round_clearance`, design L6, #1277):
+  each declared command's `record --narrow --command` runs on this tree reran green every test that
+  command's newest whole run on the branch failed, and their manifests cover every test file changed
+  since. The refusal prints what the round still lacks, and offers the narrow route only when every
+  declared command has a whole run on the branch. `--force` dispatches anyway;
   `critic-begin` **8** = `chunk` dispatch refused because, with `--chunks` omitted, its proposal names
   more than one chunk (added 2026-11-23, #1141) — a `chunk` review is one chunk's review, and the
   plan-order rule cannot tell adjacent chunks apart. Refused before the manifest, marker or archive of
