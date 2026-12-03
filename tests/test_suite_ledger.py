@@ -396,16 +396,28 @@ class TestNarrowRerunsOverlayTheirBase:
         else:
             assert "flaky" not in verdict["why"] and verdict["why"] == "met T"
 
-    def test_an_id_outside_the_base_is_reported_not_composed(self):
-        verdict = _overlaid(_rows(a="p"), _overlay(AFTER, _rows(a="p", z="f")))
-        assert (verdict["vouches"], verdict["outside"]) == (True, ["z"])
-        assert "1 test(s) outside the base run, not composed: z" in verdict["why"]
+    def test_an_id_outside_the_base_is_reported_and_its_pass_not_composed_but_its_failure_denies(self):
+        """A rerun cannot add a test to what the base vouches for, so an outside pass is only
+        reported; an outside failure is still a failure on this tree, and authority fails
+        closed: it denies, named."""
+        passed = _overlaid(_rows(a="p"), _overlay(AFTER, _rows(a="p", z="p")))
+        assert (passed["vouches"], passed["outside"]) == (True, ["z"])
+        assert "1 test(s) outside the base run, not composed: z" in passed["why"]
+
+        failed = _overlaid(_rows(a="p"), _overlay(AFTER, _rows(a="p", z="f")))
+        assert (failed["vouches"], failed["outside"]) == (False, ["z"])
+        assert failed["why"].startswith("1 test(s) failing once narrow reruns on this tree are composed: z")
+        assert "not composed" not in failed["why"]
+
+        # The latest result wins outside the base too: a later pass of it is a flake, not a fix.
+        flaky = _overlaid(
+            _rows(a="p"), _overlay(AFTER, _rows(z="f")), _overlay(LATER, _rows(z="p")), policy="block",
+        )
+        assert (flaky["vouches"], flaky["flaky"]) == (False, ["z"])
 
     def test_a_base_with_no_results_takes_no_passing_overlay_but_a_later_failure_denies_it(self):
-        """Renegotiated: it read "takes no overlay" of every rerun, so a red rerun on the tree of
-        a rowless green base left it green (the worktree record has no rows). A later failure
-        always beats an earlier pass, and denying needs no rows; only a rerun's PASS, which
-        would answer for failures the base cannot place, is still kept out."""
+        """A later failure always beats an earlier pass, and denying needs no rows; only a
+        rerun's PASS, which would answer for failures the base cannot place, is kept out."""
         green = _overlaid(None, _overlay(AFTER, _rows(a="p")))
         red = _overlaid(None, _overlay(AFTER, _rows(a="f")))
         assert (green["vouches"], green["why"], green["outside"]) == (True, "met T", [])
@@ -662,3 +674,22 @@ class TestALaterFailureBeatsAGreenRecord:
 
         current, reason, _clause = gates.tests_are_current(repo)
         assert current is False, reason
+
+    def test_a_red_narrow_rerun_from_another_worktree_leaves_this_worktrees_green_record_current(self, tmp_path):
+        """The store is clone-shared: another worktree's rerun is its own checkout's word, so
+        it does not unseat the record here, though it ran the same tree."""
+        from lib import gates
+
+        repo = _declared_repo(tmp_path, UNIT)
+        _run_in(repo, "test-evidence", "record",
+                "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
+        other = tmp_path / "sibling"
+        _git(repo, "worktree", "add", "-q", "--detach", str(other))
+        res = _run_in(other, "test-evidence", "record", "--narrow",
+                      "--from-junit", str(_report(other, "rerun", UNIT_CASES)))  # test_b fails there
+        [fact] = [f for f in _runs(repo, suite_ledger.KIND) if f["body"].get("narrowed")]
+        assert fact["actor"]["worktree"] == str(other), res.stderr  # it reached the shared store
+        assert fact["body"].get("failed") == 1 and fact["body"].get("tree")
+
+        current, reason, _clause = gates.tests_are_current(repo)
+        assert current is True, reason

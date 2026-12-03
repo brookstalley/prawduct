@@ -353,7 +353,8 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   several and none named, none is written), and is never a base: on the target tree, a command's
   narrow runs begun no earlier than its base overlay it per test, the latest result winning; a
   test that failed there and then passed is flaky, judged by `flaky_policy` (`block` keeps it
-  failed; `warn` passes and names it); an id outside the base's manifest is reported, not composed;
+  failed; `warn` passes and names it); an id outside the base's manifest is reported, its pass not composed and its failure denying
+  the command;
   a base with no readable results takes no overlay. It also answers a fix round
   (`gates.fix_round_clearance`, design L6): `verify-resolutions` dispatches over a stale suite when
   every command's newest whole run on this branch names its failures, narrow runs that met the

@@ -463,7 +463,8 @@ def compose(
     red. A test that failed on this tree and then passed on it is FLAKY, not fixed: under
     ``flaky_policy`` ``block`` (or a value that is none of the three) it stays failed, under
     ``warn`` and ``accept`` it passes, and ``warn`` names it in ``why``. A rerun cannot add tests:
-    an id outside the base's results is reported in ``outside``, not composed. A base whose
+    an id outside the base's results is reported in ``outside``, and its pass is not composed,
+    but its failure denies the command (authority fails closed), named in ``why``. A base whose
     results cannot be read composes as a whole and takes no overlay (rule 6), and ``results`` is
     called only once a rerun applies, so a gate with nothing to overlay opens no per-test file.
 
@@ -549,6 +550,10 @@ def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_polic
         return None  # failures the rows cannot place: no rerun can show them answered
     history = {test_id: [test_id in failed_first] for test_id in base_rows}  # True = failed
     outside: list[str] = []
+    # A rerun cannot ADD a test to what the base vouches for, so an outside id's pass is only
+    # reported; its failure still denies: authority fails closed, and a later failure always
+    # beats an earlier pass, wherever the test was selected.
+    outside_seen: dict = {}
     for rerun in later:
         rows = results(rerun["run"])
         if rows is None:
@@ -565,18 +570,24 @@ def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_polic
             if test_id not in base_rows:
                 if test_id not in outside:
                     outside.append(test_id)
+                if test_id in rerun_failed:
+                    outside_seen.setdefault(test_id, []).append(True)
+                elif outcome != SKIP and test_id in outside_seen:
+                    outside_seen[test_id].append(False)
             elif test_id in rerun_failed:
                 history[test_id].append(True)
             elif outcome != SKIP:  # a skip says nothing about whether the test passes
                 history[test_id].append(False)
+    history.update(outside_seen)  # only outside ids that failed at least once
     flaky = sorted(i for i, seen in history.items() if not seen[-1] and any(seen))
     failing = sorted(i for i, seen in history.items() if seen[-1])
     if flaky_policy not in ("warn", "accept"):
         failing = sorted({*failing, *flaky})
+    reported = [i for i in outside if i not in failing]
     note = (
-        f"; narrow rerun(s) named {len(outside)} test(s) outside the base run, not composed: "
-        + ", ".join(outside[:5]) + ("…" if len(outside) > 5 else "")
-    ) if outside else ""
+        f"; narrow rerun(s) named {len(reported)} test(s) outside the base run, not composed: "
+        + ", ".join(reported[:5]) + ("…" if len(reported) > 5 else "")
+    ) if reported else ""
     # The base may be refused for more than its failures (degraded, an in-progress stamp); a
     # rerun can answer only for failures.
     others = refusal({**base["run"], "failed": 0, "failed_tests": []}) if refused else ""
