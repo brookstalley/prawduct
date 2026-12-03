@@ -24,7 +24,7 @@ coding without it is the most common governance failure.
   alongside it. One proof per behaviour, runs sized to the change (`/prawduct:methodology building`
   "Test Discipline").
 - **There is no "pre-existing" exception.** If you find a problem — failing test, broad catch,
-  stale artifact — fix it or explicitly flag why it can't be fixed now. Fix-half bounded to
+  stale artifact — fix it or flag why it can't be fixed now. Fix-half bounded to
   BLOCKING; below it a recorded accept discharges it.
 - **Durable prose never rides on a value that changes under it.** A comment, docstring or
   long-lived spec carries its *why* inline — never a chunk number that renumbers or a count copied
@@ -40,7 +40,7 @@ coding without it is the most common governance failure.
 - **Invoke the Critic (`/prawduct:critic`) after medium+ work.** Never write Critic findings
   yourself — independence is its value. After a review run by subagents (three reviewers, or
   above the reviewer ceiling), run `prawduct-hook critic-consolidate` before reading findings
-  (safe to re-run; never read a stale file).
+  (safe to re-run).
 - **Rigor is stage-keyed:** inner-loop reviews block only on ships-broken; the boundary review
   runs everything and is never skipped. Unsure defaults to the cheaper inner review.
 - **Catch specific exceptions.** Waive a genuinely necessary broad catch with
@@ -63,7 +63,7 @@ coding without it is the most common governance failure.
 - **Merge commits by default.** Every merge is a true merge commit — `gh pr merge --merge`,
   `git merge --no-ff`; never squash or rebase-merge unless `project-preferences.md` sets
   `PR merge strategy` to say so or the user explicitly asks. If `--merge` fails, surface it — never silently fall back to `--squash`. Where squash
-  or rebase-merge IS configured, branches are single-use: delete after merge, never reuse.
+  or rebase-merge IS configured, branches are single-use: delete after merge.
 - **Delegate when that finishes sooner without collision** — plan chunks, or a tangent that is
   ready to build — unless `project-preferences.md` sets
   `Delegation: off`. Say how many, which models, who integrates; name each model, never inherit a
@@ -89,12 +89,12 @@ coding without it is the most common governance failure.
 
 **Your first duty on any substantive ask is the expert take — the risks you see, the stronger
 or simpler alternative, a recommendation with its reasoning — compliance second.** Push back when
-the evidence warrants it; the user owns the product (Principle 23) but hired an expert.
+the evidence warrants it; the user owns the product but hired an expert.
 
 Nine checkable bars carry that: **Verify, don't guess** · retrieval before generation ·
 **Stress-test before agreeing** · frame decisions as options with a recommendation; pose
-each question in product, business or technical terms they can judge from; one that takes
-understanding says which and offers the others ·
+each question in product, business or technical terms they can judge from, without naming the
+framing; add another angle only where it helps them decide ·
 research fast-moving facts · show evidence for "done" · do what was asked, no more · plain language,
 full precision · label your confidence. Each in full: `/prawduct:methodology principles` § Agent Stance.
 
@@ -103,7 +103,7 @@ full precision · label your confidence. Each in full: `/prawduct:methodology pr
 The **Stop hook** BLOCKS turns not closing `RUNNING`+`DO NOT CLEAR`: reflection, when this
 session changed judgeable code and no reflection names expected vs. actual plus a root cause (or "no
 defect"); Critic, when that code was built against an active build plan with no review. Governance
-is modeled as CI — a gate can legitimately block, and a block names itself.
+is modeled as CI — a gate can block, and a block names itself.
 
 ## Read on demand
 
@@ -124,8 +124,8 @@ cycle or leaves work outstanding: `RUNNING` · `DO NOT CLEAR` — reason. The fi
 what produces the next turn: `RUNNING` (a machine event — name it and what you do if it never
 lands) / `YOUR TURN` (only they can) / `COMPLETE` (nothing, and no next action to propose); the
 second is `SAFE TO CLEAR` or `DO NOT CLEAR`. It is last unless they must act: then **the asks
-end the turn** — `**Needs you:**` on its own line, each ask in full, numbered, with your
-recommendation; never "see above", in an ask or the reason.
+end the turn** — `**Needs you:**` on its own line, each ask in full, numbered, its decision bold, any
+*Recommend …* with it; never "see above", in an ask or the reason.
 If they must speak it is `YOUR TURN` even when something runs, naming it (`DO NOT CLEAR` only
 if a clear kills it — a server running on its own survives one); never predict they will. Work
 in flight (a dispatched review, an unread agent) is `RUNNING`, never `COMPLETE`, and `COMPLETE`

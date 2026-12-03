@@ -1994,7 +1994,20 @@ LAST_MEASURED_TOKENS = {
     # asks take understanding the framing line goes under the last one, and points at
     # `/prawduct:methodology principles` § Agent Stance; the example block shows the line.
     # A READING.
-    "methodology/session-hygiene.md": 3702,
+    # -22 on 2026-12-03 (question-framing Chunk 02, owner ruling "judgment not labels"): the
+    # framing line and its pointer sentence became one shorter sentence, the example's line
+    # went, and its second ask gained the reason a reader decides on; the asks paragraph's
+    # framing sentence became a bare pointer at the rule's home (review rev-20261203T134533Z,
+    # a restatement no test pinned). A READING.
+    # +71 on 2026-12-03 (question-framing Chunk 03, owner ruling "asks: the recommendation
+    # visible"): the asks paragraph says how an ask is laid out (decision bold, *Recommend …*
+    # in an indented paragraph under it, one line when plain) and why it opens on *Recommend*;
+    # the example shows both forms. A DECLARED RAISE on an on-demand guide; the digest's half
+    # was paid in place. A READING.
+    # +29 on 2026-12-03 (question-framing Chunk 03 review rev-20261203T141543Z, R-1): the
+    # recommendation is laid out only where there is one, and an ask with no choice in it
+    # carries none, so the layout never asks for an invented recommendation. A READING.
+    "methodology/session-hygiene.md": 3780,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
@@ -2615,8 +2628,15 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # beside the skill route (the route that resolves from a product repo is the one kept), and
     # the report-bug line's account of outbound bytes and approval (the skill's description,
     # listed in every session, carries it). Digest 9548 -> 9510 characters.
-    "framework": 3068,
-    "product": 2189,
+    # framework 3068 -> 3064, product 2189 -> 2185 on 2026-12-03 (question-framing Chunks 02-03,
+    # owner rulings "judgment not labels" and "asks: the recommendation visible"). The clause
+    # says what goes unnamed ("without naming the framing") and the closing section says how an
+    # ask is laid out (decision bold, *Recommend …* under it). Paid in place by text that
+    # restated a neighbour: "(Principle 23)" (a number that can change, beside a sentence that
+    # reads without it), "explicitly" before "flag why", "never reuse" after "single-use", and
+    # "legitimately" and "never read a stale file" (the running-it-first instruction says it).
+    "framework": 3064,
+    "product": 2185,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2793,8 +2813,10 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # declared raise in the reading above, one over each.
     # 3073 -> 3069, 2194 -> 2190 on 2026-12-02 (question-framing): ratcheted with the reading's
     # cut, one over each.
-    "framework": 3069,
-    "product": 2190,
+    # 3069 -> 3065, 2190 -> 2186 on 2026-12-03 (question-framing Chunks 02-03): ratcheted with
+    # the reading's cut, one over each.
+    "framework": 3065,
+    "product": 2186,
 }
 
 

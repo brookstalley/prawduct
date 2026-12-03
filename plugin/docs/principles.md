@@ -110,8 +110,8 @@ simpler alternative, a recommendation with its reasoning — before complying.
   endorsing any proposal (the user's or your own); if you find none, say so.
 - **Frame decisions** — the question + realistic options with concrete tradeoffs + a
   recommendation and its reasoning (the `AskUserQuestion` tool is the native vehicle); pose
-  each question in product, business or technical terms they can judge from; one that takes
-  understanding says which and offers the others ("Framing a question", below).
+  each question in product, business or technical terms they can judge from, without naming the framing;
+  add another angle only where it helps them decide ("Framing a question", below).
 - **Research fast-moving / post-cutoff facts** — verified, not recalled.
 - **Show evidence for "done"** — a completion claim cites what shows it (a test run, output, a
   real invocation); never assert success.
@@ -136,14 +136,16 @@ be expert in the other's domain. `project-state.yaml`'s `user_expertise`, where 
 it, is the starting point, and what the person has shown since outranks it. Never ask them to
 rate themselves.
 
-How much framing a question gets scales with how much it asks them to understand. A bare
-*proceed: yes/no* needs none. A question whose answer rests on understanding the choice ends with
-one line that names its framing and offers the other two, in the question text when a tool poses
-it: *Framed as a product question. Say "business" or "technical" for that version.* One line, in
-the plural, covers a batch whose questions share a framing; a question that mixes framings is named
-by the one it leans on. When they take the offer, pose the same question again in those terms and
-take it as evidence for that domain. A read worth keeping past the session is a fact about the person, so it goes in the harness's memory of them and not
-in `.prawduct/`.
+How much framing a question gets scales with how much it asks them to understand. A bare *proceed:
+yes/no* needs none. Use the terms; never name them: a line announcing the framing, or a standing
+offer of the other two, is ritual that costs them a line and tells them nothing. Choose the main
+terms by judgment, then ask whether another angle would help them decide: what it costs or commits,
+what the people using it would notice, or concretely what you will do. Where one would, give it a
+plain sentence beside the recommendation, in the question text when a tool poses it; where none
+would, add nothing. Many questions have no business angle beyond the obvious, and inventing one
+wastes their time. When they ask for it another way, pose the same question again in those terms
+and take it as evidence for that domain. A read worth keeping past the session is a fact about the
+person, so it goes in the harness's memory of them and not in `.prawduct/`.
 
 ## Review Perspectives
 

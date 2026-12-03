@@ -27,6 +27,38 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-03 (asks: the recommendation visible).** "Let's take one more pass -- this looks great except your
+recommendation is buried in a long paragraph. Can we get it formatted more clearly? Again, judgment not
+templates. [...] How can we make the action, recommendation, and explanation more clear and easier for human eyes
+to parse, without falling back to a templated action/recommendation/explanation boilerplate? It needs to both be
+short visually clear and support more nuanced recommendations. Tough problem! But important". Read as: in a
+`**Needs you:**` block the decision, the recommendation and its reasons must each be findable at a glance, by
+layout rather than by labels, and the layout must hold a recommendation more nuanced than yes/no. Proposed the same day: each ask
+a numbered item whose first line is the decision in bold, with the recommendation leading an indented
+paragraph under it and the reason after it, collapsing to one line when the answer is obvious. The owner: "Looks
+good, but let's lead with "recommend" because otherwise it looks like you're answering yourself and users will
+be confused." Read as: that shape, with the recommendation's line opening on "Recommend" ("Recommend yes, but at
+1 MB", "Recommend not yet"), so it reads as advice and not as the answer given. Landed in: the asks paragraph and
+example of `plugin/methodology/session-hygiene.md`, the digest's closing section, `build-plan-question-framing.md`
+Chunk 03.
+
+**2026-12-03 (question framing, judgment not labels).** "Let's refine the framing a bit more. The [framed] as
+product, say business or technical thing isn't great. Like saying "business" here can't add much value. We need
+this to be more than rote, it needs to have value, and rely on judgment for how to frame the primary response and
+what other frames to offer, and it needs to just use the frames, not label them." Their worked example of a better
+ask: "Move the plugin copy your other repos run up to the new develop? My recommendation: yes, so you experience
+the changes we've made in how consumers record and judges their tests, and how the assistant asks you things.
+It's a quick step and easy to undo by moving it back. I'd update and push prawduct-live and new sessions in repos
+that use it would get the changes." and "(I don't [think] there's even a business frame here, other that
+dogfooding which is implicit)". Read as: the agent frames each question by judgment and uses the frames without
+naming them; no labelling line and no rote offer of the other framings; another angle is brought in only where
+it adds something to the decision, in plain words (in the example, a sentence saying concretely what the agent
+will do); a frame with nothing to add is left out. Supersedes the "ALWAYS acknowledge the framing and offer the
+user more business level or more technical level descriptions" of the 2026-12-02 "question framing" entry and
+the one-line form confirmed by answer 5 of the 2026-12-02 "delegate's forks" entry; the per-domain read of
+expertise, register matching and the skills' copies stand. Landed in: `plugin/docs/principles.md` "Framing a
+question", the clause in the digest and the four skills, `build-plan-question-framing.md` Chunk 02.
+
 **2026-12-03 (question framing, the skills' copies).** "Yes keep it" — answering whether the four skills that
 question the owner (report-bug, doctor, onboard, backlog's migration scrub) carry the framing rule's one-sentence
 clause beside their pointer, or only the pointer the 2026-12-02 answer (2) named. Read as: each keeps the clause
