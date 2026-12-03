@@ -27,6 +27,15 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-03 (wave 2 departures and its PR).** "Yes agreed on all", answering four asks, two of which govern
+this branch: (3) open the wave 2 PR into `develop`, after one more whole-suite record at its final commit; (4)
+accept two departures from the ruled ledger design: the slow-test line names slow tests per changed test file,
+not per changed test (L9), and a deleted branch's per-test result files fall to the 30-day window instead of
+its newest being kept (L8). Read as: both amendment notes under L8 and L9 in `test-evidence-ledger-design.md`
+stand as ruled, and the plan's "reported to the owner" on those two decisions becomes "accepted". Asks (1) and
+(2) govern `feature/question-framing` and are recorded there. Landed in:
+`build-plan-test-ledger.md` "Decisions made mid-build", the design's L8 and L9 notes.
+
 **2026-12-02 (delegate model, one-time).** "Yes this is a one time ask specifically for fable; the repo
 guidance stands for subagents being opus or sonnet" — clarifying the question-framing entry below: its Fable
 subagent is a one-time exception for that dispatch. `delegation.md`'s rule that delegates run on Opus- or

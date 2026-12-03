@@ -196,7 +196,7 @@ window, chosen as R11's trend window; settable later if a repo needs it. The sto
 reports the directory beside the store.
 
 **Amended mid-build, 2026-12-03** (`build-plan-test-ledger.md`, decisions made mid-build; review
-rev-20261203T070937Z-97a6935d R-7): "newest per (command, branch)" keeps a file only while that
+rev-20261203T070937Z-97a6935d R-7; accepted by the owner 2026-12-03, `owner-rulings.md`): "newest per (command, branch)" keeps a file only while that
 branch still exists; a deleted branch's files fall to the 30-day window, since no reader asks
 about a branch that is gone.
 
@@ -208,7 +208,7 @@ second, as `test-economy:` evidence; nothing otherwise, so a review whose tests 
 tokens. *Inferred:* the decile and the one-second floor.
 
 **Amended mid-build, 2026-12-03** (`build-plan-test-ledger.md`, decisions made mid-build; review
-rev-20261203T070937Z-97a6935d R-5): the line names the slow tests in the test files the diff
+rev-20261203T070937Z-97a6935d R-5; accepted by the owner 2026-12-03, `owner-rulings.md`): the line names the slow tests in the test files the diff
 changes, not the tests it adds or changes. Which test functions a diff touched needs a parser per
 language, which "never specific to Python" forbids; the file is the runner-neutral approximation,
 and the line's words say "slow tests in changed test files".

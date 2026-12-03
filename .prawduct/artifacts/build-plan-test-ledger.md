@@ -128,7 +128,7 @@ dev tests use temporary repos. Never specific to Python.
   refs/heads/<branch>`, once per branch): a deleted branch's files fall to the window, since no
   reader asks about a branch that is gone, and otherwise they accumulated without bound. Less
   than L8 as written, for deleted branches only; amendment note under L8. Review
-  rev-20261203T070937Z-97a6935d R-7; reported to the owner.
+  rev-20261203T070937Z-97a6935d R-7; accepted by the owner 2026-12-03.
 - Chunk 04: the whole-suite `test-run` fact names its record `attempt`, so
   `tools/measure-test-runs.py` counts a record (its suite fact and its command facts) as one run.
   Additive: no gate reads it.
@@ -142,7 +142,7 @@ dev tests use temporary repos. Never specific to Python.
   per language, which "never specific to Python" forbids; the file is the runner-neutral
   approximation, and every description now says "slow tests in changed test files", so a reviewer
   is not told an untouched test changed. Amendment note under L9. Review
-  rev-20261203T070937Z-97a6935d R-5; reported to the owner.
+  rev-20261203T070937Z-97a6935d R-5; accepted by the owner 2026-12-03.
 - **One owner for every suite verdict** (review rev-20261203T070937Z-97a6935d, blocking R-1/R-4
   and its native pair #1-#2, the third round to find a red run that failed to deny because a
   verdict was derived beside `suite_ledger.compose`). The record's early answer is deleted, with
