@@ -2,7 +2,7 @@
 artifact: build-plan
 version: 2
 scope: question-framing
-branch: feature/question-framing
+branch: feature/question-framing-judgment
 base: develop
 working-branches: []
 last_validated: 2026-12-02
@@ -34,8 +34,9 @@ Design: `.prawduct/artifacts/question-framing-design.md`.
 
 **Product.** In every governed repo, at its next session, the agent poses each question to the
 owner in product, business or technical terms they can judge from, by a per-domain read of their
-expertise learned from what they ask; a question that takes understanding says which framing it
-uses and offers the other two, and a bare proceed yes/no carries nothing.
+expertise learned from what they ask. The terms are used, never named; another angle is brought
+in only where it would change the decision, as a plain sentence; a bare proceed yes/no carries
+nothing (refined by the owner's ruling of 2026-12-03, "judgment not labels").
 
 **Architecture.** Prose only. One home (§ Agent Stance in `docs/principles.md`), one pinned
 clause in the always-injected digest and in the four skills the owner named, and pointers from
@@ -74,3 +75,24 @@ answer 5.
 - **Done when:**
   1. The changed files' tests and the digest, budget, fragment and whole-tree guards pass (inner loop)
   2. Committed, its subject ending `(Chunk 01)`, then `/prawduct:critic cumulative` and blocking findings resolved
+
+### Chunk 02: judgment, not labels
+
+- **Description:** the owner's ruling of 2026-12-03 ("judgment not labels") retires the line that
+  named a question's framing and offered the other two. The clause becomes "pose each question in
+  product, business or technical terms they can judge from, unlabelled; add another angle only
+  where it helps them decide" in every carrier; "Framing a question" says when another angle earns
+  a sentence; `session-hygiene.md`'s example labels nothing; the tests pin the new clause and the
+  label's absence.
+- **Deliverables:** `plugin/docs/principles.md`; `plugin/methodology/session-digest.md`;
+  `plugin/methodology/session-hygiene.md`; `plugin/lib/standing_block.py` (docstring);
+  `plugin/skills/report-bug/SKILL.md`; `plugin/skills/doctor/SKILL.md`;
+  `plugin/skills/onboard/SKILL.md`; `plugin/skills/backlog/migration-scrub.md`;
+  `tests/test_plugin_methodology_digest.py`; `tests/test_stop_verdict_defer.py`;
+  `tests/test_v5_methodology.py` (readings); `.prawduct/changes/question-framing.md`;
+  `.prawduct/artifacts/question-framing-design.md`
+- **Tests:** the clause guard and the example guard, each seen red with a labelling line restored.
+- **Type:** cumulative-final
+- **Done when:**
+  1. The changed files' tests and the digest, budget, fragment and whole-tree guards pass (inner loop)
+  2. Committed, its subject ending `(Chunk 02)`, then `/prawduct:critic cumulative` and blocking findings resolved

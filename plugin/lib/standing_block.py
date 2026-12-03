@@ -6,8 +6,7 @@ a DISPOSITION label, a CLEAR verdict, then a short reason —
 the labels backticked (``methodology/session-hygiene.md`` owns the shape;
 ``methodology/session-digest.md`` injects it into every session). The line is
 last unless the turn needs the user: then the ASKS BLOCK follows it and ends
-the turn — the :data:`ASKS_HEADER` line, the numbered asks, and where they take
-understanding one line naming their framing — so what the
+the turn — the :data:`ASKS_HEADER` line, then the numbered asks — so what the
 reader must do is the last thing they see. This module is the one code home
 for the labels and the header. The prose names them; a test pins the prose to
 the constants below in both directions, so a label or the header renamed in

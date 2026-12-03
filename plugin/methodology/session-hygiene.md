@@ -14,16 +14,14 @@ Write for the person who walked away: a long build leaves them returning to a wa
 
 The disposition, then the clear verdict, then a short reason after the dash. The labels are backticked because a code span is the only coloured token near the bottom of the turn, so the eye finds the two answers without reading; each label states its own answer rather than naming a topic, so a reader who reads the labels and nothing else has been answered. What changed, whether it is committed and whether the suite is green belong in the turn's own text where they matter — not in the close, where every extra paragraph is one more thing to parse before the verdict.
 
-**A turn that needs the user ends with the asks, after the line.** What they must do is the last thing they see: a blank line under the close, then `**Needs you:**` on a line of its own, then every question or decision they must answer, restated in full — numbered, one per line, each answerable without scrolling, with your recommendation and its reason where you have one. Where the asks take understanding, the line that names their framing and offers the other two goes under the last one (`/prawduct:methodology principles` § Agent Stance, "Framing a question"). A question asked three hundred lines up is a question they never see, so "answer the questions above" or "see above" is never an ask, and the close's reason never points at the asks by position ("above", "below") — it says what they are, or nothing:
+**A turn that needs the user ends with the asks, after the line.** What they must do is the last thing they see: a blank line under the close, then `**Needs you:**` on a line of its own, then every question or decision they must answer, restated in full — numbered, one per line, each answerable without scrolling, with your recommendation and its reason where you have one. Each is posed in terms they can judge from, without naming the framing (`/prawduct:methodology principles` § Agent Stance, "Framing a question"). A question asked three hundred lines up is a question they never see, so "answer the questions above" or "see above" is never an ask, and the close's reason never points at the asks by position ("above", "below") — it says what they are, or nothing:
 
 ```
 `YOUR TURN` · `SAFE TO CLEAR` — two decisions for you; where I stopped is in .prawduct/.handoff-notes.md
 
 **Needs you:**
 1. Merge the release branch with a merge commit or squash? Recommended: merge commit — the chunk commits stay reviewable.
-2. Keep the `--legacy` flag for one more release? Recommended: yes — it costs one test.
-
-Framed as technical questions. Say "product" or "business" for that version.
+2. Keep the `--legacy` flag for one more release? Recommended: yes — it costs one test, and scripts still calling it keep working until their owners move.
 ```
 
 What each label owes:

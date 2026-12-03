@@ -2,7 +2,7 @@
 artifact: design
 scope: question-framing
 drawn: 2026-12-02
-status: built on `feature/question-framing`; the owner ruled on five forks 2026-12-02 (`.prawduct/owner-rulings.md`, "question framing, the delegate's forks"); and on where the read is kept 2026-12-03
+status: built on `feature/question-framing`; the owner ruled on five forks 2026-12-02 (`.prawduct/owner-rulings.md`, "question framing, the delegate's forks"); and on where the read is kept 2026-12-03; refined on `feature/question-framing-judgment` by the owner's ruling of 2026-12-03 ("judgment not labels"), which replaced the labelling line
 ---
 
 # Question framing: questions are posed in terms the owner can judge from
@@ -93,29 +93,28 @@ session, which is cheap because the read is learned from questions as they come.
 
 Stated once, word for word, in the home and in the digest:
 
-> pose each question in product, business or technical terms they can judge from; one that takes
-> understanding says which and offers the others
+> pose each question in product, business or technical terms they can judge from,
+> unlabelled; add another angle only where it helps them decide
 
 The owner's: the obligation scales with how much understanding the question needs. This replaces
 the first draft's list of exempt question kinds (go-aheads, access requests) with a criterion.
 
-Covered by answer 5: its form is one line at the end of the question, for example *Framed as a product
-question. Say "business" or "technical" for that version.* The wording is free; the two parts
-(the framing named, the other two offered) are not.
-
-Confirmed by answer 5: one line covers a batch whose questions share a framing, so a
-`**Needs you:**` block of four technical asks carries one line, not four.
-
-Covered by answer 5: when a tool poses the question (`AskUserQuestion`), the line goes in the question
-text.
+**Superseded 2026-12-03** ("judgment not labels"): the first build ended each such question with
+one line naming its framing and offering the other two (*Framed as a product question. Say
+"business" or "technical" for that version.*), one line per batch, in the question text when a
+tool posed it. In use the owner found it rote: the label told them nothing, and the offer of a
+frame with nothing to add cost a line. Now the agent uses the frames without naming them, chooses
+the main terms by judgment, and brings in another angle only where it would change what they
+decide, as a plain sentence beside the recommendation (for example, concretely what the agent will
+do). A frame with nothing to add is left out. The owner's worked example is quoted in the ruling.
 
 ## Where it lives
 
 | Surface | What it carries | Why |
 |---|---|---|
-| `plugin/docs/principles.md` § Agent Stance | the home: the clause in the "Frame decisions" bar, and the paragraph "Framing a question" (definitions, the guess, the line, where the guess is held) | the stance bars are defined here; this extends one of them, so the roster stays at nine |
+| `plugin/docs/principles.md` § Agent Stance | the home: the clause in the "Frame decisions" bar, and the paragraph "Framing a question" (definitions, the guess, when another angle earns a sentence, where the guess is held) | the stance bars are defined here; this extends one of them, so the roster stays at nine |
 | `plugin/methodology/session-digest.md` stance block | the clause, word for word | the only surface an already-onboarded repo's agent reads every session; the rule fires on every question, so a pointer to an on-demand file would leave it unread when it applies |
-| `plugin/methodology/session-hygiene.md` | a pointer in the `**Needs you:**` paragraph, and the line added to its example block | the asks' own guide; the example is what agents copy |
+| `plugin/methodology/session-hygiene.md` | a pointer in the `**Needs you:**` paragraph; its example's asks use their terms and label none | the asks' own guide; the example is what agents copy |
 | `plugin/methodology/discovery.md` | a pointer in "Ask the fewest questions", and four words on the expertise-profile bullet | where owners are questioned most |
 | `plugin/skills/report-bug/SKILL.md`, `skills/doctor/SKILL.md`, `skills/onboard/SKILL.md`, `skills/backlog/migration-scrub.md` | the clause, word for word, and the pointer, in one line at the skill's first question to its user, worded to cover the rest of the skill | owner ruling 2026-12-02 names these four; 2026-12-03 rules they keep the clause beside the pointer. Two of them can run with no digest (onboarding an ungoverned directory; the backlog skill's forked context), so a pointer alone, or half the clause, would be the whole rule there |
 | `tests/test_plugin_methodology_digest.py` | one test: the clause is identical in the home, the digest and the four skills; the home paragraph exists; the two guides and the four skills point at it by a route that resolves from a product repo | a reworded carrier is a second rule |

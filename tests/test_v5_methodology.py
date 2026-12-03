@@ -1994,7 +1994,10 @@ LAST_MEASURED_TOKENS = {
     # asks take understanding the framing line goes under the last one, and points at
     # `/prawduct:methodology principles` § Agent Stance; the example block shows the line.
     # A READING.
-    "methodology/session-hygiene.md": 3702,
+    # -10 on 2026-12-03 (question-framing Chunk 02, owner ruling "judgment not labels"): the
+    # framing line and its pointer sentence became one shorter sentence, the example's line
+    # went, and its second ask gained the reason a reader decides on. A READING.
+    "methodology/session-hygiene.md": 3692,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this

@@ -719,8 +719,8 @@ class TestAgentStance:
         # carrier but the home also names the home in the one form that
         # resolves from a product repo, which a bare `docs/` path does not.
         clause = (
-            "pose each question in product, business or technical terms they can judge "
-            "from; one that takes understanding says which and offers the others"
+            "pose each question in product, business or technical terms they can "
+            "judge from, unlabelled; add another angle only where it helps them decide"
         )
         home = "`/prawduct:methodology principles` § Agent Stance"
         pointer = home + ', "Framing a question"'
@@ -731,6 +731,9 @@ class TestAgentStance:
             assert clause in text, (
                 f"{carrier} no longer states the question-framing clause word for word"
             )
+            # Owner ruling 2026-12-03 ("judgment not labels"): the frames are
+            # used, never named, so no carrier teaches a labelling line.
+            assert "Framed as" not in text, f"{carrier} teaches a line naming the framing"
         principles = (ROOT / "docs" / "principles.md").read_text(encoding="utf-8")
         assert "**Framing a question.**" in principles, (
             "§ Agent Stance lost the rule's home paragraph"

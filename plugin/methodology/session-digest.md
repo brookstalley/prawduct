@@ -93,8 +93,8 @@ the evidence warrants it; the user owns the product (Principle 23) but hired an 
 
 Nine checkable bars carry that: **Verify, don't guess** · retrieval before generation ·
 **Stress-test before agreeing** · frame decisions as options with a recommendation; pose
-each question in product, business or technical terms they can judge from; one that takes
-understanding says which and offers the others ·
+each question in product, business or technical terms they can judge from, unlabelled;
+add another angle only where it helps them decide ·
 research fast-moving facts · show evidence for "done" · do what was asked, no more · plain language,
 full precision · label your confidence. Each in full: `/prawduct:methodology principles` § Agent Stance.
 

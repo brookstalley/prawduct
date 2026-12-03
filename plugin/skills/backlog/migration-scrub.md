@@ -14,7 +14,7 @@ never silently degraded to a zeroed backlog count.
 
 This is a **workflow over the deterministic ops** (`provision` / `list` / `status` /
 `merge` / `import`), **not a single command**. Run it interactively with
-the owner. Throughout, pose each question in product, business or technical terms they can judge from; one that takes understanding says which and offers the others (`/prawduct:methodology principles` § Agent Stance, "Framing a question").
+the owner. Throughout, pose each question in product, business or technical terms they can judge from, unlabelled; add another angle only where it helps them decide (`/prawduct:methodology principles` § Agent Stance, "Framing a question").
 
 ## The one invariant: the model decides, it never touches the data plane
 

@@ -44,7 +44,7 @@ Before anything else, decide: is the defect in **prawduct's own machinery**
 - **Prawduct bug** → continue.
 
 If you're unsure, say which way you're leaning and why, and ask the user to
-confirm before filing. Here and in step 4, pose each question in product, business or technical terms they can judge from; one that takes understanding says which and offers the others (`/prawduct:methodology principles` § Agent Stance, "Framing a question").
+confirm before filing. Here and in step 4, pose each question in product, business or technical terms they can judge from, unlabelled; add another angle only where it helps them decide (`/prawduct:methodology principles` § Agent Stance, "Framing a question").
 
 **In the prawduct checkout itself, this skill is also the wrong channel.** A bug
 in prawduct found while working *on* prawduct is ordinary backlog work —
