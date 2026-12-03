@@ -28,6 +28,7 @@ import os
 from pathlib import Path
 
 from . import clock
+from . import core
 from . import entropy
 from . import evidence
 
@@ -203,7 +204,9 @@ def _write_document(directory: Path, document: dict) -> str:
     target = directory / f"{digest}.json.gz"
     if not target.exists():
         directory.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(f".{digest}.{entropy.token_hex(4)}.tmp")
+        # Unique per writer, not `core.temp_sibling`'s one name: commands run with
+        # `--parallel` can write the same shared manifest at the same moment.
+        tmp = target.with_name(f".{digest}.{entropy.token_hex(4)}{core.TEMP_SUFFIX}")
         tmp.write_bytes(gzip.compress(raw, mtime=0))
         os.replace(tmp, target)
     return digest
