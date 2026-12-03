@@ -120,6 +120,18 @@ dev tests use temporary repos. Never specific to Python.
   outside pass is still only reported. Design L4 rule 3 ("an id outside the base's manifest is
   reported, not composed") read either way; this follows the architecture norm "authority fails
   closed", since a failure on the tree is a failure wherever the test was selected.
+- Chunk 04: retention keeps the newest whole run and the newest narrow run of each (command,
+  branch) apart, since a gate reads both, and keeps any file written within the 30 days whatever
+  names it, since a run's files land before its fact; the window is `suite_ledger.RETENTION_DAYS`.
+  Both keep more than L8 as written, never less. Settled by "authority fails closed".
+- Chunk 04: the whole-suite `test-run` fact names its record `attempt`, so
+  `tools/measure-test-runs.py` counts a record (its suite fact and its command facts) as one run.
+  Additive: no gate reads it.
+- Chunk 04: the slow-test line (L9) rides the code-rendered `signals` line every reviewer is
+  handed, not a protocol carrier, so a review with cheap tests pays nothing; `critic-reviewer.md`'s
+  description of that line names the part (+10 tokens per dispatched review, declared in
+  `tests/test_reviewer_payload_budget.py`). A slowest decile needs ten timed tests; the line names
+  at most ten tests and counts the rest. Settled by "review wall-clock is P0".
 
 **Level:** Medium. The design is ruled and the readers are enumerated from the call sites, but the
 reader conversion in Chunk 02 touches the gate code with the longest history of subtle freshness

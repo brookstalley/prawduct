@@ -193,6 +193,9 @@ LEFT_ON_THE_REAL_CLOCK = {
     "plugin/lib/host.py": (1, "an ordering key for the transcript cache, compared with no stamp"),
     "plugin/lib/briefing.py": (1, "a handoff file's age, from its mtime"),
     "plugin/lib/contribution.py": (1, "a send lock's age, from its mtime"),
+    "plugin/lib/suite_ledger.py": (1, (
+        "a per-test file's age, from its mtime, so retention never deletes one whose fact has"
+        " not landed; a fact's own age is read on `lib.clock`, the clock its stamp was minted on")),
     "plugin/lib/critic_marker.py": (1, "a marker without a parseable `started_at` ages by its mtime, which the filesystem dates"),
     "plugin/lib/record_progress.py": (3, "a running recorder's liveness, against the OS's process start"),
     "plugin/lib/critic_consolidate.py": (2, (

@@ -693,3 +693,208 @@ class TestALaterFailureBeatsAGreenRecord:
 
         current, reason, _clause = gates.tests_are_current(repo)
         assert current is True, reason
+
+
+# --- retention (design L8) --------------------------------------------------------------------
+
+DAY = 86400
+
+
+def _age(repo: Path, *names: str) -> None:
+    """Date per-test files (every one when none is named) as written long ago, on the
+    filesystem's clock, so only a fact can keep them."""
+    import os
+    import time
+
+    old = time.time() - 40 * DAY
+    directory = suite_ledger.sidecar_dir(repo)
+    for path in [directory / f"{n}.json.gz" for n in names] or list(directory.iterdir()):
+        os.utime(path, (old, old))
+
+
+class TestRetention:
+    """A results file is kept while its fact is the newest of its (command, branch) or recorded
+    within the window; a manifest while a kept results file names it. Facts are never touched,
+    and nothing is deleted on a guess."""
+
+    @staticmethod
+    def _run(repo, monkeypatch, days_ago, rows, **body):
+        from conftest import set_suite_clock
+
+        set_suite_clock(monkeypatch, -days_ago * DAY)
+        pointer = suite_ledger.write_sidecars(repo, rows, {})
+        fact = {"command_id": "c1", "command": UNIT, "passed": 1, "failed": 0, "skipped": 0,
+                "tests_seconds": 0.1, "source": "run", "tests": pointer, **body}
+        assert suite_ledger.append_run(repo, fact)["status"] == "appended"
+        set_suite_clock(monkeypatch, 0)
+        return pointer
+
+    def test_an_old_superseded_run_loses_its_files_and_the_newest_and_young_keep_theirs(self, tmp_path, monkeypatch):
+        repo = _store_repo(tmp_path)
+        gone = self._run(repo, monkeypatch, 40, {"t::a": ("p", 0.1, None)})
+        shares = self._run(repo, monkeypatch, 39, {"t::a": ("f", 0.1, None), "t::b": ("p", 0.1, None)})
+        young = self._run(repo, monkeypatch, 10, {"t::a": ("p", 0.2, None), "t::b": ("p", 0.1, None)})
+        newest = self._run(repo, monkeypatch, 1, {"t::a": ("p", 0.3, None), "t::b": ("p", 0.1, None)})
+        _git(repo, "switch", "-qc", "other")
+        elsewhere = self._run(repo, monkeypatch, 50, {"t::z": ("p", 0.1, None)})  # newest on its branch
+        _git(repo, "switch", "-q", "main")
+        narrow = self._run(repo, monkeypatch, 45, {"t::q": ("p", 0.1, None)}, narrowed=True)
+        _age(repo)
+        facts_before = evidence.read_facts(repo)["facts"]
+
+        result = suite_ledger.prune_sidecars(repo)
+
+        left = {p.name.split(".")[0] for p in suite_ledger.sidecar_dir(repo).iterdir()}
+        assert result == {"deleted": 3}, result
+        assert gone["results"] not in left and gone["manifest"] not in left
+        assert shares["results"] not in left
+        assert shares["manifest"] in left  # named by the kept runs' results
+        for kept in (young, newest, elsewhere, narrow):  # the newest narrow run of (c1, main) too
+            assert {kept["results"], kept["manifest"]} <= left
+        assert evidence.read_facts(repo)["facts"] == facts_before  # facts are never touched
+        assert suite_ledger.read_results(repo, {"tests": gone}) is None  # pruned reads as no data
+
+    def test_an_unknown_an_unreadable_and_a_recent_unnamed_file_are_left_alone(self, tmp_path, monkeypatch):
+        repo = _store_repo(tmp_path)
+        self._run(repo, monkeypatch, 1, {"t::a": ("p", 0.1, None)})
+        directory = suite_ledger.sidecar_dir(repo)
+        unknown, unreadable = "notes.txt", "0" * 64 + ".json.gz"
+        (directory / unknown).write_text("mine")
+        (directory / unreadable).write_bytes(b"not gzip")
+        _age(repo)
+        # Written just now and named by no fact yet: its run may still be landing.
+        in_flight = suite_ledger.write_sidecars(repo, {"t::new": ("p", 0.1, None)}, {})
+        # Named by no fact, and old: the one run here whose files may go.
+        orphan = suite_ledger.write_sidecars(repo, {"t::old": ("f", 0.1, None)}, {})
+        _age(repo, orphan["results"], orphan["manifest"])
+
+        result = suite_ledger.prune_sidecars(repo)
+
+        left = {p.name for p in directory.iterdir()}
+        assert result == {"deleted": 2}, result
+        assert {unknown, unreadable} <= left
+        assert {f"{in_flight['results']}.json.gz", f"{in_flight['manifest']}.json.gz"} <= left
+        assert f"{orphan['results']}.json.gz" not in left
+
+    def test_a_landing_runs_results_keep_the_old_manifest_they_share(self, tmp_path):
+        """A run writes its files before its fact, and a manifest it shares is not rewritten, so
+        an old manifest named only by a results file still landing is kept."""
+        repo = _store_repo(tmp_path)
+        orphan = suite_ledger.write_sidecars(repo, {"t::s": ("f", 0.1, None)}, {})
+        _age(repo)
+        landing = suite_ledger.write_sidecars(repo, {"t::s": ("p", 0.1, None)}, {})
+        assert landing["manifest"] == orphan["manifest"]  # the precondition: one shared manifest
+
+        assert suite_ledger.prune_sidecars(repo) == {"deleted": 1}
+
+        directory = suite_ledger.sidecar_dir(repo)
+        assert not (directory / f"{orphan['results']}.json.gz").exists()
+        assert suite_ledger.read_results(repo, {"tests": landing}) is not None
+
+    def test_a_store_holding_a_newer_plugins_facts_prunes_nothing(self, tmp_path, monkeypatch):
+        repo = _store_repo(tmp_path)
+        self._run(repo, monkeypatch, 40, {"t::a": ("p", 0.1, None)})
+        self._run(repo, monkeypatch, 1, {"t::a": ("f", 0.1, None)})
+        _age(repo)
+        before = sorted(p.name for p in suite_ledger.sidecar_dir(repo).iterdir())
+        store = evidence.store_path(repo)
+        store.write_text(store.read_text() + json.dumps(
+            {"schema": 99, "kind": suite_ledger.KIND, "id": "future", "ts": "2026-01-01T00:00:00Z",
+             "actor": {}, "body": {}}) + "\n")
+
+        result = suite_ledger.prune_sidecars(repo)
+
+        assert result["deleted"] == 0 and "newer plugin" in result["error"]
+        assert sorted(p.name for p in suite_ledger.sidecar_dir(repo).iterdir()) == before
+
+    def test_the_recorder_prunes_after_its_facts_land(self, tmp_path):
+        """Wired, with nothing injected: an old file no fact names is gone after a record."""
+        repo = _declared_repo(tmp_path, UNIT)
+        orphan = suite_ledger.write_sidecars(repo, {"t::old": ("f", 0.1, None)}, {})
+        _age(repo)
+
+        res = _run_in(repo, "test-evidence", "record",
+                      "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
+
+        assert res.returncode == 0, res.stderr
+        [run] = _runs(repo, suite_ledger.KIND)
+        assert suite_ledger.read_results(repo, run["body"]) is not None  # its own files stay
+        assert not (suite_ledger.sidecar_dir(repo) / f"{orphan['results']}.json.gz").exists()
+        assert "not pruned" not in res.stderr
+
+
+# --- the Critic's slow-test line (design L9) ------------------------------------------------
+
+
+def _timed_run(repo: Path, rows: dict, files: dict, **body) -> None:
+    fact = {"command_id": suite_ledger.command_id(UNIT), "command": UNIT, "passed": len(rows),
+            "failed": 0, "skipped": 0, "tests_seconds": 1, "source": "run",
+            "tests": suite_ledger.write_sidecars(repo, rows, files), **body}
+    assert suite_ledger.append_run(repo, fact)["status"] == "appended"
+
+
+#: Twenty timed tests: three in a changed file, seventeen cheap ones elsewhere, and a skip.
+SPREAD_ROWS = {
+    "x::slow": ("p", 1.5, None), "x::mid": ("p", 0.5, None), "x::fast": ("p", 0.02, None),
+    "x::skipped": ("s", 3.0, None),
+    **{f"y::t{i}": ("p", 0.01 * i, None) for i in range(1, 18)},
+}
+SPREAD_FILES = {i: ("tests/test_x.py" if i.startswith("x::") else "tests/test_y.py") for i in SPREAD_ROWS}
+
+
+class TestSlowChangedTests:
+    def test_a_slow_or_slowest_decile_changed_test_is_named_and_a_fast_one_is_not(self, tmp_path):
+        repo = _declared_repo(tmp_path, UNIT)
+        _timed_run(repo, SPREAD_ROWS, SPREAD_FILES)
+        facts = evidence.read_facts(repo)["facts"]
+
+        slow = suite_ledger.slow_changed_tests(repo, facts, "main", ["tests/test_x.py"])
+
+        # Over a second, and in the slowest decile (0.5 s is the run's second slowest timed test).
+        assert [(t["id"], t["seconds"]) for t in slow] == [("x::slow", 1.5), ("x::mid", 0.5)]
+        assert slow[0]["command"] == suite_ledger.command_id(UNIT)
+        # Control: the same run names nothing in a file the diff did not change.
+        assert suite_ledger.slow_changed_tests(repo, facts, "main", ["tests/test_y.py"]) == []
+
+    def test_the_newest_whole_run_on_the_branch_decides(self, tmp_path):
+        repo = _declared_repo(tmp_path, UNIT)
+        _timed_run(repo, {"x::a": ("p", 2.0, None)}, {"x::a": "tests/test_x.py"})
+        assert suite_ledger.slow_changed_tests(
+            repo, evidence.read_facts(repo)["facts"], "main", ["tests/test_x.py"]
+        ) != []  # control: slow in the only run
+        _timed_run(repo, {"x::a": ("p", 0.1, None)}, {"x::a": "tests/test_x.py"})  # newer: fast now
+        _timed_run(repo, {"x::a": ("p", 9.0, None)}, {"x::a": "tests/test_x.py"},
+                   narrowed=True, ran_at="2026-01-01T12:00:00Z")  # a rerun sets no spread
+        facts = evidence.read_facts(repo)["facts"]
+
+        assert suite_ledger.slow_changed_tests(repo, facts, "main", ["tests/test_x.py"]) == []
+        assert suite_ledger.slow_changed_tests(repo, facts[:1], "other", ["tests/test_x.py"]) == []
+
+    def test_no_per_test_files_means_no_line(self, tmp_path):
+        repo = _declared_repo(tmp_path, UNIT)
+        _timed_run(repo, SPREAD_ROWS, SPREAD_FILES)
+        for path in suite_ledger.sidecar_dir(repo).iterdir():
+            path.unlink()
+
+        facts = evidence.read_facts(repo)["facts"]
+        assert suite_ledger.slow_changed_tests(repo, facts, "main", ["tests/test_x.py"]) == []
+        assert suite_ledger.slow_tests_clause([]) == ""
+
+    def test_the_line_reaches_the_signals_every_reviewer_is_handed(self, tmp_path):
+        """`critic-begin` renders it into the manifest's `signals`, which the coordinator copies
+        into every reviewer's prompt verbatim."""
+        from test_critic_consolidate import PARTIALS_REL, _run_begin
+
+        repo = _declared_repo(tmp_path, UNIT)
+        _timed_run(repo, SPREAD_ROWS, SPREAD_FILES)
+        (repo / "tests" / "test_x.py").write_text("def test_a():\n    assert 1\n")
+
+        result = _run_begin(repo, "--mode", "chunk")
+
+        assert result.returncode == 0, f"stdout={result.stdout!r} stderr={result.stderr!r}"
+        manifest = json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
+        assert manifest["signals"].endswith(
+            " · test-economy: slow changed tests, newest recorded run: x::slow 1.5s, x::mid 0.5s"
+        )
+        assert f"PRAWDUCT: signals — {manifest['signals']}" in result.stdout
+        assert "x::fast" not in manifest["signals"]

@@ -56,7 +56,7 @@ out where reality still lags.
 
 - **Governance verdicts on the Critic data plane are computed from the append-only fact ledger, never from mutable model-written state — no model sits in a fact's write path.** Facts are written by deterministic code; a reviewer's judgment enters only as validated content inside a partial that code checks against a code-written manifest before it becomes a fact.
   Why: the governed party must never be able to certify itself — deriving every verdict from code-written facts is what keeps model judgment out of the authority path and lets any worktree reconstruct the same verdict from the same log.
-  Status: steady-state — scoped to the Critic data plane (kernel v3). Test runs are indexed on the store as `test-run` facts (#653, owner decision 2026-09-23) — the test-evidence freshness fallback and the inherited-baseline waiver (`evidence.newest_suite_run`, on the base tree and the reviewed one) are the readers that decide anything by them (`evidence list` only displays them), and the per-worktree `.test-evidence.json` remains the run's primary record; PR-review evidence still lives in its own file. Extending the store to subsume the rest (reserved kinds `pr-review`/`promotion`) is design direction, not yet a ratified norm.
+  Status: steady-state — scoped to the Critic data plane (kernel v3). Test verdicts are composed per declared command from `test-run` and `test-command-run` facts by `suite_ledger.compose` (#653, owner decision 2026-09-23; #1289, owner ruling 2026-12-02): the test-evidence freshness gate and the branch-run check ask it, and the worktree's `.test-evidence.json` is weighed among them as a whole-suite run. The inherited-baseline waiver (`evidence.newest_suite_run`, on the base tree and the reviewed one) reads the suite's `test-run` facts, and `evidence list` only displays them; PR-review evidence still lives in its own file. Extending the store to subsume the rest (reserved kinds `pr-review`/`promotion`) is design direction, not yet a ratified norm.
   Amended: 2026-11-10, owner ruling (`.prawduct/owner-rulings.md`): "yes fold PR reviewer in". `/prawduct:pr` dispatches no reviewer and nothing writes PR-review evidence, so the Status line's "PR-review evidence still lives in its own file" and the reserved `pr-review` kind describe nothing; `promotion` is the one reserved kind. The PR gate's verdict is composed Critic coverage over this store, so the PR boundary is inside this norm's scope rather than beside it. The Status line keeps its words.
 - **Facts are immutable and append-only; a state change is expressed as a new fact, never an edit or delete in place.**
   Why: append-only history is what lets any checkout replay the same verdict from the same log — an in-place edit or delete would make the ledger unreproducible and a verdict unauditable.
@@ -299,8 +299,9 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   returned it just before a live run started — a run records no fact when that capture failed or
   when `gates._test_evidence_tree_valid` cannot confirm the tree held until it ended — or at ingest
   for `--from-junit`), `passed`/`failed`/`skipped`, `duration_seconds`, `source` (`run` | `from-junit`),
-  `head` (the commit checked out, omitted on an unborn branch), `degraded` when the run reported
-  itself so, and `failed_tests` (the evidence record's failing ids under its 100-id cap, omitted when
+  `head` (the commit checked out, omitted on an unborn branch), `attempt` (the record attempt its
+  `test-command-run` facts also name, so `tools/measure-test-runs.py` counts the two as one run; no
+  gate reads it), `degraded` when the run reported itself so, and `failed_tests` (the evidence record's failing ids under its 100-id cap, omitted when
   none). With the `Test caching` switch on, a whole-suite run whose report carried the runner's cache
   verdict (`docs/test-report-contract.md` § Cache verdict) also holds `cache_judged: true` and
   `uncacheable`: `[{kind, site, scope, count, tests}]`, at most 50 causes and 5 test ids each, with
@@ -355,12 +356,25 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   test that failed there and then passed is flaky, judged by `flaky_policy` (`block` keeps it
   failed; `warn` passes and names it); an id outside the base's manifest is reported, its pass not composed and its failure denying
   the command;
-  a base with no readable results takes no overlay. It also answers a fix round
+  a base with no readable results takes no rerun's pass, though a red rerun still denies it. It also answers a fix round
   (`gates.fix_round_clearance`, design L6): `verify-resolutions` dispatches over a stale suite when
   every command's newest whole run on this branch names its failures, narrow runs that met the
   current tree are green and passed all of them, and every test file changed since (one any
   manifest lists, or under `tests_dirs`) is in their manifests; a changed test file no manifest
-  maps refuses. The PR gate never reads it. **Observational to the coverage data plane**, one of
+  maps refuses. The PR gate never reads it. **Retention** (design L8): after each record the
+  recorder prunes the per-test files (`suite_ledger.prune_sidecars`, best effort, a failure a
+  note): a results file is kept while its fact is the newest whole run or the newest narrow run
+  of its (command, branch), or was recorded within `RETENTION_DAYS` (30), and a file written
+  within that window is kept whatever names it; a manifest while a kept results file names it.
+  An unreadable or unknown file is left alone, and nothing is pruned while the store holds a
+  newer plugin's facts. A pruned file reads as no per-test data, so a replayed verdict can only
+  read staler. The facts are never touched; the store's size probe and `evidence status` report
+  the directory's size. **The Critic's slow-test line** (design L9): `critic-begin` names on the
+  manifest (`slow_tests`, at most ten, `slow_tests_left_out` past them) and in its `signals`
+  line, as `test-economy:` evidence, each test in a file the reviewed diff changes whose time in
+  its command's newest whole run on the branch with readable files is over one second or in that
+  run's slowest decile (`suite_ledger.slow_changed_tests`); with none, nothing. Advice: it
+  refuses nothing. **Observational to the coverage data plane**, one of
   `evidence.OBSERVATIONAL_KINDS`, and never transported.
 
 **Tree-keying (the load-bearing idea).** Facts reference git *tree SHAs*, captured via a temporary

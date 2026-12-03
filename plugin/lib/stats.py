@@ -17,7 +17,8 @@ summed as a measurement), empty verify-resolutions rounds, re-reviews of an
 interval or tree already reviewed, Stop-hook blocks, and guard refusals.
 Benefit: findings raised and what became of them, by the rule
 ``render-dispositions`` uses; blocking and warning findings fixed per scope;
-blocking fixed by goal; red recorded suite runs; and base-advance transfer
+blocking fixed by goal; red recorded suite runs, and red runs of one declared
+command apart from them; and base-advance transfer
 grants, which share the guard-refusal sink but are passes, not refusals.
 
 Informational only: no gate reads it.
@@ -33,11 +34,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import clock
-from . import dispositions, evidence, gitstate
+from . import dispositions, evidence, gitstate, suite_ledger
 from .review_dispatch import fact_interval_seconds
 from .timewindow import in_window, is_usable_bound
 
-REPORT_SCHEMA_VERSION = 5  # 3: `stop_observations` per version; 4: the `waived_inherited` outcome; 5: `findings_distinct`
+REPORT_SCHEMA_VERSION = 6  # 3: `stop_observations` per version; 4: the `waived_inherited` outcome; 5: `findings_distinct`; 6: `command_runs`
 
 #: Severities whose findings a review is expected to act on.
 _ACTIONABLE = ("blocking", "warning")
@@ -223,6 +224,8 @@ def _new_bucket() -> dict:
         "transfer_grants": [],  # (guard, session)
         "test_runs": 0,
         "red_test_runs": 0,
+        "command_runs": 0,
+        "red_command_runs": 0,
     }
 
 
@@ -309,6 +312,13 @@ def aggregate(facts: list[dict], since=None, until=None, bucket=None) -> dict:
             failed = body.get("failed")
             if isinstance(failed, int) and failed > 0:
                 b["red_test_runs"] += 1
+        elif kind == suite_ledger.KIND and body.get("narrowed") is not True:
+            # One declared command's run. A full record writes one per command beside its
+            # suite run, so this is a tally of its own, never added to `test_runs`.
+            b["command_runs"] += 1
+            failed = body.get("failed")
+            if isinstance(failed, int) and failed > 0:
+                b["red_command_runs"] += 1
     return {version: _finish(b) for version, b in sorted(buckets.items())}
 
 
@@ -478,6 +488,7 @@ def _finish(b: dict) -> dict:
             sum(b["findings"]["warning"][o] for o in _FIXED), scopes
         ),
         "test_runs": {"total": b["test_runs"], "red": b["red_test_runs"]},
+        "command_runs": {"total": b["command_runs"], "red": b["red_command_runs"]},
     }
 
 
@@ -591,6 +602,10 @@ def render_human(report: dict) -> str:
             f"    fixed per scope    blocking {_fmt(v['blocking_fixed_per_scope'])}, "
             f"warning {_fmt(v['warnings_fixed_per_scope'])}; "
             f"red suite runs {v['test_runs']['red']} of {v['test_runs']['total']}"
+            + (
+                f", red command runs {v['command_runs']['red']} of {v['command_runs']['total']}"
+                if v["command_runs"]["total"] else ""
+            )
         )
         grants = v["transfer_grants"]
         lines.append(

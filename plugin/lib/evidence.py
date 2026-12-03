@@ -723,8 +723,9 @@ def append_test_run(project_dir: Path, body: dict) -> dict:
     ``body`` carries ``tree`` (the working tree the run met, as
     :func:`capture_tree` returned it), ``passed``/``failed``/``skipped``,
     ``duration_seconds``, ``source`` (``run`` | ``from-junit``), ``head``
-    (the commit checked out, when there is one), ``degraded`` when the run
-    reported itself so, and ``failed_tests`` — the evidence record's failing
+    (the commit checked out, when there is one), ``attempt`` (the record
+    attempt its ``test-command-run`` facts also name; no gate reads it),
+    ``degraded`` when the run reported itself so, and ``failed_tests`` — the evidence record's failing
     ids, under the same cap, omitted when it has none — which
     :func:`run_failed_tests` reads, with ``failed`` telling whether the cap cut it. With the
     `Test caching` switch on, a whole-suite run also carries the runner's cache verdict
@@ -2327,6 +2328,11 @@ def _cmd_status(project_dir: Path) -> int:
     size_line = _store_size_line(path)
     if size_line:
         print(size_line)
+    from . import suite_ledger  # noqa: PLC0415 — lazy: suite_ledger imports this module
+
+    footprint = suite_ledger.sidecar_footprint(project_dir)
+    if footprint and footprint[1]:
+        print(f"per-test result files: {footprint[0] / 1_000_000:.2f} MB in {footprint[1]} file(s)")
     trees = distinct_trees(result["facts"])
     print(f"trees referenced: {len(trees)}")
     _print_note_transport(project_dir, path, result)

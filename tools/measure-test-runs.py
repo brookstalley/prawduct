@@ -10,18 +10,26 @@ runnable so its numbers can be checked. Cite this command, never the digits.
 It reads only the repo's evidence store (`<git-common-dir>/prawduct/evidence.jsonl`) and
 reports, per repo:
 
-* recorded suite runs (`test-run` facts that are not narrowed), the branches they ran on,
-  and runs per branch (median and maximum). A run from a disposable worktree, or one with
-  no branch, is left out, as the gates leave it out: it vouches for no branch;
-* the median and mean recorded duration, over the runs that recorded one, and their sum;
+* recorded runs, the branches they ran on, and runs per branch (median and maximum). **A run
+  is one record attempt**: the facts sharing one `attempt` id count once, so a whole record,
+  which writes a `test-run` fact for the suite and a `test-command-run` fact per declared
+  command, is one run, and so are its commands run side by side. A fact naming no attempt (a
+  `record --command` run of one command, or a `test-run` written before facts carried one) is
+  a run of its own. Narrowed facts are reruns of a few tests and never count. A run from a
+  disposable worktree, or one with no branch, is left out, as the gates leave it out: it
+  vouches for no branch;
+* `command_runs`: the `test-command-run` facts among them, one per command run;
+* wall time apart from summed test time, over those command facts. `wall_seconds` is the
+  recorder's clock around a command it ran (absent on an ingested report), so it is what the
+  run cost in elapsed time; `tests_seconds` is the sum of the report's per-test times, which on
+  a pool of machines exceeds the wall clock. Each is the median and the sum over the facts that
+  carry it, with how many did;
+* `duration_*`: what the suite's `test-run` facts said their duration was, the one measure older
+  stores hold. For a report ingested from JUnit that can be summed test time rather than wall
+  clock, so read `wall_*` where it exists;
 * how many times `verify-resolutions` was refused because the saved evidence was stale
   (`guard-refusal` facts whose `guard` is `critic-dispatch-stale-evidence`). Each refusal is
   a whole-suite run the gate asked for.
-
-A note before you cite a duration: `duration_seconds` is what the run's report said.
-For a report ingested from JUnit (`source: from-junit`), that can be the summed test time
-of a run spread across machines rather than its wall clock, so the sum is an upper bound
-on wall time, not a measurement of it.
 """
 
 from __future__ import annotations
@@ -39,6 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
 from lib import evidence  # noqa: E402
 
 STALE_REFUSAL = "critic-dispatch-stale-evidence"
+COMMAND_RUN = "test-command-run"
 
 
 def evidence_path(repo: Path) -> Path:
@@ -62,28 +71,52 @@ def read_facts(path: Path, since: str) -> list[dict]:
     return facts
 
 
-def _duration(fact: dict) -> "float | None":
-    value = (fact.get("body") or {}).get("duration_seconds")
+def _seconds(fact: dict, field: str) -> "float | None":
+    value = (fact.get("body") or {}).get(field)
+    if isinstance(value, bool):
+        return None
     try:
         return float(value) if value is not None else None
     except (TypeError, ValueError):
         return None
 
 
+def _run_key(fact: dict) -> tuple:
+    attempt = (fact.get("body") or {}).get("attempt")
+    if isinstance(attempt, str) and attempt:
+        return ("attempt", attempt)
+    return ("fact", fact.get("id"), fact.get("ts"), id(fact))
+
+
+def _spread(values: list[float]) -> dict:
+    return {
+        "facts": len(values),
+        "median_min": round(statistics.median(values) / 60, 1) if values else 0,
+        "sum_h": round(sum(values) / 3600, 1),
+    }
+
+
 def summarize(facts: list[dict]) -> dict:
-    runs = []
+    recorded = []
     for f in facts:
         body = f.get("body") or {}
         branch = (f.get("actor") or {}).get("branch")
-        if f.get("kind") != "test-run" or body.get("narrowed"):
+        if f.get("kind") not in ("test-run", COMMAND_RUN) or body.get("narrowed"):
             continue
         if not isinstance(branch, str) or not branch or evidence.is_ephemeral_fact(f):
             continue
-        runs.append(f)
+        recorded.append(f)
+    runs: dict[tuple, str] = {}
+    for f in recorded:
+        runs.setdefault(_run_key(f), f["actor"]["branch"])
     per_branch: dict[str, int] = defaultdict(int)
-    for f in runs:
-        per_branch[f["actor"]["branch"]] += 1
-    durations = [d for d in (_duration(f) for f in runs) if d is not None]
+    for branch in runs.values():
+        per_branch[branch] += 1
+    suite = [f for f in recorded if f.get("kind") == "test-run"]
+    commands = [f for f in recorded if f.get("kind") == COMMAND_RUN]
+    durations = [d for d in (_seconds(f, "duration_seconds") for f in suite) if d is not None]
+    wall = [s for s in (_seconds(f, "wall_seconds") for f in commands) if s is not None]
+    tests = [s for s in (_seconds(f, "tests_seconds") for f in commands) if s is not None]
     refusals = sum(
         1 for f in facts
         if f.get("kind") == "guard-refusal" and (f.get("body") or {}).get("guard") == STALE_REFUSAL
@@ -94,6 +127,9 @@ def summarize(facts: list[dict]) -> dict:
         "branches": len(per_branch),
         "runs_per_branch_median": statistics.median(counts) if counts else 0,
         "runs_per_branch_max": max(counts) if counts else 0,
+        "command_runs": len(commands),
+        "wall": _spread(wall),
+        "tests": _spread(tests),
         "duration_median_min": round(statistics.median(durations) / 60, 1) if durations else 0,
         "duration_mean_min": round(statistics.mean(durations) / 60, 1) if durations else 0,
         "duration_sum_h": round(sum(durations) / 3600, 1),
