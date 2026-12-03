@@ -93,10 +93,17 @@ SUPPORTED_SCHEMAS = frozenset({1})
 # run for a tree after the per-worktree ``.test-evidence.json`` has moved on to
 # another branch. Like ``guard-refusal`` it is observational to the COVERAGE
 # data plane — ``coverage_algebra`` never reads it. Its readers are the
-# test-evidence freshness fallback (``gates._store_run_vouching``),
+# test-evidence composition (``gates._suite_composition``),
 # :func:`newest_suite_run` (through which consolidate waives a failure the base
 # tree already had, and checks the reviewed tree's own run accounts for every
 # failure), and ``evidence list``, which only displays it.
+#
+# ``test-command-run`` records one run of ONE declared test command, with its per-test
+# results in files beside the store (``suite_ledger``; design:
+# ``.prawduct/artifacts/test-evidence-ledger-design.md``). A kind of its own because every
+# ``test-run`` reader takes a fact as the whole suite, and one of several commands is not; a
+# plugin that does not know this kind lets it coexist and never vouches from it. Observational
+# to the coverage data plane, and kept in the clone that ran it, as ``test-run`` is.
 #
 # ``session-start`` records one session boundary (startup or /clear, never a
 # resume) — the denominator that turns a count of Stop-hook blocks or guard
@@ -124,6 +131,7 @@ KNOWN_KINDS = frozenset(
         "disposition",
         "guard-refusal",
         "test-run",
+        "test-command-run",
         "session-start",
         "chunk-imported",
         "chunk-retracted",
@@ -135,7 +143,14 @@ KNOWN_KINDS = frozenset(
 #: ``coverage_algebra.coverage_verdict``'s inputs — review edges and the
 #: resolution index — and a kind joins only if that function cannot see it.
 OBSERVATIONAL_KINDS = frozenset(
-    {"guard-refusal", "test-run", "session-start", "chunk-imported", "chunk-retracted"}
+    {
+        "guard-refusal",
+        "test-run",
+        "test-command-run",
+        "session-start",
+        "chunk-imported",
+        "chunk-retracted",
+    }
 )
 
 #: Kinds whose facts travel between clones on ``refs/notes/prawduct``
@@ -150,7 +165,7 @@ OBSERVATIONAL_KINDS = frozenset(
 #:
 #: The kinds left out each describe the clone that wrote them, and stay in its
 #: store: a ``guard-refusal`` is a control firing here, and its yield question
-#: is asked per clone (:func:`append_guard_refusal`); a ``test-run`` is a suite
+#: is asked per clone (:func:`append_guard_refusal`); a ``test-run`` or ``test-command-run`` is a suite
 #: result about the machine and environment that ran it; a ``session-start`` is
 #: a session boundary of this clone, the denominator of its per-session rates.
 TRANSPORTED_KINDS = frozenset(
@@ -708,8 +723,9 @@ def append_test_run(project_dir: Path, body: dict) -> dict:
     ``body`` carries ``tree`` (the working tree the run met, as
     :func:`capture_tree` returned it), ``passed``/``failed``/``skipped``,
     ``duration_seconds``, ``source`` (``run`` | ``from-junit``), ``head``
-    (the commit checked out, when there is one), ``degraded`` when the run
-    reported itself so, and ``failed_tests`` — the evidence record's failing
+    (the commit checked out, when there is one), ``attempt`` (the record
+    attempt its ``test-command-run`` facts also name; no gate reads it),
+    ``degraded`` when the run reported itself so, and ``failed_tests`` — the evidence record's failing
     ids, under the same cap, omitted when it has none — which
     :func:`run_failed_tests` reads, with ``failed`` telling whether the cap cut it. With the
     `Test caching` switch on, a whole-suite run also carries the runner's cache verdict
@@ -737,7 +753,7 @@ def newest_suite_run(store: dict, tree: str) -> "tuple[dict | None, str]":
 
     The NEWEST run on a tree decides, so a later green run supersedes an older
     red one. A narrowed run (a scratch worktree's, or a ``--narrow`` report) is skipped, as the freshness
-    reader (``gates._store_run_vouching``) skips it: a few files' run is not
+    reader (``gates._suite_composition``) skips it: a few files' run is not
     the suite, and it must not overrule a run that was.
 
     ``store`` is :func:`read_facts`' answer. Fails closed when that read failed,
@@ -2312,6 +2328,11 @@ def _cmd_status(project_dir: Path) -> int:
     size_line = _store_size_line(path)
     if size_line:
         print(size_line)
+    from . import suite_ledger  # noqa: PLC0415 — lazy: suite_ledger imports this module
+
+    footprint = suite_ledger.sidecar_footprint(project_dir)
+    if footprint and footprint[1]:
+        print(f"per-test result files: {footprint[0] / 1_000_000:.2f} MB in {footprint[1]} file(s)")
     trees = distinct_trees(result["facts"])
     print(f"trees referenced: {len(trees)}")
     _print_note_transport(project_dir, path, result)

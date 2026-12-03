@@ -1,312 +1,400 @@
-"""A fixed failing test clears the verify pass without a whole-suite rerun (#1277).
+"""A fix round passes verify-resolutions on narrow runs; the whole suite stays owed at the PR.
 
-After a review finds a failing test and the builder fixes it, `critic-begin
---mode verify-resolutions` refused (exit 7) until a new whole-suite record
-landed. `test-evidence record --narrow --from-junit <report>` ingests the
-builder's own run of the fixed tests as one narrowed fact carrying `cleared`,
-and the precondition dispatches when that fact met this tree and cleared every
-failure this session's record holds. The saved record, `test-status`'s verdict
-and the PR's gate are untouched: the whole suite stays owed at the boundary.
+Design L6, as the owner ruled F2 (`.prawduct/artifacts/test-evidence-ledger-design.md`): after a
+review finds a failing test and the builder fixes it, `critic-begin --mode verify-resolutions`
+refused (exit 7) until a new whole-suite record landed (#1277). `test-evidence record --narrow
+--from-junit <report>` ingests the builder's own run of the fixed tests as a narrowed run of one
+declared command, with its per-test results, and `gates.fix_round_clearance` lets the verify pass
+dispatch when narrow runs on this tree reran green every test the branch's last whole run failed
+and every test file changed since. `test-status`'s verdict and the PR's gate are untouched: they
+still owe the whole suite, once, at the boundary.
 
-Each condition the relief rests on has a case that must still refuse.
+Each condition the relief rests on has a case that must still refuse, naming what is missing.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import pytest
 
 from test_critic_consolidate import (
     PARTIALS_REL,
-    _commit_file,
     _git,
     _init_repo,
     _run_begin,
     _seed_prior_review_with_blocker,
     _store_facts,
 )
+from test_plugin_runtime import _run_in
+from test_suite_ledger import _report
 
-from lib import clock, critic_consolidate, evidence, gates, report_scope
+from lib import critic_consolidate, evidence, gates, report_scope, suite_ledger
 
 STALE_EVIDENCE_EXIT = 7
-FAILING = ["tests.test_x::test_a", "tests.test_x::test_b"]
-# The session began before the record; the record is stamped by the suite's own
-# clock, the one every fact the recorder appends reads, so "after the record" is
-# decided on one clock.
-SESSION_START = "2000-01-01T00:00:00Z"
+COMMAND = "pytest --junit-xml={junit_xml} -q"
+X_A, X_B, Y_C = "tests.test_x::test_a", "tests.test_x::test_b", "tests.test_y::test_c"
+#: The branch's last whole run: one failure, in a suite of two test files.
+BASE = {X_A: "pass", X_B: "fail", Y_C: "pass"}
+CODE_FIX = {"src/app.py": "x = 2  # the fix\n"}
 
 
-def _run(repo: Path, *args: str):
-    from _hook_inproc import run_hook  # noqa: PLC0415
+def _cases(cases: "dict[str, str]") -> str:
+    """``<testcase>`` elements for ``{id: "pass" | "fail" | "skip" | "flaky"}``."""
+    inner = {"fail": "<failure/>", "skip": "<skipped/>", "flaky": "<flakyFailure/>"}
+    out = []
+    for case_id, outcome in cases.items():
+        classname, _, name = case_id.partition("::")
+        out.append(
+            f'<testcase classname="{classname}" name="{name}" time="0.1">{inner.get(outcome, "")}</testcase>'
+        )
+    return "".join(out)
 
-    return run_hook(*args, cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
 
-
-def _repo_with_a_red_record(tmp_path: Path, **record_overrides) -> Path:
-    """A review with a blocking finding, a red whole-suite record from this
-    session naming its failures, then the fix in the working tree."""
+def _repo(tmp_path: Path) -> Path:
     repo = tmp_path / "r"
     _init_repo(repo)
-    head = _commit_file(repo, "src/app.py", "x = 1\n", "init")
-    head_tree = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
-    prawduct = repo / ".prawduct"
-    prawduct.mkdir(exist_ok=True)
-    _seed_prior_review_with_blocker(repo, head, head_tree=head_tree, head_commit=head)
-    record = {
-        "timestamp": clock.now_iso(),
-        "passed": 10,
-        "failed": len(FAILING),
-        "skipped": 0,
-        "duration_seconds": 3,
-        "command": "pytest",
-        "verifier": "test-reference-verify (floor: symbol-grep)",
-        "tests_executed": ["tests/test_x.py"],
-        "changes_referenced": [],
-        "coverage_level": "referenced",
-        "evidence_tree": evidence.capture_tree(repo)["tree"],
-        "failed_tests": list(FAILING),
-    }
-    record.update(record_overrides)
-    record = {k: v for k, v in record.items() if v is not None}
-    (prawduct / ".test-evidence.json").write_text(json.dumps(record))
-    (prawduct / ".session-start").write_text(SESSION_START)
-    (repo / "src/app.py").write_text("x = 2  # the fix\n")
+    for rel, text in {
+        "src/app.py": "x = 1\n",
+        "tests/test_x.py": "def test_a():\n    pass\n\ndef test_b():\n    pass\n",
+        "tests/test_y.py": "def test_c():\n    pass\n",
+        ".prawduct/project-state.yaml": f"test_command: {COMMAND}\n",
+    }.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "init")
     return repo
 
 
-def _junit(tmp_path: Path, cases: "dict[str, str]", name: str = "narrow.xml") -> Path:
-    """A report of the builder's narrow run: ``{id: "pass" | "fail" | "skip" | "flaky"}``."""
-    body = []
-    for case_id, outcome in cases.items():
-        classname, _, test = case_id.partition("::")
-        inner = {
-            "fail": "<failure message='boom'/>",
-            "skip": "<skipped/>",
-            "flaky": "<flakyFailure message='boom once'/>",
-        }.get(outcome, "")
-        body.append(f'<testcase classname="{classname}" name="{test}" time="0.1">{inner}</testcase>')
-    failures = sum(o == "fail" for o in cases.values())
-    report = tmp_path / name
-    report.write_text(
-        f'<?xml version="1.0"?><testsuite name="t" tests="{len(cases)}" failures="{failures}" '
-        f'errors="0" skipped="0" time="0.2">{"".join(body)}</testsuite>'
+def _record(repo: Path, name: str, cases: "dict[str, str]", *args: str):
+    return _run_in(
+        repo, "test-evidence", "record", *args, "--from-junit", str(_report(repo, name, _cases(cases)))
     )
-    # The run came after the fix: a report as new as the edit it follows cannot
-    # show which tree it met, and the recorder rightly withholds the stamp.
-    later = time.time() + 10
-    os.utime(report, (later, later))
-    return report
 
 
-def _narrow(repo: Path, report: Path):
-    return _run(repo, "test-evidence", "record", "--narrow", "--from-junit", str(report))
+def _narrow(repo: Path, name: str, cases: "dict[str, str]", *args: str):
+    return _record(repo, name, cases, "--narrow", *args)
 
 
-def _narrow_facts(repo: Path) -> list[dict]:
+def _edit(repo: Path, edits: "dict[str, str]") -> None:
+    for rel, text in edits.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text)
+
+
+def _fixed(tmp_path: Path, edits: "dict[str, str] | None" = None, *base_args: str) -> Path:
+    """A branch whose last whole run (on T0) failed ``X_B``, then the fix on top: T1."""
+    repo = _repo(tmp_path)
+    base = _record(repo, "base", BASE, *base_args)
+    assert base.returncode == 1, base.stdout + base.stderr  # red: X_B
+    _edit(repo, CODE_FIX if edits is None else edits)
+    return repo
+
+
+def _narrow_runs(repo: Path) -> list[dict]:
+    return [f for f in _store_facts(repo, suite_ledger.KIND) if f["body"].get("narrowed") is True]
+
+
+def _legacy_narrow_facts(repo: Path) -> list[dict]:
     return [f for f in _store_facts(repo, "test-run") if (f.get("body") or {}).get("narrowed") is True]
 
 
-class TestRecordNarrow:
-    def test_it_appends_one_fact_clearing_the_passing_failures_and_leaves_the_record(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
-        saved = (repo / ".prawduct" / ".test-evidence.json").read_text()
-        report = _junit(tmp_path, {FAILING[0]: "pass", FAILING[1]: "pass", "tests.test_y::test_c": "pass"})
+class TestAFixRoundClears:
+    def test_a_narrow_run_rerunning_the_failures_and_every_changed_test_file_clears(self, tmp_path):
+        repo = _fixed(tmp_path, {**CODE_FIX, "tests/test_x.py": "def test_a():\n    assert 1\n\ndef test_b():\n    pass\n"})
 
-        result = _narrow(repo, report)
+        assert _narrow(repo, "n", {X_A: "pass", X_B: "pass"}).returncode == 0
 
-        assert result.returncode == 0, result.stderr
-        assert "cleared 2 of the saved record's failing test(s)" in result.stdout
-        [fact] = _narrow_facts(repo)
-        assert fact["body"]["cleared"] == FAILING
-        assert fact["body"]["failed"] == 0
-        # The saved record, and so `test-status` and the PR gate, are untouched.
-        assert (repo / ".prawduct" / ".test-evidence.json").read_text() == saved
-        assert not gates.tests_are_current(repo)[0]
+        round_ = gates.fix_round_clearance(repo)
+        [run] = _narrow_runs(repo)
+        assert round_.cleared is True, round_.why
+        assert round_.facts == (run["id"],)
+        assert "the 1 test(s) the branch's last whole run failed and the 1 test file(s)" in round_.why
 
-    def test_a_skipped_or_failing_case_clears_nothing(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
-        report = _junit(tmp_path, {FAILING[0]: "skip", FAILING[1]: "fail"})
+    def test_a_code_only_fix_clears_once_its_failures_are_rerun(self, tmp_path):
+        repo = _fixed(tmp_path)
+        before = gates.fix_round_clearance(repo)
+        assert (before.cleared, before.route) == (False, True)
+        assert "no --narrow run of a declared command met this tree" in before.why
 
-        _narrow(repo, report)
+        _narrow(repo, "n", {X_B: "pass"})
 
-        [fact] = _narrow_facts(repo)
-        assert fact["body"]["cleared"] == []
+        assert gates.fix_round_clearance(repo).cleared is True
 
-    def test_narrow_without_a_report_is_refused(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
+    def test_a_deleted_test_file_owes_no_rerun(self, tmp_path):
+        """Nothing is left on this tree to select from a test file the fix removed."""
+        repo = _fixed(tmp_path)
+        (repo / "tests/test_y.py").unlink()
 
-        result = _run(repo, "test-evidence", "record", "--narrow")
+        _narrow(repo, "n", {X_B: "pass"})
 
-        assert result.returncode == 2
-        assert "--narrow ingests a report of the run you made" in result.stderr
-        assert _narrow_facts(repo) == []
+        round_ = gates.fix_round_clearance(repo)
+        assert round_.cleared is True, round_.why
+
+    def test_a_base_from_an_earlier_session_still_anchors_the_round(self, tmp_path):
+        """A fix round is scoped by the branch's own whole run, not by the session: a base
+        recorded before this session began still anchors it."""
+        repo = _fixed(tmp_path)
+        (repo / ".prawduct" / ".session-start").write_text("2999-01-01T00:00:00Z")
+
+        _narrow(repo, "n", {X_B: "pass"})
+
+        assert gates.fix_round_clearance(repo).cleared is True
+
+
+class TestAFixRoundRefusesNamingWhatIsMissing:
+    def test_a_failure_the_narrow_runs_did_not_rerun_green(self, tmp_path):
+        repo = _fixed(tmp_path)
+        _narrow(repo, "n", {X_A: "pass"})
+
+        round_ = gates.fix_round_clearance(repo)
+
+        assert (round_.cleared, round_.route) == (False, True)
+        assert f"not rerun green on this tree: {X_B}" in round_.why
+
+    def test_a_pass_on_a_retry_or_a_skip_is_not_a_rerun(self, tmp_path):
+        """And the older plugin's `cleared` agrees: a flake or a skip clears nothing."""
+        repo = _fixed(tmp_path)
+        _narrow(repo, "n1", {X_B: "flaky"})
+        _narrow(repo, "n2", {X_B: "skip"})
+
+        round_ = gates.fix_round_clearance(repo)
+
+        assert f"not rerun green on this tree: {X_B}" in round_.why
+        assert [f["body"]["cleared"] for f in _legacy_narrow_facts(repo)] == [[], []]
+
+    def test_a_changed_test_file_no_narrow_run_selected(self, tmp_path):
+        repo = _fixed(tmp_path, {**CODE_FIX, "tests/test_y.py": "def test_c():\n    assert 2\n"})
+        _narrow(repo, "n", {X_B: "pass"})
+
+        round_ = gates.fix_round_clearance(repo)
+
+        assert round_.cleared is False
+        assert "changed test file(s) no narrow run on this tree selected: tests/test_y.py" in round_.why
+        assert "not rerun" not in round_.why  # the failure itself was rerun
+
+    def test_an_unmapped_changed_file_under_tests_is_unchecked(self, tmp_path):
+        repo = _fixed(tmp_path, {**CODE_FIX, "tests/helpers.py": "VALUE = 1\n"})
+        _narrow(repo, "n", {X_B: "pass"})
+
+        round_ = gates.fix_round_clearance(repo)
+
+        assert round_.cleared is False
+        assert "no run's manifest maps to a test, so unchecked: tests/helpers.py" in round_.why
+
+    def test_a_tree_whose_files_cannot_be_listed(self, tmp_path, monkeypatch):
+        """Unlisted, every changed path would read as deleted and owe no rerun."""
+        repo = _fixed(tmp_path, {**CODE_FIX, "tests/test_y.py": "def test_c():\n    assert 2\n"})
+        _narrow(repo, "n", {X_B: "pass"})
+        assert "no narrow run on this tree selected: tests/test_y.py" in gates.fix_round_clearance(repo).why
+
+        monkeypatch.setattr(gates.evidence, "tree_entries", lambda *_a, **_k: None)
+        round_ = gates.fix_round_clearance(repo)
+
+        assert (round_.cleared, round_.route) == (False, True)
+        assert "this tree's files cannot be listed" in round_.why
+
+    def test_no_base_on_this_branch(self, tmp_path):
+        repo = _fixed(tmp_path)
+        _git(repo, "switch", "-qc", "other")
+        _narrow(repo, "n", {X_B: "pass"})
+
+        round_ = gates.fix_round_clearance(repo)
+
+        assert (round_.cleared, round_.route) == (False, False)
+        assert (
+            f"no whole run of {suite_ledger.command_id(COMMAND)} is recorded on other" in round_.why
+        )
+
+    def test_a_narrow_run_with_a_failure_of_its_own(self, tmp_path):
+        """The fix broke something the narrow run also ran."""
+        repo = _fixed(tmp_path)
+        _narrow(repo, "n", {X_B: "pass", X_A: "fail"})
+
+        round_ = gates.fix_round_clearance(repo)
+
+        assert round_.cleared is False
+        assert f"on this tree is not green: {X_A}" in round_.why
+
+    def test_a_narrow_run_on_an_earlier_tree(self, tmp_path):
+        repo = _fixed(tmp_path)
+        _narrow(repo, "n", {X_B: "pass"})
+        (repo / "src/app.py").write_text("x = 3  # edited after the narrow run\n")
+
+        round_ = gates.fix_round_clearance(repo)
+
+        assert "no --narrow run of a declared command met this tree" in round_.why
+
+    def test_a_base_that_does_not_name_every_failure(self, tmp_path):
+        """A summary-only whole run, newest on the branch, failed five and names one: the rest
+        cannot be shown rerun."""
+        repo = _fixed(tmp_path)
+        tree = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())["evidence_tree"]
+        assert evidence.append_test_run(repo, {
+            "tree": tree, "passed": 1, "failed": 5, "skipped": 0, "duration_seconds": 1,
+            "source": "from-junit", "failed_tests": [X_B],
+        })["status"] == "appended"
+        _narrow(repo, "n", {X_B: "pass"})
+
+        round_ = gates.fix_round_clearance(repo)
+
+        assert "does not name every test it failed" in round_.why
+
+    def test_a_degraded_base(self, tmp_path):
+        repo = _fixed(tmp_path, None, "--degraded", "two workers died")
+        _narrow(repo, "n", {X_B: "pass"})
+
+        assert "reports itself degraded (two workers died)" in gates.fix_round_clearance(repo).why
+
+    def test_a_red_whole_run_on_this_very_tree_is_not_a_fix(self, tmp_path):
+        """A rerun on the tree that failed is the flaky guard's question, never a fix."""
+        repo = _fixed(tmp_path)
+        assert _record(repo, "again", BASE).returncode == 1  # the whole suite, red on T1
+        _narrow(repo, "n", {X_B: "pass"})
+
+        round_ = gates.fix_round_clearance(repo)
+
+        assert "failed on this very tree" in round_.why
+
+    @pytest.mark.parametrize("ran_at, clears", [
+        (None, False),                      # names no start: not trusted to be later
+        ("2000-01-01T00:00:00Z", False),    # began before the base
+        ("2999-01-01T00:00:00Z", True),     # control
+    ])
+    def test_only_a_narrow_run_begun_after_the_base_counts(self, tmp_path, ran_at, clears):
+        repo = _fixed(tmp_path)
+        root = ET.fromstring(f"<testsuite>{_cases({X_B: 'pass'})}</testsuite>")
+        body, note = suite_ledger.run_body(
+            repo, command=COMMAND, root=root, counts=(1, 0, 0),
+            tree=evidence.capture_tree(repo)["tree"], head=None, source="from-junit",
+            wall_seconds=None,
+        )
+        assert note is None, note
+        body["narrowed"] = True
+        if ran_at:
+            body["ran_at"] = ran_at
+        assert suite_ledger.append_run(repo, body)["status"] == "appended"
+
+        assert gates.fix_round_clearance(repo).cleared is clears
+
+    def test_another_commands_pass_of_the_same_id_reruns_nothing(self, tmp_path):
+        """Two declared commands are often one suite under two environments, sharing ids: a
+        failure is rerun only by its own command (review rev-20261203T070937Z-97a6935d R-2)."""
+        repo = _repo(tmp_path)
+        other = f"{COMMAND} -p no:cacheprovider"
+        (repo / ".prawduct" / "project-state.yaml").write_text(
+            f"test_commands:\n  - {COMMAND}\n  - {other}\n"
+        )
+        _git(repo, "commit", "-qam", "two environments")
+        base = _run_in(
+            repo, "test-evidence", "record",
+            "--from-junit", str(_report(repo, "a", _cases(BASE))),
+            "--from-junit", str(_report(repo, "b", _cases({**BASE, X_B: "pass"}))),
+        )
+        assert base.returncode == 1, base.stdout + base.stderr  # red in the first command only
+        _edit(repo, CODE_FIX)
+
+        _narrow(repo, "nb", {X_B: "pass"}, "--command", "2")
+
+        round_ = gates.fix_round_clearance(repo)
+        assert round_.cleared is False
+        assert f"not rerun green on this tree by {suite_ledger.command_id(COMMAND)}: {X_B}" in round_.why
+
+        _narrow(repo, "na", {X_B: "pass"}, "--command", "1")  # control: its own command reruns it
+        assert gates.fix_round_clearance(repo).cleared is True
+
+
+class TestARestampKeepsItsRunsMoment:
+    def test_a_fix_round_after_a_restamp_still_finds_the_run_it_restamped(self, tmp_path, monkeypatch):
+        """A restamp writes no fact, by design; the record names the moment of the run it reused
+        (`run_timestamp`), so the round still reads that run as the branch's base."""
+        from conftest import set_suite_clock
+
+        repo = _repo(tmp_path)
+        assert _record(repo, "base", BASE).returncode == 1
+        set_suite_clock(monkeypatch, 60)
+        restamp = _run_in(repo, "test-evidence", "record", "--restamp")
+        assert "restamped" in restamp.stdout, restamp.stdout + restamp.stderr
+        _edit(repo, CODE_FIX)
+        set_suite_clock(monkeypatch, 120)
+
+        _narrow(repo, "n", {X_B: "pass"})
+
+        round_ = gates.fix_round_clearance(repo)
+        assert round_.cleared is True, round_.why
 
 
 class TestTheVerifyPassReadsIt:
-    def test_a_narrow_run_clearing_every_failure_dispatches(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
+    def test_the_precondition_dispatches_on_a_cleared_round_and_refuses_naming_what_is_missing(self, tmp_path):
+        repo = _repo(tmp_path)
+        head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+        head_tree = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        _seed_prior_review_with_blocker(repo, head, head_tree=head_tree, head_commit=head)
+        assert _record(repo, "base", BASE).returncode == 1
+        _edit(repo, CODE_FIX)
+
         refused = _run_begin(repo, "--mode", "verify-resolutions")
         assert refused.returncode == STALE_EVIDENCE_EXIT, refused.stdout
-        # The refusal names the route, because the record's only problem is failures.
+        assert f"Or clear it as a fix round — not yet: no --narrow run" in refused.stdout
         assert "record --narrow --from-junit <report>" in refused.stdout
 
-        assert _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING})).returncode == 0
+        assert _narrow(repo, "n", {X_A: "pass"}).returncode == 0
+        short = _run_begin(repo, "--mode", "verify-resolutions")
+        assert short.returncode == STALE_EVIDENCE_EXIT
+        assert f"not rerun green on this tree: {X_B}" in short.stdout
+
+        assert _narrow(repo, "n2", {X_B: "pass"}).returncode == 0
         result = _run_begin(repo, "--mode", "verify-resolutions")
 
         assert result.returncode == 0, f"stdout={result.stdout!r} stderr={result.stderr!r}"
-        assert (repo / PARTIALS_REL / "manifest.json").exists()
-
-    def test_test_status_stays_stale_and_says_the_failures_were_cleared(self, tmp_path):
-        """The reviewer's protocol keys on this line, so a verify pass does not rate
-        failures the narrow run showed fixed; the exit code still owes the suite."""
-        repo = _repo_with_a_red_record(tmp_path)
-        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
-
-        result = _run(repo, "test-status")
-
-        assert result.returncode == 1
-        assert f"{gates.NARROW_CLEARED_LABEL}: every failing test above passed" in result.stdout
-
-    def test_one_failure_left_uncleared_still_refuses(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
-        _narrow(repo, _junit(tmp_path, {FAILING[0]: "pass"}))
-
-        result = _run_begin(repo, "--mode", "verify-resolutions")
-
-        assert result.returncode == STALE_EVIDENCE_EXIT, result.stdout
-
-    def test_a_narrow_run_with_a_failure_of_its_own_still_refuses(self, tmp_path):
-        """The fix broke something the narrow run also ran: not cleared."""
-        repo = _repo_with_a_red_record(tmp_path)
-        _narrow(repo, _junit(tmp_path, {**{i: "pass" for i in FAILING}, "tests.test_y::test_c": "fail"}))
-
-        assert gates.narrow_clearance(repo) == (True, None)
-        refused = _run_begin(repo, "--mode", "verify-resolutions")
-        assert refused.returncode == STALE_EVIDENCE_EXIT
-        assert "itself failed a test" in refused.stdout
-
-    def test_a_narrow_run_on_another_tree_still_refuses(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
-        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
-        (repo / "src/app.py").write_text("x = 3  # edited after the narrow run\n")
-
-        assert gates.narrow_clearance(repo) == (True, None)
-        assert _run_begin(repo, "--mode", "verify-resolutions").returncode == STALE_EVIDENCE_EXIT
-
-    def test_a_capped_failure_list_is_not_eligible(self, tmp_path):
-        """More failures than ids: the rest cannot be shown cleared."""
-        repo = _repo_with_a_red_record(tmp_path, failed=5)
-        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
-
-        assert gates.narrow_clearance(repo) == (False, None)
-        refused = _run_begin(repo, "--mode", "verify-resolutions")
-        assert refused.returncode == STALE_EVIDENCE_EXIT
-        assert "record --narrow" not in refused.stdout
-
-    def test_a_degraded_record_is_not_eligible(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path, degraded="contended run")
-        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
-
-        assert gates.narrow_clearance(repo) == (False, None)
-        assert _run_begin(repo, "--mode", "verify-resolutions").returncode == STALE_EVIDENCE_EXIT
-
-    def test_a_record_from_an_earlier_session_is_not_eligible(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
-        (repo / ".prawduct" / ".session-start").write_text("2999-01-01T00:00:00Z")
-        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
-
-        assert gates.narrow_clearance(repo) == (False, None)
-        assert _run_begin(repo, "--mode", "verify-resolutions").returncode == STALE_EVIDENCE_EXIT
-
-
-def _scope_record(for_report: Path, scope: str, **extra) -> None:
-    record = {"v": report_scope.SCHEMA_VERSION, "scope": scope, "report": str(for_report), **extra}
-    report_scope.record_path(for_report).write_text(json.dumps(record))
-
-
-class TestWhatANarrowReportMayCarry:
-    def test_a_partial_scope_record_is_the_expected_case(self, tmp_path):
-        """Products following the report contract write `partial` beside a narrowed
-        run; --narrow takes it, where a whole-suite ingest refuses it."""
-        repo = _repo_with_a_red_record(tmp_path)
-        report = _junit(tmp_path, {i: "pass" for i in FAILING})
-        _scope_record(report, report_scope.PARTIAL, why="-k narrow", at="2026-08-13T13:00:00Z")
-
-        assert _narrow(repo, report).returncode == 0
-        [fact] = _narrow_facts(repo)
-        assert fact["body"]["cleared"] == FAILING
-
-    def test_any_other_scope_refusal_stands(self, tmp_path):
-        """A record describing another report is not a narrow run's record."""
-        repo = _repo_with_a_red_record(tmp_path)
-        report = _junit(tmp_path, {i: "pass" for i in FAILING})
-        _scope_record(report, report_scope.PARTIAL, report=str(tmp_path / "other.xml"))
-
-        result = _narrow(repo, report)
-
-        assert result.returncode == 2, result.stdout
-        assert "refusing to record" in result.stderr
-        assert _narrow_facts(repo) == []
-
-    def test_a_test_that_passed_only_on_retry_clears_nothing(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
-        _narrow(repo, _junit(tmp_path, {FAILING[0]: "flaky", FAILING[1]: "pass"}))
-
-        [fact] = _narrow_facts(repo)
-        assert fact["body"]["cleared"] == [FAILING[1]]
-
-    def test_a_report_that_cannot_be_tied_to_this_tree_records_nothing_and_fails(self, tmp_path):
-        """The fact is a --narrow record's whole purpose: none written is not a success."""
-        repo = _repo_with_a_red_record(tmp_path)
-        report = _junit(tmp_path, {i: "pass" for i in FAILING})
-        (repo / "src/app.py").write_text("x = 4  # edited after the run\n")
-        future = report.stat().st_mtime + 30
-        os.utime(repo / "src/app.py", (future, future))
-
-        result = _narrow(repo, report)
-
-        assert result.returncode != 0, result.stdout
-        assert "not recorded" in result.stderr
-        assert _narrow_facts(repo) == []
-
-    def test_the_recorder_names_what_it_did_not_clear(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
-
-        result = _narrow(repo, _junit(tmp_path, {FAILING[0]: "pass", "tests.test_x.Other::test_b": "pass"}))
-
-        assert f"not cleared by this report: {FAILING[1]}" in result.stdout
-
-
-class TestOnlyARunAfterTheRecordClearsIt:
-    def test_a_newer_red_record_is_not_cleared_by_an_older_narrow_run(self, tmp_path):
-        """A full run after the narrow one, failing the same tests again, wins."""
-        repo = _repo_with_a_red_record(tmp_path)
-        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
-        assert gates.narrow_clearance(repo)[1] is not None
-        record_path = repo / ".prawduct" / ".test-evidence.json"
-        record = json.loads(record_path.read_text())
-        record["timestamp"] = "2099-01-01T00:00:00Z"
-        record_path.write_text(json.dumps(record))
-
-        assert gates.narrow_clearance(repo) == (True, None)
-        assert _run_begin(repo, "--mode", "verify-resolutions").returncode == STALE_EVIDENCE_EXIT
-
-
-class TestTheReviewerIsTold:
-    def test_the_dispatch_carries_the_clearance_to_the_verify_reviewers(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
-        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
-
-        assert _run_begin(repo, "--mode", "verify-resolutions").returncode == 0
         manifest = json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
-        [fact] = _narrow_facts(repo)
-        assert manifest["narrow_cleared"] == fact["id"]
+        assert manifest["narrow_cleared"] == ", ".join(r["id"] for r in _narrow_runs(repo))
         directives = critic_consolidate.dispatch_directives(manifest, [])
         assert critic_consolidate.NARROW_CLEARED_DIRECTIVE in directives
         without = critic_consolidate.dispatch_directives({**manifest, "narrow_cleared": None}, [])
         assert critic_consolidate.NARROW_CLEARED_DIRECTIVE not in without
+
+    def test_a_branch_with_no_base_is_refused_naming_it_and_offered_no_narrow_route(self, tmp_path):
+        repo = _repo(tmp_path)
+        head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+        head_tree = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        _seed_prior_review_with_blocker(repo, head, head_tree=head_tree, head_commit=head)
+        assert _record(repo, "base", BASE).returncode == 1
+        _git(repo, "switch", "-qc", "other")
+        _edit(repo, CODE_FIX)
+
+        refused = _run_begin(repo, "--mode", "verify-resolutions")
+
+        assert refused.returncode == STALE_EVIDENCE_EXIT, refused.stdout
+        assert "No fix round to clear it: no whole run of" in refused.stdout
+        assert "record --narrow --from-junit <report>" not in refused.stdout
+
+    def test_test_status_and_the_pr_gate_still_owe_the_suite_and_say_the_round_cleared(self, tmp_path):
+        """The reviewer's protocol keys on the label line; the exit code, and so the PR gate
+        (`tests_are_current`), still owe the whole suite on the same state."""
+        repo = _fixed(tmp_path)
+        _narrow(repo, "n", {X_B: "pass"})
+        assert gates.fix_round_clearance(repo).cleared is True
+
+        result = _run_in(repo, "test-status")
+
+        assert result.returncode == 1
+        assert gates.tests_are_current(repo)[0] is False
+        [label_line] = [l for l in result.stdout.splitlines() if l.startswith(gates.NARROW_CLEARED_LABEL)]
+        assert label_line.startswith(f"{gates.NARROW_CLEARED_LABEL}: narrow run(s) ")
+        assert "delegate runs" not in result.stdout  # a --narrow fact is no delegate's run
+
+    def test_without_a_cleared_round_test_status_prints_no_label(self, tmp_path):
+        repo = _fixed(tmp_path)
+        _narrow(repo, "n", {X_A: "pass"})
+
+        result = _run_in(repo, "test-status")
+
+        assert result.returncode == 1 and gates.NARROW_CLEARED_LABEL not in result.stdout
 
     def test_the_test_status_line_and_both_protocol_carriers_name_one_label(self):
         """The reviewer's rule keys on the line `test-status` prints: one literal,
@@ -319,67 +407,70 @@ class TestTheReviewerIsTold:
             assert text.count(f"Test failures in evidence → **BLOCKING** {clause}") == 1, rel
         assert label in critic_consolidate.NARROW_CLEARED_DIRECTIVE
 
-    def test_a_narrow_fact_is_not_listed_as_a_delegate_run(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
-        _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING}))
 
-        out = _run(repo, "test-status").stdout
+class TestTheRecorder:
+    def test_a_narrow_report_leaves_the_record_and_says_where_the_round_stands(self, tmp_path):
+        repo = _fixed(tmp_path)
+        saved = (repo / ".prawduct" / ".test-evidence.json").read_bytes()
 
-        assert gates.NARROW_CLEARED_LABEL in out
-        assert "delegate runs" not in out
+        short = _narrow(repo, "n1", {X_A: "pass"})
+        done = _narrow(repo, "n2", {X_B: "pass"})
 
+        assert short.returncode == 0 and done.returncode == 0, short.stderr + done.stderr
+        assert f"fix round not cleared yet: not rerun green on this tree: {X_B}" in short.stdout
+        assert "fix round cleared: narrow run(s)" in done.stdout
+        assert (repo / ".prawduct" / ".test-evidence.json").read_bytes() == saved
+        # The older plugin's fact, still written, with what it reads.
+        assert [f["body"]["cleared"] for f in _legacy_narrow_facts(repo)] == [[], [X_B]]
 
-class TestTheRefusalSaysWhatIsLeft:
-    def test_after_a_narrow_run_that_fell_short_the_refusal_names_what_is_left(self, tmp_path):
-        repo = _repo_with_a_red_record(tmp_path)
-        _narrow(repo, _junit(tmp_path, {FAILING[0]: "pass"}))
+    def test_narrow_without_a_report_is_refused(self, tmp_path):
+        repo = _fixed(tmp_path)
 
-        refused = _run_begin(repo, "--mode", "verify-resolutions")
+        result = _run_in(repo, "test-evidence", "record", "--narrow")
 
-        assert refused.returncode == STALE_EVIDENCE_EXIT
-        assert f"Not cleared yet: the --narrow run on this tree" in refused.stdout
-        assert f"did not clear: {FAILING[1]}" in refused.stdout
-        assert "If your fix was to those failing tests" not in refused.stdout
-
-    def test_a_narrow_run_begun_before_the_record_clears_nothing_however_late_ingested(self, tmp_path):
-        """The run's own start decides, not when its report was ingested: a record
-        stamped after the narrow run began is not cleared by it, though the fact is
-        written, tied to this tree, and names every failure as passing."""
-        repo = _repo_with_a_red_record(tmp_path, timestamp="2099-01-01T00:00:00Z")
-
-        assert _narrow(repo, _junit(tmp_path, {i: "pass" for i in FAILING})).returncode == 0
-
-        [fact] = _narrow_facts(repo)
-        assert fact["body"]["cleared"] == FAILING and fact["body"]["ran_at"] < "2099"
-        assert gates.narrow_clearance(repo) == (True, None)
+        assert result.returncode == 2
+        assert "--narrow ingests a report of the run you made" in result.stderr
+        assert _narrow_runs(repo) == [] and _legacy_narrow_facts(repo) == []
 
 
-class TestTheRunsStartDecides:
-    def test_a_run_begun_before_the_record_but_ingested_after_it_clears_nothing(self, tmp_path):
-        """Fix edit, narrow run start, the red record, then ingesting the report: the
-        ingest is after the record, the run is not. Only the run's start may count."""
-        repo = _repo_with_a_red_record(tmp_path)  # record stamped on the suite clock
-        edit, ran = 1_748_736_000, 1_748_822_400  # 2025-06-01, 2025-06-02: before it
-        os.utime(repo / "src/app.py", (edit, edit))
-        report = _junit(tmp_path, {i: "pass" for i in FAILING})
-        os.utime(report, (ran, ran))
+def _scope_record(for_report: Path, scope: str, **extra) -> None:
+    record = {"v": report_scope.SCHEMA_VERSION, "scope": scope, "report": str(for_report), **extra}
+    report_scope.record_path(for_report).write_text(json.dumps(record))
 
-        assert _narrow(repo, report).returncode == 0
-        [fact] = _narrow_facts(repo)
-        assert fact["body"]["cleared"] == FAILING
-        record_ts = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())["timestamp"]
-        assert fact["body"]["ran_at"] < record_ts <= fact["ts"], (fact, record_ts)
-        assert gates.narrow_clearance(repo) == (True, None)
 
-    def test_a_fact_that_cannot_say_when_it_ran_clears_nothing(self, tmp_path):
-        """Every --narrow fact written before `ran_at` existed, or from a report whose
-        start could not be read, is not trusted to have come after the record."""
-        repo = _repo_with_a_red_record(tmp_path)
-        appended = evidence.append_test_run(repo, {
-            "tree": evidence.capture_tree(repo)["tree"], "passed": 2, "failed": 0, "skipped": 0,
-            "duration_seconds": 1, "source": "from-junit", "narrowed": True,
-            "ceiling": "--from-junit r.xml", "cleared": list(FAILING),
-        })
-        assert appended["status"] == "appended", appended
+class TestWhatANarrowReportMayCarry:
+    def test_a_partial_scope_record_is_the_expected_case(self, tmp_path):
+        """Products following the report contract write `partial` beside a narrowed
+        run; --narrow takes it, where a whole-suite ingest refuses it."""
+        repo = _fixed(tmp_path)
+        report = _report(repo, "n", _cases({X_B: "pass"}))
+        _scope_record(report, report_scope.PARTIAL, why="-k narrow", at="2026-08-13T13:00:00Z")
 
-        assert gates.narrow_clearance(repo) == (True, None)
+        assert _run_in(repo, "test-evidence", "record", "--narrow", "--from-junit", str(report)).returncode == 0
+        assert len(_narrow_runs(repo)) == 1
+
+    def test_any_other_scope_refusal_stands(self, tmp_path):
+        """A record describing another report is not a narrow run's record."""
+        repo = _fixed(tmp_path)
+        report = _report(repo, "n", _cases({X_B: "pass"}))
+        _scope_record(report, report_scope.PARTIAL, report=str(tmp_path / "other.xml"))
+
+        result = _run_in(repo, "test-evidence", "record", "--narrow", "--from-junit", str(report))
+
+        assert result.returncode == 2, result.stdout
+        assert "refusing to record" in result.stderr
+        assert _narrow_runs(repo) == [] and _legacy_narrow_facts(repo) == []
+
+    def test_a_report_that_cannot_be_tied_to_this_tree_records_nothing_and_fails(self, tmp_path):
+        """The fact is a --narrow record's whole purpose: none written is not a success."""
+        repo = _fixed(tmp_path)
+        report = _report(repo, "n", _cases({X_B: "pass"}))
+        (repo / "src/app.py").write_text("x = 4  # edited after the run\n")
+        future = report.stat().st_mtime + 30
+        os.utime(repo / "src/app.py", (future, future))
+
+        result = _run_in(repo, "test-evidence", "record", "--narrow", "--from-junit", str(report))
+
+        assert result.returncode != 0, result.stdout
+        assert "not recorded" in result.stderr
+        assert _narrow_runs(repo) == [] and _legacy_narrow_facts(repo) == []

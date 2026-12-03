@@ -34,6 +34,15 @@ question-framing PR into `develop`. Read as: the one line the design marked *Inf
 marks come off. Asks (3) and (4) govern `feature/test-proportionality-wave2` and are recorded there. Landed in:
 `question-framing-design.md` "Where a durable read is kept", `build-plan-question-framing.md`, the change record.
 
+**2026-12-03 (wave 2 departures and its PR).** "Yes agreed on all", answering four asks, two of which govern
+this branch: (3) open the wave 2 PR into `develop`, after one more whole-suite record at its final commit; (4)
+accept two departures from the ruled ledger design: the slow-test line names slow tests per changed test file,
+not per changed test (L9), and a deleted branch's per-test result files fall to the 30-day window instead of
+its newest being kept (L8). Read as: both amendment notes under L8 and L9 in `test-evidence-ledger-design.md`
+stand as ruled, and the plan's "reported to the owner" on those two decisions becomes "accepted". Asks (1) and
+(2) govern `feature/question-framing` and are recorded there. Landed in:
+`build-plan-test-ledger.md` "Decisions made mid-build", the design's L8 and L9 notes.
+
 **2026-12-02 (question framing, the delegate's forks).** Answering five asks on `question-framing-design.md`:
 (1) "No, context is important. A simple "proceed: yes/no" doesn't need the same level of framing. I'm trying to
 capture register matching where a question needs to be framed in terms that the user can undertand." (2) "Yes
@@ -48,8 +57,37 @@ carry a pointer to the rule; (3) the +21-token digest raise is accepted, and sho
 elsewhere; (4) `user_expertise` in `project-state.yaml` stays as a starting point, and the read of the owner's
 expertise is per domain and learned from what they ask: a person repeatedly asking what something in a domain
 implies is not expert in that domain; (5) the rest of the design stands. Supersedes the cosmetic reading of
-"ALWAYS" in the 2026-12-02 "question framing" entry, which is recorded on
-`feature/test-proportionality-wave2` and is not yet on this branch. Landed in: `feature/question-framing`.
+"ALWAYS" in the 2026-12-02 "question framing" entry below. Landed in: `feature/question-framing`.
+
+**2026-12-02 (delegate model, one-time).** "Yes this is a one time ask specifically for fable; the repo
+guidance stands for subagents being opus or sonnet" — clarifying the question-framing entry below: its Fable
+subagent is a one-time exception for that dispatch. `delegation.md`'s rule that delegates run on Opus- or
+Sonnet-class models stands, unchanged, for every other dispatch. Landed in: this entry only.
+
+**2026-12-02 (question framing).** "Please launch a subagent to investigate and update prawduct so questions
+can be posed to users as product questions, business questions, or technical questions. Prawduct should take
+best guess at the user's expertise and frame accordingly, but ALWAYS acknowledge the framing and offer the user
+more business level or more technical level descriptions. Use a fable/medium subagent to figure out how to make
+this work within the prawduct context". Read as: a requirement on how prawduct poses questions to owners (three
+framings, a best guess at expertise, the framing always named with an offer of the other levels), with its
+placement in prawduct left to a delegate's proposal, which the owner ratifies at integration. The model and
+effort are the owner's choice, overriding `delegation.md`'s Opus- or Sonnet-class default. Landed in: the
+delegate's branch `feature/question-framing` (requirements marked proposed until ratified).
+
+**2026-12-02 (test proportionality, wave 2 ledger design).** "Agreed on all. I think we need to figure out a
+principled decision between client declaration and passive detection, not today" — answering three asks on
+`.prawduct/artifacts/test-evidence-ledger-design.md`: (1) F1, per-command path scope, is deferred to wave 3
+(#1290); (2) F2: verify-resolutions passes on a green narrow run on the current tree that includes the
+failures it was fixing and every test file the fix changed, with the whole suite owed once at the PR (L6);
+(3) L1–L5 and L7–L9 stand as written, including the 30-day sidecar window and the Critic's slow-test line.
+L6's and L9's "Inferred" marks are now the owner's ruling. Added by the owner: when prawduct should rely on
+what a repo declares versus what it detects passively is a question for its own principled decision, not
+settled here; filed to the backlog. Landed in: the design's status and section 5.
+
+**2026-12-02 (consumer-repo names in public prawduct artifacts).** "Yeah leave as is, none are secret" —
+answering whether to generalise the consumer-repo names and test-regime descriptions in
+`.prawduct/artifacts/test-proportionality-requirements.md` (public repo). They stay as written; the
+owner's repo names are not secret.
 
 **2026-12-02 (test proportionality, wave 1).** "yes to your recommendations, and update prawduct-live and its
 version" — answering two asks: (1) R4 stands as built: a session runs no suite at start; a narrow run that

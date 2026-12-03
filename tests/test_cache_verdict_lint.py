@@ -95,6 +95,30 @@ class TestAVerdictlessRunCannotClearABlock:
         assert [f["severity"] for f in findings] == ["blocking"]
 
 
+class TestTheVerdictIsTheWholeRecordsNotACommands:
+    def test_command_runs_alone_carry_none_and_do_not_hide_a_whole_records(self, repo):
+        """A whole record writes its `test-run` fact beside its per-command facts, and the cache
+        verdict is the whole suite's, so it is read there; a command's run keeps none."""
+        from lib import suite_ledger
+
+        def command_run():
+            body = {"command_id": "abc", "command": "pytest", "tree": _tree(repo),
+                    "passed": 3, "failed": 0, "skipped": 0, "tests_seconds": 1, "source": "run",
+                    "cache_judged": True, "uncacheable": [CAUSE]}  # a verdict no writer puts here
+            assert suite_ledger.append_run(repo, body)["status"] == "appended"
+
+        _on(repo)
+        command_run()
+        assert cvl.check(repo, _tree(repo))[0] == []  # control: a command's run is not read
+        assert cvl.UNCHECKED_PREFIX in cvl.check(repo, _tree(repo))[1][0]
+
+        _run(repo, cache_judged=True, uncacheable=[CAUSE])
+        command_run()  # newer, as a whole record appends its command facts after its suite run
+
+        findings, _observations = _rated(repo, "boundary")
+        assert [f["severity"] for f in findings] == ["blocking"]
+
+
 class TestNoDataIsAnObservation:
     def test_no_data_is_an_observation_at_a_mid_build_review_too(self, repo):
         _on(repo)

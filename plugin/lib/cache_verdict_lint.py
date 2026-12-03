@@ -13,6 +13,13 @@ recorded on the reviewed tree that carries a cache verdict (:func:`judged_run`) 
 from the runner's report (``caching_switch.cache_verdict``). It runs no test and
 no runner (the Critic's no-execution contract).
 
+**Why ``test-run`` and not the per-command facts.** The verdict is the whole
+suite's, and a whole record still writes its ``test-run`` fact beside its
+``test-command-run`` facts, so the verdict lives there. A record of one command
+(``--command``) or a narrow rerun writes no ``test-run`` fact and keeps no
+verdict: a tree recorded only command by command reads as unchecked, an
+observation, never a pass.
+
 **Severity is stage-keyed by record-lint, not here.** ``test-uncacheable`` is
 blocking at the merge boundary and, like every check outside
 ``record_lint.INNER_BLOCKING``, an observation at mid-build reviews (the owner's

@@ -14,11 +14,11 @@ so a one-test fix cost a whole-suite run per round.
   runner with a JUnit report, then ingest it with this. It appends one narrowed fact to the shared
   store, carrying the saved record's failing tests that the report shows passing. It leaves
   `.test-evidence.json` alone, so `test-status` and the PR's gate still need the whole suite.
-- **The follow-up review reads it.** When a narrowed run on this tree cleared every failure in this
-  session's record (complete, not degraded), `verify-resolutions` dispatches. The exit-7 refusal
-  names the route when failing tests are the record's only problem. `test-status` prints
-  `narrow-cleared:` after its stale verdict, and the Critic's protocol rates no failure finding in
-  a verify pass after that line.
+- **The follow-up review reads it.** When narrow runs on this tree reran green every failure of
+  the branch's last whole run and every test file changed since (the `test-ledger` fragment),
+  `verify-resolutions` dispatches. The exit-7 refusal names what the round still lacks.
+  `test-status` prints `narrow-cleared:` after its stale verdict, and the Critic's protocol rates
+  no failure finding in a verify pass after that line.
 
 ## Consumer note
 

@@ -291,6 +291,23 @@ class TestBenefit:
         facts = [_fact("test-run", {"failed": 0}, fid="t1"), _fact("test-run", {"failed": 2}, fid="t2")]
         assert _v(facts)["test_runs"] == {"total": 2, "red": 1}
 
+    def test_command_runs_are_a_tally_apart_and_a_narrow_rerun_is_none(self):
+        facts = [
+            _fact("test-run", {"failed": 1}, fid="t1"),
+            _fact("test-command-run", {"failed": 0}, fid="c1"),
+            _fact("test-command-run", {"failed": 1}, fid="c2"),
+            _fact("test-command-run", {"failed": 1, "narrowed": True}, fid="c3"),
+        ]
+        version = _v(facts)
+        assert version["command_runs"] == {"total": 2, "red": 1}
+        assert version["test_runs"] == {"total": 1, "red": 1}
+        report = {"project": "p", "window": {"since": None, "until": None},
+                  "by_version": stats.aggregate(facts)}
+        assert "red suite runs 1 of 1, red command runs 1 of 2" in stats.render_human(report)
+        # Control: with no command run recorded the line reads as it always did.
+        quiet = {**report, "by_version": stats.aggregate(facts[:1])}
+        assert "red suite runs 1 of 1\n" in stats.render_human(quiet)
+
 
 class TestCost:
     def test_rounds_per_scope(self):
