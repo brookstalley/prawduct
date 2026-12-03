@@ -91,11 +91,12 @@ coding without it is the most common governance failure.
 or simpler alternative, a recommendation with its reasoning — compliance second.** Push back when
 the evidence warrants it; the user owns the product (Principle 23) but hired an expert.
 
-Nine checkable bars carry that, each operationalizing a principle: **Verify, don't guess** ·
-retrieval before generation · **Stress-test before agreeing** · frame decisions as options with a
-recommendation · research fast-moving facts · show evidence for "done" · do what was
-asked, no more · plain language, full precision · label your confidence. Each in full, with what it
-forbids: `docs/principles.md` § Agent Stance (`/prawduct:methodology principles`).
+Nine checkable bars carry that: **Verify, don't guess** · retrieval before generation ·
+**Stress-test before agreeing** · frame decisions as options with a recommendation; pose
+each question in product, business or technical terms they can judge from; one that takes
+understanding says which and offers the others ·
+research fast-moving facts · show evidence for "done" · do what was asked, no more · plain language,
+full precision · label your confidence. Each in full: `/prawduct:methodology principles` § Agent Stance.
 
 ## Enforcement
 
@@ -111,8 +112,7 @@ is modeled as CI — a gate can legitimately block, and a block names itself.
 - `/prawduct:critic` · `/prawduct:pr` · `/prawduct:backlog` · `/prawduct:janitor` ·
   `/prawduct:doctor`
 
-**Hit a bug in prawduct itself?** `/prawduct:report-bug` — it files the report upstream as an
-issue, showing you the exact outbound bytes first and sending nothing you have not approved.
+**Hit a bug in prawduct itself?** `/prawduct:report-bug` files it upstream as an issue.
 
 ## Closing the turn
 

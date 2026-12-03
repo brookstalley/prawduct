@@ -27,6 +27,21 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-03 (question framing, the skills' copies).** "Yes keep it" — answering whether the four skills that
+question the owner (report-bug, doctor, onboard, backlog's migration scrub) carry the framing rule's one-sentence
+clause beside their pointer, or only the pointer the 2026-12-02 answer (2) named. Read as: each keeps the clause
+word for word with its pointer, because onboard runs before any digest is loaded and the backlog skill runs
+forked, where the pointer cannot be followed; one test pins every copy. Extends answer (2) of the 2026-12-02
+"delegate's forks" entry, which named pointers only. Landed in: `build-plan-question-framing.md`'s
+"every fact has one home" disposition.
+
+**2026-12-03 (question framing, where the read is kept, and its PR).** "Yes agreed on all", answering four
+asks, two of which govern this branch: (1) a durable read of the owner's expertise is kept in the assistant's
+memory of the person, never in a repo's files, with `user_expertise` only the starting guess; (2) open the
+question-framing PR into `develop`. Read as: the one line the design marked *Inferred:* is now ruled, and the
+marks come off. Asks (3) and (4) govern `feature/test-proportionality-wave2` and are recorded there. Landed in:
+`plugin/docs/principles.md` "Framing a question" (its last sentence states it as the rule), `question-framing-design.md` "Where a durable read is kept", `build-plan-question-framing.md`, the change record.
+
 **2026-12-03 (wave 2 departures and its PR).** "Yes agreed on all", answering four asks, two of which govern
 this branch: (3) open the wave 2 PR into `develop`, after one more whole-suite record at its final commit; (4)
 accept two departures from the ruled ledger design: the slow-test line names slow tests per changed test file,
@@ -35,6 +50,22 @@ its newest being kept (L8). Read as: both amendment notes under L8 and L9 in `te
 stand as ruled, and the plan's "reported to the owner" on those two decisions becomes "accepted". Asks (1) and
 (2) govern `feature/question-framing` and are recorded there. Landed in:
 `build-plan-test-ledger.md` "Decisions made mid-build", the design's L8 and L9 notes.
+
+**2026-12-02 (question framing, the delegate's forks).** Answering five asks on `question-framing-design.md`:
+(1) "No, context is important. A simple "proceed: yes/no" doesn't need the same level of framing. I'm trying to
+capture register matching where a question needs to be framed in terms that the user can undertand." (2) "Yes
+agreed." (3) "Yes, acceptable, but it shouldn't be huge. Accept 21 tokens, try to save elsewhere." (4) "Yes keep
+as starting pount, and make it more dynamic and learnign. If the user us constantly asking implicstions of a large
+tcp window size, not a networking expert. If they are asking what size buttons to use, not a UI expert, etc." (5)
+"Yes confirmed". Read as: (1) the rule is register matching — a question is framed in terms the owner can
+understand, and the obligation scales with how much understanding the question needs; a bare proceed yes/no
+needs none, so the design's enumerated carve-out is replaced by that criterion rather than kept as a list; (2)
+the skills that question the owner from their own context (report-bug, doctor, onboard, backlog migration-scrub)
+carry a pointer to the rule; (3) the +21-token digest raise is accepted, and should be offset by savings
+elsewhere; (4) `user_expertise` in `project-state.yaml` stays as a starting point, and the read of the owner's
+expertise is per domain and learned from what they ask: a person repeatedly asking what something in a domain
+implies is not expert in that domain; (5) the rest of the design stands. Supersedes the cosmetic reading of
+"ALWAYS" in the 2026-12-02 "question framing" entry below. Landed in: `feature/question-framing`.
 
 **2026-12-02 (delegate model, one-time).** "Yes this is a one time ask specifically for fable; the repo
 guidance stands for subagents being opus or sonnet" — clarifying the question-framing entry below: its Fable
