@@ -985,7 +985,8 @@ def _store_run_vouching(
             "order": (unfinished["timestamp"], float("inf")),
             "tree": None,
             "run": {"failed": 0, "degraded": (
-                f"a `--command` record attempt at {unfinished['timestamp'] or '(unknown)'} "
+                f"a `--command` record attempt at "
+                f"{unfinished['timestamp'] if unfinished['command'] else '(unreadable marker)'} "
                 "did not finish, or is still running"
             )},
             "where": "in this worktree",

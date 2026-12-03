@@ -6346,11 +6346,15 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # A void record (#679) holds counts from a run a later attempt failed
         # to supersede. Restamping it would put those counts on a fresh
         # timestamp and the current tree, which is the void laundered.
-        prior_void = prior.get("void")
-        if isinstance(prior_void, str) and prior_void.strip():
+        # The same holds for a `--command` attempt that never landed: one
+        # question (`suite_ledger.unfinished_attempt`) answers for both.
+        from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+        unfinished = _ledger.unfinished_attempt(project_dir, prior)
+        if unfinished:
             print(
-                f"error: --no-rerun/--restamp cannot reuse this record: the last "
-                f"{prior_void.strip()}, so its counts are not the latest word on "
+                f"error: --no-rerun/--restamp cannot reuse this record: {unfinished}, "
+                "so its counts are not the latest word on "
                 "this tree. Run the suite, or ingest a report you already have:\n"
                 "    prawduct-hook test-evidence record\n"
                 "    prawduct-hook test-evidence record --from-junit <report.xml>",
@@ -7096,11 +7100,13 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
 
     # Atomic write — the freshness gate must never observe a half-written file.
     prawduct_dir.mkdir(parents=True, exist_ok=True)
-    # A whole record covers every command, so no `--command` attempt of this
-    # worktree is its newest word any more.
-    from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+    # A whole record that RAN covers every command, so no `--command` attempt of
+    # this worktree is its newest word any more. A restamp ran nothing, and has
+    # already refused while one is open (`suite_ledger.unfinished_attempt`).
+    if not no_rerun:
+        from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
 
-    _ledger.clear_attempts(project_dir)
+        _ledger.clear_attempts(project_dir)
     tmp = evidence_path.with_name(evidence_path.name + ".prawduct.tmp")
     tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
     os.replace(tmp, evidence_path)

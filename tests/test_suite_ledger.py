@@ -446,3 +446,25 @@ class TestAnUnfinishedAttemptDenies:
         record_path.write_text(json.dumps(record))
 
         assert gates.tests_are_current(repo)[0] is False
+
+    def test_a_restamp_cannot_launder_an_unfinished_command_attempt(self, tmp_path):
+        from lib import gates
+
+        repo = self._green(tmp_path)
+        _run_in(repo, "test-evidence", "record", "--command", "2", "--from-junit", str(tmp_path / "gone.xml"))
+
+        restamp = _run_in(repo, "test-evidence", "record", "--restamp")
+
+        assert restamp.returncode == 2 and "has not landed" in restamp.stderr, restamp.stderr
+        assert gates.tests_are_current(repo)[0] is False
+
+    def test_an_unreadable_marker_denies_though_a_green_run_met_the_tree(self, tmp_path):
+        from lib import gates
+
+        repo = self._green(tmp_path)
+        assert gates.tests_are_current(repo)[0] is True  # control
+        suite_ledger.mark_attempt(repo, WEB)
+        marker = next(suite_ledger._attempts_dir(repo).glob("*.json"))
+        marker.write_text("{not json")
+
+        assert gates.tests_are_current(repo)[0] is False

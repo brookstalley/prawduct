@@ -499,6 +499,23 @@ def clear_attempts(project_dir: Path, commands: "list[str | None] | None" = None
                 pass
 
 
+def unfinished_attempt(project_dir: Path, record: "dict | None") -> "str | None":
+    """Why the checkout's newest word on its tests is an attempt that never landed, or ``None``.
+
+    The ONE question every path that would reuse or retire evidence asks: the saved record is a
+    void (a whole attempt that did not land, #679), or a ``--command`` attempt here is still
+    open. A path that runs nothing (``--restamp``) must refuse while this answers, and only a
+    run that lands may clear it, or the unfinished attempt is laundered into a fresh green."""
+    void = record.get("void") if isinstance(record, dict) else None
+    if isinstance(void, str) and void.strip():
+        return f"the last {void.strip()}"
+    opened = open_attempts(project_dir)
+    if opened:
+        names = ", ".join(command_id(a["command"]) if a["command"] else "an unreadable marker" for a in opened)
+        return f"a `--command` record attempt here has not landed ({names})"
+    return None
+
+
 def open_attempts(project_dir: Path) -> "list[dict]":
     """This worktree's unfinished ``--command`` attempts: ``{"command", "timestamp"}`` each. A
     marker that cannot be read still counts, as an attempt of an unknown command: it denies
@@ -513,6 +530,7 @@ def open_attempts(project_dir: Path) -> "list[dict]":
         except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             data = None
         if not (isinstance(data, dict) and isinstance(data.get("timestamp"), str)):
-            data = {"command": None, "timestamp": ""}
+            # Unreadable: it may be the newest word on any command, so it sorts newest.
+            data = {"command": None, "timestamp": "\uffff"}
         found.append({"command": data.get("command"), "timestamp": data["timestamp"]})
     return found
