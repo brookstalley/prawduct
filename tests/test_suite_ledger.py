@@ -401,9 +401,15 @@ class TestNarrowRerunsOverlayTheirBase:
         assert (verdict["vouches"], verdict["outside"]) == (True, ["z"])
         assert "1 test(s) outside the base run, not composed: z" in verdict["why"]
 
-    def test_a_base_with_no_results_composes_whole_and_takes_no_overlay(self):
-        verdict = _overlaid(None, _overlay(AFTER, _rows(a="f")))
-        assert (verdict["vouches"], verdict["why"], verdict["outside"]) == (True, "met T", [])
+    def test_a_base_with_no_results_takes_no_passing_overlay_but_a_later_failure_denies_it(self):
+        """Renegotiated: it read "takes no overlay" of every rerun, so a red rerun on the tree of
+        a rowless green base left it green (the worktree record has no rows). A later failure
+        always beats an earlier pass, and denying needs no rows; only a rerun's PASS, which
+        would answer for failures the base cannot place, is still kept out."""
+        green = _overlaid(None, _overlay(AFTER, _rows(a="p")))
+        red = _overlaid(None, _overlay(AFTER, _rows(a="f")))
+        assert (green["vouches"], green["why"], green["outside"]) == (True, "met T", [])
+        assert red["vouches"] is False and "refused" in red["why"]
 
     def test_a_rerun_begun_before_the_base_or_naming_no_start_is_ignored_and_opens_no_file(self):
         reads: list = []
@@ -637,3 +643,22 @@ class TestAnUnfinishedAttemptDenies:
         marker.write_text("{not json")
 
         assert gates.tests_are_current(repo)[0] is False
+
+
+class TestALaterFailureBeatsAGreenRecord:
+    """The worktree's record holds no per-test rows, so a rerun's PASS cannot answer for it; a
+    rerun's FAILURE still must, because a later failure always beats an earlier pass."""
+
+    def test_a_red_narrow_rerun_on_the_tree_of_a_green_record_makes_it_not_current(self, tmp_path):
+        from lib import gates
+
+        repo = _declared_repo(tmp_path, UNIT)
+        _run_in(repo, "test-evidence", "record",
+                "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
+        assert gates.tests_are_current(repo)[0] is True  # control: the green record
+
+        _run_in(repo, "test-evidence", "record", "--narrow",
+                "--from-junit", str(_report(repo, "rerun", UNIT_CASES)))  # test_b fails now
+
+        current, reason, _clause = gates.tests_are_current(repo)
+        assert current is False, reason

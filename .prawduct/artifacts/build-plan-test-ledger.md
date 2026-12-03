@@ -112,6 +112,11 @@ dev tests use temporary repos. Never specific to Python.
   test file the fix deleted owes no rerun. Settled by "authority fails closed".
 - Chunk 03: `--narrow` takes exactly one `--from-junit` and writes no `--command` attempt marker (a
   narrow run is never a command's newest whole word).
+- A red narrow rerun that met the tree denies its command even when the base has no per-test rows
+  (design L4 rule 6 kept a rowless base from taking ANY overlay, so a failure after a green worktree
+  record left it current). Rule 6 now stops only a rerun's PASS; the record's early answer declines
+  when a narrow rerun begun after it failed. Settled by "a later failure always beats an earlier
+  pass" (design L4 rule 2) and "authority fails closed"; found by the Chunk 03 delegate, reported.
 
 **Level:** Medium. The design is ruled and the readers are enumerated from the call sites, but the
 reader conversion in Chunk 02 touches the gate code with the longest history of subtle freshness

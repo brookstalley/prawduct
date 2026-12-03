@@ -532,8 +532,16 @@ def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_polic
     )
     if not later:
         return None
+    # A later failure always beats an earlier pass, and denying needs no per-test rows: a red
+    # rerun that met the target denies even a base whose results cannot be read (rule 6 stops
+    # only a rerun's PASS from answering for failures it cannot see).
+    red_later = next((o for o in later if refusal(o["run"])), None)
     base_rows = results(base["run"])
     if base_rows is None:
+        if red_later is not None:
+            return {"vouches": False, "flaky": [], "outside": [], "why": (
+                f"a narrow rerun on this tree after the base is refused: {refusal(red_later['run'])}"
+            )}
         return None  # rule 6: the base composes as a whole
     failed_first = failing_ids(base_rows, base["run"])
     counted = base["run"].get("failed")

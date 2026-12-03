@@ -305,6 +305,20 @@ def _load_test_evidence(prawduct_dir: Path) -> "tuple[dict | None, str]":
     # only through `_store_run_vouching`, where the attempt denies its command.
     if suite_ledger.open_attempts(prawduct_dir.parent):
         return None, "a `test-evidence record --command` attempt in this worktree has not finished"
+    # A narrow rerun begun after this record that FAILED is newer word on some test, and the
+    # record, which holds no per-test rows, cannot say which: the record then answers only
+    # through `_store_run_vouching`, whose composer lets that failure deny where it met the
+    # tree. A store read, no git: the common path pays nothing more.
+    stamp = record.get("timestamp")
+    if isinstance(stamp, str) and stamp:
+        read = evidence.read_facts(prawduct_dir.parent)
+        for fact in read.get("facts") or []:
+            if suite_ledger.narrow_scope(fact) is None:
+                continue
+            body = fact["body"]
+            ran_at = body.get("ran_at")
+            if isinstance(ran_at, str) and ran_at >= stamp and run_refusal(body):
+                return None, "a narrow rerun begun after the saved run failed"
     return record, ""
 
 
