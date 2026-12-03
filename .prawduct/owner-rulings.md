@@ -27,6 +27,11 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02 (delegate model, one-time).** "Yes this is a one time ask specifically for fable; the repo
+guidance stands for subagents being opus or sonnet" — clarifying the question-framing entry below: its Fable
+subagent is a one-time exception for that dispatch. `delegation.md`'s rule that delegates run on Opus- or
+Sonnet-class models stands, unchanged, for every other dispatch. Landed in: this entry only.
+
 **2026-12-02 (question framing).** "Please launch a subagent to investigate and update prawduct so questions
 can be posed to users as product questions, business questions, or technical questions. Prawduct should take
 best guess at the user's expertise and frame accordingly, but ALWAYS acknowledge the framing and offer the user
