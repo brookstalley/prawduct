@@ -35,7 +35,8 @@ last_validated: null
 
      **Testing floor (all products):**
      - Unit tests for core logic and business rules (mock external dependencies)
-     - Integration tests for data persistence and service boundaries
+     - Integration tests where a crossing exists that unit tests cannot observe
+       (data persistence, a service boundary)
      - At least one E2E test per core flow, proving its wiring end to end — not
        re-asserting what unit and integration tests already hold
      - Coverage measurement configured

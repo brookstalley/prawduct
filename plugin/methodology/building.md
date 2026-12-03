@@ -73,8 +73,8 @@ retroactivity). Departing from a norm that already governs your change is a reco
 
 **Establish a clean baseline.** Before the first work cycle of a session:
 
-- *Tests*: `test-status` current is the baseline (exit 0; on `running:`, wait). Else run nothing yet: a narrow run that fails is rerun on the merge-base to learn whether it predates you. A delegate inherits the main agent's baseline.
-- *A failure that predates you*: establish whether your work caused it before fixing it. If it predates your work, record it (`test-evidence record --degraded`) — and once more in a clean checkout of the merge-base (a detached worktree; the store is clone-shared), which lets consolidation waive its BLOCKING finding — and name it in the handoff rather than folding a fix into your diff; if your work caused it, fix it first.
+- *Tests*: `test-status` current is the baseline (exit 0; on `running:`, wait). Else run nothing yet: a narrow run that fails, unless written to fail first, is rerun on the merge-base to learn whether it predates you. A delegate inherits the main agent's baseline.
+- *A failing run*: establish whether your work caused it before fixing it. If it predates your work, record it (`test-evidence record --degraded`) — and once more in a clean checkout of the merge-base (a detached worktree; the store is clone-shared), which lets consolidation waive its BLOCKING finding — and name it in the handoff rather than folding a fix into your diff; if your work caused it, fix it first.
 - *Git state*: Commit or stash unrelated work. Medium+ work gets a feature branch (`feature/...`, `fix/...`) unless `project-preferences.md` allows direct commits.
 - *Canary findings*: Address or explicitly acknowledge each compliance finding in the session briefing.
 
@@ -175,7 +175,7 @@ Tests are the most important artifact you produce: contracts that define correct
 
 **Tests are independent.** No shared mutable state, no ordering dependency. A test's result depends only on what it exercises and is the same on any machine, any run: `docs/test-determinism.md` names the patterns that break it.
 
-**Tests never weaken** (Principle 1 — a bright line). Removing a test whose every assertion another makes, at its level or a cheaper one, is consolidation: name the survivor in the change record.
+**Tests never weaken** (Principle 1 — a bright line). Removing a test whose every assertion another test makes at its level or a cheaper one is consolidation: the change record names that test.
 
 **Test coverage is proportionate, and tests earn their cost.** Every product needs at least: happy path, error handling for likely failures, and edge cases for anything involving money, data, or safety. Prove each behaviour once, at the cheapest level that observes it — unit for logic, integration for a crossing, end-to-end for a core flow's wiring. A duplicate, an over-levelled test or a suite-wide fixture costs every run and covers nothing: delete, merge, move it down, or defer it to a later stage. Size each run to what the change can break; declared stages never overlap.
 

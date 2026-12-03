@@ -21,8 +21,8 @@ coding without it is the most common governance failure.
 ## Standing rules
 
 - **Tests are contracts, and earn their cost.** Fix the code, never weaken the test; write tests
-  alongside it. Prove each behaviour once, at its cheapest level; run what a change can break,
-  the declared suite once, at the boundary.
+  alongside it. One proof per behaviour, runs sized to the change (`/prawduct:methodology building`
+  "Test Discipline").
 - **There is no "pre-existing" exception.** If you find a problem — failing test, broad catch,
   stale artifact — fix it or explicitly flag why it can't be fixed now. Fix-half bounded to
   BLOCKING; below it a recorded accept discharges it.

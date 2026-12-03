@@ -11,11 +11,12 @@ It reads only the repo's evidence store (`<git-common-dir>/prawduct/evidence.jso
 reports, per repo:
 
 * recorded suite runs (`test-run` facts that are not narrowed), the branches they ran on,
-  and runs per branch (median and maximum);
-* the median and mean recorded duration, and their sum;
+  and runs per branch (median and maximum). A run from a disposable worktree, or one with
+  no branch, is left out, as the gates leave it out: it vouches for no branch;
+* the median and mean recorded duration, over the runs that recorded one, and their sum;
 * how many times `verify-resolutions` was refused because the saved evidence was stale
-  (`guard-refusal` facts with kind `critic-dispatch-stale-evidence`). Each refusal is a
-  whole-suite run the gate asked for.
+  (`guard-refusal` facts whose `guard` is `critic-dispatch-stale-evidence`). Each refusal is
+  a whole-suite run the gate asked for.
 
 A note before you cite a duration: `duration_seconds` is what the run's report said.
 For a report ingested from JUnit (`source: from-junit`), that can be the summed test time
@@ -32,6 +33,10 @@ import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
+
+from lib import evidence  # noqa: E402
 
 STALE_REFUSAL = "critic-dispatch-stale-evidence"
 
@@ -57,18 +62,31 @@ def read_facts(path: Path, since: str) -> list[dict]:
     return facts
 
 
+def _duration(fact: dict) -> "float | None":
+    value = (fact.get("body") or {}).get("duration_seconds")
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def summarize(facts: list[dict]) -> dict:
-    runs = [
-        f for f in facts
-        if f.get("kind") == "test-run" and not (f.get("body") or {}).get("narrowed")
-    ]
+    runs = []
+    for f in facts:
+        body = f.get("body") or {}
+        branch = (f.get("actor") or {}).get("branch")
+        if f.get("kind") != "test-run" or body.get("narrowed"):
+            continue
+        if not isinstance(branch, str) or not branch or evidence.is_ephemeral_fact(f):
+            continue
+        runs.append(f)
     per_branch: dict[str, int] = defaultdict(int)
     for f in runs:
-        per_branch[str((f.get("actor") or {}).get("branch"))] += 1
-    durations = [float((f.get("body") or {}).get("duration_seconds") or 0) for f in runs]
+        per_branch[f["actor"]["branch"]] += 1
+    durations = [d for d in (_duration(f) for f in runs) if d is not None]
     refusals = sum(
         1 for f in facts
-        if f.get("kind") == "guard-refusal" and STALE_REFUSAL in json.dumps(f.get("body"))
+        if f.get("kind") == "guard-refusal" and (f.get("body") or {}).get("guard") == STALE_REFUSAL
     )
     counts = list(per_branch.values())
     return {
@@ -88,13 +106,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("repos", nargs="+", type=Path)
     parser.add_argument("--since", default="", help="ISO date; facts before it are skipped")
     args = parser.parse_args(argv)
+    status = 0
     for repo in args.repos:
-        path = evidence_path(repo)
+        try:
+            path = evidence_path(repo)
+        except (subprocess.CalledProcessError, OSError) as exc:
+            print(f"{repo}: not a git repository ({exc})", file=sys.stderr)
+            status = 1
+            continue
         if not path.exists():
             print(f"{repo}: no evidence store at {path}")
             continue
         print(json.dumps({"repo": str(repo), **summarize(read_facts(path, args.since))}))
-    return 0
+    return status
 
 
 if __name__ == "__main__":

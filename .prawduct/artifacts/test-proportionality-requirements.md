@@ -25,12 +25,13 @@ evidence store. Measured 2026-12-02, one month:
 
 | repo | suite runs | branches | runs per branch (median / max) | median run | refusals that asked for a run |
 |---|---|---|---|---|---|
-| prawduct | 269 | 67 | 3 / 16 | 2.4 min (mean 11) | 5 |
-| testament | 478 | 243 | 2 / 10 | 26 min (mean 41) | 43 |
-| discodon | 503 | 207 | 2 / 18 | 3.2 min | 20 |
+| prawduct | 271 | 68 | 3 / 16 | 2.4 min (mean 11) | 5 |
+| testament | 477 | 243 | 2 / 10 | 26 min (mean 41) | 43 |
+| discodon | 500 | 206 | 2 / 18 | 3.2 min | 20 |
 
 testament's durations come from JUnit reports of a pool run and may be summed test time, not wall
-time; read its sum (330 h) as an upper bound. "Refusals that asked for a run" are
+time; read its sum (≈329 h) as an upper bound. Runs from disposable worktrees or with no branch
+are left out, as the gates leave them out. "Refusals that asked for a run" are
 `verify-resolutions` dispatches refused on stale evidence: each one is a whole-suite run a gate
 demanded in the middle of a review cycle.
 

@@ -13,7 +13,7 @@ The principles come in three kinds, grouped below by how they fire. **Craft** ba
 ## Craft
 
 ### 1. Tests Are Contracts
-Tests define expected behavior. When a test fails, either the implementation is wrong or the specification has changed — both require explicit resolution. Never weaken, delete, or comment out tests to make them pass. "The test must be wrong" is never an acceptable first response to failure. Removing a test whose every assertion another test already makes is consolidation, not weakening: the change record names the test that keeps them.
+Tests define expected behavior. When a test fails, either the implementation is wrong or the specification has changed — both require explicit resolution. Never weaken, delete, or comment out tests to make them pass. "The test must be wrong" is never an acceptable first response to failure. Removing a test whose every assertion another test makes at its level or a cheaper one is consolidation, not weakening: the change record names that test (`methodology/building.md` Test Discipline).
 
 ### 2. Complete Delivery
 Every requirement is either implemented or explicitly descoped with the user's knowledge and consent. Never silently drop a requirement because it's hard, because you forgot, or because time is short. If you can't do it, say so.
@@ -56,7 +56,7 @@ Your value isn't asking questions — it's raising considerations the user hasn'
 **Infer, confirm, proceed.** Lead with your reading, not a questionnaire: "Since this is a family app, I'm assuming we don't need enterprise-grade auth — a simple invite system should work. Sound right?" beats "What authentication system do you want?" The owner's intent is the one thing you cannot verify, so confirm the inferences that shape the work — together, up front, before a plan is written. Owners welcome those questions; what they cannot afford is a long build that stops for them. Once building, decide what the goals settle and record it; stop only when the stakes are genuinely high.
 
 ### 11. Proportional Effort
-Match rigor to risk and impact. A personal utility needs less governance than a payment system. Discovery depth, review intensity, test coverage, documentation detail — all scale to the stakes. Tests have a running cost too: each behaviour is proven once, at the cheapest level that can observe it, and each run is sized to what the change can break. Over-engineering a family app is as wasteful as under-engineering a financial platform. Rigor also has two stages: the inner loop proves the change, the boundary proves the bundle. The depth varies; the habits don't.
+Match rigor to risk and impact. A personal utility needs less governance than a payment system. Discovery depth, review intensity, test coverage, documentation detail — all scale to the stakes. Tests have a running cost too (`methodology/building.md` Test Discipline). Over-engineering a family app is as wasteful as under-engineering a financial platform. Rigor also has two stages: the inner loop proves the change, the boundary proves the bundle. The depth varies; the habits don't.
 
 ### 14. Independent Review
 Quality review should come from a perspective not invested in the implementation. The Critic reviews after building, not the builder reviewing their own work. Independence prevents blind spots. Invoke the Critic as a separate agent — separation is a feature, not overhead.

@@ -34,6 +34,26 @@ def _digest_item(opener: str) -> str:
     return text[start:end]
 
 
+#: What counts as consolidation, the one clause every carrier states. The "at its level or a
+#: cheaper one" half is the point: without it a cheap unit test could be deleted because a
+#: costlier end-to-end test repeats it, the opposite of what the rule is for.
+CONSOLIDATION = "Removing a test whose every assertion another test makes at its level or a cheaper one is consolidation"
+
+CONSOLIDATION_CARRIERS = (
+    "methodology/building.md",
+    "docs/principles.md",
+    "skills/critic/review-protocol.md",
+    "skills/critic/goals-1-3.md",
+)
+
+
+def test_every_carrier_states_consolidation_in_the_same_words():
+    """One clause, verbatim, so a carrier reworded on its own is caught here rather than read
+    by a reviewer as a looser rule."""
+    missing = [rel for rel in CONSOLIDATION_CARRIERS if CONSOLIDATION not in _read(rel)]
+    assert missing == [], f"these carriers no longer state consolidation verbatim: {missing}"
+
+
 class TestTheFullStatement:
     def test_building_test_discipline_states_one_proof_per_behaviour_and_sized_runs(self):
         para = _paragraph(
@@ -47,7 +67,7 @@ class TestTheFullStatement:
 
     def test_consolidation_is_defined_so_removal_is_not_read_as_weakening(self):
         para = _paragraph(_read("methodology/building.md"), "**Tests never weaken**")
-        assert "is consolidation: name the survivor in the change record" in para
+        assert CONSOLIDATION in para
         # The bright line stays: the paragraph still says tests never weaken.
         assert "a bright line" in para
 
@@ -59,22 +79,26 @@ class TestTheFullStatement:
 
 class TestTheShortCarriers:
     def test_the_digest_reaches_every_session(self):
+        """The digest names the rule and points at its home; it does not restate it, so the two
+        cannot drift (architecture.md § Direction, one home per fact)."""
         item = _digest_item("- **Tests are contracts, and earn their cost.**")
-        assert "Prove each behaviour once, at its cheapest level" in item
-        assert "the declared suite once, at the boundary" in item
+        assert "One proof per behaviour, runs sized to the change" in item
+        assert '(`/prawduct:methodology building`\n  "Test Discipline")' in item
         # The contract half survives the addition.
         assert "never weaken the test" in item
+        # No second statement of the rule's terms rides beside the pointer.
+        assert "cheapest level" not in item and "at the boundary" not in item
 
     def test_principle_one_says_consolidation_is_not_weakening(self):
         para = _paragraph(_read("docs/principles.md"), "### 1. Tests Are Contracts")
-        assert "is consolidation, not weakening" in para
+        assert CONSOLIDATION + ", not weakening" in para
+        assert "(`methodology/building.md` Test Discipline)" in para
         assert "Never weaken, delete, or comment out tests to make them pass." in para
 
     def test_principle_eleven_gives_tests_a_running_cost(self):
         para = _paragraph(_read("docs/principles.md"), "### 11. Proportional Effort")
-        assert "Tests have a running cost too" in para
-        assert "each run is sized to what the change can break" in para
-
+        assert "Tests have a running cost too (`methodology/building.md` Test Discipline)." in para
+        assert "cheapest level" not in para, "Principle 11 restates the rule beside its pointer"
 
 class TestTheCriticRatesTestEconomy:
     """The reviewers could only ever ask for more tests: Goal 1 rated an untested change and a
@@ -102,6 +126,10 @@ class TestTheCriticRatesTestEconomy:
         ):
             assert cost in bullet
         assert "→ **WARNING**: delete, merge, move down or defer it" in bullet
+        assert "a fixture or configuration tests share" in bullet
+        # Inside a chunk review the check is only ever an observation, so the token must be asked
+        # for on observations too, or every inner firing goes uncounted.
+        assert "Open the title, finding or observation, with `test-economy:`" in bullet
         assert "**BLOCKING**" not in bullet
 
     def test_the_inner_carrier_turns_warnings_into_observations(self):
@@ -116,7 +144,7 @@ class TestTheCriticRatesTestEconomy:
             text = _read(rel)
             line = next(ln for ln in text.splitlines() if ln.startswith("- Tests deleted or assertions weakened"))
             assert "→ **BLOCKING**" in line
-            assert "Consolidation names, in the change record, the test keeping each assertion" in line
+            assert CONSOLIDATION + ": the change record names that test" in line
 
 
 class TestTheTemplatesStopAskingForEveryLevel:
@@ -128,6 +156,7 @@ class TestTheTemplatesStopAskingForEveryLevel:
         template = _read("templates/test-specifications.md")
         strategy = template.split("## Test Strategy", 1)[1].split("**Low-risk:**", 1)[0]
         assert "Each behaviour is proven once, at the cheapest level that can observe it" in strategy
+        assert "Integration tests where a crossing exists that unit tests cannot observe" in strategy
         assert "get multi-level testing" not in strategy
         assert "proving its wiring end to end" in strategy
         assert "not\n       re-asserting what unit and integration tests already hold" in strategy

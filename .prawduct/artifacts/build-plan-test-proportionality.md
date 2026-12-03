@@ -18,7 +18,7 @@ governed_by:
   - artifact: architecture
     dispositions:
       - "goals and verification bind; prescribed method is advice → conforms: the norm says what a test must earn, not how a repo splits its suite"
-      - "every fact has one home → conforms: the norm's full text lives in building.md Test Discipline; the digest and principles carry a line pointing at it"
+      - "every fact has one home → conforms: the rule lives in building.md Test Discipline; Principles 1 and 11 and the digest name it and point there. The one clause the Critic carriers must state for reviewers who may not follow the pointer (an audience the 2026-08-20 carrier exception covers), what counts as consolidation, is stated verbatim in building.md, Principle 1 and both Critic carriers and pinned identical by one test"
       - "authority fails closed; advice fails soft → inapplicable because wave 1 changes no gate"
       - "an independent reviewer never mutates the session it reviews → inapplicable because no review mechanism changes"
       - "local-first, no network, no daemon → conforms: the measure tool reads the local evidence store"
@@ -62,6 +62,15 @@ predates the work and the boundary run answers the rest.
   three costs) and paid a little in place by deleting Goal 1's "Tests verify behavior, not
   implementation", which the well-structured bullet repeats. The rest is a declared raise (review
   wall-clock is P0; the yield token is what lets the next ratchet retire it if it never fires).
+- From the cumulative review (rev-20261203T001953Z-2615f576): consolidation ("another test makes
+  every assertion at its level or a cheaper one") is one clause, verbatim in building.md,
+  Principle 1 and both Critic carriers, pinned identical by one test; the Critic check covers shared
+  test configuration and asks for its token on observations; the digest's boundary-run line yields
+  to a ratified per-chunk `Inner-loop verification` row; the spec floor's integration bullet is
+  conditional on a crossing unit tests cannot observe. Final price: +93 per reviewer route.
+  The verify pass held the one-home finding open: Principle 11 and the digest still restated the
+  rule. Both now name it and point at Test Discipline, which also drops the digest's
+  boundary-run clause (building.md's verification ceiling owns it, with the per-chunk opt-in).
 
 **Level:** High for the content (the owner's rulings settle the forks). Medium on R2's wording
 yielding findings in practice — raised by the cumulative review and the first boundary reviews in
