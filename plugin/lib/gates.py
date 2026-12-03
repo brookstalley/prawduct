@@ -4995,8 +4995,10 @@ def verify_coverage(project_dir: Path) -> int:
     ``.test-evidence.json``'s ``changes_referenced`` list.
 
     Exit codes:
-      0 — check passed, or skipped (``coverage_required: false`` — the v1.4
-          default; opt-in by design).
+      0 — check passed; skipped (``coverage_required: false`` — the v1.4
+          default; opt-in by design); or ``unchecked:`` — no changed file was
+          judged and some the verifier did not read could execute, so nothing
+          was checked. Exit 0 is therefore never by itself a coverage pass.
       1 — at least one changed file the evidence can judge is missing from
           ``changes_referenced``, or a precondition failed (evidence
           missing/invalid, schema lacks F4a fields, git base unresolved).
@@ -5169,9 +5171,28 @@ def verify_coverage(project_dir: Path) -> int:
             f"gated ({preview})."
         )
     if not missing:
+        judged = len(changed) - len(skipped) - len(out_of_remit_changed) - len(nonexecutable)
+        # A file the verifier never read but a test could execute (Swift under a
+        # symbol-grep verifier that reads Python, or a config file) is not gated,
+        # but closing on "ok … covered" when nothing at all was judged reads as a
+        # coverage pass, and architecture.md's per-file dispatch norm says a
+        # language without rules is never reported as passed. Prose needs no
+        # test and a deleted file has nothing left to test, so neither counts.
+        unread = [
+            f for f in out_of_remit_changed
+            if (project_dir / f).is_file()
+            and coverage_algebra.is_executable_path(f, static, coupled_prefixes)
+        ]
+        if judged == 0 and unread:
+            print(
+                f"unchecked: no changed file was judged; {len(unread)} of the "
+                f"{len(out_of_remit_changed)} out-of-remit file(s) could be executed "
+                f"by a test and were not read, so their coverage was not checked. "
+                f"Not a pass, and not gated (level: {coverage_level})."
+            )
+            return 0
         print(
-            f"ok: {len(changed) - len(skipped) - len(out_of_remit_changed) - len(nonexecutable)} judged "
-            f"changed file(s) covered (level: {coverage_level})"
+            f"ok: {judged} judged changed file(s) covered (level: {coverage_level})"
         )
         return 0
 

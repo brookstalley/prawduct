@@ -411,9 +411,13 @@ def _governed_protocol_ceiling() -> int:
 #: because the reading sat 23 under it before; it now sits one over the reading.
 #: verify-resolutions 3940 -> 3949 in the same change: the reading sat 85 under its ceiling, so
 #: the clause costs it only the 9 it now exceeds by, plus one. Declared on the same price.
+#: RAISED 2026-12-03 (chunk 2899 -> 2913, verify-resolutions 3949 -> 3963), DECLARED
+#: (verify-coverage-judged-none, owner ruling 2026-12-03): `goals-1-3.md`'s Symbol coverage
+#: row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.", +14 per inner review,
+#: the same clause and price declared on the route sums in `test_reviewer_payload_budget.py`.
 CEILINGS = {
-    "chunk": 2899,
-    "verify-resolutions": 3949,
+    "chunk": 2913,
+    "verify-resolutions": 3963,
     "final": _governed_protocol_ceiling(),
     "cumulative": _governed_protocol_ceiling(),
 }
