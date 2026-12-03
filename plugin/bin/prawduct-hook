@@ -7009,6 +7009,17 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             ledger_commands = declared_commands or [None]
         elif declared_commands and len(from_junits) == len(declared_commands):
             ledger_commands = declared_commands
+            # Paired by position, which nothing in a report can confirm, so the
+            # pairing is printed: a report given out of order is seen as such.
+            if len(from_junits) > 1:
+                from lib import test_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+                for position, (report, command) in enumerate(zip(from_junits, declared_commands), 1):
+                    print(
+                        f"note: {report} recorded as command {position} "
+                        f"({_ledger.command_id(command)}): {command}",
+                        file=sys.stderr,
+                    )
         elif not declared_commands and len(from_junits) == 1:
             ledger_commands = [None]
         else:

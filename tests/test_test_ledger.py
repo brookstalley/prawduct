@@ -16,6 +16,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
 
@@ -197,6 +199,9 @@ class TestTheRecorderRecordsEachCommand:
         assert unit["failed_tests"] == ["tests.test_x::test_b"]
         assert (web["command_id"], web["passed"], web["failed"]) == (test_ledger.command_id(WEB), 1, 0)
         assert unit["tree"] == web["tree"] and unit["source"] == "from-junit"
+        # The pairing is by position, so it is printed where the operator can see a wrong one.
+        assert f"unit.xml recorded as command 1 ({test_ledger.command_id(UNIT)}): {UNIT}" in res.stderr
+        assert f"web.xml recorded as command 2 ({test_ledger.command_id(WEB)}): {WEB}" in res.stderr
         assert test_ledger.read_results(repo, unit) == {
             "tests.test_x::test_a": ("p", 0.2, "tests/test_x.py"),
             "tests.test_x::test_b": ("f", 0.3, "tests/test_x.py"),
@@ -236,6 +241,20 @@ class TestTheRecorderRecordsEachCommand:
         # command's red run there neither vouches nor denies for the suite.
         newest, why = evidence.newest_suite_run(evidence.read_facts(repo), runs[-1]["tree"])
         assert newest is None and "no whole-suite test run" in why
+
+    @pytest.mark.parametrize("args, says", [
+        (["--command", "1", "--no-rerun"], "carry no results"),
+        (["--command", "1", "--narrow", "--from-junit", "r.xml"], "--narrow records a selection"),
+        (["--command", "1", "--from-junit", "a.xml", "--from-junit", "b.xml"], "pass --from-junit once"),
+        (["--command"], "needs a declared command's position or id"),
+        (["--parallel", "--from-junit", "r.xml"], "nothing to run"),
+        (["--parallel", "--command", "1"], "nothing to run"),
+    ])
+    def test_each_combination_with_nothing_to_record_is_refused(self, tmp_path, args, says):
+        repo = _declared_repo(tmp_path, UNIT, WEB)
+        res = _run_in(repo, "test-evidence", "record", *args)
+        assert res.returncode == 2 and says in res.stderr, res.stderr
+        assert not (repo / ".prawduct" / ".test-evidence.json").exists()
 
     def test_command_refuses_a_source_without_results_and_an_unknown_command(self, tmp_path):
         repo = _declared_repo(tmp_path, UNIT, WEB)
