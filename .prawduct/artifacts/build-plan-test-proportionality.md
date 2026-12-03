@@ -53,9 +53,9 @@ has a budget (`tests/test_reviewer_payload_budget.py`); a new Critic check regis
 **Tradeoffs accepted.** The Critic check reads code only; whether it needs per-test durations is
 wave 2's question.
 
-*Inferred* (not ruled by the owner; for the boundary review to show them): the session baseline
-runs nothing until a narrow run fails (R4), because its only job is to say whether a failure
-predates the work and the boundary run answers the rest.
+The session baseline runs nothing until a narrow run fails (R4), because its only job is to say
+whether a failure predates the work and the boundary run answers the rest. Inferred when built;
+ruled by the owner 2026-12-02 (`.prawduct/owner-rulings.md`, "test proportionality, wave 1").
 
 **Decisions made mid-build:**
 - The Critic check cost every reviewer route +132 tokens as first drafted; cut to +67 (one sentence,

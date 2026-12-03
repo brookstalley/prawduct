@@ -27,6 +27,14 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02 (test proportionality, wave 1).** "yes to your recommendations, and update prawduct-live and its
+version" — answering two asks: (1) R4 stands as built: a session runs no suite at start; a narrow run that
+fails is rerun on the merge-base to learn whether it predates the work (the plan's "Inferred" mark on R4 is
+now the owner's ruling); (2) push `feature/test-proportionality` and open its PR into `develop`. Added by
+the owner: advance `prawduct-live` to it and move its version. Read as: merge the PR (prawduct-live follows
+`develop`), with develop's dev version moving to `3.12.0-dev`, the next minor, since wave 1 is a feature
+and every repo's plugin cache keys on the version.
+
 **2026-12-02 (test proportionality).** The owner's complaint, verbatim: "pretty much all projects I built
 with prawduct spend far too much time testing -- running huge test suites after small changes, setting up
 staged test regimed for unit, module, integration, and pre-release, whre there's tons of overlap so the same
