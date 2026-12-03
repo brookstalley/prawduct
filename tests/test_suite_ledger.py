@@ -1066,3 +1066,25 @@ class TestSlowChangedTests:
         )
         assert f"PRAWDUCT: signals — {manifest['signals']}" in result.stdout
         assert "x::fast" not in manifest["signals"]
+
+
+def test_a_red_run_that_met_no_tree_at_a_branch_commit_denies_the_branch(tmp_path):
+    """The branch reader weighs a run that named no tree (its tree moved while it ran) by its
+    commit, as the checkout reader does: red, it may be that commit's newest word."""
+    from lib import gates
+
+    repo = _declared_repo(tmp_path, UNIT)
+    _run_in(repo, "test-evidence", "record", "--command", "1",
+            "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
+    tip = evidence.capture_tree(repo)["tree"]
+    head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    assert gates.branch_run_vouching(repo, tip, frozenset({head}))[0] is True  # control
+
+    suite_ledger.append_run(repo, {
+        "command_id": suite_ledger.command_id(UNIT), "command": UNIT, "head": head,
+        "passed": 1, "failed": 1, "skipped": 0, "source": "run",
+        "failed_tests": ["tests.test_x::test_b"],
+    })
+
+    vouches, reason = gates.branch_run_vouching(repo, tip, frozenset({head}))
+    assert vouches is False, reason

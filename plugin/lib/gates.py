@@ -986,6 +986,24 @@ def _run_stamp(record: dict) -> "str | None":
     return stamp if isinstance(stamp, str) and stamp else None
 
 
+def _fact_candidate(index: int, fact: dict, elsewhere: str) -> dict:
+    """One store fact as a :func:`suite_ledger.compose` candidate — the ONE conversion every
+    suite reader uses, so no reader can come to drop a kind of run another weighs. A fact that
+    names no tree (its tree moved while it ran) becomes a candidate with ``tree`` ``None``:
+    "cannot tell", which denies when refused and proves nothing when green. ``elsewhere`` is the
+    phrase for a fact whose actor names no branch."""
+    body = fact["body"]
+    actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+    tree = body.get("tree")
+    return {
+        "order": (fact.get("ts") if isinstance(fact.get("ts"), str) else "", index),
+        "tree": tree if isinstance(tree, str) and tree else None,
+        "run": body,
+        "where": f"on {actor['branch']}" if isinstance(actor.get("branch"), str) else elsewhere,
+        "command": suite_ledger.run_scope(fact)[1],
+    }
+
+
 def _suite_composition(project_dir: Path, target_tree: "str | None" = None) -> dict:
     """Every suite verdict's one path: this worktree's record and the clone's store, composed
     per declared command by :func:`suite_ledger.compose` (design L4) against ``target_tree``
@@ -1095,17 +1113,10 @@ def _suite_composition(project_dir: Path, target_tree: "str | None" = None) -> d
                     newest[(scope, treed, kind, value)] = (index, fact)
         picked = {hit[0]: hit[1] for (_s, _t, kind, value), hit in newest.items() if (kind, value) in wanted}
         for index, fact in sorted(picked.items()):
-            body, actor = fact["body"], fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
-            candidates.append({
-                "order": (fact.get("ts") if isinstance(fact.get("ts"), str) else "", index),
-                "tree": body["tree"] if isinstance(body.get("tree"), str) and body["tree"] else None,
-                "run": body,
-                "where": (
-                    f"on {actor['branch']}" if isinstance(actor.get("branch"), str)
-                    else f"in {actor.get('worktree', 'another worktree')}"
-                ),
-                "command": suite_ledger.run_scope(fact)[1],
-            })
+            actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+            candidates.append(
+                _fact_candidate(index, fact, f"in {actor.get('worktree', 'another worktree')}")
+            )
 
     # Only a record that LANDED names a run its facts speak for: a void or an attempt in flight
     # is this worktree's newest word on every command.
@@ -1343,17 +1354,12 @@ def branch_run_vouching(
             ):
                 reruns.append(fact)
             continue
-        if not isinstance(tree, str) or not tree:
-            continue
-        if tree == target_tree or (isinstance(head, str) and head in commits):
-            actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
-            candidates.append({
-                "order": (fact.get("ts") if isinstance(fact.get("ts"), str) else "", index),
-                "tree": tree,
-                "run": body,
-                "where": f"on {actor['branch']}" if isinstance(actor.get("branch"), str) else "for the branch",
-                "command": scope,
-            })
+        # A run that named no tree still names its commit: at one of the branch's commits it
+        # may be the newest word there, so it is a candidate ("cannot tell"), never skipped.
+        if (isinstance(tree, str) and tree and tree == target_tree) or (
+            isinstance(head, str) and head in commits
+        ):
+            candidates.append(_fact_candidate(index, fact, "for the branch"))
     base: "list[coverage.IntegrationBase]" = []
 
     def met(tree):
