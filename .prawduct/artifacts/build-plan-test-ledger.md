@@ -24,7 +24,7 @@ governed_by:
       - "never specific to Python → conforms: ids come from JUnit, files from the report or a suffix-neutral path match (design L3); no id is parsed by language"
       - "every fact has one home → conforms: the schema's home is data-model.md's test-command-run entry (Chunk 04); the design doc is the decision record"
       - "an independent reviewer never mutates the session it reviews → conforms: the Critic manifest's slow-test line is read from the store; nothing is run"
-      - "goals and verification bind; prescribed method is advice → conforms: test_commands' mapping form is optional, and string entries behave as today"
+      - "goals and verification bind; prescribed method is advice → conforms: the declaration is unchanged; --command and --parallel are options, and a record without them behaves as today"
   - artifact: nonfunctional-requirements
     dispositions:
       - "review rigor is stage-keyed → conforms: a fix round (inner) composes a narrow run; the PR (boundary) still needs every command green (design L6)"
@@ -75,6 +75,12 @@ dev tests use temporary repos. Never specific to Python.
   longer window; revisit if R11's signal (wave 3) wants one.
 
 **Decisions made mid-build:**
+- `test_commands`' mapping form (`{name, command}`, design L2) moves to wave 3, with `stage:`. It
+  means extending a hand-rolled YAML reader with a parity-pinned mirror and a refuse-any-mapping
+  contract, and an older plugin would refuse a repo using it; wave 2 needs no names, since currency
+  keys on the command's text, which `command_id` hashes. Wave 3 needs the mapping for `stage:`, so
+  the migration happens once. Settled by the goal "must stay possible: wave 3's stages"; not one the
+  owner's ruling foresaw, so it is reported to them.
 
 **Level:** Medium. The design is ruled and the readers are enumerated from the call sites, but the
 reader conversion in Chunk 02 touches the gate code with the longest history of subtle freshness
@@ -85,26 +91,21 @@ bugs (#679, #848, #1178). What raises it: Chunk 02's per-chunk review, and runni
 
 ### Chunk 01: one record per command, with per-test results
 
-- **Description:** Design L2, L3 and the write half of L7. `test_commands` entries may be a mapping
-  `{name, command}` as well as a string; `command_id` is the name, else a short hash of the command.
-  `test-evidence record` appends one `test-command-run` fact per command it runs or ingests, each with
+- **Description:** Design L2, L3 and the write half of L7. `command_id` is a short hash of the
+  command as declared (the mapping form is wave 3's: Decisions made mid-build). `test-evidence record`
+  appends one `test-command-run` fact per command it runs or ingests, each with
   its own tree bracket, `command_id`, `command`, `wall_seconds`, `tests_seconds` and a `tests` pointer
   to two gzipped, hash-verified sidecar files (manifest of ids and files, aligned results).
   `record --command <id>` records one alone; `--parallel` runs the declared commands concurrently.
   `_junit_case_id` moves to new `plugin/lib/test_ledger.py`, the one namer of test ids. The legacy
   `test-run` fact and the aggregate record are still written, so no reader changes yet.
-  Project-wide surfaces of the mapping form: `plugin/lib/core.py` (the parser),
-  `plugin/bin/prawduct-hook` (recorder, rerun alignment with `test_rerun_commands`),
-  `plugin/lib/testament_evidence_probes.py`, `plugin/lib/release_verification.py`,
-  `plugin/lib/risk.py`, `plugin/lib/report_scope.py`, `plugin/docs/project-state-keys.md`,
-  `plugin/docs/test-report-contract.md`, `plugin/templates/project-state.yaml`.
 - **Deliverables:** new `plugin/lib/test_ledger.py`; `plugin/lib/evidence.py` (the kind);
-  `plugin/bin/prawduct-hook`; the surfaces above; new `tests/test_test_ledger.py`;
-  `tests/` for the recorder's per-command path; new `.prawduct/changes/test-ledger.md`
+  `plugin/bin/prawduct-hook`; `plugin/docs/project-state-keys.md`; `.prawduct/artifacts/data-model.md`
+  (the kind and its body); new `tests/test_test_ledger.py`; new `.prawduct/changes/test-ledger.md`
 - **Tests:** a two-command record writes two facts and four sidecars (two if the manifests match);
   a sidecar whose bytes do not match its hash reads as no data; `--command` records one and leaves
-  the other's newest fact alone; a mapping entry and a string entry name the same command id the
-  same way every time; an older reader (`evidence.newest_suite_run`) does not see a
+  the other's newest fact alone; a command keeps its id while its text is unchanged; `--parallel`
+  runs and times each command; an older reader (`evidence.newest_suite_run`) does not see a
   `test-command-run` fact.
 - **Done when:**
   1. The changed files' tests pass (inner loop)

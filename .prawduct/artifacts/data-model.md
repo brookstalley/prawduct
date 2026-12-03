@@ -120,12 +120,12 @@ line is appended verbatim so the receiving clone blocks on it exactly as the wri
 `evidence sync` fetches, merges (`cat_sort_uniq`), ingests and pushes the ref. A note is a copy
 and a locator: gates read only this store, and verdicts compose by the tree ids inside each fact,
 so a clone that lacks a fact's tree reads that interval as a gap. The kinds that stay in the
-clone that wrote them are `guard-refusal`, `test-run` and `session-start`.
+clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `session-start`.
 
 | Field | Type | Purpose |
 |-------|------|---------|
 | `schema` | int | Envelope schema version (guards forward-compat; a record from a newer plugin is surfaced, never silently dropped) |
-| `kind` | string | Fact namespace — `review`, `resolution`, `disposition`, `guard-refusal`, `test-run`, `session-start`, `chunk-imported`, `chunk-retracted` today; `promotion` reserved (intended) |
+| `kind` | string | Fact namespace — `review`, `resolution`, `disposition`, `guard-refusal`, `test-run`, `test-command-run`, `session-start`, `chunk-imported`, `chunk-retracted` today; `promotion` reserved (intended) |
 | `id` | string | Idempotency key, fixed at dispatch — re-running consolidation never double-appends |
 | `ts` | string | ISO-8601 UTC |
 | `actor` | object | `{session, worktree, plugin}` plus optional `branch` and `build` — provenance: which session, which worktree, which plugin version and build wrote it. `branch` is omitted (never null) on a detached/unreadable HEAD; it exists because the worktree path alone cannot say whether a tree was disposable (#648), and a reader cannot probe a tree that is usually already deleted. `build` is the plugin checkout's commit sha (12 hex), with `+dirty` when the plugin tree has uncommitted or untracked changes; omitted (never null) when the plugin is not a git checkout (a marketplace install, which its released `plugin` already identifies) or git fails. It exists because every dev build of one version shares `plugin` (#1086) |
@@ -321,6 +321,24 @@ clone that wrote them are `guard-refusal`, `test-run` and `session-start`.
   **Droppability:** coverage-neutral, not freshness-neutral — `gates._store_run_vouching` reads it,
   and among the candidates the newest run that met a tree decides it, so dropping one can flip a
   freshness verdict (#953). Nothing drops one today.
+- **Test-command-run fact `body`** — one run of ONE declared test command (#1289; design and its
+  consumers' questions: `test-evidence-ledger-design.md`). A kind of its own because every
+  `test-run` reader takes a fact as the whole suite: an older plugin keeps this kind and never
+  vouches from it. `command_id` (the first 12 hex of the SHA-256 of the command as declared, or
+  `default` for the interpreter fallback), `command` (that text), `tree` (as for `test-run`; omitted
+  when the run met no tree), `head`, `passed`/`failed`/`skipped` (that command's report alone),
+  `tests_seconds` (the sum of its per-test times), `wall_seconds` (measured around a run the
+  recorder executed; absent on an ingest), `source`, `degraded`, and `failed_tests` and
+  `retried_tests` (ids under the 100-id cap, omitted when none). `tests` points at the per-test
+  results: `{manifest, results, count}`, two SHA-256 addresses of gzipped canonical JSON under
+  `<git-common-dir>/prawduct/test-runs/` — the manifest `{v, ids, files}` (sorted ids, each one's
+  repo-relative file or null) and the results `{v, manifest, columns, outcome, seconds}`, aligned to
+  it, `outcome` one code per test (`p` pass, `f` fail, `e` error, `s` skip, `r` passed on a retry
+  within the run). A file missing or not hashing to its name is no data; `tests` is absent when the
+  report's cases do not account for its counts. Written by `test-evidence record` for each declared
+  command whose report it read (`--command` records one alone), beside the suite's `test-run`
+  fact. No reader decides anything by it yet. **Observational to the coverage data plane**, one of
+  `evidence.OBSERVATIONAL_KINDS`, and never transported.
 
 **Tree-keying (the load-bearing idea).** Facts reference git *tree SHAs*, captured via a temporary
 index that never touches the session's working tree or real index. Because a verbatim commit

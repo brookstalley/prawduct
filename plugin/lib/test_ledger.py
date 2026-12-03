@@ -1,0 +1,355 @@
+"""The test ledger: one ``test-command-run`` fact per declared command run, with its per-test
+results in content-addressed files beside the evidence store.
+
+Design: ``.prawduct/artifacts/test-evidence-ledger-design.md`` (L1-L3, L7). The consumers'
+questions it answers are listed there; this module writes what they read.
+
+**Why a kind of its own.** A run of one of several declared commands is not the suite. Today's
+readers take every ``test-run`` fact as a whole-suite run, so a per-command run written under
+that kind would vouch for commands that never ran. An older plugin keeps a kind it does not know
+and lets it coexist, never satisfy a gate (``evidence.KNOWN_KINDS``), so it reads stale rather
+than wrong. A schema bump would have been refused by ``gates._store_precheck``, which blocks
+every gate, Critic coverage included, on a fact it cannot read.
+
+**Why sidecar files.** Every gate reads the store whole, and a run's per-test rows are about a
+megabyte for a suite of fourteen thousand tests. The fact carries counts and a pointer; the rows
+live under ``<git-common-dir>/prawduct/test-runs/``, never transported, like the fact. Each file
+is named by the SHA-256 of its canonical JSON, and a reader that finds a file missing or not
+matching its name gets no data, never an empty run. The id list is a file of its own, because
+consecutive runs of one command usually select the same tests and then share it.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+
+from . import clock
+from . import entropy
+from . import evidence
+
+KIND = "test-command-run"
+
+#: Directory beside the evidence store that holds the per-test files.
+SIDECAR_SUBDIR = "test-runs"
+
+#: The command id of a run made by the interpreter fallback, with no command declared.
+FALLBACK_COMMAND_ID = "default"
+
+#: Per-test outcome codes in a results file. ``r`` is a test that failed and then passed on a
+#: retry within the same run (the runner's own, marked ``<flakyFailure>``/``<flakyError>``, or
+#: the recorder's ``--rerun-failed``); whether that counts as green is the composer's question,
+#: judged by ``flaky_policy``, so the file records what happened rather than a verdict.
+PASS, FAIL, ERROR, SKIP, RETRIED = "p", "f", "e", "s", "r"
+
+#: When one id appears more than once in a report, the outcome that stands is the worst.
+_SEVERITY = {SKIP: 0, PASS: 1, RETRIED: 2, FAIL: 3, ERROR: 4}
+
+#: Ids carried on the fact itself, so a run whose results file is gone still names its
+#: failures the way a ``test-run`` fact always has.
+FACT_IDS_CAP = 100
+
+MANIFEST_VERSION = 1
+RESULTS_VERSION = 1
+
+
+def case_id(case) -> str:
+    """A ``<testcase>``'s id as ``classname::name``, or ``name`` alone when the reporter wrote
+    no classname.
+
+    The one namer of test ids: the recorder's failing ids, its flaky entries, the cache verdict
+    and the ledger's manifests all read this, so an id named in one cannot be spelled another
+    way in the next. Built from JUnit's own attributes rather than a runner's id (a pytest node
+    id) so it reads the same for every ecosystem; the fallbacks exist because not every reporter
+    fills both."""
+    name = case.get("name") or "(unnamed)"
+    classname = case.get("classname")
+    return f"{classname}::{name}" if classname else name
+
+
+def command_id(command: "str | None") -> str:
+    """The identity of a declared command: the first 12 hex of the SHA-256 of its text as
+    declared, or :data:`FALLBACK_COMMAND_ID` for the interpreter fallback (``None``).
+
+    Keyed on the text because a record is current for a command only while it ran what is
+    declared now: an edited command selects differently, so it is a different command."""
+    if command is None:
+        return FALLBACK_COMMAND_ID
+    return hashlib.sha256(command.encode("utf-8")).hexdigest()[:12]
+
+
+def select_command(declared: "list[str]", selector: str) -> "tuple[int | None, str]":
+    """The index in ``declared`` that ``selector`` names — its 1-based position, or its
+    :func:`command_id` — or ``(None, reason)``."""
+    if not declared:
+        return None, "--command needs test_command or test_commands declared in project-state.yaml"
+    sel = selector.strip()
+    if sel.isdigit() and 1 <= int(sel) <= len(declared):
+        return int(sel) - 1, ""
+    matches = [i for i, command in enumerate(declared) if command_id(command) == sel]
+    if len(matches) == 1:
+        return matches[0], ""
+    listing = "; ".join(
+        f"{i + 1} = {command_id(command)} ({command})" for i, command in enumerate(declared)
+    )
+    return None, f"--command {selector!r} names no declared command. Declared: {listing}"
+
+
+def case_outcome(case) -> str:
+    """The outcome code of one ``<testcase>``, from its child elements."""
+    if case.find("error") is not None:
+        return ERROR
+    if case.find("failure") is not None:
+        return FAIL
+    if case.find("skipped") is not None:
+        return SKIP
+    if any(el.tag in ("flakyFailure", "flakyError") for el in case):
+        return RETRIED
+    return PASS
+
+
+def _seconds(case) -> float:
+    try:
+        return max(0.0, float(case.get("time") or 0))
+    except ValueError:
+        return 0.0
+
+
+def rows_from_root(root, retried: "set[str] | None" = None) -> "dict[str, tuple[str, float, str | None]]":
+    """Every ``<testcase>`` under one report root, as ``{id: (outcome, seconds, file)}``.
+
+    ``retried`` names ids the recorder's own ``--rerun-failed`` passed on a retry: the report
+    still holds their first failure, so they are rewritten to :data:`RETRIED`. An id reported
+    twice keeps the worse outcome and the summed time. ``file`` is the report's own ``file``
+    attribute, or ``None``."""
+    retried = retried or set()
+    rows: dict[str, tuple[str, float, "str | None"]] = {}
+    for case in root.iter("testcase"):
+        test_id = case_id(case)
+        outcome = case_outcome(case)
+        if test_id in retried and outcome in (FAIL, ERROR):
+            outcome = RETRIED
+        seconds = _seconds(case)
+        file_attr = case.get("file") or None
+        if test_id in rows:
+            prior, prior_seconds, prior_file = rows[test_id]
+            if _SEVERITY[prior] > _SEVERITY[outcome]:
+                outcome = prior
+            seconds += prior_seconds
+            file_attr = file_attr or prior_file
+        rows[test_id] = (outcome, seconds, file_attr)
+    return rows
+
+
+def resolve_files(
+    rows: "dict[str, tuple[str, float, str | None]]", tracked: "list[str]"
+) -> "dict[str, str | None]":
+    """Each id's repo-relative file: the report's ``file`` attribute when it names a tracked
+    path, else the one tracked file found from the case's classname, else ``None``.
+
+    The classname is read as a path, never parsed by language: its ``.``-separated components
+    joined by ``/``, longest prefix first, must equal the end of exactly one tracked path with
+    its suffix removed. That finds ``tests/test_x.py`` for ``tests.test_x.TestFoo`` and
+    ``src/test/java/com/a/BarTest.java`` for ``com.a.BarTest`` alike. A classname that is
+    already a tracked path is taken as it is. Anything ambiguous or unmatched is ``None``:
+    unknown, which a reader treats as unchecked rather than as no file."""
+    tracked_set = set(tracked)
+    by_suffix: dict[str, list[str]] = {}
+    for path in tracked:
+        stem = path.rsplit(".", 1)[0] if "." in path.rsplit("/", 1)[-1] else path
+        parts = stem.split("/")
+        for start in range(len(parts)):
+            by_suffix.setdefault("/".join(parts[start:]), []).append(path)
+    files: dict[str, "str | None"] = {}
+    for test_id, (_outcome, _seconds, file_attr) in rows.items():
+        if file_attr and file_attr in tracked_set:
+            files[test_id] = file_attr
+            continue
+        classname = test_id.rsplit("::", 1)[0] if "::" in test_id else ""
+        found = None
+        if classname in tracked_set:
+            found = classname
+        elif classname:
+            parts = [p for p in classname.split(".") if p]
+            for end in range(len(parts), 0, -1):
+                candidates = by_suffix.get("/".join(parts[:end]), [])
+                if len(candidates) == 1:
+                    found = candidates[0]
+                    break
+                if len(candidates) > 1:
+                    break  # ambiguous at the most specific match: unknown, never a guess
+        files[test_id] = found
+    return files
+
+
+def sidecar_dir(project_dir: Path) -> "Path | None":
+    """The directory holding the per-test files, or ``None`` outside a git repo."""
+    store = evidence.store_path(project_dir)
+    return None if store is None else store.parent / SIDECAR_SUBDIR
+
+
+def _canonical(document: dict) -> bytes:
+    return json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _write_document(directory: Path, document: dict) -> str:
+    """Write ``document`` under its content address and return the address. A file already
+    there is that same content, so it is left alone."""
+    raw = _canonical(document)
+    digest = hashlib.sha256(raw).hexdigest()
+    target = directory / f"{digest}.json.gz"
+    if not target.exists():
+        directory.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{digest}.{entropy.token_hex(4)}.tmp")
+        tmp.write_bytes(gzip.compress(raw, mtime=0))
+        os.replace(tmp, target)
+    return digest
+
+
+def read_document(project_dir: Path, digest: str) -> "dict | None":
+    """The document stored under ``digest``, or ``None`` when it is missing, unreadable, or
+    its bytes do not hash to its name — no data, never a document someone altered."""
+    directory = sidecar_dir(project_dir)
+    if directory is None or not isinstance(digest, str) or len(digest) != 64:
+        return None
+    try:
+        raw = gzip.decompress((directory / f"{digest}.json.gz").read_bytes())
+    except (OSError, EOFError, gzip.BadGzipFile):
+        return None
+    if hashlib.sha256(raw).hexdigest() != digest:
+        return None
+    try:
+        document = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def write_sidecars(
+    project_dir: Path,
+    rows: "dict[str, tuple[str, float, str | None]]",
+    files: "dict[str, str | None]",
+) -> dict:
+    """Store one run's per-test rows: ``{"manifest", "results", "count"}`` on success, else
+    ``{"error": reason}``. The manifest holds the sorted ids and their files; the results
+    file holds the outcomes and times aligned to it and names the manifest it aligns to."""
+    directory = sidecar_dir(project_dir)
+    if directory is None:
+        return {"error": "not a git repository, so there is no evidence store to sit beside"}
+    ids = sorted(rows)
+    manifest = {"v": MANIFEST_VERSION, "ids": ids, "files": [files.get(i) for i in ids]}
+    try:
+        manifest_digest = _write_document(directory, manifest)
+        results = {
+            "v": RESULTS_VERSION,
+            "manifest": manifest_digest,
+            "columns": ["outcome", "seconds"],
+            "outcome": "".join(rows[i][0] for i in ids),
+            "seconds": [round(rows[i][1], 3) for i in ids],
+        }
+        results_digest = _write_document(directory, results)
+    except OSError as exc:
+        return {"error": f"could not write the per-test files ({exc})"}
+    return {"manifest": manifest_digest, "results": results_digest, "count": len(ids)}
+
+
+def read_results(project_dir: Path, fact_body: dict) -> "dict[str, tuple[str, float, str | None]] | None":
+    """A ``test-command-run`` fact's per-test rows as ``{id: (outcome, seconds, file)}``, or
+    ``None`` when the fact has no files, a file is gone or altered, or the two disagree."""
+    pointer = fact_body.get("tests") if isinstance(fact_body, dict) else None
+    if not isinstance(pointer, dict):
+        return None
+    results = read_document(project_dir, pointer.get("results"))
+    if results is None or results.get("manifest") != pointer.get("manifest"):
+        return None
+    manifest = read_document(project_dir, pointer.get("manifest"))
+    if manifest is None:
+        return None
+    ids, files = manifest.get("ids"), manifest.get("files")
+    outcome, seconds = results.get("outcome"), results.get("seconds")
+    if not (
+        isinstance(ids, list) and isinstance(files, list) and isinstance(outcome, str)
+        and isinstance(seconds, list)
+        and len(ids) == len(files) == len(outcome) == len(seconds)
+        and all(code in _SEVERITY for code in outcome)
+    ):
+        return None
+    return {
+        test_id: (code, float(secs), file)
+        for test_id, code, secs, file in zip(ids, outcome, seconds, files)
+    }
+
+
+def run_body(
+    project_dir: Path,
+    *,
+    command: "str | None",
+    root,
+    counts: "tuple[int, int, int]",
+    tree: "str | None",
+    head: "str | None",
+    source: str,
+    wall_seconds: "float | None",
+    retried: "set[str] | None" = None,
+    degraded: "str | None" = None,
+) -> "tuple[dict, str | None]":
+    """The body of one command's ``test-command-run`` fact, and a note when its per-test files
+    could not be kept.
+
+    ``counts`` are ``(passed, failed, skipped)`` as the recorder counted that command's report,
+    summary-only suites included. When the report's ``<testcase>`` elements do not account for
+    every counted test, the per-test rows would describe less than the run, so none are kept and
+    the fact is summary-only, as a ``test-run`` fact always was.
+
+    ``tree`` is ``None`` when the run could not be shown to have met one (the tree moved while it
+    ran, or an ingested report predates a file the suite reads). The fact is still kept, without
+    a tree: it vouches for no tree, and says only that the command ran, when and how it went."""
+    passed, failed, skipped = counts
+    rows = rows_from_root(root, retried)
+    body: dict = {
+        "command_id": command_id(command),
+        "command": command if command is not None else "(interpreter fallback)",
+        "passed": passed,
+        "failed": failed,
+        "skipped": skipped,
+        "tests_seconds": round(sum(seconds for _o, seconds, _f in rows.values()), 3),
+        "source": source,
+    }
+    if tree:
+        body["tree"] = tree
+    if head:
+        body["head"] = head
+    if wall_seconds is not None:
+        body["wall_seconds"] = round(wall_seconds, 3)
+    if degraded:
+        body["degraded"] = degraded
+    failing = [i for i, (o, _s, _f) in rows.items() if o in (FAIL, ERROR)]
+    if failing:
+        body["failed_tests"] = failing[:FACT_IDS_CAP]
+    retried_ids = [i for i, (o, _s, _f) in rows.items() if o == RETRIED]
+    if retried_ids:
+        body["retried_tests"] = retried_ids[:FACT_IDS_CAP]
+    if len(rows) != passed + failed + skipped:
+        return body, (
+            f"{len(rows)} test case(s) in the report of {body['command']!r} for "
+            f"{passed + failed + skipped} counted, so its per-test results were not kept"
+        )
+    tracked = evidence.tree_entries(project_dir, tree) if tree else None
+    files = resolve_files(rows, [path for _m, _o, path in tracked] if tracked else [])
+    stored = write_sidecars(project_dir, rows, files)
+    if "error" in stored:
+        return body, f"per-test results of {body['command']!r} not kept: {stored['error']}"
+    body["tests"] = stored
+    return body, None
+
+
+def append_run(project_dir: Path, body: dict) -> dict:
+    """Append one ``test-command-run`` fact. Returns :func:`evidence.append_fact`'s result."""
+    fact_id = "test-command-run-{}-{}".format(
+        clock.now().strftime("%Y%m%dT%H%M%SZ"),
+        entropy.token_hex(8),
+    )
+    return evidence.append_fact(project_dir, KIND, fact_id, body)

@@ -274,7 +274,9 @@ mandatory `{junit_xml}`, an unquoted ` #` begins a comment); counts aggregate ac
 record, and any launch failure or unparseable report fails the whole record. Declare it ONLY as
 this block-sequence-of-strings shape (flow style `[a, b]` and nested mappings are refused, not
 silently ignored). Mutually exclusive with `test_command:`. Ingest path: repeat `--from-junit` once
-per report.
+per report, in declaration order. Each command is also recorded on its own, with its per-test
+results: `record --command <n>` runs or ingests one alone, and `record --parallel` runs them side
+by side (opt-in: commands sharing one machine contend).
 
 ```yaml
 test_commands:

@@ -98,6 +98,13 @@ SUPPORTED_SCHEMAS = frozenset({1})
 # tree already had, and checks the reviewed tree's own run accounts for every
 # failure), and ``evidence list``, which only displays it.
 #
+# ``test-command-run`` records one run of ONE declared test command, with its per-test
+# results in files beside the store (``test_ledger``; design:
+# ``.prawduct/artifacts/test-evidence-ledger-design.md``). A kind of its own because every
+# ``test-run`` reader takes a fact as the whole suite, and one of several commands is not; a
+# plugin that does not know this kind lets it coexist and never vouches from it. Observational
+# to the coverage data plane, and kept in the clone that ran it, as ``test-run`` is.
+#
 # ``session-start`` records one session boundary (startup or /clear, never a
 # resume) — the denominator that turns a count of Stop-hook blocks or guard
 # firings into a per-session rate (:func:`append_session_start`). No gate reads
@@ -124,6 +131,7 @@ KNOWN_KINDS = frozenset(
         "disposition",
         "guard-refusal",
         "test-run",
+        "test-command-run",
         "session-start",
         "chunk-imported",
         "chunk-retracted",
@@ -135,7 +143,14 @@ KNOWN_KINDS = frozenset(
 #: ``coverage_algebra.coverage_verdict``'s inputs — review edges and the
 #: resolution index — and a kind joins only if that function cannot see it.
 OBSERVATIONAL_KINDS = frozenset(
-    {"guard-refusal", "test-run", "session-start", "chunk-imported", "chunk-retracted"}
+    {
+        "guard-refusal",
+        "test-run",
+        "test-command-run",
+        "session-start",
+        "chunk-imported",
+        "chunk-retracted",
+    }
 )
 
 #: Kinds whose facts travel between clones on ``refs/notes/prawduct``
@@ -150,7 +165,7 @@ OBSERVATIONAL_KINDS = frozenset(
 #:
 #: The kinds left out each describe the clone that wrote them, and stay in its
 #: store: a ``guard-refusal`` is a control firing here, and its yield question
-#: is asked per clone (:func:`append_guard_refusal`); a ``test-run`` is a suite
+#: is asked per clone (:func:`append_guard_refusal`); a ``test-run`` or ``test-command-run`` is a suite
 #: result about the machine and environment that ran it; a ``session-start`` is
 #: a session boundary of this clone, the denominator of its per-session rates.
 TRANSPORTED_KINDS = frozenset(

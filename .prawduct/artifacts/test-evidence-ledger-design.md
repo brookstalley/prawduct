@@ -80,7 +80,8 @@ concurrently and one can be recorded alone (`record --command <id>`). New fact f
 
 `test_commands:` entries may be a mapping `{name, command}` as well as a string. *Inferred:* wave 3's
 `stage:` joins the same mapping, which is why the mapping form arrives now rather than a second
-migration later.
+migration later. **Moved to wave 3, 2026-12-02** (`build-plan-test-ledger.md`, decisions made
+mid-build): wave 2 needs no names, and the mapping arriving with `stage:` is still one migration.
 
 ### L3. Per-test results live in content-addressed sidecar files
 
