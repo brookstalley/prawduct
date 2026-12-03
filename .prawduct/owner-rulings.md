@@ -27,6 +27,13 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-03 (question framing, where the read is kept, and its PR).** "Yes agreed on all", answering four
+asks, two of which govern this branch: (1) a durable read of the owner's expertise is kept in the assistant's
+memory of the person, never in a repo's files, with `user_expertise` only the starting guess; (2) open the
+question-framing PR into `develop`. Read as: the one line the design marked *Inferred:* is now ruled, and the
+marks come off. Asks (3) and (4) govern `feature/test-proportionality-wave2` and are recorded there. Landed in:
+`question-framing-design.md` "Where a durable read is kept", `build-plan-question-framing.md`, the change record.
+
 **2026-12-02 (question framing, the delegate's forks).** Answering five asks on `question-framing-design.md`:
 (1) "No, context is important. A simple "proceed: yes/no" doesn't need the same level of framing. I'm trying to
 capture register matching where a question needs to be framed in terms that the user can undertand." (2) "Yes

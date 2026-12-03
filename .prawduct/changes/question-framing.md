@@ -19,8 +19,7 @@ question to the owner is put.
 - **The read of expertise is per domain and learned.** It comes from what the person shows, most
   of all what they ask: someone who keeps asking what a setting implies is not expert in that
   domain. `project-state.yaml`'s `user_expertise`, where discovery filled it, is the starting
-  point. A read worth keeping goes in the harness's memory of the person, not in `.prawduct/`;
-  that one line is marked *Inferred:* and waits on the owner.
+  point. A read worth keeping goes in the harness's memory of the person, not in `.prawduct/`.
 - **It reaches onboarded repos.** The session digest's stance block carries the same clause, word
   for word; one test pins the two.
 - **Four skills carry it too.** `report-bug`, `doctor`, `onboard` and `backlog`'s migration scrub

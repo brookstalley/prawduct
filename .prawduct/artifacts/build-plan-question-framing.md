@@ -48,9 +48,9 @@ the two guides that pose questions.
 **Constraint from the ruling.** The digest's cost is offset by cuts in place, and the ceilings are
 lowered with them in the same commit.
 
-**Inferred, pending the owner:** a durable read of the person goes in the harness's memory and
-not in `.prawduct/`. Everything else in the design is the owner's request or covered by the
-ruling's answer 5.
+**Ruled 2026-12-03:** a durable read of the person goes in the harness's memory and not in
+`.prawduct/`. Everything else in the design is the owner's request or covered by the ruling's
+answer 5.
 
 **Out of scope:** code, state keys, a Critic check and advisory `owner →` lines.
 

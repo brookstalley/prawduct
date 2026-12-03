@@ -2,7 +2,7 @@
 artifact: design
 scope: question-framing
 drawn: 2026-12-02
-status: built on `feature/question-framing`; the owner ruled on five forks 2026-12-02 (`.prawduct/owner-rulings.md`, "question framing, the delegate's forks"); the one line still marked *Inferred:* waits on the owner
+status: built on `feature/question-framing`; the owner ruled on five forks 2026-12-02 (`.prawduct/owner-rulings.md`, "question framing, the delegate's forks"); and on where the read is kept 2026-12-03
 ---
 
 # Question framing: questions are posed in terms the owner can judge from
@@ -28,8 +28,8 @@ what the person asks; `user_expertise` is its starting point; the skills that qu
 point at the rule; the digest raise is accepted and to be offset. Answer 5 ("Yes confirmed")
 confirmed the rest of the design as it stood: the definitions of the three framings, that a
 framing never changes the options or the recommendation, the evidence for the read, one framing
-line per batch, and the line's form and place. One thing it did not explicitly confirm stays
-marked *Inferred:* below: where a durable read of the person is kept.
+line per batch, and the line's form and place. The one thing it did not explicitly confirm,
+where a durable read of the person is kept, the owner ruled on 2026-12-03.
 
 ## What already existed
 
@@ -82,7 +82,7 @@ never asks them to rate themselves (the `user_expertise` template already said s
 Confirmed by answer 5: taking the offer is evidence for that domain. The agent poses the same question again
 in the terms asked for.
 
-**Where a durable read is kept.** *Inferred:*, pending the owner: in the harness's per-account memory, as a fact about
+**Where a durable read is kept.** Ruled 2026-12-03: in the harness's per-account memory, as a fact about
 the person, and never in prawduct state beyond the profile discovery already writes. `.prawduct/`
 is per repo and committed, so a read written there describes whoever was asked, is served to
 every collaborator's agent, and is published with the repo. The digest already reserves the
@@ -148,6 +148,5 @@ every session's skill list). The readings that show the net are
 
 ## Open, for the owner
 
-One. **Where is a durable read of the person kept?** Recommended, and built as an *Inferred:*
-line in the home paragraph: the harness's per-account memory, never `.prawduct/`. The other
-forks this section raised were ruled on 2026-12-02; the entry is quoted at the top.
+None. Every fork this section raised is ruled: five on 2026-12-02, and where a durable read is
+kept on 2026-12-03 (the harness's per-account memory, never `.prawduct/`).
