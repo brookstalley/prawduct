@@ -18,6 +18,13 @@ questions in `.prawduct/artifacts/test-evidence-ledger-design.md`.
 - **The gates judge each command.** Test freshness and the branch-run check compose the suite's
   verdict command by command (`suite_ledger.compose`): the newest run of each command that met the
   tree decides it, and a re-recorded command supersedes the suite run that was red in it.
+- **A fix round passes on a narrow run.** `record --narrow --from-junit <report>` (with
+  `--command <n|id>` when several commands are declared) records one command's narrow rerun with
+  its per-test results. On the same tree it overlays that command's last whole run test by test:
+  a later failure turns it red, and a test that failed and then passed is flaky, judged by
+  `flaky_policy`. After a fix, `verify-resolutions` dispatches once narrow runs on the current tree
+  rerun green every test the branch's last whole run failed and every test file changed since,
+  and the refusal names what is still missing. `test-status` and the PR still owe the whole suite.
 
 ## Consumer note
 
@@ -27,3 +34,9 @@ re-record that command alone (`test-evidence record --command 2`); if nothing el
 evidence is current again without re-running the rest. `test-evidence record --parallel` runs
 all your commands at once, which suits suites on a remote test pool. A repo with one command
 behaves exactly as before.
+
+After a review's fix, rerun through your runner the tests your last whole run failed plus every
+test file you changed, with a JUnit report, and ingest it with `test-evidence record --narrow
+--from-junit <report>` (add `--command <n>` if you declare several commands). The follow-up
+`/prawduct:critic verify-resolutions` then dispatches without a whole-suite run; if something is
+missing, its refusal says which test or file. The whole suite still runs once before the PR.

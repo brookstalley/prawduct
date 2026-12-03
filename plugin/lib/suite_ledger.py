@@ -387,10 +387,11 @@ def declared_commands(project_dir: Path) -> "tuple[str, ...]":
 
 
 def run_scope(fact: dict) -> "tuple[bool, str | None]":
-    """Whether a store fact is a run a suite verdict may weigh, and which command it ran:
-    ``(True, None)`` for a whole-suite ``test-run``, ``(True, command)`` for a
+    """Whether a store fact is a run a suite verdict may weigh as a BASE, and which command it
+    ran: ``(True, None)`` for a whole-suite ``test-run``, ``(True, command)`` for a
     ``test-command-run``, ``(False, None)`` for anything else. A narrowed run of either kind
-    is a selection, not a command's run, and is never weighed here."""
+    is a selection, not a command's run, and is never a base: a narrowed command run is an
+    overlay (:func:`narrow_scope`)."""
     body = fact.get("body")
     if not isinstance(body, dict) or body.get("narrowed") is True:
         return False, None
@@ -401,7 +402,41 @@ def run_scope(fact: dict) -> "tuple[bool, str | None]":
     return False, None
 
 
-def compose(commands, candidates, met, refusal) -> "list[dict]":
+def narrow_scope(fact: dict) -> "str | None":
+    """The command a narrowed ``test-command-run`` fact reran (``record --narrow``), or
+    ``None`` for any other fact. Such a run may overlay its command's base (:func:`compose`)
+    and answer a fix round (``gates.fix_round_clearance``); it is never a base itself."""
+    body = fact.get("body")
+    if (
+        fact.get("kind") == KIND and isinstance(body, dict) and body.get("narrowed") is True
+        and isinstance(body.get("command"), str)
+    ):
+        return body["command"]
+    return None
+
+
+def command_label(command: str) -> str:
+    """How a refusal names a declared command: its :func:`command_id`, or
+    :data:`FALLBACK_COMMAND_ID` for the interpreter fallback's text."""
+    return FALLBACK_COMMAND_ID if command == FALLBACK_COMMAND_TEXT else command_id(command)
+
+
+#: ``flaky_policy:`` values, as the recorder accepts them.
+FLAKY_POLICIES = ("accept", "warn", "block")
+
+
+def failing_ids(rows: dict, run: dict) -> "set[str]":
+    """The ids a run counts as failed: each ``f``/``e`` row, plus each id its fact names in
+    ``failed_tests`` that its rows hold (a flake ``flaky_policy: block`` counted as failed keeps
+    its ``r`` row, and its fact carries the verdict)."""
+    named = run.get("failed_tests") if isinstance(run, dict) else None
+    named = {i for i in named if isinstance(i, str)} if isinstance(named, list) else set()
+    return {i for i, row in rows.items() if row[0] in (FAIL, ERROR) or i in named}
+
+
+def compose(
+    commands, candidates, met, refusal, *, overlays=(), results=None, flaky_policy="warn"
+) -> "list[dict]":
     """Each command's verdict from the runs that could answer for it: the ONE rule every suite
     reader applies, per declared command.
 
@@ -413,12 +448,27 @@ def compose(commands, candidates, met, refusal) -> "list[dict]":
     ``met(tree)`` answers ``(True|False|None, why)`` for a
     tree; ``refusal(run)`` is why a run may not vouch, or ``""``.
 
-    Per command, newest first, the first run that met the target DECIDES: a green one vouches, a
-    refused one denies. "Cannot tell" (``met`` is ``None``, or the run names no tree) denies for a
-    refused run and proves nothing for a green one. So a newer green run of one command
-    supersedes an older red suite run for that command alone, and a red run anywhere newer
-    denies. Returns one ``{"command", "vouches", "why", "where", "order"}`` per command, in the
-    given order; ``why`` is ``""`` when no run met the tree."""
+    Per command, newest first, the first run that met the target is the BASE and decides: a
+    green one vouches, a refused one denies. "Cannot tell" (``met`` is ``None``, or the run names
+    no tree) denies for a refused run and proves nothing for a green one. So a newer green run of
+    one command supersedes an older red suite run for that command alone, and a red run anywhere
+    newer denies.
+
+    **Overlays** (design L4 rules 2-4). ``overlays`` are narrow reruns, dicts with ``command``,
+    ``tree``, ``ran_at`` (when the run began, the plugin's UTC stamp) and ``run``; ``results(run)``
+    reads a run's per-test rows, ``{id: (outcome, seconds, file)}``, or ``None``. On a base that
+    met the target, its command's reruns that also met it and began no earlier than the base
+    (``order[0]``; a rerun naming no time is not trusted to be later) are composed onto it,
+    oldest first: per test the latest result wins, so a later failure always turns a green base
+    red. A test that failed on this tree and then passed on it is FLAKY, not fixed: under
+    ``flaky_policy`` ``block`` (or a value that is none of the three) it stays failed, under
+    ``warn`` and ``accept`` it passes, and ``warn`` names it in ``why``. A rerun cannot add tests:
+    an id outside the base's results is reported in ``outside``, not composed. A base whose
+    results cannot be read composes as a whole and takes no overlay (rule 6), and ``results`` is
+    called only once a rerun applies, so a gate with nothing to overlay opens no per-test file.
+
+    Returns one ``{"command", "vouches", "why", "where", "order", "flaky", "outside"}`` per
+    command, in the given order; ``why`` is ``""`` when no run met the tree."""
     verdicts = []
     memo: dict = {}
 
@@ -436,12 +486,23 @@ def compose(commands, candidates, met, refusal) -> "list[dict]":
             ),
             key=lambda c: c["order"], reverse=True,
         )
-        verdict = {"command": command, "vouches": False, "why": "", "where": None, "order": None}
+        reruns = [o for o in overlays if o.get("command") == command]
+        verdict = {
+            "command": command, "vouches": False, "why": "", "where": None, "order": None,
+            "flaky": [], "outside": [],
+        }
         for candidate in mine:
             refused = refusal(candidate["run"])
             met_it, why = (None, "") if candidate["tree"] is None else met_once(candidate["tree"])
             if met_it is None:
                 met_it = bool(refused)
+            elif met_it is True and reruns and results is not None:
+                overlaid = _overlaid(
+                    candidate, refused, why, reruns, met_once, refusal, results, flaky_policy
+                )
+                if overlaid is not None:
+                    verdict.update(overlaid, where=candidate["where"], order=candidate["order"])
+                    break
             if not met_it:
                 continue
             verdict.update(
@@ -451,6 +512,83 @@ def compose(commands, candidates, met, refusal) -> "list[dict]":
             break
         verdicts.append(verdict)
     return verdicts
+
+
+def _overlaid(base, refused, met_why, reruns, met, refusal, results, flaky_policy) -> "dict | None":
+    """The verdict fields once ``reruns`` are composed onto ``base``, or ``None`` when none
+    applies (none began after the base and met the target, or the base's results cannot be
+    read) and the base's own verdict stands."""
+    order = base.get("order")
+    base_time = order[0] if isinstance(order, tuple) and order else None
+    if not isinstance(base_time, str) or not base_time:
+        return None
+    later = sorted(
+        (
+            o for o in reruns
+            if isinstance(o.get("ran_at"), str) and o["ran_at"] >= base_time  # one stamp format
+            and o.get("tree") is not None and met(o["tree"])[0] is True
+        ),
+        key=lambda o: o["ran_at"],
+    )
+    if not later:
+        return None
+    base_rows = results(base["run"])
+    if base_rows is None:
+        return None  # rule 6: the base composes as a whole
+    failed_first = failing_ids(base_rows, base["run"])
+    counted = base["run"].get("failed")
+    if not isinstance(counted, int) or isinstance(counted, bool) or counted > len(failed_first):
+        return None  # failures the rows cannot place: no rerun can show them answered
+    history = {test_id: [test_id in failed_first] for test_id in base_rows}  # True = failed
+    outside: list[str] = []
+    for rerun in later:
+        rows = results(rerun["run"])
+        if rows is None:
+            rerun_refused = refusal(rerun["run"])
+            if rerun_refused:
+                # Its failures cannot be placed, but it is this command's latest word.
+                return {"vouches": False, "flaky": [], "outside": outside, "why": (
+                    "a narrow rerun on this tree, whose per-test results cannot be read, "
+                    f"is refused: {rerun_refused}"
+                )}
+            continue
+        rerun_failed = failing_ids(rows, rerun["run"])
+        for test_id, (outcome, _seconds, _file) in rows.items():
+            if test_id not in base_rows:
+                if test_id not in outside:
+                    outside.append(test_id)
+            elif test_id in rerun_failed:
+                history[test_id].append(True)
+            elif outcome != SKIP:  # a skip says nothing about whether the test passes
+                history[test_id].append(False)
+    flaky = sorted(i for i, seen in history.items() if not seen[-1] and any(seen))
+    failing = sorted(i for i, seen in history.items() if seen[-1])
+    if flaky_policy not in ("warn", "accept"):
+        failing = sorted({*failing, *flaky})
+    note = (
+        f"; narrow rerun(s) named {len(outside)} test(s) outside the base run, not composed: "
+        + ", ".join(outside[:5]) + ("…" if len(outside) > 5 else "")
+    ) if outside else ""
+    # The base may be refused for more than its failures (degraded, an in-progress stamp); a
+    # rerun can answer only for failures.
+    others = refusal({**base["run"], "failed": 0, "failed_tests": []}) if refused else ""
+    if others:
+        return {"vouches": False, "why": others + note, "flaky": flaky, "outside": outside}
+    if failing:
+        shown = ", ".join(failing[:5]) + ("…" if len(failing) > 5 else "")
+        blocked = (
+            " (failed, then passed on a rerun of this tree: BLOCKED by flaky_policy)"
+            if set(failing) & set(flaky) else ""
+        )
+        return {"vouches": False, "flaky": flaky, "outside": outside, "why": (
+            f"{len(failing)} test(s) failing once narrow reruns on this tree are composed: "
+            f"{shown}{blocked}{note}"
+        )}
+    flaky_note = (
+        "; flaky on this tree (failed, then passed on a rerun), flaky_policy: warn: "
+        + ", ".join(flaky[:5]) + ("…" if len(flaky) > 5 else "")
+    ) if flaky and flaky_policy == "warn" else ""
+    return {"vouches": True, "why": met_why + flaky_note + note, "flaky": flaky, "outside": outside}
 
 
 # --- unfinished --command attempts ----------------------------------------------------------

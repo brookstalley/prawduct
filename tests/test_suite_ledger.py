@@ -244,7 +244,7 @@ class TestTheRecorderRecordsEachCommand:
 
     @pytest.mark.parametrize("args, says", [
         (["--command", "1", "--no-rerun"], "carry no results"),
-        (["--command", "1", "--narrow", "--from-junit", "r.xml"], "--narrow records a selection"),
+        (["--narrow", "--from-junit", "a.xml", "--from-junit", "b.xml"], "once, one command's report"),
         (["--command", "1", "--from-junit", "a.xml", "--from-junit", "b.xml"], "pass --from-junit once"),
         (["--command"], "needs a declared command's position or id"),
         (["--parallel", "--from-junit", "r.xml"], "nothing to run"),
@@ -327,8 +327,154 @@ class TestComposition:
 
     def test_a_command_no_run_answers_for_is_unvouched_with_no_reason(self):
         assert _compose(["unit"], [_candidate("1", "web")]) == [
-            {"command": "unit", "vouches": False, "why": "", "where": None, "order": None}
+            {"command": "unit", "vouches": False, "why": "", "where": None, "order": None,
+             "flaky": [], "outside": []}
         ]
+
+
+BASE_AT, BEFORE, AFTER, LATER = (
+    "2026-12-02T10:00:00Z", "2026-12-02T09:00:00Z", "2026-12-02T11:00:00Z", "2026-12-02T12:00:00Z",
+)
+
+
+def _rows(**outcomes):
+    return {test_id: (outcome, 0.1, None) for test_id, outcome in outcomes.items()}
+
+
+def _with_rows(rows):
+    """A run as a fact body: its counts from its rows, and the rows a reader returns."""
+    failed = [i for i, row in rows.items() if row[0] in ("f", "e")]
+    return {"failed": len(failed), "failed_tests": failed, "rows": rows}
+
+
+def _overlay(ran_at, rows, command="unit", tree="T"):
+    return {"command": command, "tree": tree, "ran_at": ran_at, "run": _with_rows(rows)}
+
+
+def _overlaid(base_rows, *overlays, policy="warn", reads=None):
+    """One command composed from a base on tree T, recorded at ``BASE_AT``, and ``overlays``."""
+    base = {
+        "order": (BASE_AT, 0), "tree": "T", "where": "base", "command": "unit",
+        "run": _with_rows(base_rows) if base_rows is not None else {"failed": 0, "rows": None},
+    }
+
+    def results(run):
+        if reads is not None:
+            reads.append(run)
+        return run["rows"]
+
+    [verdict] = suite_ledger.compose(
+        ["unit"], [base], lambda tree: (tree == "T", f"met {tree}"),
+        lambda run: f"{run['failed']} failing" if run["failed"] else "",
+        overlays=list(overlays), results=results, flaky_policy=policy,
+    )
+    return verdict
+
+
+class TestNarrowRerunsOverlayTheirBase:
+    """Design L4 rules 2-4 and 6: a command's narrow reruns on the base's tree compose per test."""
+
+    def test_the_latest_result_wins_so_a_later_failure_turns_a_green_base_red(self):
+        verdict = _overlaid(
+            _rows(a="p", b="p"),
+            _overlay(LATER, _rows(a="f")),  # given out of order: the composer sorts by start
+            _overlay(AFTER, _rows(a="p")),
+        )
+        assert (verdict["vouches"], verdict["flaky"]) == (False, [])
+        assert verdict["why"].startswith("1 test(s) failing once narrow reruns") and "a" in verdict["why"]
+
+    @pytest.mark.parametrize("policy, vouches, named", [
+        ("block", False, "BLOCKED by flaky_policy"),
+        ("warn", True, "flaky_policy: warn: a"),
+        ("accept", True, None),
+    ])
+    def test_a_pass_on_the_tree_a_test_failed_on_is_flaky_judged_by_policy(self, policy, vouches, named):
+        verdict = _overlaid(_rows(a="f", b="p"), _overlay(AFTER, _rows(a="p")), policy=policy)
+        assert (verdict["vouches"], verdict["flaky"]) == (vouches, ["a"])
+        if named:
+            assert named in verdict["why"]
+        else:
+            assert "flaky" not in verdict["why"] and verdict["why"] == "met T"
+
+    def test_an_id_outside_the_base_is_reported_not_composed(self):
+        verdict = _overlaid(_rows(a="p"), _overlay(AFTER, _rows(a="p", z="f")))
+        assert (verdict["vouches"], verdict["outside"]) == (True, ["z"])
+        assert "1 test(s) outside the base run, not composed: z" in verdict["why"]
+
+    def test_a_base_with_no_results_composes_whole_and_takes_no_overlay(self):
+        verdict = _overlaid(None, _overlay(AFTER, _rows(a="f")))
+        assert (verdict["vouches"], verdict["why"], verdict["outside"]) == (True, "met T", [])
+
+    def test_a_rerun_begun_before_the_base_or_naming_no_start_is_ignored_and_opens_no_file(self):
+        reads: list = []
+        stale = _overlaid(
+            _rows(a="p"), _overlay(BEFORE, _rows(a="f")), _overlay(None, _rows(a="f")), reads=reads,
+        )
+        assert stale["vouches"] is True and reads == []
+        # Control: the same failure begun after the base is composed.
+        assert _overlaid(_rows(a="p"), _overlay(AFTER, _rows(a="f")))["vouches"] is False
+
+    @pytest.mark.parametrize("base_run", [
+        {"failed": 1, "failed_tests": ["a"], "degraded": "workers died"},
+        {"failed": 2, "failed_tests": ["a"]},  # a failure its rows cannot place
+    ], ids=["degraded", "unplaced-failure"])
+    def test_a_rerun_answers_only_for_failures_the_base_rows_place(self, base_run):
+        base = {
+            "order": (BASE_AT, 0), "tree": "T", "where": "base", "command": "unit",
+            "run": {**base_run, "rows": _rows(a="f", b="p")},
+        }
+        [verdict] = suite_ledger.compose(
+            ["unit"], [base], lambda tree: (True, "met"),
+            lambda run: "degraded" if run.get("degraded") else ("red" if run["failed"] else ""),
+            overlays=[_overlay(AFTER, _rows(a="p"))], results=lambda run: run["rows"],
+        )
+        assert verdict["vouches"] is False
+
+    def test_a_rerun_on_another_tree_or_of_another_command_is_ignored(self):
+        verdict = _overlaid(
+            _rows(a="p"),
+            _overlay(AFTER, _rows(a="f"), tree="OTHER"),
+            _overlay(AFTER, _rows(a="f"), command="web"),
+        )
+        assert verdict["vouches"] is True
+
+
+def _narrow_command_runs(repo: Path) -> list[dict]:
+    return [f["body"] for f in _runs(repo, suite_ledger.KIND) if f["body"].get("narrowed") is True]
+
+
+class TestARecordedNarrowRunIsItsCommands:
+    def test_narrow_command_records_a_narrowed_command_run_with_its_results(self, tmp_path):
+        repo = _declared_repo(tmp_path, UNIT, WEB)
+
+        unnamed = _run_in(repo, "test-evidence", "record", "--narrow",
+                          "--from-junit", str(_report(repo, "n1", WEB_CASES)))
+        assert unnamed.returncode == 0, unnamed.stderr
+        assert "--narrow --command <n|id>" in unnamed.stderr
+        assert _narrow_command_runs(repo) == []
+
+        named = _run_in(repo, "test-evidence", "record", "--narrow", "--command", "2",
+                        "--from-junit", str(_report(repo, "n2", WEB_CASES)))
+
+        assert named.returncode == 0, named.stderr
+        [run] = _narrow_command_runs(repo)
+        assert run["command"] == WEB and isinstance(run["ran_at"], str) and run["tree"]
+        assert suite_ledger.read_results(repo, run) == {"web::renders": ("p", 0.1, None)}
+        # Never a base, and the record and whole-run facts are untouched.
+        assert suite_ledger.run_scope({"kind": suite_ledger.KIND, "body": run}) == (False, None)
+        assert suite_ledger.open_attempts(repo) == []  # a narrow run voids no command
+        assert not (repo / ".prawduct" / ".test-evidence.json").exists()
+        assert [f["body"].get("narrowed") for f in _runs(repo, "test-run")] == [True, True]
+
+    def test_with_one_declared_command_the_narrow_run_is_that_commands(self, tmp_path):
+        repo = _declared_repo(tmp_path, UNIT)
+
+        res = _run_in(repo, "test-evidence", "record", "--narrow",
+                      "--from-junit", str(_report(repo, "n", UNIT_CASES.replace("<failure/>", ""))))
+
+        assert res.returncode == 0, res.stderr
+        [run] = _narrow_command_runs(repo)
+        assert run["command"] == UNIT and run["tests"]["count"] == 2
 
 
 class TestTheGatesComposePerCommand:
@@ -365,6 +511,29 @@ class TestTheGatesComposePerCommand:
 
         assert half[0] is False and "1 of 2 declared commands" in half[1], half
         assert whole[0] is True, whole
+
+    @pytest.mark.parametrize("policy, current", [("warn", True), ("block", False)])
+    def test_a_narrow_pass_on_the_tree_its_command_failed_on_is_composed_as_flaky(self, tmp_path, policy, current):
+        """The gates hand the store's narrow reruns and the repo's policy to the composer."""
+        from lib import gates
+
+        repo = _declared_repo(tmp_path, UNIT)
+        state = repo / ".prawduct" / "project-state.yaml"
+        state.write_text(state.read_text() + f"flaky_policy: {policy}\n")
+        _git(repo, "commit", "-qam", "policy")
+        _run_in(repo, "test-evidence", "record", "--from-junit", str(_report(repo, "unit", UNIT_CASES)))
+        assert gates.tests_are_current(repo)[0] is False  # control: red on test_b
+
+        _run_in(repo, "test-evidence", "record", "--narrow", "--from-junit", str(_report(
+            repo, "rerun", '<testcase classname="tests.test_x" name="test_b" time="0.1"/>'
+        )))
+
+        # Under `block` the read policy keeps it red; were it not read, the default (`warn`)
+        # would make it current, so each case pins one half of the wiring.
+        is_current, reason, _clause = gates.tests_are_current(repo)
+        assert is_current is current, reason
+        if current:
+            assert "flaky_policy: warn: tests.test_x::test_b" in reason
 
     def test_a_flake_the_policy_blocks_is_a_failure_in_its_commands_record(self, tmp_path):
         repo = _declared_repo(tmp_path, UNIT, WEB)

@@ -1554,15 +1554,16 @@ VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
 
 
 #: Rendered after :data:`VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE` only when the
-#: dispatch passed on a ``--narrow`` clearance (#1277): the inner BLOCKING set's
-#: "a test failure in the evidence" would otherwise re-raise the failures the
-#: narrow run showed fixed, spending the round the relief exists to save. Only
-#: in that case, so no other review pays for it; the set itself, a norm, is
-#: unchanged.
+#: dispatch passed on a fix round (:func:`gates.fix_round_clearance`): the inner
+#: BLOCKING set's "a test failure in the evidence" would otherwise re-raise the
+#: failures the narrow runs showed fixed, spending the round the relief exists to
+#: save. Only in that case, so no other review pays for it; the set itself, a
+#: norm, is unchanged.
 NARROW_CLEARED_DIRECTIVE = (
-    "PRAWDUCT: the failing tests the saved evidence names passed in a `--narrow` run on this"
-    " tree (`test-status` prints `narrow-cleared:`). They are not a test failure in the"
-    " evidence for this pass; the whole suite still runs before the work lands."
+    "PRAWDUCT: the tests the branch's last whole run failed, and every test file changed"
+    " since, passed in `--narrow` runs on this tree (`test-status` prints `narrow-cleared:`)."
+    " They are not a test failure in the evidence for this pass; the whole suite still runs"
+    " before the work lands."
 )
 
 
@@ -3418,9 +3419,8 @@ def _stale_test_evidence(project_dir: Path) -> "str | None":
     this worktree's record on disk (a red or degraded one included: those are
     what this refuses) or a whole-suite ``test-run`` or a ``test-command-run``
     fact anywhere in the clone's store, which the verdict also consults. A narrowed run (a scratch
-    worktree's, or a ``--narrow`` report) is not counted: the verdict neither
-    vouches nor denies on one, and only :func:`gates.narrow_clearance` reads the
-    latter."""
+    worktree's, or a ``--narrow`` report) is not counted: it is never a base, and
+    only :func:`gates.fix_round_clearance` asks a fix round of the latter."""
     record = gitstate.get_prawduct_dir(project_dir) / ".test-evidence.json"
     if not record.exists():
         # A run of one declared command (`test-command-run`) is evidence that a
@@ -4340,14 +4340,12 @@ def begin_review(
     # review code whose value does not hang on the suite, and are untouched.
     if mode_token == "verify-resolutions" and not force:
         stale = _stale_test_evidence(project_dir)
-        # A narrow run on this tree that cleared every failure this session's
-        # record holds lets the verify pass through (#1277): its fix was the
-        # failing test, and the whole suite stays owed at the PR, where it runs
-        # once. `eligible` says the record's only problem is those failures,
-        # so the refusal can name that route.
-        narrow_eligible, narrow_fact = (
-            gates.narrow_clearance(project_dir) if stale is not None else (False, None)
-        )
+        # A fix round whose narrow runs on this tree reran green what the branch's
+        # last whole run failed and every test file changed since lets the verify
+        # pass through (design L6, owner-ruled F2): the whole suite stays owed at
+        # the PR, where it runs once. The refusal names what the round still lacks.
+        fix_round = gates.fix_round_clearance(project_dir) if stale is not None else None
+        narrow_fact = ", ".join(fix_round.facts) if fix_round is not None and fix_round.cleared else None
         if stale is not None and narrow_fact is None:
             # What to do about it, and the slug, come from one owner
             # (`gates.suite_remedy`): a run in progress is told to wait, never
@@ -4363,8 +4361,8 @@ def begin_review(
             )
             return {
                 "status": "precondition-failed", "reason": stale, "remedy": step.remedy,
-                "narrow_route": narrow_eligible,
-                "narrow_shortfall": gates.narrow_shortfall(project_dir) if narrow_eligible else None,
+                "fix_round": fix_round.why if fix_round is not None else None,
+                "fix_round_route": fix_round is not None and fix_round.route,
             }
 
     # CREDENTIAL GUARD — `cumulative` only, before anything is derived. It is the
@@ -5474,8 +5472,8 @@ def begin_review(
 
     manifest["stage"] = stage_of(mode_token)
     if mode_token == "verify-resolutions" and not force and narrow_fact:
-        # The verify reviewers' directive follows this: the failures the saved
-        # record names were cleared on this tree by a --narrow run (#1277).
+        # The verify reviewers' directive follows this: the fix round's narrow
+        # runs on this tree reran green what the branch's last whole run failed.
         manifest["narrow_cleared"] = narrow_fact
     manifest["judgeable_files"] = len(coverage_algebra.judgeable_files(judged))
     manifest["chunk_type"] = _dispatch_chunk_type(prawduct_dir, lint)

@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import (
+    core,
     coverage,
     coverage_algebra,
     evidence,
@@ -460,106 +461,255 @@ def suite_remedy(project_dir: Path) -> SuiteStep:
     return SuiteStep(SUITE_NOT_CURRENT, RUN_AND_RECORD)
 
 
-#: ``test-status``'s line when :func:`narrow_clearance` finds a clearing fact;
-#: the Critic's protocol keys on it, so a verify pass does not rate failures
-#: the narrow run showed fixed.
+#: ``test-status``'s line when :func:`fix_round_clearance` clears the tree; the
+#: Critic's protocol keys on it, so a verify pass does not rate failures the
+#: fix round's narrow runs showed fixed.
 NARROW_CLEARED_LABEL = "narrow-cleared"
 
 
-def narrow_clearance(project_dir: Path) -> "tuple[bool, str | None]":
-    """Whether a ``--narrow`` report on this tree cleared every failure this
-    session's record holds (#1277): ``(eligible, fact id)``.
+def flaky_policy(project_dir: Path) -> str:
+    """``flaky_policy:`` from ``project-state.yaml``, as the recorder reads it
+    (default ``warn``). A value the recorder would refuse reads ``block``: a
+    gate composing a flake must not relax a repo that may have asked for the
+    strictest answer."""
+    raw = core.read_str_yaml_key(
+        gitstate.get_prawduct_dir(project_dir) / "project-state.yaml", "flaky_policy"
+    )
+    policy = (raw or "warn").strip()
+    return policy if policy in suite_ledger.FLAKY_POLICIES else "block"
 
-    ``eligible`` says the record's ONLY problem is failing tests a narrow run
-    could clear: it is from this session, reports itself not degraded, no record
-    attempt is in progress, and its ``failed_tests`` names every failure (a
-    capped list, or a summary-only suite, cannot show the rest were cleared).
-    The fact id is the newest narrowed ``test-run`` fact that met this tree,
-    failed nothing, and whose ``cleared`` holds every failing id; ``None`` when
-    none does.
 
-    Read by the verify-resolutions precondition, which dispatches on a fact id
-    and names the route when the record is merely ``eligible``, and by
-    ``test-status``, which prints :data:`NARROW_CLEARED_LABEL` after its stale
-    verdict and leaves its exit code alone. :func:`tests_are_current` and the
-    PR's coverage gate never read it: they still need the whole suite, which the
-    boundary runs once. A fact counts only when its run began after the record it
-    clears (``ran_at``).
+def _tests_dirs(project_dir: Path) -> "list[str]":
+    """``tests_dirs:`` as the recorder reads it (whitespace-separated), or the
+    reference verifier's default, ``tests``."""
+    raw = core.read_str_yaml_key(
+        gitstate.get_prawduct_dir(project_dir) / "project-state.yaml", "tests_dirs"
+    )
+    dirs = [d.strip("/") for d in raw.split()] if raw else []
+    return [d for d in dirs if d] or ["tests"]
+
+
+class FixRound(NamedTuple):
+    """:func:`fix_round_clearance`'s answer. ``cleared``: a verify pass may
+    dispatch on this tree. ``why``: what cleared it, or everything still
+    missing. ``route``: every declared command has a base on this branch, so a
+    narrow run could clear the round (the refusal then says how). ``facts``:
+    the narrow runs that cleared it."""
+
+    cleared: bool
+    why: str
+    route: bool
+    facts: "tuple[str, ...]" = ()
+
+
+def fix_round_clearance(project_dir: Path) -> FixRound:
+    """Whether a fix round on this tree is covered by narrow runs (design L6,
+    owner-ruled F2), so ``verify-resolutions`` may dispatch over a stale suite.
+
+    The current tree T1 clears when all three hold:
+
+    (a) every declared command has a BASE on this branch: its newest whole run
+        recorded on the current branch (``actor.branch``; a whole-suite
+        ``test-run`` fact counts for every command, as in
+        :func:`suite_ledger.compose`), not degraded, naming every test it
+        failed (the set F), and not red on T1 itself (a rerun on the tree
+        that failed is the flaky guard's question, never a fix);
+    (b) narrow command runs (``record --narrow``) met T1, began no earlier
+        than the newest base, are read through their per-test files, are all
+        green, and together passed every id in F;
+    (c) every test file the diff T0→T1 changes, and T1 still holds, is in
+        those narrow runs' manifests. A changed path is a test file when any
+        base or narrow manifest lists it, or when it lies under ``tests_dirs``
+        (default ``tests``); one no manifest maps is unchecked, and refuses:
+        authority fails closed.
+
+    The refusal names everything missing: a command with no base, a failure
+    not rerun, a changed test file not covered. A code-only fix is checked only
+    for the failures it was fixing; which tests exercise a source line is not
+    knowable from the ledger. The PR gate never reads this: it asks
+    :func:`tests_are_current`, so the whole suite is still owed, once, at the
+    boundary. ``test-status`` prints :data:`NARROW_CLEARED_LABEL` when this
+    clears, and leaves its exit code alone.
     """
-    prawduct_dir = gitstate.get_prawduct_dir(project_dir)
-    record, _ = _parse_test_evidence(prawduct_dir)
-    if record is None or _in_progress_parts(record) is not None:
-        return False, None
-    failed = record.get("failed")
-    ids = record.get("failed_tests")
-    if not (isinstance(failed, int) and not isinstance(failed, bool) and failed > 0):
-        return False, None
-    if not isinstance(ids, list) or len(ids) != failed or not all(isinstance(i, str) for i in ids):
-        return False, None
-    degraded = record.get("degraded")
-    if isinstance(degraded, str) and degraded.strip():
-        return False, None
-    timestamp = record.get("timestamp")
-    session_start = _read_session_start(prawduct_dir)
-    if not (session_start and isinstance(timestamp, str) and timestamp >= session_start):
-        return False, None
     read = evidence.read_facts(project_dir)
-    if read.get("status") == "empty" or _store_precheck(read) is not None:
-        return True, None
-    needed = set(ids)
-    for fact in reversed(evidence.facts_of_kind(read, "test-run")):
-        body = fact.get("body")
-        if not isinstance(body, dict) or body.get("narrowed") is not True:
+    if read.get("status") == "empty":
+        return FixRound(False, "this clone's evidence store records no test run", False)
+    precheck = _store_precheck(read)
+    if precheck is not None:
+        return FixRound(False, f"evidence store not consulted: {precheck[1]}", False)
+    branch = gitstate.current_branch(project_dir)
+    if not branch:
+        return FixRound(False, "no branch is checked out, so no run is this branch's", False)
+    record, _ = _parse_test_evidence(gitstate.get_prawduct_dir(project_dir))
+    progress = record_in_progress(record) if record is not None else None
+    if progress is not None:
+        return FixRound(False, progress[1], False)
+    unfinished = suite_ledger.unfinished_attempt(project_dir, record)
+    if unfinished:
+        return FixRound(False, f"{unfinished}, so the newest word on the tests is unknown", False)
+    capture = evidence.capture_tree(project_dir)
+    if capture.get("status") != "ok":
+        return FixRound(
+            False, f"cannot capture the working tree ({capture.get('reason', 'unknown')})", False
+        )
+    current = capture["tree"]
+    commands = suite_ledger.declared_commands(project_dir)
+
+    bases: dict = {}  # command -> the newest whole run of it on this branch
+    narrow: list = []
+    for fact in read.get("facts") or []:
+        weighed, scope = suite_ledger.run_scope(fact)
+        if weighed:
+            actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+            if actor.get("branch") == branch:
+                for command in commands if scope is None else (scope,):
+                    if command in commands:
+                        bases[command] = fact  # store order is append order
+        elif suite_ledger.narrow_scope(fact) is not None:
+            narrow.append(fact)
+    missing = [c for c in commands if c not in bases]
+    if missing:
+        return FixRound(False, (
+            f"no whole run of {', '.join(suite_ledger.command_label(c) for c in missing)} "
+            f"is recorded on {branch}, so nothing says what a fix round fixed"
+        ), False)
+    newest_base = max(str(f.get("ts") or "") for f in bases.values())
+    stamp = record.get("timestamp") if record is not None else None
+    if isinstance(stamp, str) and stamp > newest_base:
+        # A record that met a tree writes its run to the store in the same
+        # second; one newer than every base wrote none, so its failures are
+        # nowhere a fix round can read them.
+        return FixRound(False, (
+            f"this worktree's newest record ({stamp}) wrote no run this branch's store "
+            "holds, so what it failed cannot be shown rerun"
+        ), False)
+
+    met_memo: dict = {}
+
+    def met(tree):
+        if tree not in met_memo:
+            met_memo[tree] = _tree_met(project_dir, tree, current)
+        return met_memo[tree]
+
+    problems: list[str] = []
+    failures: set = set()
+    mapped: set = set()  # every path a manifest names as a test's file
+    base_trees: list = []
+    for command, fact in bases.items():
+        body, label = fact["body"], suite_ledger.command_label(command)
+        degraded = body.get("degraded")
+        if isinstance(degraded, str) and degraded.strip():
+            problems.append(
+                f"the branch's newest whole run of {label} reports itself degraded "
+                f"({degraded.strip()})"
+            )
             continue
-        # Only a run begun after the record can say its failures were fixed: an
-        # older narrow pass on the same tree is contradicted by the newer red run,
-        # however late it was ingested. A fact that cannot say when it ran is not
-        # trusted to have come after.
-        ran_at = body.get("ran_at")
-        if not isinstance(ran_at, str) or ran_at < timestamp:  # one stamp format
-            continue
-        cleared = body.get("cleared")
-        if not isinstance(cleared, list) or not needed <= set(cleared):
-            continue
-        if run_refusal(body):
+        rows = suite_ledger.read_results(project_dir, body)
+        if rows is not None:
+            ids = suite_ledger.failing_ids(rows, body)
+            mapped |= {path for _o, _s, path in rows.values() if path}
+        else:
+            named = body.get("failed_tests") if isinstance(body.get("failed_tests"), list) else []
+            ids = {i for i in named if isinstance(i, str)}
+        failed = body.get("failed")
+        if not isinstance(failed, int) or isinstance(failed, bool) or failed > len(ids):
+            problems.append(
+                f"the branch's newest whole run of {label} does not name every test it failed, "
+                "so a narrow run cannot show them rerun"
+            )
             continue
         tree = body.get("tree")
-        if isinstance(tree, str) and tree and _test_evidence_tree_valid(project_dir, tree)[0]:
-            return True, fact.get("id")
-    return True, None
-
-
-def narrow_shortfall(project_dir: Path) -> "str | None":
-    """Why the newest ``--narrow`` run on this tree, begun after the record, did
-    not clear it — for the refusal to name, instead of sending the builder to make
-    a run they already made. ``None`` when there is no such run, or when
-    :func:`narrow_clearance` would accept one.
-    """
-    eligible, cleared_by = narrow_clearance(project_dir)
-    if not eligible or cleared_by:
-        return None
-    record, _ = _parse_test_evidence(gitstate.get_prawduct_dir(project_dir))
-    read = evidence.read_facts(project_dir)
-    if record is None or read.get("status") == "empty" or _store_precheck(read) is not None:
-        return None
-    needed = [i for i in record.get("failed_tests") or [] if isinstance(i, str)]
-    for fact in reversed(evidence.facts_of_kind(read, "test-run")):
-        body = fact.get("body")
-        if not isinstance(body, dict) or not isinstance(body.get("cleared"), list):
+        met_it = met(tree)[0] if isinstance(tree, str) and tree else None
+        if met_it is True and ids:
+            problems.append(
+                f"the branch's newest whole run of {label} failed on this very tree: a rerun "
+                "here is judged as flaky (flaky_policy), never as a fix"
+            )
             continue
+        failures |= ids
+        if met_it is not True:
+            base_trees.append((label, tree))
+
+    passed: set = set()
+    covered: set = set()
+    cleared_by: list = []
+    narrow_problem = False
+    for fact in narrow:
+        body = fact["body"]
         ran_at, tree = body.get("ran_at"), body.get("tree")
-        if not (isinstance(ran_at, str) and ran_at >= record.get("timestamp", "")):
+        # A run naming no start is not trusted to have come after the base.
+        if not (isinstance(ran_at, str) and ran_at >= newest_base and isinstance(tree, str) and tree):
             continue
-        if not (isinstance(tree, str) and tree and _test_evidence_tree_valid(project_dir, tree)[0]):
+        if met(tree)[0] is not True:
             continue
-        if run_refusal(body):
-            return f"the --narrow run on this tree ({fact.get('id')}) itself failed a test"
-        left = [i for i in needed if i not in set(body["cleared"])]
-        return (
-            f"the --narrow run on this tree ({fact.get('id')}) did not clear: {', '.join(left)}"
-            " — name each as the saved record does, and make sure it passed"
+        rows = suite_ledger.read_results(project_dir, body)
+        if rows is None:
+            narrow_problem = True
+            problems.append(
+                f"the --narrow run {fact.get('id')} on this tree has no readable per-test results"
+            )
+            continue
+        red = suite_ledger.failing_ids(rows, body)
+        refused = run_refusal(body)
+        if red or refused:
+            narrow_problem = True
+            problems.append(
+                f"the --narrow run {fact.get('id')} on this tree is not green: "
+                + (", ".join(sorted(red)) if red else refused)
+            )
+            continue
+        cleared_by.append(str(fact.get("id")))
+        passed |= {i for i, (outcome, _s, _f) in rows.items() if outcome == suite_ledger.PASS}
+        files = {path for _o, _s, path in rows.values() if path}
+        covered |= files
+        mapped |= files
+    if not cleared_by and not narrow_problem:
+        problems.append(
+            "no --narrow run of a declared command met this tree after the branch's last whole run"
         )
-    return None
+    not_rerun = sorted(failures - passed)
+    if not_rerun:
+        problems.append(
+            f"not rerun green on this tree: {', '.join(not_rerun[:10])}"
+            + ("…" if len(not_rerun) > 10 else "")
+        )
+
+    present: "set | None" = None
+    changed_tests: set = set()
+    tests_dirs = _tests_dirs(project_dir)
+    for label, tree in base_trees:
+        changed = (
+            evidence.tree_diff(project_dir, tree, current) if isinstance(tree, str) and tree else None
+        )
+        if changed is None:
+            problems.append(f"what changed since the branch's newest whole run of {label} cannot be read")
+            continue
+        if changed and present is None:
+            entries = evidence.tree_entries(project_dir, current)
+            present = {path for _m, _o, path in entries} if entries is not None else set()
+        for path in changed:
+            if path not in (present or set()):
+                continue  # deleted: nothing left on this tree to rerun
+            if path in mapped or any(path.startswith(d + "/") for d in tests_dirs):
+                changed_tests.add(path)
+    uncovered = sorted(p for p in changed_tests if p in mapped and p not in covered)
+    unmapped = sorted(p for p in changed_tests if p not in mapped)
+    if uncovered:
+        problems.append(
+            f"changed test file(s) no narrow run on this tree selected: {', '.join(uncovered)}"
+        )
+    if unmapped:
+        problems.append(
+            "changed test file(s) no run's manifest maps to a test, so unchecked: "
+            + ", ".join(unmapped)
+        )
+    if problems:
+        return FixRound(False, "; ".join(problems), True)
+    return FixRound(True, (
+        f"narrow run(s) {', '.join(cleared_by)} on this tree reran green the "
+        f"{len(failures)} test(s) the branch's last whole run failed and the "
+        f"{len(changed_tests)} test file(s) changed since"
+    ), True, tuple(cleared_by))
 
 
 def run_refusal(run: dict) -> str:
@@ -893,7 +1043,9 @@ def _store_run_vouching(
     whole-suite run answers for every command and the suite vouches only when
     every command does. Two runs on the same code rarely share a byte-identical tree (the record
     itself is in it), so "newest that met" is what lets a red re-run supersede
-    an earlier green.
+    an earlier green. A command's ``--narrow`` reruns are never candidates: on
+    the same three keys they are overlays on that command's base, composed
+    per test under ``flaky_policy`` (:func:`suite_ledger.compose`).
 
     **"Cannot tell" is never a waiver.** A run that names no tree (a
     ``--from-counts`` record), or whose comparison could not be made, is
@@ -922,13 +1074,15 @@ def _store_run_vouching(
     # The newest fact per (scope, key): a whole-suite `test-run` has scope None and
     # answers for every command; a `test-command-run` answers for its command.
     newest: dict = {}
+    reruns: list = []  # narrowed command runs: overlays on their command's base
     for index, fact in enumerate(read.get("facts") or []):
         weighed, scope = suite_ledger.run_scope(fact)
         if not weighed:
             # A narrowed run of a few files (a scratch worktree's, DG2, or a
-            # `--narrow` report, #1277) is attribution only: it neither vouches —
-            # a green 3-file run is not the suite — nor denies, which would let
-            # the newest narrowed fact overrule a real run on the same tree.
+            # `--narrow` report, #1277) is never a base: a green 3-file run is not
+            # the suite. One attributed to a command overlays that command's base.
+            if suite_ledger.narrow_scope(fact) is not None:
+                reruns.append(fact)
             continue
         body = fact["body"]
         tree = body.get("tree")
@@ -1018,8 +1172,39 @@ def _store_run_vouching(
         return _tree_met(project_dir, tree, target_tree, base=base[0])
 
     commands = suite_ledger.declared_commands(project_dir)
-    verdicts = suite_ledger.compose(commands, candidates, met, run_refusal)
+    verdicts = suite_ledger.compose(
+        commands, candidates, met, run_refusal,
+        **_overlay_inputs(project_dir, [
+            fact for fact in reruns
+            if fact["body"].get("tree") == target_tree
+            or (head and fact["body"].get("head") == head)
+            or (branch and isinstance(fact.get("actor"), dict) and fact["actor"].get("branch") == branch)
+        ]),
+    )
     return _composed_answer(verdicts)
+
+
+def _overlay_inputs(project_dir: Path, reruns: "list[dict]") -> dict:
+    """:func:`suite_ledger.compose`'s overlay arguments for these narrowed command-run
+    facts: the overlays as data, a reader of per-test files that the composer calls only
+    once an overlay applies, and the repo's ``flaky_policy``. Bounded by the caller to the
+    reruns that could have met its target, as its bases are, so a gate diffs no more
+    trees than it did."""
+    if not reruns:
+        return {}
+    return {
+        "overlays": [
+            {
+                "command": suite_ledger.narrow_scope(fact),
+                "tree": fact["body"]["tree"] if isinstance(fact["body"].get("tree"), str) else None,
+                "ran_at": fact["body"].get("ran_at"),
+                "run": fact["body"],
+            }
+            for fact in reruns
+        ],
+        "results": lambda run: suite_ledger.read_results(project_dir, run),
+        "flaky_policy": flaky_policy(project_dir),
+    }
 
 
 def _composed_answer(verdicts: "list[dict]") -> "tuple[bool, str]":
@@ -1145,12 +1330,18 @@ def branch_run_vouching(
     if precheck is not None:
         return False, f"evidence store not consulted: {precheck[1]}"
     candidates = []
+    reruns = []
     for index, fact in enumerate(read.get("facts") or []):
         weighed, scope = suite_ledger.run_scope(fact)
+        body = fact.get("body")
+        tree, head = (body.get("tree"), body.get("head")) if isinstance(body, dict) else (None, None)
         if not weighed:
-            continue  # attribution only, as in _store_run_vouching
-        body = fact["body"]
-        tree, head = body.get("tree"), body.get("head")
+            # Never a base, as in _store_run_vouching; a command's narrow rerun overlays.
+            if suite_ledger.narrow_scope(fact) is not None and (
+                tree == target_tree or (isinstance(head, str) and head in commits)
+            ):
+                reruns.append(fact)
+            continue
         if not isinstance(tree, str) or not tree:
             continue
         if tree == target_tree or (isinstance(head, str) and head in commits):
@@ -1170,7 +1361,8 @@ def branch_run_vouching(
         return _tree_met(project_dir, tree, target_tree, base=base[0])
 
     verdicts = suite_ledger.compose(
-        suite_ledger.declared_commands(project_dir), candidates, met, run_refusal
+        suite_ledger.declared_commands(project_dir), candidates, met, run_refusal,
+        **_overlay_inputs(project_dir, reruns),
     )
     refused = next((v for v in verdicts if v["where"] is not None and not v["vouches"]), None)
     if refused is not None:

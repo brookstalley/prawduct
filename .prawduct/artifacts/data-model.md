@@ -308,7 +308,8 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   token, or an id naming no test) when either is non-zero, and `unjudged` with `unjudged_tests` (tests a judged suite left
   unjudged) when there are any. Never on a degraded or narrowed run. Absent `cache_judged`
   means no data; an empty `uncacheable` means zero undeclared causes. A `--narrow` fact (#1277)
-  carries `narrowed: true`, `cleared` and `ran_at` instead. Written by `test-evidence record` through `evidence.append_test_run` — never by a
+  carries `narrowed: true`, `cleared` and `ran_at` instead; only an older plugin reads it, and
+  this one reads the narrowed `test-command-run` fact written beside it. Written by `test-evidence record` through `evidence.append_test_run` — never by a
   restamp, which measured nothing, nor by `--from-counts`, which has no tree. Two readers decide
   anything by it (`evidence list` only displays it). The test-evidence freshness fallback
   (`gates._store_run_vouching`) lets a run recorded from
@@ -347,7 +348,18 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   `<git-common-dir>/prawduct/command-attempts/<worktree>/<command_id>.json`, written before the
   run and removed when its fact lands (a whole record removes them all), which the gates read as
   that command's newest, refused run. Consolidate's `_stale_test_evidence` counts the fact as
-  evidence a suite exists. **Observational to the coverage data plane**, one of
+  evidence a suite exists. A **narrowed** fact (`narrowed: true`, and `ran_at`, when the run began)
+  is a `record --narrow` report of one command (`--command`, or the only one declared; with
+  several and none named, none is written), and is never a base: on the target tree, a command's
+  narrow runs begun no earlier than its base overlay it per test, the latest result winning; a
+  test that failed there and then passed is flaky, judged by `flaky_policy` (`block` keeps it
+  failed; `warn` passes and names it); an id outside the base's manifest is reported, not composed;
+  a base with no readable results takes no overlay. It also answers a fix round
+  (`gates.fix_round_clearance`, design L6): `verify-resolutions` dispatches over a stale suite when
+  every command's newest whole run on this branch names its failures, narrow runs that met the
+  current tree are green and passed all of them, and every test file changed since (one any
+  manifest lists, or under `tests_dirs`) is in their manifests; a changed test file no manifest
+  maps refuses. The PR gate never reads it. **Observational to the coverage data plane**, one of
   `evidence.OBSERVATIONAL_KINDS`, and never transported.
 
 **Tree-keying (the load-bearing idea).** Facts reference git *tree SHAs*, captured via a temporary
