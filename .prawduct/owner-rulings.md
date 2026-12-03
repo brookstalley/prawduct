@@ -27,6 +27,11 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-02 (consumer-repo names in public prawduct artifacts).** "Yeah leave as is, none are secret" —
+answering whether to generalise the consumer-repo names and test-regime descriptions in
+`.prawduct/artifacts/test-proportionality-requirements.md` (public repo). They stay as written; the
+owner's repo names are not secret.
+
 **2026-12-02 (test proportionality, wave 1).** "yes to your recommendations, and update prawduct-live and its
 version" — answering two asks: (1) R4 stands as built: a session runs no suite at start; a narrow run that
 fails is rerun on the merge-base to learn whether it predates the work (the plan's "Inferred" mark on R4 is
