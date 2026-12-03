@@ -47,7 +47,7 @@ only. So no proposal was found, and the branches were not all searched. On `deve
   `plugin/lib/`, `plugin/bin/` or any methodology guide read it: it was written and never used.
 - § Agent Stance has "Frame decisions" (question, options, recommendation) and "Plain language,
   full precision". Neither says in whose terms a question is put.
-- `session-hygiene.md` owns where asks go (`**Needs you:**`, last) and says nothing of their terms.
+- `session-hygiene.md` owns where asks go (`**Needs you:**`, last) and, before this work, said nothing of their terms.
 
 ## The three framings
 
@@ -114,7 +114,7 @@ do). A frame with nothing to add is left out. The owner's worked example is quot
 |---|---|---|
 | `plugin/docs/principles.md` § Agent Stance | the home: the clause in the "Frame decisions" bar, and the paragraph "Framing a question" (definitions, the guess, when another angle earns a sentence, where the guess is held) | the stance bars are defined here; this extends one of them, so the roster stays at nine |
 | `plugin/methodology/session-digest.md` stance block | the clause, word for word | the only surface an already-onboarded repo's agent reads every session; the rule fires on every question, so a pointer to an on-demand file would leave it unread when it applies |
-| `plugin/methodology/session-hygiene.md` | a pointer in the `**Needs you:**` paragraph; its example's asks use their terms and label none | the asks' own guide; the example is what agents copy |
+| `plugin/methodology/session-hygiene.md` | a pointer in the `**Needs you:**` paragraph; its example's asks use their terms and label none, each decision bold with any *Recommend …* under it or beside it (Chunk 03, owner ruling 2026-12-03) | the asks' own guide; the example is what agents copy |
 | `plugin/methodology/discovery.md` | a pointer in "Ask the fewest questions", and four words on the expertise-profile bullet | where owners are questioned most |
 | `plugin/skills/report-bug/SKILL.md`, `skills/doctor/SKILL.md`, `skills/onboard/SKILL.md`, `skills/backlog/migration-scrub.md` | the clause, word for word, and the pointer, in one line at the skill's first question to its user, worded to cover the rest of the skill | owner ruling 2026-12-02 names these four; 2026-12-03 rules they keep the clause beside the pointer. Two of them can run with no digest (onboarding an ungoverned directory; the backlog skill's forked context), so a pointer alone, or half the clause, would be the whole rule there |
 | `tests/test_plugin_methodology_digest.py` | one test: the clause is identical in the home, the digest and the four skills; the home paragraph exists; the two guides and the four skills point at it by a route that resolves from a product repo | a reworded carrier is a second rule |

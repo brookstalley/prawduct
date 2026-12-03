@@ -681,7 +681,7 @@ class TestReaderSkills:
 #: 'Say "business"'). Owner ruling 2026-12-03, "judgment not labels".
 _FRAMING_LABEL = re.compile(
     r"\b(?:framed|framing) as (?:an? )?(?:product|business|technical)\b"
-    r'|\bsay "(?:product|business|technical)"',
+    r'|\bsay ["\u201c`](?:product|business|technical)',
     re.IGNORECASE,
 )
 
@@ -751,6 +751,12 @@ class TestAgentStance:
             "§ Agent Stance lost the rule's home paragraph"
         )
         digest = " ".join(DIGEST_SRC.read_text(encoding="utf-8").split())
+        # The closing section names the asks layout in the digest's own words
+        # (owner ruling 2026-12-03, "asks: the recommendation visible"); the
+        # guide's example is pinned in test_stop_verdict_defer.
+        assert "each ask in full, numbered, its decision bold, any *Recommend …* with it" in digest, (
+            "the digest's closing section no longer names the asks layout"
+        )
         assert home in digest, (
             "the digest's stance block no longer names the home by a route that "
             "resolves from a product repo"

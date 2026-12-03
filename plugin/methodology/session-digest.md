@@ -124,8 +124,8 @@ cycle or leaves work outstanding: `RUNNING` · `DO NOT CLEAR` — reason. The fi
 what produces the next turn: `RUNNING` (a machine event — name it and what you do if it never
 lands) / `YOUR TURN` (only they can) / `COMPLETE` (nothing, and no next action to propose); the
 second is `SAFE TO CLEAR` or `DO NOT CLEAR`. It is last unless they must act: then **the asks
-end the turn** — `**Needs you:**` on its own line, each ask in full, numbered, its decision bold and
-*Recommend …* under it; never "see above", in an ask or the reason.
+end the turn** — `**Needs you:**` on its own line, each ask in full, numbered, its decision bold, any
+*Recommend …* with it; never "see above", in an ask or the reason.
 If they must speak it is `YOUR TURN` even when something runs, naming it (`DO NOT CLEAR` only
 if a clear kills it — a server running on its own survives one); never predict they will. Work
 in flight (a dispatched review, an unread agent) is `RUNNING`, never `COMPLETE`, and `COMPLETE`

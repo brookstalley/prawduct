@@ -2004,7 +2004,10 @@ LAST_MEASURED_TOKENS = {
     # in an indented paragraph under it, one line when plain) and why it opens on *Recommend*;
     # the example shows both forms. A DECLARED RAISE on an on-demand guide; the digest's half
     # was paid in place. A READING.
-    "methodology/session-hygiene.md": 3751,
+    # +29 on 2026-12-03 (question-framing Chunk 03 review rev-20261203T141543Z, R-1): the
+    # recommendation is laid out only where there is one, and an ask with no choice in it
+    # carries none, so the layout never asks for an invented recommendation. A READING.
+    "methodology/session-hygiene.md": 3780,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this

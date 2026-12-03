@@ -1212,8 +1212,8 @@ class TestVocabularyHasOneHome:
         assert [line[:5] for line in asks if not line.startswith(" ")] == ["1. **", "2. **"]
         assert asks[1].startswith("   Recommend "), asks
         assert "** Recommend " in asks[2], asks
-        assert not re.search(r"(?i)\bframed as\b|\bsay \"(?:product|business|technical)\"",
-                             fences[1]), fences[1]
+        # No line in the example names its framing: pinned over the whole guide,
+        # example included, by test_plugin_methodology_digest's _FRAMING_LABEL.
         assert standing_block.self_citation(fences[1]) is None
 
     @pytest.mark.parametrize(

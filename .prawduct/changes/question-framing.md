@@ -31,12 +31,13 @@ question to the owner is put.
   `/prawduct:methodology principles`, which resolves from a product repo.
 - **Paid in place in the digest.** It dropped "each operationalizing a principle" and "with what
   it forbids", the bare `docs/principles.md` path beside the skill route, and the report-bug
-  line's account of outbound bytes and approval, which the skill's own description states. No
-  code, key or gate changed.
-
+  line's account of outbound bytes and approval, which the skill's own description states. The
+  refinements were paid the same way: "(Principle 23)", "explicitly", "never reuse",
+  "legitimately" and "never read a stale file", each restating a neighbour. No code, key or gate
+  changed.
 - **The recommendation is visible at a glance.** In the `**Needs you:**` block that ends a turn,
   each ask's decision is its bold first line, and the advice opens on *Recommend* (*Recommend yes,
-  but at 1 MB*) in an indented paragraph under it, with its reason; a plain ask stays on one line.
+  but at 1 MB*) in an indented paragraph under it, with its reason; a plain ask stays on one line, and an ask with no choice in it carries none.
   Layout carries it, not labels, and *Recommend* keeps it reading as advice rather than an answer
   the agent gave itself. `session-hygiene.md` shows both forms; the digest's closing section names
   the layout, paid for in place.

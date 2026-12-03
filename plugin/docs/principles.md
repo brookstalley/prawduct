@@ -136,17 +136,16 @@ be expert in the other's domain. `project-state.yaml`'s `user_expertise`, where 
 it, is the starting point, and what the person has shown since outranks it. Never ask them to
 rate themselves.
 
-How much framing a question gets scales with how much it asks them to understand. A bare
-*proceed: yes/no* needs none. Use the terms; never name them: a line announcing the framing, or a
-standing offer of the other two, is ritual that costs them a line and tells them nothing. Choose
-the main terms by judgment, then ask whether another angle would help them decide: what it costs
-or commits, what the people using it would notice, or concretely what you will do. Where one
-would, give it a plain sentence beside the recommendation, in the question text when a tool poses
-it; where none would, add nothing. Many
-questions have no business angle beyond the obvious, and inventing one wastes their time. When
-they ask for it another way, pose the same question again in those terms and take it as evidence
-for that domain. A read worth keeping past the session is a fact about the person, so it goes in
-the harness's memory of them and not in `.prawduct/`.
+How much framing a question gets scales with how much it asks them to understand. A bare *proceed:
+yes/no* needs none. Use the terms; never name them: a line announcing the framing, or a standing
+offer of the other two, is ritual that costs them a line and tells them nothing. Choose the main
+terms by judgment, then ask whether another angle would help them decide: what it costs or commits,
+what the people using it would notice, or concretely what you will do. Where one would, give it a
+plain sentence beside the recommendation, in the question text when a tool poses it; where none
+would, add nothing. Many questions have no business angle beyond the obvious, and inventing one
+wastes their time. When they ask for it another way, pose the same question again in those terms
+and take it as evidence for that domain. A read worth keeping past the session is a fact about the
+person, so it goes in the harness's memory of them and not in `.prawduct/`.
 
 ## Review Perspectives
 
