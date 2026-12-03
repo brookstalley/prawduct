@@ -51,7 +51,7 @@ from . import (
     host,
     plan_status,
     standing_block,
-    test_ledger,
+    suite_ledger,
     tree_key_memo,
     verdict_cache,
     work_unit,
@@ -299,6 +299,11 @@ def _load_test_evidence(prawduct_dir: Path) -> "tuple[dict | None, str]":
     refusal = run_refusal(record)
     if refusal:
         return None, refusal
+    # A `--command` attempt still open here may be this checkout's newest word on
+    # its command, and the record knows nothing of it: the record then answers
+    # only through `_store_run_vouching`, where the attempt denies its command.
+    if suite_ledger.open_attempts(prawduct_dir.parent):
+        return None, "a `test-evidence record --command` attempt in this worktree has not finished"
     return record, ""
 
 
@@ -624,10 +629,11 @@ def tests_are_current(project_dir: Path) -> tuple[bool, str, str]:
        *contents* — the standing ``coverage_algebra`` rule that kept those
        mechanisms dead. Records without ``evidence_tree`` (pre-clause, or a
        ``--from-counts`` on-ramp) skip clause 2 and behave exactly as before.
-       When this worktree's own record does not vouch — or there is none —
-       clause 2 also asks the shared store's ``test-run`` facts
-       (:func:`_store_run_vouching`), so a run recorded from another branch or
-       worktree of the clone that met this tree still counts. Same diff, same
+       When this worktree's own record does not vouch — or there is none, or a
+       ``--command`` attempt here has not finished — clause 2 also asks the
+       shared store's ``test-run`` and ``test-command-run`` facts, per declared
+       command (:func:`_store_run_vouching`), so a run recorded from another
+       branch or worktree of the clone that met this tree still counts. Same diff, same
        relax-only direction: the store can turn stale into current, never the
        reverse.
 
@@ -883,7 +889,7 @@ def _store_run_vouching(
     first, each is asked whether it met the target by :func:`_tree_met`, the
     judgeable diff the worktree's own record is judged by, and the first that
     did DECIDES: green vouches, anything :func:`run_refusal` refuses denies —
-    applied per declared command by :func:`test_ledger.compose`, where a
+    applied per declared command by :func:`suite_ledger.compose`, where a
     whole-suite run answers for every command and the suite vouches only when
     every command does. Two runs on the same code rarely share a byte-identical tree (the record
     itself is in it), so "newest that met" is what lets a red re-run supersede
@@ -917,7 +923,7 @@ def _store_run_vouching(
     # answers for every command; a `test-command-run` answers for its command.
     newest: dict = {}
     for index, fact in enumerate(read.get("facts") or []):
-        weighed, scope = test_ledger.run_scope(fact)
+        weighed, scope = suite_ledger.run_scope(fact)
         if not weighed:
             # A narrowed run of a few files (a scratch worktree's, DG2, or a
             # `--narrow` report, #1277) is attribution only: it neither vouches —
@@ -950,7 +956,10 @@ def _store_run_vouching(
     candidates: list[dict] = []
     if local is not None and isinstance(local.get("timestamp"), str):
         local_tree = local.get("evidence_tree")
-        attempt = local.get("attempt")
+        # Only a record that LANDED names a run its facts speak for: a void or an
+        # attempt in flight is this worktree's newest word on every command.
+        finished = not local.get("void") and record_in_progress(local) is None
+        attempt = local.get("attempt") if finished else None
         candidates.append({
             # The record wins a tie in one second: it is this worktree's newest
             # word, and a red one whose fact never landed must still deny.
@@ -964,10 +973,23 @@ def _store_run_vouching(
             # in one command does not deny the others its attempt ran green.
             "excludes": frozenset(
                 f["body"]["command"] for f in read.get("facts") or []
-                if f.get("kind") == test_ledger.KIND and isinstance(attempt, str)
+                if f.get("kind") == suite_ledger.KIND and isinstance(attempt, str)
                 and isinstance(f.get("body"), dict) and f["body"].get("attempt") == attempt
                 and isinstance(f["body"].get("command"), str)
             ),
+        })
+    for unfinished in suite_ledger.open_attempts(project_dir):
+        # An attempt of one command that has not landed denies that command, as
+        # the void denies the suite; an unreadable marker denies every command.
+        candidates.append({
+            "order": (unfinished["timestamp"], float("inf")),
+            "tree": None,
+            "run": {"failed": 0, "degraded": (
+                f"a `--command` record attempt at {unfinished['timestamp'] or '(unknown)'} "
+                "did not finish, or is still running"
+            )},
+            "where": "in this worktree",
+            "command": unfinished["command"],
         })
     picked: dict = {}
     for scope in {key[0] for key in newest}:
@@ -985,7 +1007,7 @@ def _store_run_vouching(
                 f"on {actor['branch']}" if isinstance(actor.get("branch"), str)
                 else f"in {actor.get('worktree', 'another worktree')}"
             ),
-            "command": test_ledger.run_scope(fact)[1],
+            "command": suite_ledger.run_scope(fact)[1],
         })
     base: "list[coverage.IntegrationBase]" = []  # resolved once, on first use
 
@@ -994,13 +1016,13 @@ def _store_run_vouching(
             base.append(coverage.integration_base(project_dir))
         return _tree_met(project_dir, tree, target_tree, base=base[0])
 
-    commands = test_ledger.declared_commands(project_dir)
-    verdicts = test_ledger.compose(commands, candidates, met, run_refusal)
+    commands = suite_ledger.declared_commands(project_dir)
+    verdicts = suite_ledger.compose(commands, candidates, met, run_refusal)
     return _composed_answer(verdicts)
 
 
 def _composed_answer(verdicts: "list[dict]") -> "tuple[bool, str]":
-    """:func:`test_ledger.compose`'s verdicts as a reader's ``(vouches, reason)``: every
+    """:func:`suite_ledger.compose`'s verdicts as a reader's ``(vouches, reason)``: every
     declared command vouched for, with the run(s) that did; else ``False``, naming the commands
     left uncovered when some were covered (one command's answer reads as it always has)."""
     vouched = [v for v in verdicts if v["vouches"]]
@@ -1016,7 +1038,7 @@ def _composed_answer(verdicts: "list[dict]") -> "tuple[bool, str]":
         return True, "; ".join(reasons)
     if vouched:
         missing = ", ".join(
-            test_ledger.command_id(v["command"]) for v in verdicts if not v["vouches"]
+            suite_ledger.command_id(v["command"]) for v in verdicts if not v["vouches"]
         )
         return False, (
             f"runs vouch for {len(vouched)} of {len(verdicts)} declared commands; "
@@ -1106,7 +1128,7 @@ def branch_run_vouching(
 
     The candidates are the store's ``test-run`` and ``test-command-run`` facts
     recorded at one of the branch's ``commits`` or on ``target_tree`` itself, newest
-    first, composed per declared command (:func:`test_ledger.compose`), and each is
+    first, composed per declared command (:func:`suite_ledger.compose`), and each is
     asked :func:`_tree_met`, the tolerance the PR gate's own check gives: a run
     whose tree differs from the tip only in paths that cannot change a test
     outcome (a records-only commit after the run) met it. The first that met
@@ -1123,7 +1145,7 @@ def branch_run_vouching(
         return False, f"evidence store not consulted: {precheck[1]}"
     candidates = []
     for index, fact in enumerate(read.get("facts") or []):
-        weighed, scope = test_ledger.run_scope(fact)
+        weighed, scope = suite_ledger.run_scope(fact)
         if not weighed:
             continue  # attribution only, as in _store_run_vouching
         body = fact["body"]
@@ -1146,8 +1168,8 @@ def branch_run_vouching(
             base.append(coverage.integration_base(project_dir))
         return _tree_met(project_dir, tree, target_tree, base=base[0])
 
-    verdicts = test_ledger.compose(
-        test_ledger.declared_commands(project_dir), candidates, met, run_refusal
+    verdicts = suite_ledger.compose(
+        suite_ledger.declared_commands(project_dir), candidates, met, run_refusal
     )
     refused = next((v for v in verdicts if v["where"] is not None and not v["vouches"]), None)
     if refused is not None:

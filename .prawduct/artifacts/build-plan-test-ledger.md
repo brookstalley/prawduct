@@ -13,9 +13,13 @@ governed_by:
   - artifact: data-model
     dispositions:
       - "verdicts come from the append-only fact ledger → conforms, and extends its reach to test verdicts; the Direction Status line (a description) is updated in Chunk 04, the norm's statement untouched"
-      - "derived views are never authoritative → conforms: ends today's departure, in which gates read .test-evidence.json's counts (design L5)"
+      - "derived views are never authoritative → inapplicable because .test-evidence.json stays each worktree's primary run record (Design Intent 1), not a view; the composer weighs it among the facts (Decisions made mid-build amend design L5)"
       - "facts are append-only → conforms: retention prunes sidecar files, never facts; a replay after pruning can only read staler (design L4 rule 6)"
-      - "two stores, two lifetimes → conforms: sidecars are per clone and never transported"
+      - "two stores, two lifetimes → conforms: sidecars and --command attempt markers are per clone, under the git common dir, never transported"
+      - "a fact written by a newer schema is surfaced as a loud block → conforms: no newer schema is written; test-command-run is a new kind under schema 1, which an older reader keeps and never satisfies a gate from (design L7)"
+      - "a governance document reaches a terminal state, never deleted → inapplicable because this plan adds no governance document beyond itself, which archives at release"
+      - "every backlog issue conforms to the issue standard → inapplicable because no backlog write path changes"
+      - "backlog_service_repo selects the authoritative backlog store → inapplicable because no backlog reader changes"
   - artifact: architecture
     dispositions:
       - "authority fails closed; advice fails soft → conforms: an unreadable sidecar, an unmapped test file or an unknown kind reads stale; the slow-test line and retention are advice"
@@ -24,6 +28,7 @@ governed_by:
       - "never specific to Python → conforms: ids come from JUnit, files from the report or a suffix-neutral path match (design L3); no id is parsed by language"
       - "every fact has one home → conforms: the schema's home is data-model.md's test-command-run entry (Chunk 04); the design doc is the decision record"
       - "an independent reviewer never mutates the session it reviews → conforms: the Critic manifest's slow-test line is read from the store; nothing is run"
+      - "prawduct guides and reviews; it never implements → inapplicable because this changes the framework's own recorder and gates, not a governed product"
       - "goals and verification bind; prescribed method is advice → conforms: the declaration is unchanged; --command and --parallel are options, and a record without them behaves as today"
   - artifact: nonfunctional-requirements
     dispositions:
@@ -52,7 +57,7 @@ few tests on the same tree adds to the full run instead of replacing it, with fl
 at the PR. Measured by `tools/measure-test-runs.py`: stale-evidence refusals near zero and runs per
 branch falling, on a repo that ran under it.
 
-**Architecture.** One function, `test_ledger.compose`, derives every suite verdict from the evidence
+**Architecture.** One function, `suite_ledger.compose`, derives every suite verdict from the evidence
 store; the gates render its answer. Per-command runs are a new fact kind, `test-command-run`, so an
 older plugin ignores them rather than reading one command's run as the suite. Per-test results
 live in content-addressed sidecar files beside the store. `.test-evidence.json` becomes a derived
@@ -109,11 +114,11 @@ bugs (#679, #848, #1178). What raises it: Chunk 02's per-chunk review, and runni
   its own tree bracket, `command_id`, `command`, `wall_seconds`, `tests_seconds` and a `tests` pointer
   to two gzipped, hash-verified sidecar files (manifest of ids and files, aligned results).
   `record --command <id>` records one alone; `--parallel` runs the declared commands concurrently.
-  `_junit_case_id` moves to new `plugin/lib/test_ledger.py`, the one namer of test ids. The legacy
+  `_junit_case_id` moves to new `plugin/lib/suite_ledger.py`, the one namer of test ids. The legacy
   `test-run` fact and the aggregate record are still written, so no reader changes yet.
-- **Deliverables:** new `plugin/lib/test_ledger.py`; `plugin/lib/evidence.py` (the kind);
+- **Deliverables:** new `plugin/lib/suite_ledger.py`; `plugin/lib/evidence.py` (the kind);
   `plugin/bin/prawduct-hook`; `plugin/docs/project-state-keys.md`; `.prawduct/artifacts/data-model.md`
-  (the kind and its body); new `tests/test_test_ledger.py`; new `.prawduct/changes/test-ledger.md`
+  (the kind and its body); new `tests/test_suite_ledger.py`; new `.prawduct/changes/test-ledger.md`
 - **Tests:** a two-command record writes two facts and four sidecars (two if the manifests match);
   a sidecar whose bytes do not match its hash reads as no data; `--command` records one and leaves
   the other's newest fact alone; a command keeps its id while its text is unchanged; `--parallel`
@@ -126,15 +131,15 @@ bugs (#679, #848, #1178). What raises it: Chunk 02's per-chunk review, and runni
 ### Chunk 02: one composer, and the gates read it
 
 - **Description:** Design L4 and the read half of L7, as amended mid-build (Decisions made
-  mid-build). `test_ledger.compose` is the one rule: per declared command, the newest run that met
+  mid-build). `suite_ledger.compose` is the one rule: per declared command, the newest run that met
   the tree decides, a whole-suite run (the worktree's record, a `test-run` fact) answering for every
   command; the suite vouches when every command does. `gates._store_run_vouching` and
   `gates.branch_run_vouching` build candidates and ask it, so `tests_are_current`,
   `suite_vouches_for_tree`, the transfer and `release_readiness._suite_verdict` follow.
   `critic_consolidate._stale_test_evidence` counts a command run as evidence. A policy-blocked
   flake counts as failed in its command's fact. The record and its facts share an `attempt`.
-- **Deliverables:** `plugin/lib/test_ledger.py`; `plugin/lib/gates.py`; `plugin/lib/critic_consolidate.py`;
-  `plugin/bin/prawduct-hook`; `.prawduct/artifacts/data-model.md`; `tests/test_test_ledger.py`;
+- **Deliverables:** `plugin/lib/suite_ledger.py`; `plugin/lib/gates.py`; `plugin/lib/critic_consolidate.py`;
+  `plugin/bin/prawduct-hook`; `.prawduct/artifacts/data-model.md`; `tests/test_suite_ledger.py`;
   `.prawduct/changes/test-ledger.md`
 - **Tests:** the composition rules, one proof each at the composer (a newer command run supersedes
   an older red suite run for its command alone; a green suite run answers for every command; a run
@@ -160,7 +165,7 @@ bugs (#679, #848, #1178). What raises it: Chunk 02's per-chunk review, and runni
   diff since the base changes. An unmapped changed test file refuses, as today. `narrow_clearance`
   and `narrow_shortfall` are deleted; the refusal names what the narrow run missed. `test-status`'s
   `narrow-cleared` line and the Critic skill's reading of it follow.
-- **Deliverables:** `plugin/lib/test_ledger.py`; `plugin/lib/gates.py`; `plugin/lib/critic_consolidate.py`;
+- **Deliverables:** `plugin/lib/suite_ledger.py`; `plugin/lib/gates.py`; `plugin/lib/critic_consolidate.py`;
   `plugin/bin/prawduct-hook`; `plugin/skills/critic/SKILL.md` and any carrier naming
   `narrow-cleared`; `plugin/methodology/building.md` where it describes the fix-round run; their
   tests; `.prawduct/changes/test-ledger.md`
@@ -180,7 +185,7 @@ bugs (#679, #848, #1178). What raises it: Chunk 02's per-chunk review, and runni
   slow-test line (slowest decile or over one second, for tests the diff adds or changes) as
   `test-economy:` evidence. `data-model.md`'s test-run entry gains the new kind and the sidecars,
   and its Direction Status line stops calling `.test-evidence.json` the primary record.
-- **Deliverables:** `plugin/lib/test_ledger.py`; `plugin/lib/evidence.py` or `evidence_size_probes.py`;
+- **Deliverables:** `plugin/lib/suite_ledger.py`; `plugin/lib/evidence.py` or `evidence_size_probes.py`;
   `plugin/lib/cache_verdict_lint.py`; `plugin/lib/stats.py`; `tools/measure-test-runs.py`;
   `plugin/lib/critic_consolidate.py` (manifest); `plugin/skills/critic/` carriers that read it;
   `.prawduct/artifacts/data-model.md`; their tests; `.prawduct/changes/test-ledger.md`

@@ -80,7 +80,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-from . import clock, coverage, coverage_algebra, critic_marker, dispositions, entropy, evidence, evidence_notes, gates, gitstate, ledger, model_tier, test_ledger
+from . import clock, coverage, coverage_algebra, critic_marker, dispositions, entropy, evidence, evidence_notes, gates, gitstate, ledger, model_tier, suite_ledger
 from .core import GITIGNORE_ENTRIES, TEMP_SUFFIX, atomic_write_text
 
 PARTIALS_DIRNAME = ".critic-partials"
@@ -3426,7 +3426,7 @@ def _stale_test_evidence(project_dir: Path) -> "str | None":
         # A run of one declared command (`test-command-run`) is evidence that a
         # suite exists too: a repo recorded only command by command has a suite.
         facts = evidence.read_facts(project_dir).get("facts") or []
-        if not any(test_ledger.run_scope(f)[0] for f in facts):
+        if not any(suite_ledger.run_scope(f)[0] for f in facts):
             return None
     current, reason, _clause = gates.tests_are_current(project_dir)
     return None if current else reason

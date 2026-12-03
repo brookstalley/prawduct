@@ -79,7 +79,7 @@ def command_id(command: "str | None") -> str:
     declared now: an edited command selects differently, so it is a different command."""
     if command is None:
         return FALLBACK_COMMAND_ID
-    return hashlib.sha256(command.encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256(command.encode("utf-8", "surrogateescape")).hexdigest()[:12]
 
 
 def select_command(declared: "list[str]", selector: str) -> "tuple[int | None, str]":
@@ -451,3 +451,68 @@ def compose(commands, candidates, met, refusal) -> "list[dict]":
             break
         verdicts.append(verdict)
     return verdicts
+
+
+# --- unfinished --command attempts ----------------------------------------------------------
+#
+# The suite record is voided ahead of every whole record attempt (#679), so a killed or refused
+# run leaves the checkout stale rather than vouching on an older green. A `--command` attempt
+# never touches that record, so it needs a void of its own, per command: a marker written
+# before the run and removed only when the command's fact lands. Kept beside the store, keyed by
+# worktree, so nothing new appears in a governed repo's working tree.
+
+ATTEMPTS_SUBDIR = "command-attempts"
+
+
+def _attempts_dir(project_dir: Path) -> "Path | None":
+    store = evidence.store_path(project_dir)
+    if store is None:
+        return None
+    worktree = hashlib.sha256(str(Path(project_dir).resolve()).encode("utf-8", "surrogateescape")).hexdigest()[:12]
+    return store.parent / ATTEMPTS_SUBDIR / worktree
+
+
+def mark_attempt(project_dir: Path, command: "str | None") -> None:
+    """Record that a ``--command`` attempt of ``command`` has started in this worktree."""
+    directory = _attempts_dir(project_dir)
+    if directory is None:
+        return
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"{command_id(command)}.json"
+    tmp = target.with_name(f".{target.name}.{entropy.token_hex(4)}{core.TEMP_SUFFIX}")
+    tmp.write_text(json.dumps({"command": command, "timestamp": clock.now_iso()}))
+    os.replace(tmp, target)
+
+
+def clear_attempts(project_dir: Path, commands: "list[str | None] | None" = None) -> None:
+    """Remove this worktree's markers for ``commands`` (all of them when ``None``): their runs
+    landed."""
+    directory = _attempts_dir(project_dir)
+    if directory is None or not directory.is_dir():
+        return
+    wanted = None if commands is None else {f"{command_id(c)}.json" for c in commands}
+    for marker in directory.glob("*.json"):
+        if wanted is None or marker.name in wanted:
+            try:
+                marker.unlink()
+            except OSError:
+                pass
+
+
+def open_attempts(project_dir: Path) -> "list[dict]":
+    """This worktree's unfinished ``--command`` attempts: ``{"command", "timestamp"}`` each. A
+    marker that cannot be read still counts, as an attempt of an unknown command: it denies
+    rather than vanishes."""
+    directory = _attempts_dir(project_dir)
+    if directory is None or not directory.is_dir():
+        return []
+    found = []
+    for marker in sorted(directory.glob("*.json")):
+        try:
+            data = json.loads(marker.read_text())
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            data = None
+        if not (isinstance(data, dict) and isinstance(data.get("timestamp"), str)):
+            data = {"command": None, "timestamp": ""}
+        found.append({"command": data.get("command"), "timestamp": data["timestamp"]})
+    return found

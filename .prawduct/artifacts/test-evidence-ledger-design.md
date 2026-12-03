@@ -111,7 +111,7 @@ null file is unknown, which L6 treats as unchecked. *Serves Q3, Q4, Q5, Q8, Q9, 
 
 ### L4. Composition: one owner answers "what is the suite state on tree T"
 
-A new function, `test_ledger.compose(project_dir, target_tree)`, is the only place a suite verdict
+A new function, `suite_ledger.compose(project_dir, target_tree)`, is the only place a suite verdict
 is derived; every reader in Q1–Q4 and Q6 asks it and renders its answer. Today's readers each walk
 the record and the store in their own order (record first, then three store candidates, then
 narrow clearance), which is where #1178's double-remedy and #1277's separate reader came from.

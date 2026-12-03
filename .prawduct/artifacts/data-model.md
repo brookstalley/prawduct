@@ -338,11 +338,16 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   report's cases do not account for its counts. Written by `test-evidence record` for each declared
   command whose report it read (`--command` records one alone), beside the suite's `test-run`
   fact; `attempt` names the record attempt that wrote it, as the worktree's record does. Read by
-  the suite readers through `test_ledger.compose`: `gates._store_run_vouching` and
+  the suite readers through `suite_ledger.compose`: `gates._store_run_vouching` and
   `gates.branch_run_vouching` decide per declared command, newest run that met the tree first, a
   whole-suite run answering for every command, and the suite vouches when every command does.
   The worktree's record wins a tie in one second, except for a command a fact of its own attempt
-  covers; consolidate's `_stale_test_evidence` counts it as evidence a suite exists. **Observational to the coverage data plane**, one of
+  covers — and only a record that landed: a void or an attempt in flight names no attempt and
+  denies every command. A `--command` attempt voids its own command instead: a marker under
+  `<git-common-dir>/prawduct/command-attempts/<worktree>/<command_id>.json`, written before the
+  run and removed when its fact lands (a whole record removes them all), which the gates read as
+  that command's newest, refused run. Consolidate's `_stale_test_evidence` counts the fact as
+  evidence a suite exists. **Observational to the coverage data plane**, one of
   `evidence.OBSERVATIONAL_KINDS`, and never transported.
 
 **Tree-keying (the load-bearing idea).** Facts reference git *tree SHAs*, captured via a temporary

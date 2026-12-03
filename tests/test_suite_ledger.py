@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
 
 from test_plugin_runtime import _git, _run_in, as_just_run  # noqa: E402
 
-from lib import evidence, test_ledger  # noqa: E402
+from lib import evidence, suite_ledger  # noqa: E402
 
 UNIT = "uv run pytest tests/unit --junit-xml={junit_xml}"
 WEB = "npm test -- --reporter=junit --output={junit_xml}"
@@ -35,22 +35,22 @@ def _root(cases: str):
 
 class TestCommandIdentity:
     def test_a_command_is_named_by_its_text_and_the_fallback_by_a_fixed_id(self):
-        assert test_ledger.command_id(UNIT) == test_ledger.command_id(UNIT)
-        assert test_ledger.command_id(UNIT) != test_ledger.command_id(UNIT + " -x")
-        assert len(test_ledger.command_id(UNIT)) == 12
-        assert test_ledger.command_id(None) == "default"
+        assert suite_ledger.command_id(UNIT) == suite_ledger.command_id(UNIT)
+        assert suite_ledger.command_id(UNIT) != suite_ledger.command_id(UNIT + " -x")
+        assert len(suite_ledger.command_id(UNIT)) == 12
+        assert suite_ledger.command_id(None) == "default"
 
     def test_a_command_is_selected_by_position_or_id_and_an_unknown_one_lists_them(self):
         declared = [UNIT, WEB]
-        assert test_ledger.select_command(declared, "2") == (1, "")
-        assert test_ledger.select_command(declared, test_ledger.command_id(UNIT)) == (0, "")
-        index, why = test_ledger.select_command(declared, "3")
-        assert index is None and test_ledger.command_id(WEB) in why and WEB in why
+        assert suite_ledger.select_command(declared, "2") == (1, "")
+        assert suite_ledger.select_command(declared, suite_ledger.command_id(UNIT)) == (0, "")
+        index, why = suite_ledger.select_command(declared, "3")
+        assert index is None and suite_ledger.command_id(WEB) in why and WEB in why
 
 
 class TestRowsFromAReport:
     def test_each_outcome_is_read_from_the_case_and_a_retry_marked_by_the_recorder_too(self):
-        rows = test_ledger.rows_from_root(_root(
+        rows = suite_ledger.rows_from_root(_root(
             '<testcase classname="t" name="ok" time="0.5"/>'
             '<testcase classname="t" name="bad"><failure/></testcase>'
             '<testcase classname="t" name="boom"><error/><failure/></testcase>'
@@ -65,7 +65,7 @@ class TestRowsFromAReport:
         assert rows["t::ok"][1] == 0.5
 
     def test_an_id_reported_twice_keeps_the_worse_outcome_and_the_summed_time(self):
-        rows = test_ledger.rows_from_root(_root(
+        rows = suite_ledger.rows_from_root(_root(
             '<testcase classname="t" name="x" time="1"/>'
             '<testcase classname="t" name="x" time="2"><failure/></testcase>'
             '<testcase classname="t" name="x" time="3"/>'
@@ -84,7 +84,7 @@ class TestFilesAreFoundWithoutReadingALanguage:
 
     def _files(self, *ids, file_attr=None):
         rows = {i: ("p", 0.0, file_attr) for i in ids}
-        return test_ledger.resolve_files(rows, self.TRACKED)
+        return suite_ledger.resolve_files(rows, self.TRACKED)
 
     def test_a_classname_read_as_a_path_finds_the_one_file_it_ends(self):
         files = self._files("tests.test_x.TestFoo::test_a", "com.a.BarTest::works")
@@ -121,32 +121,32 @@ class TestSidecarFiles:
     def test_results_round_trip_and_two_runs_of_the_same_tests_share_one_manifest(self, tmp_path):
         repo = _store_repo(tmp_path)
         files = {i: "tests/test_x.py" for i in self.ROWS}
-        first = test_ledger.write_sidecars(repo, self.ROWS, files)
-        second = test_ledger.write_sidecars(
+        first = suite_ledger.write_sidecars(repo, self.ROWS, files)
+        second = suite_ledger.write_sidecars(
             repo, {**self.ROWS, "tests.test_x::test_b": ("p", 1.0, None)}, files
         )
         assert first["manifest"] == second["manifest"] and first["results"] != second["results"]
-        assert len(list(test_ledger.sidecar_dir(repo).iterdir())) == 3
-        assert test_ledger.read_results(repo, {"tests": first}) == {
+        assert len(list(suite_ledger.sidecar_dir(repo).iterdir())) == 3
+        assert suite_ledger.read_results(repo, {"tests": first}) == {
             "tests.test_x::test_a": ("p", 0.25, "tests/test_x.py"),
             "tests.test_x::test_b": ("f", 1.5, "tests/test_x.py"),
         }
 
     def test_an_altered_or_missing_file_is_no_data(self, tmp_path):
         repo = _store_repo(tmp_path)
-        pointer = test_ledger.write_sidecars(repo, self.ROWS, {})
-        assert test_ledger.read_results(repo, {"tests": pointer}) is not None
-        path = test_ledger.sidecar_dir(repo) / f"{pointer['results']}.json.gz"
+        pointer = suite_ledger.write_sidecars(repo, self.ROWS, {})
+        assert suite_ledger.read_results(repo, {"tests": pointer}) is not None
+        path = suite_ledger.sidecar_dir(repo) / f"{pointer['results']}.json.gz"
         document = json.loads(gzip.decompress(path.read_bytes()))
         document["outcome"] = "pp"  # the failure, laundered green
         path.write_bytes(gzip.compress(json.dumps(document).encode()))
-        assert test_ledger.read_results(repo, {"tests": pointer}) is None
+        assert suite_ledger.read_results(repo, {"tests": pointer}) is None
         path.unlink()
-        assert test_ledger.read_results(repo, {"tests": pointer}) is None
+        assert suite_ledger.read_results(repo, {"tests": pointer}) is None
 
     def test_a_report_whose_cases_do_not_account_for_its_counts_keeps_no_results(self, tmp_path):
         repo = _store_repo(tmp_path)
-        body, note = test_ledger.run_body(
+        body, note = suite_ledger.run_body(
             repo, command=UNIT, root=_root('<testcase classname="t" name="a"/>'),
             counts=(5, 0, 0), tree=None, head=None, source="run", wall_seconds=None,
         )
@@ -193,16 +193,16 @@ class TestTheRecorderRecordsEachCommand:
             "--from-junit", str(_report(repo, "web", WEB_CASES)),
         )
         assert res.returncode == 1, res.stderr  # the unit report holds a failure
-        unit, web = (f["body"] for f in _runs(repo, test_ledger.KIND))
-        assert (unit["command_id"], unit["command"]) == (test_ledger.command_id(UNIT), UNIT)
+        unit, web = (f["body"] for f in _runs(repo, suite_ledger.KIND))
+        assert (unit["command_id"], unit["command"]) == (suite_ledger.command_id(UNIT), UNIT)
         assert (unit["passed"], unit["failed"], unit["skipped"]) == (1, 1, 0)
         assert unit["failed_tests"] == ["tests.test_x::test_b"]
-        assert (web["command_id"], web["passed"], web["failed"]) == (test_ledger.command_id(WEB), 1, 0)
+        assert (web["command_id"], web["passed"], web["failed"]) == (suite_ledger.command_id(WEB), 1, 0)
         assert unit["tree"] == web["tree"] and unit["source"] == "from-junit"
         # The pairing is by position, so it is printed where the operator can see a wrong one.
-        assert f"unit.xml recorded as command 1 ({test_ledger.command_id(UNIT)}): {UNIT}" in res.stderr
-        assert f"web.xml recorded as command 2 ({test_ledger.command_id(WEB)}): {WEB}" in res.stderr
-        assert test_ledger.read_results(repo, unit) == {
+        assert f"unit.xml recorded as command 1 ({suite_ledger.command_id(UNIT)}): {UNIT}" in res.stderr
+        assert f"web.xml recorded as command 2 ({suite_ledger.command_id(WEB)}): {WEB}" in res.stderr
+        assert suite_ledger.read_results(repo, unit) == {
             "tests.test_x::test_a": ("p", 0.2, "tests/test_x.py"),
             "tests.test_x::test_b": ("f", 0.3, "tests/test_x.py"),
         }
@@ -212,7 +212,7 @@ class TestTheRecorderRecordsEachCommand:
     def test_reports_that_do_not_pair_with_the_commands_record_no_command_run(self, tmp_path):
         repo = _declared_repo(tmp_path, UNIT, WEB)
         _run_in(repo, "test-evidence", "record", "--from-junit", str(_report(repo, "all", UNIT_CASES)))
-        assert _runs(repo, test_ledger.KIND) == [] and len(_runs(repo, "test-run")) == 1
+        assert _runs(repo, suite_ledger.KIND) == [] and len(_runs(repo, "test-run")) == 1
 
     def test_command_records_one_alone_and_leaves_the_suite_record_and_readers_alone(self, tmp_path):
         repo = _declared_repo(tmp_path, UNIT, WEB)
@@ -230,9 +230,9 @@ class TestTheRecorderRecordsEachCommand:
         )
 
         assert res.returncode == 1 and "One command's run is not the suite" in res.stdout
-        runs = [f["body"] for f in _runs(repo, test_ledger.KIND)]
+        runs = [f["body"] for f in _runs(repo, suite_ledger.KIND)]
         assert [r["command_id"] for r in runs] == [
-            test_ledger.command_id(UNIT), test_ledger.command_id(WEB), test_ledger.command_id(WEB)
+            suite_ledger.command_id(UNIT), suite_ledger.command_id(WEB), suite_ledger.command_id(WEB)
         ]
         assert runs[-1]["failed"] == 1
         assert record_path.read_bytes() == saved  # neither voided nor rewritten
@@ -261,8 +261,8 @@ class TestTheRecorderRecordsEachCommand:
         counts = _run_in(repo, "test-evidence", "record", "--command", "1", "--from-counts", "passed=1", "failed=0")
         unknown = _run_in(repo, "test-evidence", "record", "--command", "9", "--from-junit", "x.xml")
         assert counts.returncode == 2 and "carry no results" in counts.stderr
-        assert unknown.returncode == 2 and test_ledger.command_id(WEB) in unknown.stderr
-        assert _runs(repo, test_ledger.KIND) == []
+        assert unknown.returncode == 2 and suite_ledger.command_id(WEB) in unknown.stderr
+        assert _runs(repo, suite_ledger.KIND) == []
 
 
 WRITER = """import sys
@@ -283,7 +283,7 @@ class TestParallel:
         res = _run_in(repo, "test-evidence", "record", "--parallel")
 
         assert res.returncode == 0, res.stderr
-        runs = [f["body"] for f in _runs(repo, test_ledger.KIND)]
+        runs = [f["body"] for f in _runs(repo, suite_ledger.KIND)]
         assert [(r["command"], r["passed"], r["source"]) for r in runs] == [(a, 1, "run"), (b, 2, "run")]
         assert all(isinstance(r["wall_seconds"], float) for r in runs)
 
@@ -296,7 +296,7 @@ def _candidate(order, command=None, tree="T", red=False):
 
 
 def _compose(commands, candidates, met=lambda tree: (tree == "T", f"met {tree}")):
-    return test_ledger.compose(commands, candidates, met, lambda run: "red" if run["red"] else "")
+    return suite_ledger.compose(commands, candidates, met, lambda run: "red" if run["red"] else "")
 
 
 class TestComposition:
@@ -376,9 +376,9 @@ class TestTheGatesComposePerCommand:
         _run_in(repo, "test-evidence", "record",
                 "--from-junit", str(_report(repo, "unit", flake)),
                 "--from-junit", str(_report(repo, "web", WEB_CASES)))
-        unit = _runs(repo, test_ledger.KIND)[0]["body"]
+        unit = _runs(repo, suite_ledger.KIND)[0]["body"]
         assert (unit["passed"], unit["failed"], unit["failed_tests"]) == (0, 1, ["tests.test_x::test_a"])
-        assert test_ledger.read_results(repo, unit)["tests.test_x::test_a"][0] == "r"
+        assert suite_ledger.read_results(repo, unit)["tests.test_x::test_a"][0] == "r"
 
     def test_a_repo_recorded_only_command_by_command_has_evidence_a_fix_round_must_answer_to(self, tmp_path):
         from lib import critic_consolidate
@@ -389,3 +389,60 @@ class TestTheGatesComposePerCommand:
                 "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
         stale = critic_consolidate._stale_test_evidence(repo)
         assert stale is not None and "1 of 2 declared commands" in stale, stale
+
+
+class TestAnUnfinishedAttemptDenies:
+    """A record attempt that never landed is the checkout's newest word (#679): a whole attempt
+    voids the suite record, a `--command` attempt its own command, and neither may let an older
+    green run of the same commands vouch."""
+
+    def _green(self, tmp_path):
+        repo = _declared_repo(tmp_path, UNIT, WEB)
+        _run_in(
+            repo, "test-evidence", "record",
+            "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))),
+            "--from-junit", str(_report(repo, "web", WEB_CASES)),
+        )
+        return repo
+
+    def test_a_void_record_does_not_step_aside_for_its_old_attempts_command_runs(self, tmp_path):
+        from lib import gates
+
+        repo = self._green(tmp_path)
+        assert gates.tests_are_current(repo)[0] is True  # control: the landed record
+        refused = _run_in(repo, "test-evidence", "record",
+                          "--from-junit", str(tmp_path / "gone.xml"), "--from-junit", str(tmp_path / "gone2.xml"))
+        assert refused.returncode == 2
+
+        assert gates.tests_are_current(repo)[0] is False
+
+    def test_an_unfinished_command_attempt_denies_its_command_until_its_run_lands(self, tmp_path):
+        from lib import gates
+
+        repo = self._green(tmp_path)
+        assert gates.tests_are_current(repo)[0] is True  # control
+        refused = _run_in(repo, "test-evidence", "record", "--command", "2",
+                          "--from-junit", str(tmp_path / "gone.xml"))
+        assert refused.returncode == 2
+
+        current, reason, _clause = gates.tests_are_current(repo)
+        assert current is False, reason
+
+        _run_in(repo, "test-evidence", "record", "--command", "2",
+                "--from-junit", str(_report(repo, "web2", WEB_CASES)))
+        assert gates.tests_are_current(repo)[0] is True
+
+    def test_a_void_an_older_plugin_wrote_still_denies_though_it_kept_the_attempt(self, tmp_path):
+        """An older plugin's voider keeps every field but the tree, `attempt` included; the gate
+        must still read the void as the checkout's newest word on every command."""
+        from lib import gates
+
+        repo = self._green(tmp_path)
+        record_path = repo / ".prawduct" / ".test-evidence.json"
+        record = json.loads(record_path.read_text())
+        assert record.get("attempt"), "the landed record carries no attempt, so this proves nothing"
+        record.pop("evidence_tree")
+        record.update(void="record attempt did not complete", degraded="record attempt did not complete")
+        record_path.write_text(json.dumps(record))
+
+        assert gates.tests_are_current(repo)[0] is False

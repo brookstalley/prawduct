@@ -4974,7 +4974,9 @@ def _void_test_evidence(evidence_path: Path, attempt: str) -> dict:
         prior_degraded = prior.get("degraded")
         if not already_void and isinstance(prior_degraded, str) and prior_degraded.strip():
             degraded += f"; that run was already reported degraded: {prior_degraded.strip()}"
-        voided = {k: v for k, v in prior.items() if k != "evidence_tree"}
+        # `attempt` goes with the tree: it names the run whose per-command facts
+        # speak for it, and the void is not that run.
+        voided = {k: v for k, v in prior.items() if k not in ("evidence_tree", "attempt")}
         voided.update(
             timestamp=now, void=void, void_counts_from=counts_from, degraded=degraded
         )
@@ -5439,11 +5441,11 @@ def _capped_flaky(entries: list[dict]) -> list[dict]:
 
 
 def _junit_case_id(case) -> str:
-    """A ``<testcase>``'s id, named by ``lib.test_ledger.case_id``, the one namer of test
+    """A ``<testcase>``'s id, named by ``lib.suite_ledger.case_id``, the one namer of test
     ids, so the record's failing ids and the ledger's manifests cannot spell one test two ways."""
-    from lib import test_ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+    from lib import suite_ledger  # noqa: PLC0415 — lazy keeps top-level cheap
 
-    return test_ledger.case_id(case)
+    return suite_ledger.case_id(case)
 
 
 def _append_command_runs(
@@ -5466,13 +5468,13 @@ def _append_command_runs(
     Soft, as the ``test-run`` fact is: until the gates read these facts, a lost one costs a
     later run, never a wrong verdict."""
     from lib import evidence as _evidence_mod  # noqa: PLC0415 — lazy keeps top-level cheap
-    from lib import test_ledger  # noqa: PLC0415
+    from lib import suite_ledger  # noqa: PLC0415
 
     rc, head_sha, _ = _evidence_mod.run_git(project_dir, "rev-parse", "--verify", "-q", "HEAD")
     head = head_sha.strip() if rc == 0 and head_sha.strip() else None
     notes: list[str] = []
     for index, (command, root) in enumerate(zip(commands, roots)):
-        body, note = test_ledger.run_body(
+        body, note = suite_ledger.run_body(
             project_dir,
             command=command,
             root=root,
@@ -5489,7 +5491,7 @@ def _append_command_runs(
             notes.append(note)
         if attempt:
             body["attempt"] = attempt
-        appended = test_ledger.append_run(project_dir, body)
+        appended = suite_ledger.append_run(project_dir, body)
         if appended.get("status") != "appended":
             notes.append(
                 f"the run of {body['command']!r} was not recorded "
@@ -5701,7 +5703,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     **Each declared command is also recorded on its own** (#1289, design
     ``.prawduct/artifacts/test-evidence-ledger-design.md``): one ``test-command-run``
     fact per command whose report the record read, with that command's counts and
-    its per-test results in files beside the evidence store (``lib.test_ledger``).
+    its per-test results in files beside the evidence store (``lib.suite_ledger``).
     An ingest pairs its reports with the declared commands in order when there is
     one per command, and records no command run otherwise. ``--command <n|id>``
     runs or ingests ONE declared command, named by its 1-based position or its id,
@@ -5900,7 +5902,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     parallel = "--parallel" in rest
     rest = [t for t in rest if t != "--parallel"]
     # --command <n|id>: record ONE declared command, by its 1-based position or
-    # its id (`lib.test_ledger.command_id`), as a `test-command-run` fact alone.
+    # its id (`lib.suite_ledger.command_id`), as a `test-command-run` fact alone.
     # One command's run is not the suite, so the saved record, which every
     # suite reader still takes for the whole suite, is neither voided nor
     # rewritten, and no `test-run` fact is written.
@@ -6133,7 +6135,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     declared_commands = test_commands or ([test_command] if test_command else [])
     selected_index = None
     if command_selector is not None:
-        from lib import test_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+        from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
 
         selected_index, why = _ledger.select_command(declared_commands, command_selector)
         if selected_index is None:
@@ -6280,8 +6282,13 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # until a new one lands. Usage errors above leave a good record untouched.
     # A restamp and --from-counts run nothing and read no report, so they do
     # not void. A scratch worktree writes no per-worktree record (DG2), so
-    # there is nothing of its own to void. Nor does a single `--command`, which
-    # never writes the record and so cannot be what leaves it stale.
+    # there is nothing of its own to void. A single `--command` never writes the
+    # record, so it voids its own command instead: a marker the gates read as
+    # that command's newest, refused word until its fact lands.
+    if selected_index is not None and scratch_kind is None:
+        from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+        _ledger.mark_attempt(project_dir, declared_commands[0])
     if (
         (will_run or from_junits) and scratch_kind is None and not narrow
         and selected_index is None
@@ -6702,7 +6709,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         total = failures = errors = skipped = 0
         failed_by_root = [0] * len(roots)
         # Each report's own total and skips, so a declared command's run is
-        # recorded with its own counts (`lib.test_ledger.run_body`).
+        # recorded with its own counts (`lib.suite_ledger.run_body`).
         total_by_root = [0] * len(roots)
         skipped_by_root = [0] * len(roots)
         try:
@@ -7023,7 +7030,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             # Paired by position, which nothing in a report can confirm, so the
             # pairing is printed: a report given out of order is seen as such.
             if len(from_junits) > 1:
-                from lib import test_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+                from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
 
                 for position, (report, command) in enumerate(zip(from_junits, declared_commands), 1):
                     print(
@@ -7047,7 +7054,10 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         )
         for note in notes:
             print(f"note: {note}", file=sys.stderr)
-        from lib import test_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+        from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+        if not any("was not recorded" in note for note in notes):
+            _ledger.clear_attempts(project_dir, declared_commands)
 
         command_passed, command_failed, command_skipped = command_counts[0]
         print(
@@ -7086,6 +7096,11 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
 
     # Atomic write — the freshness gate must never observe a half-written file.
     prawduct_dir.mkdir(parents=True, exist_ok=True)
+    # A whole record covers every command, so no `--command` attempt of this
+    # worktree is its newest word any more.
+    from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+    _ledger.clear_attempts(project_dir)
     tmp = evidence_path.with_name(evidence_path.name + ".prawduct.tmp")
     tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
     os.replace(tmp, evidence_path)

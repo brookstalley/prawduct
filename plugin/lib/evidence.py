@@ -99,7 +99,7 @@ SUPPORTED_SCHEMAS = frozenset({1})
 # failure), and ``evidence list``, which only displays it.
 #
 # ``test-command-run`` records one run of ONE declared test command, with its per-test
-# results in files beside the store (``test_ledger``; design:
+# results in files beside the store (``suite_ledger``; design:
 # ``.prawduct/artifacts/test-evidence-ledger-design.md``). A kind of its own because every
 # ``test-run`` reader takes a fact as the whole suite, and one of several commands is not; a
 # plugin that does not know this kind lets it coexist and never vouches from it. Observational

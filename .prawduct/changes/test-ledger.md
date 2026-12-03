@@ -16,7 +16,7 @@ questions in `.prawduct/artifacts/test-evidence-ledger-design.md`.
   untouched; `record --parallel` runs the declared commands side by side. A kind of its own, so no
   older plugin takes one command's run for the suite.
 - **The gates judge each command.** Test freshness and the branch-run check compose the suite's
-  verdict command by command (`test_ledger.compose`): the newest run of each command that met the
+  verdict command by command (`suite_ledger.compose`): the newest run of each command that met the
   tree decides it, and a re-recorded command supersedes the suite run that was red in it.
 
 ## Consumer note
