@@ -34,6 +34,13 @@ question to the owner is put.
   line's account of outbound bytes and approval, which the skill's own description states. No
   code, key or gate changed.
 
+- **The recommendation is visible at a glance.** In the `**Needs you:**` block that ends a turn,
+  each ask's decision is its bold first line, and the advice opens on *Recommend* (*Recommend yes,
+  but at 1 MB*) in an indented paragraph under it, with its reason; a plain ask stays on one line.
+  Layout carries it, not labels, and *Recommend* keeps it reading as advice rather than an answer
+  the agent gave itself. `session-hygiene.md` shows both forms; the digest's closing section names
+  the layout, paid for in place.
+
 **Refined 2026-12-03, from use.** The first build closed each such question with a line naming
 its framing and offering the other two (*Framed as a product question. Say "business" or
 "technical" for that version.*). A fresh subagent given the rule followed it on three asks; the
@@ -56,5 +63,7 @@ When your agent asks you something that takes understanding to answer, it now pu
 in product, business or technical terms, whichever it judges you can best decide from, without
 labelling them. Where another angle matters to your decision, such as what it costs or exactly what
 the agent will do, it adds a plain sentence; where none does, it adds nothing. Ask for it in other
-terms at any time; the options and the recommendation do not change. It reads your expertise per
-subject from what you ask and adjusts as you go. A plain "proceed: yes/no" stays plain.
+terms at any time; the options and the recommendation do not change. When a turn ends needing you,
+each ask leads with the decision in bold and puts the agent's recommendation, opening on
+"Recommend", right under it. It reads your expertise per subject from what you ask and adjusts
+as you go. A plain "proceed: yes/no" stays plain.

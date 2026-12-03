@@ -19,7 +19,7 @@ governed_by:
       - "the plugin writes nothing into a governed repo but its own state → conforms: no state is written; the guess about a person is kept out of `.prawduct/`"
       - "never specific to Python → conforms: no language is read"
       - "prawduct guides and reviews; it never implements → conforms"
-partition: serial — two prose chunks, the second refining the first
+partition: serial — three prose chunks, each refining the one before
 ---
 
 # Build plan: questions are posed in terms the owner can judge from
@@ -96,3 +96,20 @@ answer 5.
 - **Done when:**
   1. The changed files' tests and the digest, budget, fragment and whole-tree guards pass (inner loop)
   2. Committed, its subject ending `(Chunk 02)`, then `/prawduct:critic cumulative` and blocking findings resolved
+
+### Chunk 03: the recommendation visible
+
+- **Description:** the owner's ruling of 2026-12-03 ("asks: the recommendation visible"): in a
+  `**Needs you:**` block each ask's decision is its bold first line, and the recommendation opens
+  on *Recommend* in an indented paragraph under it with its reason, or on the same line when the
+  answer is plain. Layout, not labels. `session-hygiene.md`'s asks paragraph and example carry it;
+  the digest's closing section names it in a few words, paid for in place.
+- **Deliverables:** `plugin/methodology/session-hygiene.md`; `plugin/methodology/session-digest.md`;
+  `tests/test_stop_verdict_defer.py`; `tests/test_v5_methodology.py` (readings and ceilings);
+  `.prawduct/changes/question-framing.md`
+- **Tests:** the example guard, seen red with the recommendation not opening on *Recommend* and
+  with a decision not in bold.
+- **Type:** cumulative-final
+- **Done when:**
+  1. The changed files' tests and the digest, budget, fragment and whole-tree guards pass (inner loop)
+  2. Committed, its subject ending `(Chunk 03)`, then `/prawduct:critic cumulative` and blocking findings resolved

@@ -27,6 +27,21 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-03 (asks: the recommendation visible).** "Let's take one more pass -- this looks great except your
+recommendation is buried in a long paragraph. Can we get it formatted more clearly? Again, judgment not
+templates. [...] How can we make the action, recommendation, and explanation more clear and easier for human eyes
+to parse, without falling back to a templated action/recommendation/explanation boilerplate? It needs to both be
+short visually clear and support more nuanced recommendations. Tough problem! But important". Read as: in a
+`**Needs you:**` block the decision, the recommendation and its reasons must each be findable at a glance, by
+layout rather than by labels, and the layout must hold a recommendation more nuanced than yes/no. Proposed the same day: each ask
+a numbered item whose first line is the decision in bold, with the recommendation leading an indented
+paragraph under it and the reason after it, collapsing to one line when the answer is obvious. The owner: "Looks
+good, but let's lead with "recommend" because otherwise it looks like you're answering yourself and users will
+be confused." Read as: that shape, with the recommendation's line opening on "Recommend" ("Recommend yes, but at
+1 MB", "Recommend not yet"), so it reads as advice and not as the answer given. Landed in: the asks paragraph and
+example of `plugin/methodology/session-hygiene.md`, the digest's closing section, `build-plan-question-framing.md`
+Chunk 03.
+
 **2026-12-03 (question framing, judgment not labels).** "Let's refine the framing a bit more. The [framed] as
 product, say business or technical thing isn't great. Like saying "business" here can't add much value. We need
 this to be more than rote, it needs to have value, and rely on judgment for how to frame the primary response and
