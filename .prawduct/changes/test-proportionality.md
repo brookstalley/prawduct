@@ -4,6 +4,7 @@ type: feature
 scope: test-proportionality
 date: 2026-12-02
 title: Tests earn their cost, in the norm, the Critic and the templates
+closes: [brookstalley/prawduct#1288]
 ---
 Owner ruling 2026-12-02 ("test proportionality"; requirements in
 `.prawduct/artifacts/test-proportionality-requirements.md`, wave 1). Governed repos ran far more
