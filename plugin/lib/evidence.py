@@ -448,6 +448,18 @@ def append_fact(
     return {"status": "appended", "path": str(path), "id": fact_id, "envelope": envelope}
 
 
+def same_worktree(stamped: object, project_dir: Path) -> bool:
+    """Whether a fact's ``actor.worktree`` names the worktree at ``project_dir``.
+
+    :func:`append_fact` stamps ``str(project_dir)`` as the caller spelled it, and the same
+    checkout has several spellings (a symlink, macOS's ``/tmp`` and ``/private/tmp``), so the
+    paths are compared resolved: a reader asking "is this fact mine?" must not miss its own
+    worktree's fact because the writer spelled the path another way."""
+    if not isinstance(stamped, str) or not stamped:
+        return False
+    return os.path.realpath(stamped) == os.path.realpath(str(project_dir))
+
+
 def envelope_line(envelope: dict) -> str:
     """The store's serialisation of one envelope: one JSON object on one
     newline-terminated line. The one home of that format, shared by the store's

@@ -313,12 +313,11 @@ def _load_test_evidence(prawduct_dir: Path) -> "tuple[dict | None, str]":
     # A store read, no git: the common path pays nothing more.
     stamp = record.get("timestamp")
     if isinstance(stamp, str) and stamp:
-        here = str(prawduct_dir.parent)
         read = evidence.read_facts(prawduct_dir.parent)
         for fact in read.get("facts") or []:
             if suite_ledger.narrow_scope(fact) is None:
                 continue
-            if (fact.get("actor") or {}).get("worktree") != here:
+            if not evidence.same_worktree((fact.get("actor") or {}).get("worktree"), prawduct_dir.parent):
                 continue
             body = fact["body"]
             ran_at = body.get("ran_at")

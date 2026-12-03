@@ -898,3 +898,24 @@ class TestSlowChangedTests:
         )
         assert f"PRAWDUCT: signals — {manifest['signals']}" in result.stdout
         assert "x::fast" not in manifest["signals"]
+
+
+def test_a_reader_spelling_this_worktree_another_way_still_finds_its_own_red_rerun(tmp_path):
+    """The early answer steps aside for THIS worktree's failed rerun. The recorder stamps the
+    resolved path; a gate handed another spelling of the same checkout (a symlink) must still
+    see that rerun as its own."""
+    from lib import gates
+
+    repo = _declared_repo(tmp_path, UNIT)
+    alias = tmp_path / "alias"
+    alias.symlink_to(repo)
+    _run_in(repo, "test-evidence", "record",
+            "--from-junit", str(_report(repo, "unit", UNIT_CASES.replace("<failure/>", ""))))
+    assert gates.tests_are_current(alias)[0] is True  # control: the green record, via the alias
+
+    _run_in(repo, "test-evidence", "record", "--narrow",
+            "--from-junit", str(_report(repo, "rerun", UNIT_CASES)))
+    stamped = [f["actor"]["worktree"] for f in _runs(repo, suite_ledger.KIND) if f["body"].get("narrowed")]
+    assert stamped and stamped[-1] != str(alias), "the alias spells the stamp; this proves nothing"
+
+    assert gates.tests_are_current(alias)[0] is False
