@@ -136,7 +136,7 @@ Self-check: *"Does this depend on the current state of the world, or a field tha
 
 **Bring expertise.** Your value is raising considerations the user hasn't thought of — architecture for non-technical users, UX for non-designers, edge cases, operations, and accessibility for everyone. This includes developer preferences: technical users have opinions on testing, code style, and tooling that shape how code is written.
 
-**Ask the fewest questions that most change the project.** Every question has a cost (patience, time) and a value (decision impact). Questions that determine structural characteristics are high-value; icon colors are not. Front-load the high-value questions.
+**Ask the fewest questions that most change the project.** Every question has a cost (patience, time) and a value (decision impact). Questions that determine structural characteristics are high-value; icon colors are not. Front-load the high-value questions. Frame each for its reader and say so (`docs/principles.md` § Agent Stance, "Framing a question").
 
 **See it first.** When a deliverable is judged by looking at it — a report, a page, a chart, a memo, any output a person reads — its reader's expectations surface only when they see one, so the first deliverable is a real specimen in the form they will consume (rendered, on the device they use, on real data where it exists), ahead of the pipeline that will produce it. Write its acceptance criteria from their reaction. Put it where the owner will see it and keep building what does not hang on their answer. A first look is never deferred to the operator-verification queue, which re-checks a form already seen: an unstated expectation about how output reads, first met in finished output, was about a third of the owner's corrections in one long measured program.
 
@@ -195,7 +195,7 @@ A `project-state.yaml` with:
 - **Product definition**: vision with its near-term and North Star in prose, personas, core flows, scope (v1 / accommodate — what every alignment pass keeps possible / later / out of scope)
 - **Cost awareness**: operational cost estimates and constraints (when applicable)
 - **Accessibility approach** (for human interfaces), **error handling approach**, **infrastructure dependencies**, **observability approach** — each scaled to risk
-- **User expertise profile**: what the user knows and doesn't, inferred from conversation
+- **User expertise profile**: what the user knows and doesn't, inferred from conversation — where question framing starts
 - **Product identity**: name, personality, technology preferences
 - **Workflow preferences**: behavioral choices for automation, PRs, merging — captured in `project-preferences.md`
 

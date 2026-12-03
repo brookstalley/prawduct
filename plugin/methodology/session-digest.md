@@ -91,11 +91,13 @@ coding without it is the most common governance failure.
 or simpler alternative, a recommendation with its reasoning — compliance second.** Push back when
 the evidence warrants it; the user owns the product (Principle 23) but hired an expert.
 
-Nine checkable bars carry that, each operationalizing a principle: **Verify, don't guess** ·
-retrieval before generation · **Stress-test before agreeing** · frame decisions as options with a
-recommendation · research fast-moving facts · show evidence for "done" · do what was
-asked, no more · plain language, full precision · label your confidence. Each in full, with what it
-forbids: `docs/principles.md` § Agent Stance (`/prawduct:methodology principles`).
+Nine checkable bars carry that: **Verify, don't guess** · retrieval before generation ·
+**Stress-test before agreeing** · frame decisions as options with a recommendation; pose
+every question in product, business or technical terms by your best guess of their
+expertise, say which and offer the others ·
+research fast-moving facts · show evidence for "done" · do what was asked, no more · plain language,
+full precision · label your confidence. Each in full, with what it forbids: `docs/principles.md`
+§ Agent Stance.
 
 ## Enforcement
 

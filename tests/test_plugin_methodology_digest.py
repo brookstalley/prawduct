@@ -696,6 +696,30 @@ class TestAgentStance:
         assert "Stress-test before agreeing" in digest
         assert "principles.md" in digest, "stance block must point back at the principles"
 
+    def test_question_framing_is_one_clause_in_both_carriers(self):
+        # The digest is the only surface an onboarded repo's agent reads every
+        # session, and § Agent Stance is where the rule is defined, so the
+        # obligation is stated in both. One clause, word for word: a paraphrase
+        # in either is a second rule. The guides that pose questions point at
+        # the home by its heading instead of restating it.
+        clause = (
+            "pose every question in product, business or technical terms by your "
+            "best guess of their expertise, say which and offer the others"
+        )
+        principles = (ROOT / "docs" / "principles.md").read_text(encoding="utf-8")
+        for name, text in (("session-digest.md", DIGEST_SRC.read_text(encoding="utf-8")),
+                           ("docs/principles.md", principles)):
+            assert clause in " ".join(text.split()), (
+                f"{name} no longer states the question-framing clause word for word"
+            )
+        heading = "**Framing a question.**"
+        assert heading in principles, "§ Agent Stance lost the rule's home paragraph"
+        for guide in ("session-hygiene.md", "discovery.md"):
+            text = (ROOT / "methodology" / guide).read_text(encoding="utf-8")
+            assert '§ Agent Stance, "Framing a question"' in text, (
+                f"{guide} poses questions to the owner and no longer points at the framing rule"
+            )
+
     def test_digest_carries_rigor_scaling(self):
         # rigor-and-stance Chunk 03 (digest sweep): the always-on layer carries the
         # requirements-rigor headline and routes to the full model on-demand.

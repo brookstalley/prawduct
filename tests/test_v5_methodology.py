@@ -1634,7 +1634,10 @@ LAST_MEASURED_TOKENS = {
     # Interrogation mode: Infer, confirm, proceed; Ignoring developer preferences and Domain
     # blindness: Bring expertise / Detect domain-specific concerns) and the feature-level line's
     # restatement of the four responses building.md owns. A READING.
-    "methodology/discovery.md": 5482,
+    # +26 on 2026-12-02 (question-framing): "Ask the fewest questions" points at the framing rule
+    # in `docs/principles.md` § Agent Stance, and the expertise-profile bullet says framing
+    # starts from it. Pointers, not the rule. A READING.
+    "methodology/discovery.md": 5508,
     # 4301 -> 4791 on 2026-08-21 (Chunk 02): `### Partition: Serial or
     # Delegated`, the plan-time half of the placement bet. The partition prompt
     # where chunk boundaries are drawn (R6), the `partition:` field the decision
@@ -1985,7 +1988,10 @@ LAST_MEASURED_TOKENS = {
     # the close names the record in its `SAFE TO CLEAR`, the owner's "the agent should say so", and
     # the Stop-hook paragraph says a firing over nothing at risk adds an advisory that a clear is
     # safe. A DECLARED RAISE on an on-demand guide; the digest's half of the same rule was paid in place.
-    "methodology/session-hygiene.md": 3650,
+    # +44 on 2026-12-02 (question-framing): the `**Needs you:**` paragraph says the framing line
+    # goes under the last ask and points at `docs/principles.md` § Agent Stance, and the example
+    # block shows the line. A READING.
+    "methodology/session-hygiene.md": 3694,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
@@ -2595,8 +2601,16 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # one home, building.md Test Discipline, rather than restating it: the digest is the one
     # surface every onboarded repo re-reads, so the rule's name rides here. Paid in part in
     # place: "not after" went, since "alongside" already says it. Digest 9432 -> 9548 characters.
-    "framework": 3072,
-    "product": 2193,
+    # framework 3072 -> 3093, product 2193 -> 2214 on 2026-12-02 (question-framing, owner request
+    # that day): a DECLARED RAISE. The stance block's "frame decisions" bar gains the clause that
+    # every question is posed in product, business or technical terms by a guess of the reader's
+    # expertise, says which and offers the others. It is stated here in full rather than named
+    # because it fires on every question and the principles guide is read on demand. Paid in
+    # part in place: "each operationalizing a principle", which § Agent Stance says of its own
+    # bars, and the stance block's second route to the principles guide, which "Read on demand"
+    # carries. Digest 9548 -> 9607 characters.
+    "framework": 3093,
+    "product": 2214,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2771,8 +2785,10 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # one over each.
     # 3054 -> 3073, 2175 -> 2194 on 2026-12-02 (test-proportionality Chunk 01): raised with the
     # declared raise in the reading above, one over each.
-    "framework": 3073,
-    "product": 2194,
+    # 3073 -> 3094, 2194 -> 2215 on 2026-12-02 (question-framing): raised with the declared
+    # raise in the reading above, one over each.
+    "framework": 3094,
+    "product": 2215,
 }
 
 

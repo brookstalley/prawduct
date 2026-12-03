@@ -1197,11 +1197,15 @@ class TestVocabularyHasOneHome:
         assert standing_block.disposition(fences[1]) == standing_block.YOUR_TURN
         assert standing_block.clear_verdict(fences[1]) == standing_block.SAFE_TO_CLEAR
         # The hand-over example opens on the line and ENDS with its asks,
-        # numbered, under the header — the asks are the last thing it shows.
+        # numbered, under the header — the asks are the last thing it shows,
+        # closed by the one line that names their framing and offers the other
+        # two (`docs/principles.md` § Agent Stance, "Framing a question").
         lines = [line for line in fences[1].splitlines() if line.strip()]
         assert lines[0] == standing_block.verdict_line(fences[1])
         assert lines[1] == standing_block.ASKS_HEADER
-        assert [line[:3] for line in lines[2:]] == ["1. ", "2. "]
+        assert [line[:3] for line in lines[2:-1]] == ["1. ", "2. "]
+        assert lines[-1].startswith("Framed as technical questions.")
+        assert '"product"' in lines[-1] and '"business"' in lines[-1]
         assert standing_block.self_citation(fences[1]) is None
 
     @pytest.mark.parametrize(
