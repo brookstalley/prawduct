@@ -47,7 +47,9 @@ class TestTheParagraph:
 
     def test_it_states_both_orderings_that_remain(self):
         para = _paragraph()
-        assert "a file git does not ignore" in para and "consolidation refuses" in para
+        assert "a judgeable file git does not ignore" in para and "consolidation refuses" in para
+        # The second ordering the overlap leaves: a record the suite reads waits for the run.
+        assert "an edit the suite reads (`affects_test_outcome`) waits" in para
         assert "`verify-resolutions` refuses mid-run" in para
 
     def test_it_names_the_reconcile_point(self):

@@ -2113,7 +2113,7 @@ class TestBatchFixDirective:
         cycle = (ROOT / "skills" / "critic" / "review-cycle.md").read_text(encoding="utf-8")
         start = cycle.index("**Which writes cost no new review**")
         paragraph = cycle[start: cycle.index("\n\n", start)]
-        assert "While a review runs, the same set is free to write" in paragraph
+        assert "While a review runs, `critic_consolidate.drift_needing_attestation`" in paragraph
         assert f"`{flag}`" in paragraph
 
     def test_the_session_files_a_builder_writes_are_exempt_from_the_tree_check(self):
@@ -11702,6 +11702,7 @@ class TestTreeUnchangedDuringReview:
         assert fact["body"]["tree_changed_during_review"] == {
             "paths": ["src/other.py"],
             "reason": "drafted the change-log entry",
+            "attested": True,
         }
         record = json.loads((repo / FINDINGS_REL).read_text())
         assert record["tree_changed_during_review"]["paths"] == ["src/other.py"]
@@ -11742,6 +11743,40 @@ class TestTreeUnchangedDuringReview:
         assert "consolidation: src/other.py (and, needing no attestation," in result.stderr
         assert ".prawduct/changes/demo.md)" in result.stderr
         assert _store_facts(repo, "review") == []
+
+    def test_a_judgeable_file_renamed_into_a_free_path_needs_attestation(self, tmp_path):
+        """With git's rename detection on, a move lists only its new path, so a
+        reviewed code file moved under `.prawduct/` would read as records-only."""
+        repo, manifest = self._dispatch(tmp_path)
+        self._review(repo, manifest)
+        (repo / ".prawduct" / "artifacts").mkdir()
+        (repo / "src/other.py").rename(repo / ".prawduct" / "artifacts" / "other.py")
+
+        result = _run_consolidate(repo)
+
+        assert result.returncode == 1, result.stdout
+        assert "consolidation: src/other.py" in result.stderr
+        assert _store_facts(repo, "review") == []
+
+    @pytest.mark.parametrize("path", [".claude/settings.json", ".prawduct/project-state.yaml"])
+    def test_configuration_needs_attestation_though_no_review_is_owed(self, tmp_path, path):
+        """Permissions, hooks and gate switches are not housekeeping: a reviewer
+        re-arming its harness must not pass as records-only drift."""
+        repo, manifest = self._dispatch(tmp_path)
+        self._review(repo, manifest)
+        (repo / path).parent.mkdir(exist_ok=True)
+        (repo / path).write_text("{}\n")
+
+        result = _run_consolidate(repo)
+
+        assert result.returncode == 1, result.stdout
+        assert path in result.stderr
+        assert _store_facts(repo, "review") == []
+
+    def test_an_unplaceable_project_needs_attestation_for_every_path(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(evidence, "run_git", lambda *_a, **_k: (128, "", "not a repo"))
+        paths = [".prawduct/changes/a.md", "docs/x.md"]
+        assert cc.drift_needing_attestation(tmp_path, paths) == paths
 
     def test_governance_protected_prose_still_needs_attestation(self, tmp_path):
         """A `.md` is free only outside the protected set: fork-skill prose is

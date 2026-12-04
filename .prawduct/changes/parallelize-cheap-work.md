@@ -14,8 +14,10 @@ that the cheaper path (owner ruling 2026-12-03, "parallelize cheap-to-redo work"
 `critic-consolidate` no longer refuses a review whose working tree moved only in paths that need
 no review coverage (`coverage_algebra.is_judgeable_path` false: everything under `.prawduct/`,
 build plans included, and unprotected prose). The drift is written into the review fact as
-unattested and shown by the PR hygiene check's `review-tree-changed` line. Judgeable drift still
-refuses until `--tree-changed-by-builder`, and the refusal now names which paths need it.
+`attested: false` and shown by the PR hygiene check's `review-tree-changed` line. Judgeable drift,
+`.claude/settings.json` and `.prawduct/project-state.yaml` still refuse until
+`--tree-changed-by-builder`, and the refusal now names which paths need it. The check compares
+trees with rename detection off, so a code file moved into a free path still counts as removed.
 `review-cycle.md`, `building.md` and `/prawduct:pr` Step 2 tell the agent to do that prep while
 the review runs, the PR description included.
 
@@ -29,5 +31,5 @@ runbook overlaps Phase 1's preview and headline draft with a Phase 0 suite run.
 ## Consumer note
 Agents now write the change record, PR description and release notes while the suite and the
 Critic run instead of after, and a review no longer refuses to record because those files moved
-under it — only a code, test, config or governance-prose change still needs the builder's
-attestation. New Principle 27, Parallelize When Rework Is Cheap.
+under it — a code, test, config or governance-prose change, `.claude/settings.json` and
+`project-state.yaml` still need the builder's attestation. New Principle 27, Parallelize When Rework Is Cheap.

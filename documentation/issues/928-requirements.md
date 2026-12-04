@@ -186,6 +186,13 @@ refer to § Host-surface inventory.
     independent PR reviewer. The hook and the session-end backstop never pass the flag. The
     check (c) still holds: no change goes unrecorded. Chosen over a strict fail (which loses valid
     reviews to builder prep) and over a warning-only record.
+  - *Owner ruling 2026-12-03, "parallelize cheap-to-redo work".* Drift confined to paths that need
+    no review coverage (`coverage_algebra.is_judgeable_path` false: build plans, the change log,
+    release notes, docs prose) consolidates without the flag, written into the fact as
+    `attested: false`; `.claude/settings.json` and `.prawduct/project-state.yaml` still need the
+    flag (`critic_consolidate.CONFIG_PATHS_NEEDING_ATTESTATION`). The owner accepted that a
+    reviewer's write to such a record passes unattested; (c) still holds as "no change goes
+    unrecorded", and a judgeable or configuration change still refuses.
 - **D-6 Protected paths stay core-owned (row 30).** `AGENTS.md` joins the protected-prose set as
   part of #942 (already in its acceptance criteria). Adapters may propose additive entries
   upstream and never remove one.

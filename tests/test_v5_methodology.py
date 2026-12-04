@@ -622,8 +622,10 @@ LAST_MEASURED_TOKENS = {
     # -2 on 2026-12-03 (parallelize-cheap-work, owner ruling "parallelize cheap-to-redo work"):
     # the Critic paragraph frees records while a review runs and says to write them then
     # (Principle 27); paid in place by dropping the snapshot mechanism's gloss and the plan
-    # clause the relaxed drift check made false. Ceiling lowered with it.
-    "methodology/building.md": 5818,
+    # clause the relaxed drift check made false. Ceiling lowered with it. Then -1 in its Critic
+    # round: the test-and-review paragraph says an edit the suite reads waits for an overlapping
+    # record, paid by compressing that paragraph's own clauses.
+    "methodology/building.md": 5817,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -1280,7 +1282,10 @@ LAST_MEASURED_TOKENS = {
     # -9 on 2026-12-03 (parallelize-cheap-work): the prep paragraph overlaps the review instead of
     # preceding it and the free-write rule follows the relaxed drift check; paid by cutting the
     # prep paragraph's restatement of "Which writes cost no new review". Ceiling lowered with it.
-    "skills/critic/review-cycle.md": 8244,
+    # Then -4 in its Critic round: the manifest paragraph names the drift check instead of
+    # restating the refusal it no longer always makes; the free-write sentence defers to
+    # `drift_needing_attestation` instead of restating its set (-1 net).
+    "skills/critic/review-cycle.md": 8239,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -4332,8 +4337,8 @@ class TestBuildingMethodology:
         # carries; no clause there restates another file, so nothing was cut to fund it. Declared.
         # RAISED 5688 -> 5715 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 5715 -> 5821 (test-proportionality Chunk 01) — see LAST_MEASURED_TOKENS. Declared.
-        # LOWERED 5821 -> 5819 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
-        assert tokens < 5819, f"building.md is ~{tokens} tokens, should be <5819"
+        # LOWERED 5821 -> 5818 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        assert tokens < 5818, f"building.md is ~{tokens} tokens, should be <5818"
 
 
 # =============================================================================
@@ -7162,8 +7167,8 @@ class TestReviewCycle:
         # RAISED 8223 -> 8266 (verify-links-review-id, #1220, 2026-11-23) — see LAST_MEASURED_TOKENS.
         # LOWERED 8266 -> 8261 (static-content, #1239, 2026-11-24) — see LAST_MEASURED_TOKENS.
         # LOWERED 8261 -> 8258 (live-review-writes, 2026-11-24) — see LAST_MEASURED_TOKENS.
-        # LOWERED 8258 -> 8245 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
-        assert tokens < 8245, f"review-cycle.md is ~{tokens} tokens, should be <8245"
+        # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        assert tokens < 8241, f"review-cycle.md is ~{tokens} tokens, should be <8241"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to

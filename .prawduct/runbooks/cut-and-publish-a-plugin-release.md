@@ -285,10 +285,12 @@ installed consumer, unrecallably. This phase is the second question (REL-8P6M).*
      variant of it to work around: v2.1.6 shipped on a red suite because the release path read no
      test result at all.
    - **Overlap the wait (Principle 27).** Run the record in the background and, while it runs, do
-     Phase 1 step 1's preview (it writes nothing) and step 2's reading of the `none:` lines, drafting
-     the headline in your scratchpad rather than in `.prawduct/release-headline.md`, so the run
-     never sees the tree move. A red run costs at most a redrafted line. Write nothing in the repo,
-     and apply nothing, until the record lands and step 0 passes.
+     Phase 1 step 2 first — write the headline into `.prawduct/release-headline.md` (the suite does
+     not read it, so the run still vouches for its tree) — then step 1's preview (it writes
+     nothing, and refuses `no-headline` without that file) and step 2's reading of the `none:`
+     lines. A red run costs at most a rewritten line. Edit no fragment, and apply nothing, until
+     the record lands and step 0 passes: fragments under `plugin/` or a build plan are paths this
+     repo's suite reads (`suite_coupled_prefixes`).
    - **Read the bound.** It asks the same question `prawduct-hook test-status` asks, so a repo
      cannot be green for the builder and stale for the release. That question is *"is the saved
      run green and current"*, **not** *"did a run meet the tree you are about to tag"* — Phase 1
