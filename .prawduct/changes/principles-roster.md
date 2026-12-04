@@ -16,11 +16,13 @@ work boundary while the context is fresh, replacing #17's stale "ending a sessio
 #13 Coherent Artifacts, without #3's "what IS, not what SHOULD BE": a description of the system
 says what it does now, and documentation of future state (plans, specs, norms) is allowed and
 says it is target. #25 and #26 stay separate. Both retired numbers keep a pointer, and the live
-guides that cited #3 now cite #13.
+guides that cited #3 now cite #13, as does the live draft `one-home-per-fact-requirements.md`
+(R10); historical records are left as written.
 
 Also carried: the last observation of parallelize-cheap-work's review — `review-cycle.md`'s prep
-paragraph and #928's inventory row 21 now defer to `drift_needing_attestation` rather than calling
-every non-judgeable write free (settings and project-state are not).
+paragraph and #928's requirements (R-8(c), D-5's ruling, D-11 and inventory row 21) now defer to
+`drift_needing_attestation` rather than calling every non-judgeable write free (settings and
+project-state are not).
 
 ## Consumer note
 The principles roster is two shorter: Living Documentation folds into Coherent Artifacts and

@@ -7170,7 +7170,8 @@ class TestReviewCycle:
         # RAISED 8223 -> 8266 (verify-links-review-id, #1220, 2026-11-23) — see LAST_MEASURED_TOKENS.
         # LOWERED 8266 -> 8261 (static-content, #1239, 2026-11-24) — see LAST_MEASURED_TOKENS.
         # LOWERED 8261 -> 8258 (live-review-writes, 2026-11-24) — see LAST_MEASURED_TOKENS.
-        # LOWERED 8258 -> 8239 (parallelize-cheap-work and principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        # LOWERED 8241 -> 8239 (principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
         assert tokens < 8239, f"review-cycle.md is ~{tokens} tokens, should be <8239"
 
     def test_cross_checks_token_budget(self):
@@ -7575,6 +7576,8 @@ class TestPrinciplesDoc:
         )
         coherent = self._section(principles, "### 13. Coherent Artifacts\n")
         assert "Documentation that describes the system says what it does now" in coherent
+        assert "update the docs in the same change" in coherent
+        assert "Generated documentation is preferred" in coherent
         # The owner's 2026-12-03 ruling: future state is allowed, labelled, never banned.
         assert "current state and target state never share a voice" in coherent
         assert "reflect at once, while the context is fresh" in self._section(

@@ -144,7 +144,7 @@ The closed document must record where each item went. Closing with nothing to mo
 **R10 — Prawduct follows its own map:** Prawduct's repo is the first consumer.
 - Principle 13 (Coherent Artifacts) must replace "check whether others need updating" with "don't create a second copy; when you find one, merge it into its home." It must keep its rule against meaning that rides on an identifier that moves.
 - Principle 13's "carry the *why* inline" must say where the line is: carry the reason for *this* code or *this* passage inline, and point at a fact that has a home somewhere else.
-- Principle 3 (Living Documentation) must favor generating or removing descriptive docs over keeping them in sync by hand.
+- Principle 13 (Coherent Artifacts, which absorbed Principle 3) must favor generating or removing descriptive docs over keeping them in sync by hand.
 
 **R11 — Home before writing:** Before a builder adds a statement to any governance doc, it must name the statement's kind and home. If the home is code, a test or a config file, the statement goes there or nowhere.
 - `methodology/building.md` § The Build Cycle must state this next to the comment rule, because that's where a builder is when it's about to write.

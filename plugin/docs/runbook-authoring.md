@@ -1272,7 +1272,8 @@ Derive from, in order of preference:
    runbook's trigger, plus the metric names to use in verification steps.
 5. **The product's own Prawduct artifacts** — `operational-spec.md`, `observability-strategy.md`,
    and for unattended products `failure-recovery-spec.md`. These state intent; the repo states fact.
-   Where they disagree, the repo wins and the artifact is stale (Principle 13).
+   Where they disagree about current behaviour, the repo wins and the artifact is stale unless it
+   labels that part as target (Principle 13).
 6. **Existing tests**, especially integration and smoke tests, which encode real invocation and real
    expected output.
 
@@ -1573,5 +1574,5 @@ causation. When you cite anything here, preserve the hedge.
 - `templates/operational-spec.md` — Failure Recovery; the operational context a runbook serves
 - `templates/observability-strategy.md` — "What You Get" scenarios are runbook triggers
 - `templates/unattended-operation/failure-recovery-spec.md` — Recovery Procedures
-- `docs/principles.md` — Principles 5 (Honest Confidence), 13 (Coherent Artifacts),
-  11 (Proportional Effort), 24 (Retrieval Over Generation)
+- `docs/principles.md` — Principles 5 (Honest Confidence), 11 (Proportional Effort),
+  13 (Coherent Artifacts), 24 (Retrieval Over Generation)

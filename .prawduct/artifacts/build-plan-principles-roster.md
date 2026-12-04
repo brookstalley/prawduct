@@ -48,7 +48,8 @@ citation still resolves; historical records citing them are left as written.
   `tests/test_v5_methodology.py`; `.prawduct/changes/principles-roster.md`; and, carrying
   parallelize-cheap-work's last review observation (`rev-20261204T060110Z-aaa93f40`):
   `plugin/skills/critic/review-cycle.md` (prep paragraph) and `documentation/issues/928-requirements.md`
-  (inventory row 21)
+  (R-8(c), D-5's 2026-12-03 ruling, D-11 and inventory row 21); and `documentation/one-home-per-fact-requirements.md`
+  (R10, a live draft, so it is retargeted to #13 rather than left as a historical record)
 - **Tests:** the roster contract (live set, retired pointers, genera, digest roster) and the
   absorbed-text test, which pins the current/target clause the owner ruled.
 - **Type:** cumulative-final
