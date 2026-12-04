@@ -214,3 +214,285 @@ class TestTheGuideIsTheSpec:
         section = _stage_section()
         assert "`lib/standing_block.stage`" in section
         assert f"`{stage_line.LABEL}`" in section
+
+
+# ---------------------------------------------------------------------------
+# Chunk 02: measuring the self-report, non-blocking
+# ---------------------------------------------------------------------------
+
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+import os  # noqa: E402
+
+from lib import critic_consolidate, critic_marker, evidence  # noqa: E402
+
+_STAGE_CLOSE = "`YOUR TURN` · `SAFE TO CLEAR` — done; notes are in .prawduct/.handoff-notes.md"
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                   check=True, capture_output=True)
+
+
+@pytest.fixture
+def measured(tmp_path):
+    """A git repo with the switch on, a session, and a first Stop already taken
+    — so its anchor stands, dated back, and the next Stop measures a turn."""
+    repo = _git_repo(tmp_path / "repo")
+    _prefs(repo, "- **Stage line**: on")
+    (repo / "src.py").write_text("a = 1\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "base")
+    prawduct = repo / ".prawduct"
+    (prawduct / ".session-start").write_text("s")
+    assert stage_line.measure(repo, _turn("Stage: none", close=_STAGE_CLOSE)) is None
+    anchor = prawduct / stage_line.ANCHOR_BASENAME
+    assert anchor.is_file()  # the first Stop of a session only anchors
+    assert stage_line.records(evidence.read_facts(repo)["facts"]) == []
+    back = anchor.stat().st_mtime - 100
+    os.utime(anchor, (back, back))
+    return repo
+
+
+def _recorded(repo: Path) -> "list[dict]":
+    return stage_line.records(evidence.read_facts(repo)["facts"])
+
+
+def _end_turn(repo: Path, stage_text: "str | None") -> dict:
+    """End a turn whose close carries ``stage_text``; the one record it made."""
+    before = len(_recorded(repo))
+    assert stage_line.measure(repo, _turn(stage_text, close=_STAGE_CLOSE)) is None
+    after = _recorded(repo)
+    assert len(after) == before + 1, after
+    return after[-1]["body"]
+
+
+class TestObservedStages:
+    def test_nothing_done_observes_nothing(self, measured):
+        body = _end_turn(measured, "Stage: none")
+        assert body["reason"] == stage_line.AGREE
+        assert not any(body["observed"][f"observed_{s}"] for s in stage_line.OBSERVABLE)
+
+    def test_building_from_a_product_edit(self, measured):
+        (measured / "src.py").write_text("a = 2\n")
+        body = _end_turn(measured, "Stage: building")
+        assert body["observed"]["observed_building"] is True
+        assert body["reason"] == stage_line.AGREE
+
+    def test_building_from_a_commit_made_this_turn(self, measured):
+        (measured / "src.py").write_text("a = 3\n")
+        _git(measured, "commit", "-qam", "work")
+        assert _end_turn(measured, "Stage: building")["observed"]["observed_building"] is True
+
+    def test_an_unchanged_dirty_file_is_not_this_turns_work(self, measured):
+        """Dirty before the anchor and untouched since: last turn's work."""
+        (measured / "src.py").write_text("a = 4\n")
+        stage_line.measure(measured, _turn(None, close=_STAGE_CLOSE))
+        anchor = measured / ".prawduct" / stage_line.ANCHOR_BASENAME
+        back = anchor.stat().st_mtime - 100
+        os.utime(anchor, (back, back))
+        assert _end_turn(measured, "Stage: none")["observed"]["observed_building"] is False
+
+    def test_planning_from_an_artifact_and_not_building(self, measured):
+        (measured / ".prawduct" / "artifacts" / "build-plan-x.md").write_text("# plan\n")
+        flags = _end_turn(measured, "Stage: planning")["observed"]
+        assert flags["observed_planning"] is True
+        assert flags["observed_building"] is False
+
+    def test_testing_from_a_run_recorded_this_turn_only(self, measured):
+        evidence_file = measured / ".prawduct" / ".test-evidence.json"
+        evidence_file.write_text("{}")
+        old = (measured / ".prawduct" / stage_line.ANCHOR_BASENAME).stat().st_mtime - 50
+        os.utime(evidence_file, (old, old))
+        assert _end_turn(measured, "Stage: none")["observed"]["observed_testing"] is False
+        anchor = measured / ".prawduct" / stage_line.ANCHOR_BASENAME
+        back = anchor.stat().st_mtime - 100
+        os.utime(anchor, (back, back))
+        evidence_file.write_text('{"run": 2}')
+        assert _end_turn(measured, "Stage: testing")["observed"]["observed_testing"] is True
+
+    @pytest.mark.parametrize("source", ["marker", "findings", "reflection"])
+    def test_critic_from_a_review_or_a_reflection(self, measured, source):
+        prawduct = measured / ".prawduct"
+        if source == "marker":
+            assert critic_marker.write_marker(prawduct)
+        elif source == "findings":
+            critic_consolidate.findings_cache_path(prawduct).write_text("{}")
+        else:
+            (prawduct / ".session-reflected").write_text("reflected")
+        assert _end_turn(measured, "Stage: critic")["observed"]["observed_critic"] is True
+
+
+class TestTheRecord:
+    def test_disagreement_is_recorded_by_direction(self, measured):
+        (measured / "src.py").write_text("a = 5\n")
+        body = _end_turn(measured, "Stage: critic")
+        assert body["reason"] == stage_line.DISAGREE
+        summary = stage_line.summary(_recorded_facts(measured))
+        assert summary["by_stage"]["critic"] == {"stated_not_observed": 1, "observed_not_stated": 0}
+        assert summary["by_stage"]["building"] == {"stated_not_observed": 0, "observed_not_stated": 1}
+
+    def test_understanding_is_never_compared(self, measured):
+        assert _end_turn(measured, "Stage: understanding")["reason"] == stage_line.AGREE
+
+    @pytest.mark.parametrize(("line", "reason"), [(None, "absent"), ("Stage: coding", "malformed")])
+    def test_a_missing_or_unreadable_line_is_recorded_as_such(self, measured, line, reason):
+        body = _end_turn(measured, line)
+        assert body["reason"] == reason
+        assert not any(k.startswith("stated_") for k in body["observed"])
+
+    def test_no_turn_text_is_stored(self, measured):
+        body = _end_turn(measured, "Stage: building")
+        assert all(isinstance(v, bool) for v in body["observed"].values())
+        assert "refused_fields" not in body
+
+    def test_a_turn_without_a_close_is_not_measured(self, measured):
+        stage_line.measure(measured, "Just answering a question.")
+        assert _recorded(measured) == []
+
+    def test_with_the_switch_off_nothing_is_written(self, measured):
+        _prefs(measured, "- **Stage line**: off")
+        anchor = measured / ".prawduct" / stage_line.ANCHOR_BASENAME
+        before = anchor.stat().st_mtime
+        stage_line.measure(measured, _turn("Stage: none", close=_STAGE_CLOSE))
+        assert _recorded(measured) == []
+        assert anchor.stat().st_mtime == before
+
+    def test_an_anchor_from_another_session_measures_nothing(self, measured):
+        marker = measured / ".prawduct" / ".session-start"
+        later = marker.stat().st_mtime + 3600
+        os.utime(marker, (later, later))
+        stage_line.measure(measured, _turn("Stage: none", close=_STAGE_CLOSE))
+        assert _recorded(measured) == []
+
+    def test_recording_stops_at_the_sample(self, measured, monkeypatch):
+        monkeypatch.setattr(stage_line, "SAMPLE_SIZE", 2)
+        for _ in range(3):
+            stage_line.measure(measured, _turn("Stage: none", close=_STAGE_CLOSE))
+        assert len(_recorded(measured)) == 2
+
+    def test_a_failure_is_returned_as_a_note_not_raised(self, measured, monkeypatch):
+        monkeypatch.setattr(evidence, "read_facts", lambda _p: {"status": "error", "reason": "boom"})
+        note = stage_line.measure(measured, _turn("Stage: none", close=_STAGE_CLOSE))
+        assert note is not None and note.startswith("NOTE: the stage line was not measured") and "boom" in note
+        monkeypatch.setattr(stage_line, "_measure", lambda *_a: 1 / 0)
+        assert "ZeroDivisionError" in stage_line.measure(measured, "x")
+
+
+def _recorded_facts(repo: Path) -> "list[dict]":
+    return evidence.read_facts(repo)["facts"]
+
+
+_HOOK_LOADER = importlib.machinery.SourceFileLoader("prawduct_hook_stage_line", str(PLUGIN / "bin" / "prawduct-hook"))
+_hook = importlib.util.module_from_spec(importlib.util.spec_from_loader("prawduct_hook_stage_line", _HOOK_LOADER))
+_HOOK_LOADER.exec_module(_hook)
+
+
+class TestTheStopMeasuresOncePerTurn:
+    """Only a Stop that lets the turn end measures it: a block continues the
+    same turn into another Stop, which is where it is measured."""
+
+    def _cmd_stop_source(self) -> str:
+        src = (PLUGIN / "bin" / "prawduct-hook").read_text(encoding="utf-8")
+        body = src[src.index("def cmd_stop("):]
+        return body[: body.index("\ndef ", 1)]
+
+    def test_every_clean_exit_measures_and_the_block_does_not(self):
+        body = self._cmd_stop_source()
+        deliveries = re.findall(r"_deliver_stop_advisories\((.*)\)", body)
+        assert len(deliveries) == 3, deliveries
+        assert all("turn=(project_dir, event)" in d for d in deliveries), deliveries
+        block = body[body.index("if blockers:\n        reason = _stop_block_opening()"):]
+        block = block[: block.index("return exit_code")]
+        assert "turn=" not in block and "stage_line" not in block
+
+    def test_the_delivery_measures_and_carries_a_failure_once(self, measured, monkeypatch, capsys):
+        (measured / "src.py").write_text("a = 6\n")
+        event = type("E", (), {"last_assistant_message": _turn("Stage: building", close=_STAGE_CLOSE)})()
+        _hook._deliver_stop_advisories([], turn=(measured, event))
+        assert _recorded(measured)[-1]["body"]["observed"]["observed_building"] is True
+        monkeypatch.setattr(stage_line, "measure", lambda *_a: "NOTE: the stage line was not measured this turn (x)")
+        _hook._deliver_stop_advisories(["other advisory"], turn=(measured, event))
+        out = capsys.readouterr().out.strip().splitlines()
+        assert len(out) == 1, out  # one systemMessage, carrying both
+        assert "other advisory" in out[0] and "stage line was not measured" in out[0]
+
+
+# ---------------------------------------------------------------------------
+# The owner is told, and `stats` reports it
+# ---------------------------------------------------------------------------
+
+from lib import advisory_store, probe_families, stage_line_probes, stats  # noqa: E402
+from lib.advisory_store import ProjectState, make_codebase  # noqa: E402
+
+
+@pytest.fixture
+def _isolated_registry():
+    advisory_store.clear_registry()
+    yield
+    advisory_store.clear_registry()
+
+
+def _fill(repo: Path, n: int, stage_text: str = "Stage: none") -> None:
+    for _ in range(n):
+        assert stage_line.measure(repo, _turn(stage_text, close=_STAGE_CLOSE)) is None
+
+
+def _probe(repo: Path):
+    return stage_line_probes.probe_stage_line_sample(ProjectState({}), make_codebase(repo))
+
+
+class TestTheOwnerIsTold:
+    def test_silent_below_the_sample_then_one_advisory_at_it(self, measured, monkeypatch):
+        monkeypatch.setattr(stage_line, "SAMPLE_SIZE", 3)
+        _fill(measured, 2)
+        assert _probe(measured) == []
+        (measured / "src.py").write_text("a = 9\n")
+        _fill(measured, 1, "Stage: critic")  # building observed, critic stated
+        [advisory] = _probe(measured)
+        assert advisory.type == stage_line_probes.PROBE_TYPE
+        assert "1 of 3 (33%)" in advisory.trigger_summary
+        assert "building 1" in advisory.trigger_summary and "critic 1" in advisory.trigger_summary
+        assert advisory.recommended_action == "prawduct-hook stats"
+
+    def test_the_evidence_names_the_version_not_the_numbers(self, measured, monkeypatch):
+        """A rate in the evidence would mint a new id as numbers moved and
+        un-dismiss the owner's decision; a new version is a new question."""
+        monkeypatch.setattr(stage_line, "SAMPLE_SIZE", 1)
+        _fill(measured, 1)
+        [advisory] = _probe(measured)
+        assert advisory.evidence == ("stage-line", stage_line.current_bucket())
+
+    def test_silent_with_the_switch_off_and_never_reads_the_store(self, measured, monkeypatch):
+        _prefs(measured, "- **Stage line**: off")
+        monkeypatch.setattr(evidence, "read_facts", lambda _p: pytest.fail("read the store"))
+        assert _probe(measured) == []
+
+    def test_registered_at_the_composition_root(self, _isolated_registry):
+        probe_families.register_all()
+        key = f"{stage_line_probes.FEATURE}:{stage_line_probes.PROBE_TYPE}"
+        assert key in advisory_store._REGISTRY
+
+
+class TestStatsReportsItApart:
+    def test_the_block_and_no_firing(self, measured):
+        (measured / "src.py").write_text("a = 10\n")
+        _fill(measured, 1, "Stage: building")
+        _fill(measured, 1, None)
+        report = stats.aggregate(evidence.read_facts(measured)["facts"])
+        [version] = report.values()
+        block = version["stage_line"]
+        assert block["turns"] == 2
+        assert block["by_reason"] == {"agree": 1, "disagree": 0, "absent": 1, "malformed": 0}
+        # A measurement, not a check that fired: never among the firings.
+        assert stage_line.OBSERVATION_GATE not in version["stop_observations"]["by_gate"]
+        assert version["stop_observations"]["total"] == 0
+
+    def test_the_human_report_prints_it_only_when_measured(self, measured):
+        (measured / "src.py").write_text("a = 11\n")
+        _fill(measured, 1, "Stage: critic")
+        lines = stats._stage_line_lines(stats.aggregate(evidence.read_facts(measured)["facts"])
+                                        [stage_line.current_bucket()]["stage_line"])
+        assert lines[0].strip().startswith("stage line         1 of 100 turn(s) measured: agree 0, disagree 1")
+        assert any(line.strip().startswith("building") and "observed, not stated 1" in line for line in lines)
+        assert stats._stage_line_lines(stage_line.summary([])) == []

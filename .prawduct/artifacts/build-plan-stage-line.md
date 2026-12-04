@@ -61,7 +61,11 @@ what it can observe and blocks nothing, so the owner can later decide whether a 
 - The briefing carries the instruction, not the digest, because the digest reaches every repo,
   switched on or not.
 
-**Decisions made mid-build:** none yet.
+**Decisions made mid-build:**
+- 2026-12-04. Chunk 01 is not reviewed on its own. Review inferred a `cumulative` over the whole
+  branch and asked whether it covers chunk 02. One `cumulative --chunks 01,02` after chunk 02
+  certifies both in a single run. Settled by the owner's standing rule that review wall clock is
+  the top priority (minimise review runs).
 
 ## Build Chunks
 

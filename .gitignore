@@ -17,6 +17,7 @@
 .prawduct/.session-reflected
 .prawduct/.session-start
 .prawduct/.subagent-briefing.md
+.prawduct/.turn-anchor.json
 .prawduct/reflections.md
 __pycache__/
 .pytest_cache/

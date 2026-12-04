@@ -60,7 +60,9 @@ PINS: dict[tuple[str, str], tuple[int, tuple[str, ...]]] = {
 #: in PINS; this count is what makes that visible.
 #: 22 since #843's pushed arm: `finished-branch-unlanded` names its branch, live
 #: data by nature, as `stranded-branch` already did — a new candidate, not a literal moved.
-DYNAMIC_EVIDENCE_CANDIDATES = 22
+#: 23 since #1309: `stage-line-sample-complete` names the plugin version it measured,
+#: because each version's sample is a new question — a new candidate, not a literal moved.
+DYNAMIC_EVIDENCE_CANDIDATES = 23
 
 
 def _digest(lines: list[str]) -> str:

@@ -1476,6 +1476,15 @@ class TestMarkerAndFindingsReaderInventory:
         ("plugin/bin/prawduct-hook", "cmd_stop", "marker_present()"):
             "tests/test_stop_abandoned_critic.py::TestChunk05ConsolidateOrBlock"
             "::test_complete_partials_self_heal",
+        # The stage line's observation (#1309): a live review, or one consolidated
+        # this turn, means the turn was in the critic stage. It only reads — it
+        # never clears or consolidates — and nothing gates on what it reads.
+        ("plugin/lib/stage_line.py", "observed_stages", "marker_present()"):
+            "tests/test_stage_line.py::TestObservedStages"
+            "::test_critic_from_a_review_or_a_reflection",
+        ("plugin/lib/stage_line.py", "observed_stages", "findings_cache_path()"):
+            "tests/test_stage_line.py::TestObservedStages"
+            "::test_critic_from_a_review_or_a_reflection",
         ("plugin/lib/critic_consolidate.py", "begin_review", "review_active()"):
             "tests/test_critic_session_guard.py::TestConcurrentDispatchGuard"
             "::test_refuses_while_a_review_is_live_and_leaves_it_intact",

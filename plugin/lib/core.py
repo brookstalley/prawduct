@@ -188,6 +188,9 @@ GITIGNORE_ENTRIES = [
     ".prawduct/.session-reflected",
     ".prawduct/.session-start",
     ".prawduct/.subagent-briefing.md",
+    # The Stop hook's turn anchor (`lib/stage_line`), rewritten at every Stop
+    # that ends a turn in a repo with the stage line on: per-worktree state.
+    ".prawduct/.turn-anchor.json",
     ".prawduct/.gates-waived",
     ".prawduct/.advisories.json",
     ".prawduct/.work-model-index.json",

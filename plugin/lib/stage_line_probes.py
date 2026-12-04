@@ -1,0 +1,84 @@
+"""Post-sync advisory: the stage line's self-report sample is complete (#1309).
+
+The owner ruled (2026-12-04) that the model writes each turn's ``Stage:`` line
+unchecked, and that a check comes only if the self-report proves unreliable.
+The Stop hook measures it (``lib/stage_line.measure``) until a plugin version
+holds ``stage_line.SAMPLE_SIZE`` turns; this probe is what tells the owner the
+result, so the measurement has a reader and the decision gets made.
+
+Silent unless the repo's switch is on, so a repo without the line never pays
+for the store read. Evidence is the fixed name plus the version, never a rate:
+a rate in it would mint a new id as the numbers moved and un-dismiss a decision
+already taken (the ``oversized_state_probes`` rule), while a new version's
+sample is a new question and earns a new advisory.
+
+Registered at the composition root (``lib/probe_families.register_all``).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from .advisory_store import AdvisoryCandidate, Codebase, ProjectState, register_probe
+from .core import log
+
+FEATURE = "governance"
+PROBE_TYPE = "stage-line-sample-complete"
+PROBE_VERSION = 1
+
+
+def _rate(n: int, of: int) -> str:
+    return f"{n} of {of} ({round(100 * n / of)}%)" if of else f"{n} of 0"
+
+
+def probe_stage_line_sample(state: ProjectState, codebase: Codebase):
+    """One advisory when this plugin version's stage-line sample is complete."""
+    from . import evidence, stage_line  # noqa: PLC0415 — lazy; keeps probe registration light
+
+    root = Path(codebase.root)
+    if not stage_line.is_on(root):
+        return []
+    read = evidence.read_facts(root)
+    if read.get("status") == "error":
+        log(f"NOTE: the stage-line sample could not be read ({read.get('reason')}).")
+        return None  # could not look — not "nothing to report"
+    version = stage_line.current_bucket()
+    facts = [f for f in stage_line.records(read.get("facts") or []) if stage_line.bucket_of(f) == version]
+    summary = stage_line.summary(facts)
+    turns = summary["turns"]
+    if turns < stage_line.SAMPLE_SIZE:
+        return []
+    reasons = summary["by_reason"]
+    compared = reasons[stage_line.AGREE] + reasons[stage_line.DISAGREE]
+    worst = sorted(
+        ((stage, c["stated_not_observed"] + c["observed_not_stated"]) for stage, c in summary["by_stage"].items()),
+        key=lambda item: -item[1],
+    )
+    worst_text = ", ".join(f"{stage} {n}" for stage, n in worst if n) or "none"
+    return [
+        AdvisoryCandidate(
+            type=PROBE_TYPE,
+            evidence=("stage-line", version),
+            trigger_summary=(
+                f"the stage line's sample for plugin {version} is complete: of {turns} measured "
+                f"turns, the stated stage disagreed with what the Stop hook observed in "
+                f"{_rate(reasons[stage_line.DISAGREE], compared)}; the line was missing in "
+                f"{_rate(reasons[stage_line.ABSENT], turns)} and unreadable in "
+                f"{_rate(reasons[stage_line.MALFORMED], turns)}. Disagreements by stage: {worst_text}"
+            ),
+            owner_action=(
+                "Decide whether the model's own stage is reliable enough, or whether the Stop hook "
+                "should check it against what it observes. Ask for the per-stage breakdown: it "
+                "splits each stage's disagreements by direction, and a stage stated but not "
+                "observed can be a gap in what the hook sees rather than a model error. Dismiss "
+                "this to keep the self-report as it is."
+            ),
+            recommended_action="prawduct-hook stats",
+            priority="info",
+        )
+    ]
+
+
+def register() -> None:
+    """Register the stage-line sample probe. Idempotent."""
+    register_probe(FEATURE, PROBE_TYPE, PROBE_VERSION, probe_stage_line_sample)
