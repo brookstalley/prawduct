@@ -547,10 +547,13 @@ def _stage_line_lines(summary: dict) -> list:
     """The stage line's measurement, or nothing for a version that recorded none."""
     if not summary["turns"]:
         return []
-    reasons = summary["by_reason"]
+    reasons, directions = summary["by_reason"], summary["by_direction"]
     lines = [
-        f"  stage line         {summary['turns']} of {summary['sample_size']} turn(s) measured: "
-        + ", ".join(f"{r} {n}" for r, n in reasons.items())
+        f"  stage line         {summary['compared']} of {summary['sample_size']} compared turn(s)"
+        f" ({summary['turns']} measured): "
+        + ", ".join(f"{r} {n}" for r, n in reasons.items()),
+        f"    by direction       stated, not observed in {directions['stated_not_observed']} turn(s); "
+        f"observed, not stated in {directions['observed_not_stated']}",
     ]
     for stage, counts in summary["by_stage"].items():
         if counts["stated_not_observed"] or counts["observed_not_stated"]:

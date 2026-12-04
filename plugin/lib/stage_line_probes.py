@@ -45,33 +45,35 @@ def probe_stage_line_sample(state: ProjectState, codebase: Codebase):
     version = stage_line.current_bucket()
     facts = [f for f in stage_line.records(read.get("facts") or []) if stage_line.bucket_of(f) == version]
     summary = stage_line.summary(facts)
-    turns = summary["turns"]
-    if turns < stage_line.SAMPLE_SIZE:
+    if not summary["complete"]:
         return []
-    reasons = summary["by_reason"]
-    compared = reasons[stage_line.AGREE] + reasons[stage_line.DISAGREE]
-    worst = sorted(
-        ((stage, c["stated_not_observed"] + c["observed_not_stated"]) for stage, c in summary["by_stage"].items()),
-        key=lambda item: -item[1],
-    )
-    worst_text = ", ".join(f"{stage} {n}" for stage, n in worst if n) or "none"
+    reasons, directions, compared = summary["by_reason"], summary["by_direction"], summary["compared"]
+    by_stage = "; ".join(
+        f"{stage}: stated, not observed {c['stated_not_observed']}, observed, not stated "
+        f"{c['observed_not_stated']}"
+        for stage, c in summary["by_stage"].items()
+        if c["stated_not_observed"] or c["observed_not_stated"]
+    ) or "none"
     return [
         AdvisoryCandidate(
             type=PROBE_TYPE,
             evidence=("stage-line", version),
             trigger_summary=(
-                f"the stage line's sample for plugin {version} is complete: of {turns} measured "
-                f"turns, the stated stage disagreed with what the Stop hook observed in "
-                f"{_rate(reasons[stage_line.DISAGREE], compared)}; the line was missing in "
-                f"{_rate(reasons[stage_line.ABSENT], turns)} and unreadable in "
-                f"{_rate(reasons[stage_line.MALFORMED], turns)}. Disagreements by stage: {worst_text}"
+                f"the stage line's sample for plugin {version} is complete: {summary['turns']} turns "
+                f"measured, {compared} of them comparing a stated stage with what the Stop hook "
+                f"observed. A stage the hook saw but the turn did not state (a model miss): "
+                f"{_rate(directions['observed_not_stated'], compared)} of compared turns. A stage "
+                f"the turn stated but the hook did not see (a model error, or something the hook "
+                f"cannot see): {_rate(directions['stated_not_observed'], compared)}. The line was "
+                f"missing in {_rate(reasons[stage_line.ABSENT], summary['turns'])} of turns and "
+                f"unreadable in {_rate(reasons[stage_line.MALFORMED], summary['turns'])}. By stage: "
+                f"{by_stage}"
             ),
             owner_action=(
                 "Decide whether the model's own stage is reliable enough, or whether the Stop hook "
-                "should check it against what it observes. Ask for the per-stage breakdown: it "
-                "splits each stage's disagreements by direction, and a stage stated but not "
-                "observed can be a gap in what the hook sees rather than a model error. Dismiss "
-                "this to keep the self-report as it is."
+                "should check it against what it observes. Weigh the model-miss rate most: a "
+                "stated-but-not-observed stage can be work the hook cannot see. Dismiss this to "
+                "keep the self-report as it is."
             ),
             recommended_action="prawduct-hook stats",
             priority="info",

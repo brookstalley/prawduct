@@ -14,6 +14,7 @@ Three layers, each pinned where it can fail:
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -331,6 +332,8 @@ class TestTheRecord:
         summary = stage_line.summary(_recorded_facts(measured))
         assert summary["by_stage"]["critic"] == {"stated_not_observed": 1, "observed_not_stated": 0}
         assert summary["by_stage"]["building"] == {"stated_not_observed": 0, "observed_not_stated": 1}
+        assert summary["by_direction"] == {"stated_not_observed": 1, "observed_not_stated": 1}
+        assert summary["compared"] == 1 and summary["complete"] is False
 
     def test_understanding_is_never_compared(self, measured):
         assert _end_turn(measured, "Stage: understanding")["reason"] == stage_line.AGREE
@@ -451,8 +454,11 @@ class TestTheOwnerIsTold:
         _fill(measured, 1, "Stage: critic")  # building observed, critic stated
         [advisory] = _probe(measured)
         assert advisory.type == stage_line_probes.PROBE_TYPE
-        assert "1 of 3 (33%)" in advisory.trigger_summary
-        assert "building 1" in advisory.trigger_summary and "critic 1" in advisory.trigger_summary
+        text = advisory.trigger_summary
+        assert "3 of them comparing" in text
+        assert "(a model miss): 1 of 3 (33%)" in text  # building seen, not stated
+        assert "cannot see): 1 of 3 (33%)" in text  # critic stated, not seen
+        assert "building: stated, not observed 0, observed, not stated 1" in text
         assert advisory.recommended_action == "prawduct-hook stats"
 
     def test_the_evidence_names_the_version_not_the_numbers(self, measured, monkeypatch):
@@ -493,6 +499,151 @@ class TestStatsReportsItApart:
         _fill(measured, 1, "Stage: critic")
         lines = stats._stage_line_lines(stats.aggregate(evidence.read_facts(measured)["facts"])
                                         [stage_line.current_bucket()]["stage_line"])
-        assert lines[0].strip().startswith("stage line         1 of 100 turn(s) measured: agree 0, disagree 1")
+        assert lines[0].strip().startswith("stage line         1 of 100 compared turn(s) (1 measured): agree 0, disagree 1")
+        assert "stated, not observed in 1 turn(s); observed, not stated in 1" in lines[1]
         assert any(line.strip().startswith("building") and "observed, not stated 1" in line for line in lines)
         assert stats._stage_line_lines(stage_line.summary([])) == []
+
+
+class TestReviewFixes:
+    """The cumulative review's findings on chunk 02, each pinned at its cause."""
+
+    def test_the_first_turn_is_measured_from_session_start(self, tmp_path):
+        repo = _git_repo(tmp_path / "repo")
+        _prefs(repo, "- **Stage line**: on")
+        (repo / "src.py").write_text("a = 1\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "base")
+        (repo / ".prawduct" / ".session-start").write_text("s")
+        assert stage_line.start_session(repo) is None
+        anchor = repo / ".prawduct" / stage_line.ANCHOR_BASENAME
+        back = anchor.stat().st_mtime - 100
+        os.utime(anchor, (back, back))
+        (repo / "src.py").write_text("a = 2\n")
+        assert _end_turn(repo, "Stage: building")["reason"] == stage_line.AGREE
+
+    def test_start_session_is_silent_with_the_switch_off(self, tmp_path):
+        repo = _git_repo(tmp_path / "repo")
+        assert stage_line.start_session(repo) is None
+        assert not (repo / ".prawduct" / stage_line.ANCHOR_BASENAME).exists()
+
+    def test_the_boundary_anchors_after_the_new_session_start(self):
+        src = (PLUGIN / "bin" / "prawduct-hook").read_text(encoding="utf-8")
+        body = src[src.index("def _boundary_close_session("):]
+        body = body[: body.index("\ndef ", 1)]
+        assert body.index("stage_line.start_session(project_dir)") > body.index('".session-start", clock.now_iso()')
+        resets = src[src.index("_SESSION_RESET_DELETES = ("):]
+        assert '".turn-anchor.json"' in resets[: resets.index(")\n")]
+
+    def test_a_git_failure_is_a_note_and_drops_the_anchor(self, measured, monkeypatch):
+        real = stage_line.gitstate._run_git_text
+        monkeypatch.setattr(stage_line.gitstate, "_run_git_text",
+                            lambda d, *a: (128, "") if a[0] == "status" else real(d, *a))
+        note = stage_line.measure(measured, _turn("Stage: none", close=_STAGE_CLOSE))
+        assert note is not None and "`git status` failed" in note
+        assert not (measured / ".prawduct" / stage_line.ANCHOR_BASENAME).exists()
+        monkeypatch.setattr(stage_line.gitstate, "_run_git_text", real)
+        stage_line.measure(measured, _turn("Stage: none", close=_STAGE_CLOSE))
+        assert _recorded(measured) == []  # the next Stop starts a span, measures nothing
+
+    def test_a_requirements_document_is_planning_not_building(self, measured):
+        (measured / "documentation").mkdir()
+        (measured / "documentation" / "9-requirements.md").write_text("# R\n")
+        flags = _end_turn(measured, "Stage: planning")["observed"]
+        assert flags["observed_planning"] is True and flags["observed_building"] is False
+
+    def test_a_plain_document_is_neither(self, measured):
+        (measured / "README.md").write_text("# hi\n")
+        flags = _end_turn(measured, "Stage: none")["observed"]
+        assert flags["observed_planning"] is False and flags["observed_building"] is False
+
+    def test_committing_earlier_work_is_not_this_turns_building(self, measured):
+        (measured / "src.py").write_text("a = 7\n")
+        stage_line.measure(measured, _turn("Stage: building", close=_STAGE_CLOSE))  # turn 1 edits
+        anchor = measured / ".prawduct" / stage_line.ANCHOR_BASENAME
+        back = anchor.stat().st_mtime - 100
+        os.utime(anchor, (back, back))
+        _git(measured, "commit", "-qam", "turn 2 only commits")
+        assert _end_turn(measured, "Stage: none")["observed"]["observed_building"] is False
+
+    def test_a_checkout_is_not_building(self, measured):
+        _git(measured, "checkout", "-q", "-b", "other", "HEAD")
+        (measured / "other.py").write_text("b = 1\n")
+        _git(measured, "add", "other.py")
+        _git(measured, "commit", "-q", "-m", "elsewhere")
+        _git(measured, "checkout", "-q", "-")
+        stage_line.measure(measured, _turn("Stage: building", close=_STAGE_CLOSE))
+        anchor = measured / ".prawduct" / stage_line.ANCHOR_BASENAME
+        back = anchor.stat().st_mtime - 100
+        os.utime(anchor, (back, back))
+        _git(measured, "checkout", "-q", "other")  # not a descendant move from the anchor? it is: control below
+        flags = _end_turn(measured, "Stage: none")["observed"]
+        assert flags["observed_building"] is True  # control: a forward move counts
+        anchor_back = anchor.stat().st_mtime - 100
+        os.utime(anchor, (anchor_back, anchor_back))
+        _git(measured, "checkout", "-q", "-")  # back: HEAD is not a descendant of the anchor's
+        assert _end_turn(measured, "Stage: none")["observed"]["observed_building"] is False
+
+    def test_a_revert_is_a_change(self, measured):
+        (measured / "src.py").write_text("a = 8\n")
+        stage_line.measure(measured, _turn("Stage: building", close=_STAGE_CLOSE))
+        anchor = measured / ".prawduct" / stage_line.ANCHOR_BASENAME
+        back = anchor.stat().st_mtime - 100
+        os.utime(anchor, (back, back))
+        _git(measured, "checkout", "--", "src.py")
+        assert _end_turn(measured, "Stage: building")["observed"]["observed_building"] is True
+
+    def test_a_stale_review_marker_is_not_critic(self, measured, monkeypatch):
+        assert critic_marker.write_marker(measured / ".prawduct")
+        monkeypatch.setattr(critic_marker, "CRITIC_ACTIVE_TTL_SECONDS", -1)
+        assert _end_turn(measured, "Stage: none")["observed"]["observed_critic"] is False
+
+    def test_only_compared_turns_fill_the_sample_and_the_cap_bounds_the_rest(self, measured, monkeypatch):
+        monkeypatch.setattr(stage_line, "SAMPLE_SIZE", 2)
+        monkeypatch.setattr(stage_line, "RECORD_CAP", 4)
+        _fill(measured, 3, None)  # absent: recorded, not compared
+        assert stage_line.summary(_recorded_facts(measured))["complete"] is False
+        _fill(measured, 1, None)
+        assert stage_line.summary(_recorded_facts(measured))["complete"] is True
+        stage_line.measure(measured, _turn(None, close=_STAGE_CLOSE))
+        assert len(_recorded(measured)) == 4
+
+    def test_after_the_sample_the_stop_does_no_work(self, measured, monkeypatch):
+        monkeypatch.setattr(stage_line, "SAMPLE_SIZE", 1)
+        _fill(measured, 1)
+        stage_line.measure(measured, _turn("Stage: none", close=_STAGE_CLOSE))  # learns it is complete
+        monkeypatch.setattr(stage_line, "_snapshot", lambda _p: pytest.fail("snapshotted"))
+        monkeypatch.setattr(evidence, "read_facts", lambda _p: pytest.fail("read the store"))
+        assert stage_line.measure(measured, _turn("Stage: none", close=_STAGE_CLOSE)) is None
+
+    def test_the_briefing_attributes_a_failed_switch_read(self, tmp_path, monkeypatch):
+        repo = _git_repo(tmp_path / "repo")
+        monkeypatch.setattr(stage_line, "briefing_line", lambda _p: 1 / 0)
+        text = briefing.assemble_session_briefing(repo, [])
+        assert "NOTE: the stage line switch could not be checked (ZeroDivisionError" in text
+
+
+class TestTheFirstCommit:
+    """An anchor taken before a repo's first commit has no HEAD, so the turn's
+    commits are every path HEAD now holds, less content already dirty then."""
+
+    @pytest.mark.parametrize(("also_new", "building"), [(False, False), (True, True)])
+    def test_only_this_turns_content_is_building(self, tmp_path, also_new, building):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q")
+        (repo / ".prawduct" / "artifacts").mkdir(parents=True)
+        (repo / ".prawduct" / "project-state.yaml").write_text("project_name: t\n")
+        _prefs(repo, "- **Stage line**: on")
+        (repo / ".prawduct" / ".session-start").write_text("s")
+        (repo / "a.py").write_text("a = 1\n")  # dirty before the turn: earlier work
+        assert stage_line.start_session(repo) is None
+        assert json.loads((repo / ".prawduct" / stage_line.ANCHOR_BASENAME).read_text())["head"] is None
+        anchor = repo / ".prawduct" / stage_line.ANCHOR_BASENAME
+        back = anchor.stat().st_mtime - 100
+        os.utime(anchor, (back, back))
+        if also_new:
+            (repo / "b.py").write_text("b = 1\n")  # written this turn
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "first")
+        assert _end_turn(repo, "Stage: none")["observed"]["observed_building"] is building

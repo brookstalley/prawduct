@@ -1308,8 +1308,13 @@ def assemble_session_briefing(
         stage_line_text = stage_line.briefing_line(project_dir)
         if stage_line_text:
             lines.append(stage_line_text)
-    except Exception:  # prawduct:allow prawduct/broad-except -- briefing must never block session start
-        pass
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- briefing must never block session start
+        # This line is what tells the agent to write the stage, so a failure
+        # that silenced it would stop the stage line with no sign anywhere.
+        lines.append(
+            f"NOTE: the stage line switch could not be checked ({type(exc).__name__}: {exc}) — "
+            "if this repo turned it on, write the `Stage:` line above each close anyway"
+        )
 
     # Stats contribution — silent unless the product's owner opted in and a
     # collector is pinned; see contribution.briefing_line.

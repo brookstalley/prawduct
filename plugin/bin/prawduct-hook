@@ -1136,6 +1136,10 @@ _SESSION_RESET_DELETES = (
     # The PR description a `/prawduct:pr` flow drafts and removes after
     # `gh pr create`; one that stopped first left it, and it belongs to that flow.
     ".pr-body.md",
+    # The stage line's turn anchor (`lib/stage_line`): it describes the ending
+    # session's last turn, and the boundary writes a fresh one for the new
+    # session after `.session-start` when the switch is on.
+    ".turn-anchor.json",
 )
 
 
@@ -1403,6 +1407,15 @@ def _boundary_close_session(project_dir: Path, prawduct_dir: Path) -> None:
             "which identifies this session, disagrees with the stamp it holds",
             file=sys.stderr,
         )
+    # The stage line's first turn is measured from here, so the anchor is
+    # written after `.session-start`, whose mtime is the session it names.
+    try:
+        from lib import stage_line  # noqa: PLC0415 — lazy keeps top-level cheap
+        anchor_note = stage_line.start_session(project_dir)
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- anchoring is advice; it must never fail session start
+        anchor_note = f"NOTE: the stage line's first turn will not be measured ({type(exc).__name__}: {exc})"
+    if anchor_note:
+        print(anchor_note, file=sys.stderr)
 
 
 def _record_session_start(project_dir: Path) -> None:

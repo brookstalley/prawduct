@@ -66,6 +66,18 @@ what it can observe and blocks nothing, so the owner can later decide whether a 
   branch and asked whether it covers chunk 02. One `cumulative --chunks 01,02` after chunk 02
   certifies both in a single run. Settled by the owner's standing rule that review wall clock is
   the top priority (minimise review runs).
+- 2026-12-04. The turn anchor is a file of its own, `.turn-anchor.json`. No existing session file
+  is rewritten at each turn end: `.session-activity.json` is a transcript-read cache keyed per
+  transcript, and `.session-start`'s mtime is the session's identity. The session boundary writes
+  the first anchor, so the first turn is measured from session start as R8 says. Settled by R8,
+  after review rev-20261204T192344Z found the first turn unmeasured.
+- 2026-12-04. Building is THE judgeable predicate (`coverage_algebra.is_judgeable_path`), per R8's
+  "judgeable files". Planning is `.prawduct/artifacts/` plus `.md` named for requirements or
+  design, because this repo keeps requirements in `documentation/issues/`. Settled by R8's sources
+  and the same review.
+- 2026-12-04. The sample counts compared turns (agree plus disagree), with a cap of 300 records
+  of any kind, so turns lacking the line can't fill it. Settled by R11: rates over too few
+  compared turns don't answer the owner's question.
 
 ## Build Chunks
 
