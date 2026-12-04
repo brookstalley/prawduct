@@ -1285,7 +1285,10 @@ LAST_MEASURED_TOKENS = {
     # Then -4 in its Critic round: the manifest paragraph names the drift check instead of
     # restating the refusal it no longer always makes; the free-write sentence defers to
     # `drift_needing_attestation` instead of restating its set (-1 net).
-    "skills/critic/review-cycle.md": 8239,
+    # -1 on 2026-12-03 (principles-roster, carrying parallelize-cheap-work's last review
+    # observation): the prep paragraph names `drift_needing_attestation` instead of calling every
+    # non-judgeable write free. Ceiling lowered with it.
+    "skills/critic/review-cycle.md": 8238,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -2660,8 +2663,12 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # owner ruled a numbered principle; the roster is the only surface naming every principle each
     # session. Paid in part in place: the delegation rule's examples shrank, since the principle
     # now states the general case; its pinned bar, "ready to build", stays.
-    "framework": 3068,
-    "product": 2189,
+    # framework 3068 -> 3060, product 2189 -> 2181 on 2026-12-03 (principles-roster, #1306, owner
+    # ruling "principles roster"): the roster drops Living Documentation and Automatic
+    # Reflection, retired into Coherent Artifacts and Close the Learning Loop. A cut; it repays
+    # the declared +4 above and more.
+    "framework": 3060,
+    "product": 2181,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2842,8 +2849,10 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # the reading's cut, one over each.
     # 3065 -> 3069, 2186 -> 2190 on 2026-12-03 (parallelize-cheap-work): raised with the declared
     # raise in the reading above, one over each.
-    "framework": 3069,
-    "product": 2190,
+    # 3069 -> 3061, 2190 -> 2182 on 2026-12-03 (principles-roster, #1306): ratcheted with the
+    # reading's cut, one over each.
+    "framework": 3061,
+    "product": 2182,
 }
 
 
@@ -7162,7 +7171,8 @@ class TestReviewCycle:
         # LOWERED 8266 -> 8261 (static-content, #1239, 2026-11-24) — see LAST_MEASURED_TOKENS.
         # LOWERED 8261 -> 8258 (live-review-writes, 2026-11-24) — see LAST_MEASURED_TOKENS.
         # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
-        assert tokens < 8241, f"review-cycle.md is ~{tokens} tokens, should be <8241"
+        # LOWERED 8241 -> 8239 (principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        assert tokens < 8239, f"review-cycle.md is ~{tokens} tokens, should be <8239"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to
@@ -7461,13 +7471,13 @@ class TestPrinciplesDoc:
     principle that absorbed it, and no number is reused. Roster history: 24 added
     2026-07-17 (MET-4V8Q); 25 and 26 added 2026-08-13 (owner decision 2026-08-12);
     12, 19 and 20 retired by owner decision 2026-08-19 (brookstalley/prawduct#686);
-    27 added by owner ruling 2026-12-03 ("parallelize cheap-to-redo work").
+    27 added by owner ruling 2026-12-03 ("parallelize cheap-to-redo work"); 3 and 17
+    retired into 13 and 18 by owner ruling 2026-12-03 (brookstalley/prawduct#1306).
     """
 
     PRINCIPLES = [
         (1, "Tests Are Contracts"),
         (2, "Complete Delivery"),
-        (3, "Living Documentation"),
         (4, "Reasoned Decisions"),
         (5, "Honest Confidence"),
         (6, "Requirements Precede Code"),
@@ -7480,7 +7490,6 @@ class TestPrinciplesDoc:
         (14, "Independent Review"),
         (15, "Validate Before Propagating"),
         (16, "Root Cause Discipline"),
-        (17, "Automatic Reflection"),
         (18, "Close the Learning Loop"),
         (21, "Structural Awareness"),
         (22, "Governance Is Structural"),
@@ -7496,12 +7505,14 @@ class TestPrinciplesDoc:
         12: ("Scope Discipline", 2),
         19: ("Evolving Principles", None),
         20: ("Infer, Confirm, Proceed", 7),
+        3: ("Living Documentation", 13),
+        17: ("Automatic Reflection", 18),
     }
 
     #: The three genera, each a `## ` section holding exactly these numbers.
     GENERA = {
-        "Craft": {1, 2, 3, 4, 5, 13, 15, 16, 24},
-        "Governance and Stance": {6, 7, 11, 14, 17, 18, 22, 23, 25, 26, 27},
+        "Craft": {1, 2, 4, 5, 13, 15, 16, 24},
+        "Governance and Stance": {6, 7, 11, 14, 18, 22, 23, 25, 26, 27},
         "Coverage": {8, 9, 10, 21},
     }
 
@@ -7562,6 +7573,15 @@ class TestPrinciplesDoc:
         assert "Do what was asked." in self._section(principles, "### 2. Complete Delivery\n")
         assert "Lead with your reading, not a questionnaire" in self._section(
             principles, "### 7. Bring Expertise\n"
+        )
+        coherent = self._section(principles, "### 13. Coherent Artifacts\n")
+        assert "Documentation that describes the system says what it does now" in coherent
+        assert "update the docs in the same change" in coherent
+        assert "Generated documentation is preferred" in coherent
+        # The owner's 2026-12-03 ruling: future state is allowed, labelled, never banned.
+        assert "current state and target state never share a voice" in coherent
+        assert "reflect at once, while the context is fresh" in self._section(
+            principles, "### 18. Close the Learning Loop\n"
         )
 
     @pytest.mark.parametrize("genus", sorted(GENERA))

@@ -20,9 +20,6 @@ Every requirement is either implemented or explicitly descoped with the user's k
 
 **All of it, none more.** Complete delivery has a mirror half. Do what was asked. Don't add unrequested features, don't refactor adjacent code, don't over-engineer for hypothetical futures. When scope needs to change, discuss it explicitly. Three similar lines of code is better than a premature abstraction.
 
-### 3. Living Documentation
-Documentation describes what IS, not what SHOULD BE. When you change behavior, update the docs. When docs don't match reality, fix the docs or fix the code — never leave them divergent. Generated documentation is preferred over authored documentation wherever feasible.
-
 ### 4. Reasoned Decisions
 Every non-trivial technical choice includes rationale. "I chose X because Y" takes seconds and saves hours of future confusion. The absence of rationale for a significant decision is a smell that the decision wasn't fully considered.
 
@@ -30,9 +27,9 @@ Every non-trivial technical choice includes rationale. "I chose X because Y" tak
 Distinguish what you know from what you infer from what you're guessing. Say "I'm confident that..." or "I believe but haven't verified..." or "I'm unsure whether..." Unearned certainty is worse than acknowledged uncertainty. When uncertain, flag it and move forward — don't hide it.
 
 ### 13. Coherent Artifacts
-All project documents should tell a consistent story. When you change one artifact, check whether others need updating. Stale artifacts are lies waiting to mislead. A dependency chain that isn't maintained is worse than no dependency chain at all.
+All project documents tell one consistent story, and it is a true one. Documentation that describes the system says what it does now: when you change behavior, update the docs in the same change, and when docs and reality diverge, fix one of them — never leave them divergent. Documentation may also describe what the system should become — a plan, a spec, a norm — and then it says so: current state and target state never share a voice, so a reader always knows which one they are reading. When you change one artifact, check whether others need updating. Stale artifacts are lies waiting to mislead; a dependency chain that isn't maintained is worse than none. Generated documentation is preferred over authored documentation wherever feasible.
 
-**Durable artifacts are self-contained; nothing rides on a value that changes under it.** A durable artifact (code, a comment, a long-lived spec) must never depend for its meaning on an identifier that *moves*: chunk labels renumber, counts go stale, work-cycle names are reused. "Per chunk 03" is a dangling pointer the moment the plan is renumbered, and every project has many "chunk 03"s. Carry the *why* inline. The build plan itself is durable — a completed plan is archived, not deleted (Principle 3) — so a pointer *to* the plan resolves; it is the id inside it that drifts. The exception is build-cycle bookkeeping whose job is to record the work — an operator-verification entry, a reflection, commit text — where the identifier is the audit trail, not load-bearing prose. The exception is not a licence to write a handle that will not resolve: `closed-by: Chunk 04` names no plan and means nothing to a later reader, while `closed-by: scope:eval-system-rebuild` still says what shipped it. The test: *will this reference still resolve, and mean the right thing, once the thing it names has moved?*
+**Durable artifacts are self-contained; nothing rides on a value that changes under it.** A durable artifact (code, a comment, a long-lived spec) must never depend for its meaning on an identifier that *moves*: chunk labels renumber, counts go stale, work-cycle names are reused. "Per chunk 03" is a dangling pointer the moment the plan is renumbered, and every project has many "chunk 03"s. Carry the *why* inline. The build plan itself is durable — a completed plan is archived, not deleted — so a pointer *to* the plan resolves; it is the id inside it that drifts. The exception is build-cycle bookkeeping whose job is to record the work — an operator-verification entry, a reflection, commit text — where the identifier is the audit trail, not load-bearing prose. The exception is not a licence to write a handle that will not resolve: `closed-by: Chunk 04` names no plan and means nothing to a later reader, while `closed-by: scope:eval-system-rebuild` still says what shipped it. The test: *will this reference still resolve, and mean the right thing, once the thing it names has moved?*
 
 ### 15. Validate Before Propagating
 When a process produces outputs that become inputs to later steps, validate at dependency boundaries before building further. The cost of a defect scales with the number of downstream artifacts that incorporated it. Detecting an error in a foundation after six dependent outputs exist means reworking seven things; detecting it immediately means reworking one.
@@ -61,14 +58,11 @@ Match rigor to risk and impact. A personal utility needs less governance than a 
 ### 14. Independent Review
 Quality review should come from a perspective not invested in the implementation. The Critic reviews after building, not the builder reviewing their own work. Independence prevents blind spots. Invoke the Critic as a separate agent — separation is a feature, not overhead.
 
-### 17. Automatic Reflection
-After every significant action — completing a feature, fixing a bug, recovering from an error, ending a session — reflect: What happened? Was it expected? What does this teach? This is not optional. It's how the system gets smarter. The depth of reflection scales with the significance of the action, but the habit never skips.
-
 ### 18. Close the Learning Loop
-Every learning should trace from observation through understanding to changed behavior. A lesson that only gets filed is a lesson that will be repeated. Capture learnings as one-line rules in the project's learnings files, where they directly influence future decisions. When a pattern recurs enough, it should strengthen a principle or amend the methodology.
+After every significant action — finishing a piece of work, fixing a bug, recovering from an error, making a judgment call — reflect at once, while the context is fresh: what happened, was it expected, what does it teach? The depth scales with the significance; the habit never skips. Then close the loop: every learning should trace from observation through understanding to changed behavior. A lesson that only gets filed is a lesson that will be repeated. Capture learnings as one-line rules in the project's learnings files, where they directly influence future decisions. When a pattern recurs enough, it should strengthen a principle or amend the methodology.
 
 ### 22. Governance Is Structural
-Quality gates exist by default. They aren't triggered by special requests or invoked when convenient — they're part of how work happens. Every change gets reviewed; every session ends with reflection. The depth scales with impact (see Proportional Effort), but the habit never skips. This isn't bureaucracy — it's how the system maintains quality without relying on willpower. The concept of "pre-existing" is an escape hatch that allows quality to degrade permanently — once an issue is labeled pre-existing, no session ever owns it. Every session starts with a clean baseline; issues found at session start are that session's responsibility to fix or explicitly flag. **The obligation to FIX is bounded to what blocks**: below BLOCKING, the explicit flag — a recorded accept — is the complete discharge, not the lesser half of the sentence. Unbounded, the rule reads as "fix everything you find" and buys a review round per note; that is the escape hatch closing on the wrong side.
+Quality gates exist by default. They aren't triggered by special requests or invoked when convenient — they're part of how work happens. Every change gets reviewed; every work boundary gets a reflection. The depth scales with impact (see Proportional Effort), but the habit never skips. This isn't bureaucracy — it's how the system maintains quality without relying on willpower. The concept of "pre-existing" is an escape hatch that allows quality to degrade permanently — once an issue is labeled pre-existing, no session ever owns it. Every session starts with a clean baseline; issues found at session start are that session's responsibility to fix or explicitly flag. **The obligation to FIX is bounded to what blocks**: below BLOCKING, the explicit flag — a recorded accept — is the complete discharge, not the lesser half of the sentence. Unbounded, the rule reads as "fix everything you find" and buys a review round per note; that is the escape hatch closing on the wrong side.
 
 **Gates are backstops.** A gate is the safety net under this principle, not its enforcement. The goal is to pass every gate the first time, because a block is paid for in an extra turn plus replayed context. The habit makes the gate never fire; a gate that fires has caught a lapse.
 
@@ -164,8 +158,14 @@ These are not separate principles — they're thinking modes to apply when revie
 
 A retired principle's number stays here so that every citation of it still resolves.
 
+### 3. Retired: Living Documentation
+Absorbed into #13 Coherent Artifacts: a description of the system says what it does now, and future state is written as target, never in the voice of the current one.
+
 ### 12. Retired: Scope Discipline
 Absorbed into #2 Complete Delivery, as its "all of it, none more" half.
+
+### 17. Retired: Automatic Reflection
+Absorbed into #18 Close the Learning Loop, as its first step: reflect at each work boundary, while the context is fresh.
 
 ### 19. Retired: Evolving Principles
 Absorbed into the amendment clause at the top of this document. It was a rule about the document, not a principle applied to work.

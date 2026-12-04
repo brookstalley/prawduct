@@ -76,13 +76,13 @@ coding without it is the most common governance failure.
 
 ## Principles
 
-- **Craft** — Tests Are Contracts · Complete Delivery (all of it, none more) · Living
-  Documentation · Reasoned Decisions · Honest Confidence · Coherent Artifacts · Validate Before
-  Propagating · Root Cause Discipline · Retrieval Over Generation
+- **Craft** — Tests Are Contracts · Complete Delivery (all of it, none more) · Reasoned
+  Decisions · Honest Confidence · Coherent Artifacts · Validate Before Propagating · Root Cause
+  Discipline · Retrieval Over Generation
 - **Governance and stance** — Requirements Precede Code · Bring Expertise · Proportional Effort ·
-  Independent Review · Automatic Reflection · Close the Learning Loop · Governance Is Structural ·
-  Challenge Gently, Defer Gracefully · Third Rework Is a Deletion Signal · Graceful Cession ·
-  Parallelize When Rework Is Cheap
+  Independent Review · Close the Learning Loop · Governance Is Structural · Challenge Gently,
+  Defer Gracefully · Third Rework Is a Deletion Signal · Graceful Cession · Parallelize When
+  Rework Is Cheap
 - **Coverage** — Accessibility From the Start · Visible Costs · Clean Deployment · Structural
   Awareness
 
