@@ -1032,3 +1032,33 @@ temp file (`tests/conftest.py`'s `write_scope_record`) and the consumer example 
 `plugin/docs/test-report-contract.md` take the ignored temp suffix (`.prawduct.tmp`), because a temp name git does not
 ignore makes testament key no test in that pytest process (tier 2: 0 of ~2.69M prawduct results). (2) advance
 `~/source/prawduct-live` to develop at 414d56ec.
+
+**2026-12-03 (parallelize cheap-to-redo work).** "we're seeing an issue where agents over-serialize operations, so a
+big test + critic round will take 30-60 minutes, and only then will the agent prepare release notes and do other
+housekeeping. As a principle, we should encourage agents to parallelize whenever it's going to be efficient and the
+cost of a failure/rework in one of the parallel threads is not that big of a deal." — a principle to land in
+`plugin/docs/principles.md`; its placement (new numbered principle or an amendment) and the mechanism changes that
+make it hold are proposed to the owner in the same session and recorded here when answered.
+
+**2026-12-03 (parallelize cheap-to-redo work, answers).** "1. yes principle. While at it, scour for any that are
+obsolete or can be combined. I think this principle is something like "maximize parallelism when cost is low" or
+someting. 2. a and b, the risk is acceptable 3. Yes" — (1) a new numbered principle, working name "maximize
+parallelism when cost is low", plus an audit of the roster for principles that are obsolete or can be combined
+(proposed to the owner, not retired unilaterally). (2) Option (b): a review's tree-drift check no longer refuses
+drift confined to non-judgeable paths — every non-code record, build plans included; the owner accepts the risk
+that a builder edits an oracle (plan, spec) mid-review. Judgeable drift still needs `--tree-changed-by-builder`.
+(3) Build it on a feature branch off develop.
+
+**2026-12-03 (principles roster, #1306).** "1. Yes 2. Yes separate, that third rework one has been very valuable
+3. Yes 4. Be careful. Lots of documentation is for future state. Docs need to be clear about the difference but we
+can't ban planning. 5. Agreed" — answering five asks: (1) retire #17 Automatic Reflection into #18 Close the Learning
+Loop; (2) keep #25 Third Rework Is a Deletion Signal and #26 Graceful Cession separate — #25 has been very valuable;
+(3) retire #3 Living Documentation into #13 Coherent Artifacts; (4) #3's "describes what IS, not what SHOULD BE" is
+not to become a ban on future-state documentation: the absorbing text says documentation may describe future state
+(plans, specs, norms) and must make clear which is current and which is target; (5) the drift check keeps
+`.claude/settings.json` and `.prawduct/project-state.yaml` behind `--tree-changed-by-builder` (parallelize-cheap-work).
+Items 1, 3 and 4 land on their own branch for #1306.
+
+**2026-12-03 (land both branches).** "When done pleas push everything to main" then "Hang on I meant develop, not
+main" — when the work is done, land `feat/parallelize-cheap-work` and then `feat/principles-roster-1306` into
+`develop` through `/prawduct:pr` (merge commits); nothing goes to `main`.

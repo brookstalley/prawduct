@@ -67,7 +67,8 @@ RESULT_MEANINGS = {
     "chunks-open": "the bound build plan's chunks still open",
     "review-tree-changed": (
         "reviews this branch's coverage rests on that were consolidated over a tree "
-        "that changed after dispatch, on the builder's word — name each in the PR description"
+        "that changed after dispatch, each on the builder's word or as records-only drift "
+        "recorded unattested — name each in the PR description"
     ),
     "cache-verdict": (
         "with `Test caching` on, whether the merge check could read the runner's cache verdict "
@@ -392,9 +393,13 @@ def _chunks_open(project_dir: Path) -> list[Result]:
 def _review_tree_changed(project_dir: Path) -> list[Result]:
     """Reviews on the composed coverage path consolidated over a changed tree.
 
+    A tree that moved during a review is recorded on its fact two ways:
     ``critic-consolidate --tree-changed-by-builder`` is the builder's word that
-    files changed during a review were theirs. The PR description is where the
-    PR's human reader — the independent reader at this boundary — sees it.
+    the files were theirs, and drift confined to records (non-judgeable paths
+    outside ``critic_consolidate.CONFIG_PATHS_NEEDING_ATTESTATION``) is recorded
+    with nobody's word (``attested: false``) — it may have been a reviewer's.
+    The PR description is where the PR's human reader — the independent reader
+    at this boundary — sees either.
     Scoped to the reviews the coverage gate actually credits, because facts
     carry no branch.
     """

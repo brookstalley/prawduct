@@ -619,7 +619,13 @@ LAST_MEASURED_TOKENS = {
     # became a pointer to Test Discipline, the coverage paragraph absorbed the new one's heading,
     # and the coverage-floor sentence lost what `docs/project-state-keys.md` states. The rest is
     # the rule itself, which no other file a builder reads says.
-    "methodology/building.md": 5820,
+    # -2 on 2026-12-03 (parallelize-cheap-work, owner ruling "parallelize cheap-to-redo work"):
+    # the Critic paragraph frees records while a review runs and says to write them then
+    # (Principle 27); paid in place by dropping the snapshot mechanism's gloss and the plan
+    # clause the relaxed drift check made false. Ceiling lowered with it. Then -1 in its Critic
+    # round: the test-and-review paragraph says an edit the suite reads waits for an overlapping
+    # record, paid by compressing that paragraph's own clauses.
+    "methodology/building.md": 5817,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -1273,7 +1279,13 @@ LAST_MEASURED_TOKENS = {
     # plan under a `cumulative-final` last chunk, the one condition the sentence did not state.
     # +1 on 2026-12-02 (test-ledger Chunk 04): the manifest key list names `slow_tests`, the
     # test-economy evidence the `signals` line renders. A READING; ceiling unchanged.
-    "skills/critic/review-cycle.md": 8253,
+    # -9 on 2026-12-03 (parallelize-cheap-work): the prep paragraph overlaps the review instead of
+    # preceding it and the free-write rule follows the relaxed drift check; paid by cutting the
+    # prep paragraph's restatement of "Which writes cost no new review". Ceiling lowered with it.
+    # Then -4 in its Critic round: the manifest paragraph names the drift check instead of
+    # restating the refusal it no longer always makes; the free-write sentence defers to
+    # `drift_needing_attestation` instead of restating its set (-1 net).
+    "skills/critic/review-cycle.md": 8239,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -2643,8 +2655,13 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # restated a neighbour: "(Principle 23)" (a number that can change, beside a sentence that
     # reads without it), "explicitly" before "flag why", "never reuse" after "single-use", and
     # "legitimately" and "never read a stale file" (the running-it-first instruction says it).
-    "framework": 3064,
-    "product": 2185,
+    # framework 3064 -> 3068, product 2185 -> 2189 on 2026-12-03 (parallelize-cheap-work, owner
+    # ruling "parallelize cheap-to-redo work"), DECLARED: the roster names Principle 27, which the
+    # owner ruled a numbered principle; the roster is the only surface naming every principle each
+    # session. Paid in part in place: the delegation rule's examples shrank, since the principle
+    # now states the general case; its pinned bar, "ready to build", stays.
+    "framework": 3068,
+    "product": 2189,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2823,8 +2840,10 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # cut, one over each.
     # 3069 -> 3065, 2190 -> 2186 on 2026-12-03 (question-framing Chunks 02-03): ratcheted with
     # the reading's cut, one over each.
-    "framework": 3065,
-    "product": 2186,
+    # 3065 -> 3069, 2186 -> 2190 on 2026-12-03 (parallelize-cheap-work): raised with the declared
+    # raise in the reading above, one over each.
+    "framework": 3069,
+    "product": 2190,
 }
 
 
@@ -4312,7 +4331,8 @@ class TestBuildingMethodology:
         # carries; no clause there restates another file, so nothing was cut to fund it. Declared.
         # RAISED 5688 -> 5715 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 5715 -> 5821 (test-proportionality Chunk 01) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 5821, f"building.md is ~{tokens} tokens, should be <5821"
+        # LOWERED 5821 -> 5818 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        assert tokens < 5818, f"building.md is ~{tokens} tokens, should be <5818"
 
 
 # =============================================================================
@@ -7141,7 +7161,8 @@ class TestReviewCycle:
         # RAISED 8223 -> 8266 (verify-links-review-id, #1220, 2026-11-23) — see LAST_MEASURED_TOKENS.
         # LOWERED 8266 -> 8261 (static-content, #1239, 2026-11-24) — see LAST_MEASURED_TOKENS.
         # LOWERED 8261 -> 8258 (live-review-writes, 2026-11-24) — see LAST_MEASURED_TOKENS.
-        assert tokens < 8258, f"review-cycle.md is ~{tokens} tokens, should be <8258"
+        # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        assert tokens < 8241, f"review-cycle.md is ~{tokens} tokens, should be <8241"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to
@@ -7439,7 +7460,8 @@ class TestPrinciplesDoc:
     retired principle keeps its number under § Retired Numbers with a pointer to the
     principle that absorbed it, and no number is reused. Roster history: 24 added
     2026-07-17 (MET-4V8Q); 25 and 26 added 2026-08-13 (owner decision 2026-08-12);
-    12, 19 and 20 retired by owner decision 2026-08-19 (brookstalley/prawduct#686).
+    12, 19 and 20 retired by owner decision 2026-08-19 (brookstalley/prawduct#686);
+    27 added by owner ruling 2026-12-03 ("parallelize cheap-to-redo work").
     """
 
     PRINCIPLES = [
@@ -7466,6 +7488,7 @@ class TestPrinciplesDoc:
         (24, "Retrieval Over Generation"),
         (25, "Third Rework Is a Deletion Signal"),
         (26, "Graceful Cession"),
+        (27, "Parallelize When Rework Is Cheap"),
     ]
 
     #: number -> (former name, where it went). `None` is the preamble's amendment clause.
@@ -7478,7 +7501,7 @@ class TestPrinciplesDoc:
     #: The three genera, each a `## ` section holding exactly these numbers.
     GENERA = {
         "Craft": {1, 2, 3, 4, 5, 13, 15, 16, 24},
-        "Governance and Stance": {6, 7, 11, 14, 17, 18, 22, 23, 25, 26},
+        "Governance and Stance": {6, 7, 11, 14, 17, 18, 22, 23, 25, 26, 27},
         "Coverage": {8, 9, 10, 21},
     }
 
@@ -7505,8 +7528,8 @@ class TestPrinciplesDoc:
         and a retired number is never handed to a new principle."""
         headings = self._headings(read_file("docs/principles.md"))
         numbers = [n for n, _ in headings]
-        assert sorted(numbers) == list(range(1, 27)), (
-            f"expected each principle number 1..26 exactly once, found {sorted(numbers)}"
+        assert sorted(numbers) == list(range(1, 28)), (
+            f"expected each principle number 1..27 exactly once, found {sorted(numbers)}"
         )
         live = {n for n, rest in headings if not rest.startswith("Retired: ")}
         assert live == {n for n, _ in self.PRINCIPLES}, (

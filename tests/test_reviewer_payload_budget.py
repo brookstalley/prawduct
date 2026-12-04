@@ -694,7 +694,11 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # could record unread files as covered. Cut to its shortest form first; nothing else in the
     # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
     # every product whose language the floor verifier does not read.
-    "dispatched-reviewer": 9910,
+    # -2 on 2026-12-03 (parallelize-cheap-work, owner ruling "parallelize cheap-to-redo work"):
+    # `agents/critic-reviewer.md` no longer says consolidation refuses the review if anything
+    # else changed (records-only drift now consolidates, recorded); its contract sentence got
+    # shorter, not longer. Ceiling lowered with it.
+    "dispatched-reviewer": 9908,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -1003,16 +1007,20 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # could record unread files as covered. Cut to its shortest form first; nothing else in the
     # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
     # every product whose language the floor verifier does not read.
-    "dispatched-reviewer-inner": 5521,
+    # -2 on 2026-12-03 (parallelize-cheap-work, owner ruling "parallelize cheap-to-redo work"):
+    # `agents/critic-reviewer.md` no longer says consolidation refuses the review if anything
+    # else changed (records-only drift now consolidates, recorded); its contract sentence got
+    # shorter, not longer. Ceiling lowered with it.
+    "dispatched-reviewer-inner": 5519,
 }
 
 PAYLOAD_CEILINGS = {
     "single-pass-inner": 6204,
     "single-pass-full": 10593,
-    "dispatched-reviewer": 9911,
+    "dispatched-reviewer": 9909,
     "coordinator-fork": 11310,
     "coordinator-fork-inner": 6921,
-    "dispatched-reviewer-inner": 5522,
+    "dispatched-reviewer-inner": 5520,
 }
 
 
