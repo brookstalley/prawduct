@@ -67,6 +67,20 @@ What each label owes:
 
 **Five ways to get the label wrong**, each tempting for its own reason: `RUNNING` with nothing actually running — "I'll continue next turn" is `YOUR TURN`; `COMPLETE` with a dispatched review unfinished; `YOUR TURN` reached by skipping step 1, which spends their attention to buy nothing; `COMPLETE` over `DO NOT CLEAR`, or `YOUR TURN` over it with nothing a clear would kill; and an ask left where it was first asked instead of restated under `**Needs you:**`, last. See `methodology/building.md` "Session Scope Discipline".
 
+## The stage line
+
+**Only where the repo turns it on.** With the `Stage line` row in `project-preferences.md` set to `on`, the session briefing says so, and every turn that closes also names the build-cycle stages it was in, for a program that reads only the turn's text (Draupnir draws them on a ring). With the row off or absent, write no stage line. It is a line of its own directly above the closing line, with a blank line between:
+
+```
+Stage: building + critic
+
+`RUNNING` · `DO NOT CLEAR` — the chunk review is in flight, about 6 minutes; if it is not back by then I re-check
+```
+
+The values are the cycle's steps — `understanding`, `planning`, `building`, `testing` (verify) and `critic` (the Critic, and reflecting) — naming what *this* turn did, several joined with ` + ` in that order, or `none` alone when the turn was in no build cycle. Carrying the last turn's stage forward is the easiest wrong answer.
+
+**Position is the whole rule.** Only the unquoted line directly above the close the Stop hook reads — the turn's last line, or the line just before `**Needs you:**` — is the stage line. A stage-shaped line anywhere else (prose, an example, a code fence or blockquote, above an earlier draft of the close) is not one, so quoting the format never sets the stage. A line leading with `Stage:` whose value is unknown, or that pairs `none` with a stage, reads as malformed and is never guessed into a stage; no line there reads as absent. When a blocked turn writes its close again, the stage line goes above it again. Its code home is `lib/standing_block.stage`, and nothing blocks on it.
+
 ## The forward notes
 
 **Forward notes are not a reflection.** A reflection looks back at what happened; `.prawduct/.handoff-notes.md` looks forward at what the next session needs — where you stopped, what you'd do next, what would bite them. It is one of the two session files **you** own — the other is `.prawduct/.session-reflected`, the subject of `methodology/reflection.md`, which is why the pairing is easy to confuse. The rest of what the next session receives is machine state about the past, plus whatever you curated into the build plan's Context block. The generated `.prawduct/.session-handoff.md` is the machine's: it is rewritten from your notes at every `/clear`, so writing into it directly is how context gets lost. Notes you leave stay in each handoff, marked inherited, until a session writes its own, which replaces them: read the inherited ones and carry forward what still applies. A session that ends without writing loses none of them, and "nothing beyond the plan" ends them.

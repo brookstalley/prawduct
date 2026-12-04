@@ -51,6 +51,7 @@ from . import (
     plan_status,
     stranded_work,
     caching_switch,
+    stage_line,
     work_unit,
 )
 from .backlog import legacy as backlog
@@ -1297,6 +1298,16 @@ def assemble_session_briefing(
         caching_line = caching_switch.briefing_line(project_dir)
         if caching_line:
             lines.append(caching_line)
+    except Exception:  # prawduct:allow prawduct/broad-except -- briefing must never block session start
+        pass
+
+    # Stage line — silent unless the repo's owner turned the switch on (owner
+    # ruling 2026-12-04, #1309; lib.stage_line). Every session source reaches
+    # here, so a resumed or compacted session is told again.
+    try:
+        stage_line_text = stage_line.briefing_line(project_dir)
+        if stage_line_text:
+            lines.append(stage_line_text)
     except Exception:  # prawduct:allow prawduct/broad-except -- briefing must never block session start
         pass
 
