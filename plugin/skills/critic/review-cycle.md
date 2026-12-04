@@ -111,7 +111,7 @@ Every consolidated review appends a **fact** to the shared evidence store (`<git
 
 `uncovered` caused only by the **base advancing** transfers instead of buying a round, at BOTH gates: `gates.base_advance_transfer` grants it when the branch's own diff is byte-identical across both spans and a suite run has met the tree that gate vouches for. A denial on that condition alone says so: the remedy is a run, not a review.
 
-**Prep work before invoking cumulative.** Before invoking it, complete prep that doesn't depend on its findings (`/prawduct:pr` Step 2 lists it), so you integrate findings the moment it returns. This prep is also what keeps the wait cheap: a session that idles silently while reviewers run lets its prompt cache expire and re-reads its whole context when they land. If the prep runs out before the review lands, tell the user what you are waiting on. Prep that changes a repo file other than prawduct's session files (a learnings rule, a new draft) makes consolidation refuse until you attest: `critic-consolidate --tree-changed-by-builder "<why>"` records the paths and reason in the review fact. Keep drafts in your scratchpad.
+**Prep work overlaps the review.** Land every judgeable change before invoking it; then, while it runs, do the prep that doesn't depend on its findings (`/prawduct:pr` Step 2 lists it) — the change-log fragment, the PR body, release notes, backlog updates — so you integrate findings the moment it returns rather than starting the housekeeping then (Principle 27). If a finding changes what you wrote, rewrite it: that rework is the cheap kind. This prep is also what keeps the wait cheap: a session that idles silently while reviewers run lets its prompt cache expire and re-reads its whole context when they land. If the prep runs out before the review lands, tell the user what you are waiting on. A non-judgeable write ("Which writes cost no new review", below) is recorded in the review fact without asking; a judgeable one (code, tests, config, protected prose) makes consolidation refuse until you attest: `critic-consolidate --tree-changed-by-builder "<why>"` records the paths and reason in the review fact. Keep code drafts in your scratchpad.
 
 ### Verify-resolutions anchoring and demotion
 
@@ -309,8 +309,9 @@ Two traps, both in the direction of *more* review than the extension suggests: a
 edit to a `.py` file still counts as judgeable**, which is how a pure-prose fix commit gets pulled
 back into a full round; and a governance-protected `.md` (`buildplan_refs.protected_path_violation`)
 is judgeable, because fork-skill prose is behavioural logic. When in doubt assume judgeable; the
-gate's answer binds. **While a review runs, write only session files**: any other change needs
-`--tree-changed-by-builder` at consolidation, the check that catches a reviewer's write.
+gate's answer binds. **While a review runs, the same set is free to write**: drift confined to it
+is written into the review fact unattested; a judgeable change needs `--tree-changed-by-builder`
+at consolidation, the check that catches a reviewer's write.
 
 **The reviewer's half of the same rule is a separate pass, not a severity floor.** A record is not a
 per-round subject at all — the bars that decide when one is worth a finding, and the pass that

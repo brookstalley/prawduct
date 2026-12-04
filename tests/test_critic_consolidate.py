@@ -2101,11 +2101,11 @@ class TestBatchFixDirective:
                 f"the directive does not name protected path `{path}`"
             )
 
-    def test_both_carriers_say_a_live_review_frees_only_session_files(self):
-        """`.prawduct/` is free of new review, not free while a review runs:
-        consolidation refuses any change outside prawduct's session files until
-        the builder attests it. The directive and `review-cycle.md` both carry
-        that, naming the flag the refusal asks for."""
+    def test_both_carriers_say_a_live_review_frees_what_review_frees(self):
+        """What costs no new review after a review is free while it runs too:
+        consolidation records non-judgeable drift and refuses only judgeable drift
+        until the builder attests it. The directive and `review-cycle.md` both
+        carry that, naming the flag the refusal asks for."""
         flag = cc.TREE_CHANGED_FLAG
         d = cc._BATCH_FIX_DIRECTIVE
         assert f"`{flag}`" in d
@@ -2113,7 +2113,7 @@ class TestBatchFixDirective:
         cycle = (ROOT / "skills" / "critic" / "review-cycle.md").read_text(encoding="utf-8")
         start = cycle.index("**Which writes cost no new review**")
         paragraph = cycle[start: cycle.index("\n\n", start)]
-        assert "While a review runs, write only session files" in paragraph
+        assert "While a review runs, the same set is free to write" in paragraph
         assert f"`{flag}`" in paragraph
 
     def test_the_session_files_a_builder_writes_are_exempt_from_the_tree_check(self):
@@ -11598,9 +11598,11 @@ class TestTreeUnchangedDuringReview:
     """A reviewer's `Bash(...)` grants and Write paths are a contract, not a
     fence (`agents/critic-reviewer.md`), so consolidation is where "the review
     changed no product file" gets checked. A tree diff cannot say WHO changed a
-    path — the builder may legitimately prep while a review runs — so a change
-    refuses without destroying the review, and the builder's explicit
-    `--tree-changed-by-builder` consolidates it with the paths on the record."""
+    path — the builder may legitimately prep while a review runs — so a judgeable
+    change refuses without destroying the review, and the builder's explicit
+    `--tree-changed-by-builder` consolidates it with the paths on the record.
+    Drift confined to non-judgeable paths consolidates unattested, recorded on
+    the fact, because that prep costs no review after the review either."""
 
     def _dispatch(self, tmp_path) -> tuple[Path, dict]:
         repo = tmp_path / "r"
@@ -11704,6 +11706,67 @@ class TestTreeUnchangedDuringReview:
         record = json.loads((repo / FINDINGS_REL).read_text())
         assert record["tree_changed_during_review"]["paths"] == ["src/other.py"]
         assert "src/other.py" in result.stdout
+
+    def test_records_only_drift_consolidates_unattested_with_the_paths_on_record(self, tmp_path):
+        repo, manifest = self._dispatch(tmp_path)
+        self._review(repo, manifest)
+        (repo / ".prawduct" / "changes").mkdir()
+        (repo / ".prawduct" / "changes" / "demo.md").write_text("notes\n")
+        (repo / ".prawduct" / "artifacts").mkdir()
+        (repo / ".prawduct" / "artifacts" / "build-plan.md").write_text("plan\n")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "release-notes.md").write_text("notes\n")
+
+        result = _run_consolidate(repo)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        changed = _store_facts(repo, "review")[0]["body"]["tree_changed_during_review"]
+        assert sorted(changed["paths"]) == [
+            ".prawduct/artifacts/build-plan.md", ".prawduct/changes/demo.md",
+            "docs/release-notes.md",
+        ]
+        assert changed["attested"] is False
+        assert changed["reason"] == cc.RECORDS_ONLY_REASON
+        assert "(recorded)" in result.stdout
+
+    def test_mixed_drift_refuses_naming_only_the_judgeable_path_as_owed(self, tmp_path):
+        repo, manifest = self._dispatch(tmp_path)
+        self._review(repo, manifest)
+        (repo / "src/other.py").write_text("y = 2\n")
+        (repo / ".prawduct" / "changes").mkdir()
+        (repo / ".prawduct" / "changes" / "demo.md").write_text("notes\n")
+
+        result = _run_consolidate(repo)
+
+        assert result.returncode == 1, result.stdout
+        assert "consolidation: src/other.py (and, needing no attestation," in result.stderr
+        assert ".prawduct/changes/demo.md)" in result.stderr
+        assert _store_facts(repo, "review") == []
+
+    def test_governance_protected_prose_still_needs_attestation(self, tmp_path):
+        """A `.md` is free only outside the protected set: fork-skill prose is
+        behaviour, so the classifier, not the extension, decides."""
+        repo, manifest = self._dispatch(tmp_path)
+        self._review(repo, manifest)
+        (repo / "skills" / "demo").mkdir(parents=True)
+        (repo / "skills" / "demo" / "SKILL.md").write_text("do this\n")
+
+        result = _run_consolidate(repo)
+
+        assert result.returncode == 1, result.stdout
+        assert "skills/demo/SKILL.md" in result.stderr
+
+    def test_a_path_outside_a_nested_project_needs_attestation(self, tmp_path):
+        """Paths arrive repo-root relative; only this project's own records are
+        free, and one outside it fails closed toward attestation."""
+        repo = tmp_path / "r"
+        _init_repo(repo)
+        _commit_file(repo, "proj/src/app.py", "x = 1\n", "init")
+        proj = repo / "proj"
+        needs = cc.drift_needing_attestation(proj, [
+            ".prawduct/changes/a.md", "proj/.prawduct/changes/a.md", "proj/src/app.py",
+        ])
+        assert needs == [".prawduct/changes/a.md", "proj/src/app.py"]
 
     def test_the_override_on_an_unchanged_tree_records_nothing(self, tmp_path):
         repo, manifest = self._dispatch(tmp_path)

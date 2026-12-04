@@ -1032,3 +1032,19 @@ temp file (`tests/conftest.py`'s `write_scope_record`) and the consumer example 
 `plugin/docs/test-report-contract.md` take the ignored temp suffix (`.prawduct.tmp`), because a temp name git does not
 ignore makes testament key no test in that pytest process (tier 2: 0 of ~2.69M prawduct results). (2) advance
 `~/source/prawduct-live` to develop at 414d56ec.
+
+**2026-12-03 (parallelize cheap-to-redo work).** "we're seeing an issue where agents over-serialize operations, so a
+big test + critic round will take 30-60 minutes, and only then will the agent prepare release notes and do other
+housekeeping. As a principle, we should encourage agents to parallelize whenever it's going to be efficient and the
+cost of a failure/rework in one of the parallel threads is not that big of a deal." — a principle to land in
+`plugin/docs/principles.md`; its placement (new numbered principle or an amendment) and the mechanism changes that
+make it hold are proposed to the owner in the same session and recorded here when answered.
+
+**2026-12-03 (parallelize cheap-to-redo work, answers).** "1. yes principle. While at it, scour for any that are
+obsolete or can be combined. I think this principle is something like "maximize parallelism when cost is low" or
+someting. 2. a and b, the risk is acceptable 3. Yes" — (1) a new numbered principle, working name "maximize
+parallelism when cost is low", plus an audit of the roster for principles that are obsolete or can be combined
+(proposed to the owner, not retired unilaterally). (2) Option (b): a review's tree-drift check no longer refuses
+drift confined to non-judgeable paths — every non-code record, build plans included; the owner accepts the risk
+that a builder edits an oracle (plan, spec) mid-review. Judgeable drift still needs `--tree-changed-by-builder`.
+(3) Build it on a feature branch off develop.

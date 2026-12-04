@@ -371,9 +371,10 @@ _BATCH_FIX_DIRECTIVE = (
     " gate anything; the verify pass is owed only if the fixes touch judgeable"
     " files and no later review the plan owes will carry them. "
     + gates.FIX_ORDER_AFTER_CUMULATIVE +
-    " While a review runs, only prawduct's session files are free to write; any"
-    " other change needs `--tree-changed-by-builder` at its consolidation. Free of new"
-    " review once a review is recorded: everything under `.prawduct/` (change-log,"
+    " While a review runs, write what costs no new review and the drift is recorded"
+    " without asking; a change that does cost one needs `--tree-changed-by-builder`"
+    " at its consolidation. Free of new"
+    " review, during a review and after it: everything under `.prawduct/` (change-log,"
     " backlog, project-state, build plans), `.claude/settings.json`, and `.md`"
     " files outside `skills/`, `methodology/`, `templates/`, `agents/` and a"
     " root `CLAUDE.md` or `AGENTS.md`. Everything else moves the tree: code,"
@@ -8212,10 +8213,46 @@ TREE_CHANGED_FLAG = "--tree-changed-by-builder"
 TREE_CHANGED_KEY = "tree_changed_during_review"
 
 
+#: The reason a review fact carries when the tree moved during the review only
+#: in paths that need no review coverage, so consolidation recorded the drift
+#: without asking the builder to attest it.
+RECORDS_ONLY_REASON = "only non-judgeable paths changed; recorded without attestation"
+
+
 def describe_tree_change(changed: dict) -> str:
-    """One rendering of an attestation, for every surface that shows one."""
+    """One rendering of a tree change during a review, for every surface that shows one."""
     paths = ", ".join(changed.get("paths") or []) or "(tree unverifiable)"
+    if changed.get("attested") is False:
+        return f"{paths} — {RECORDS_ONLY_REASON}"
     return f"{paths} — builder's reason: {changed.get('reason')}"
+
+
+def drift_needing_attestation(project_dir: Path, paths: "list[str]") -> "list[str]":
+    """The paths in ``paths`` (repo-root relative, as :func:`tree_changed_since_dispatch`
+    returns them) that a builder must attest before a review over them consolidates.
+
+    A path is free when an edit there would need no new review anyway
+    (:func:`coverage_algebra.is_judgeable_path` is False): a change-log entry,
+    release notes, the backlog, a build plan, docs prose. Work that is free right
+    after a review is recorded is free while it runs, so a builder can write it
+    beside a running review instead of waiting for it (owner ruling 2026-12-03,
+    "parallelize cheap-to-redo work"). A build plan is included by that ruling,
+    which accepts that the plan a review judges against can move under it; the
+    drift is still written into the review fact.
+
+    Fails closed toward attestation: a path outside this project, or one that
+    cannot be placed because git cannot name the project's prefix, needs it."""
+    rc, prefix, _err = evidence.run_git(project_dir, "rev-parse", "--show-prefix")
+    if rc != 0:
+        return list(paths)
+    needs = []
+    for path in paths:
+        if prefix and not path.startswith(prefix):
+            needs.append(path)
+            continue
+        if coverage_algebra.is_judgeable_path(path[len(prefix):]):
+            needs.append(path)
+    return needs
 
 
 def tree_changed_since_dispatch(
@@ -8306,11 +8343,16 @@ def _is_session_file(path: str, prefix: str) -> bool:
     return False
 
 
-def _tree_changed_refusal(review_id: str, state: str, detail: "list[str] | str") -> str:
+def _tree_changed_refusal(
+    project_dir: Path, review_id: str, state: str, detail: "list[str] | str"
+) -> str:
     if state == "changed":
+        needs = drift_needing_attestation(project_dir, detail)  # type: ignore[arg-type]
+        free = [p for p in detail if p not in needs]
         what = (
             "the working tree changed between dispatch and consolidation: "
-            + ", ".join(detail)  # type: ignore[arg-type]
+            + ", ".join(needs)
+            + (f" (and, needing no attestation, {', '.join(free)})" if free else "")
         )
     else:
         what = f"could not confirm the working tree is unchanged since dispatch ({detail})"
@@ -8330,7 +8372,8 @@ def _tree_changed_line(body: dict) -> str:
     changed = body.get(TREE_CHANGED_KEY)
     if not changed:
         return ""
-    return f"\nTree changed during the review (builder-attested): {describe_tree_change(changed)}"
+    how = "recorded" if changed.get("attested") is False else "builder-attested"
+    return f"\nTree changed during the review ({how}): {describe_tree_change(changed)}"
 
 
 #: The ``origin`` of a resolution fact consolidate writes for a BLOCKING
@@ -9193,9 +9236,17 @@ def _consolidate(
             # the narrowing's own yield could not be measured.
             body["observations_dropped"] = dropped
         tree_state, tree_detail = tree_changed_since_dispatch(project_dir, manifest)
-        if tree_state in ("changed", "unverifiable"):
+        if (
+            tree_state == "changed"
+            and not tree_changed_by_builder
+            and not drift_needing_attestation(project_dir, tree_detail)  # type: ignore[arg-type]
+        ):
+            body[TREE_CHANGED_KEY] = {
+                "paths": tree_detail, "reason": RECORDS_ONLY_REASON, "attested": False,
+            }
+        elif tree_state in ("changed", "unverifiable"):
             if not tree_changed_by_builder:
-                print(_tree_changed_refusal(review_id, tree_state, tree_detail),
+                print(_tree_changed_refusal(project_dir, review_id, tree_state, tree_detail),
                       file=sys.stderr)
                 return 1
             body[TREE_CHANGED_KEY] = {
