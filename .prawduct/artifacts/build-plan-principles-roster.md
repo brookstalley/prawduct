@@ -45,7 +45,10 @@ citation still resolves; historical records citing them are left as written.
 - **Deliverables:** `plugin/docs/principles.md`; `plugin/methodology/session-digest.md`;
   `plugin/docs/norms.md`; `plugin/docs/waivers.md`; `plugin/docs/runbook-authoring.md`;
   `plugin/skills/runbook/SKILL.md`; `plugin/lib/retired_state_probes.py`;
-  `tests/test_v5_methodology.py`; `.prawduct/changes/principles-roster.md`
+  `tests/test_v5_methodology.py`; `.prawduct/changes/principles-roster.md`; and, carrying
+  parallelize-cheap-work's last review observation (`rev-20261204T060110Z-aaa93f40`):
+  `plugin/skills/critic/review-cycle.md` (prep paragraph) and `documentation/issues/928-requirements.md`
+  (inventory row 21)
 - **Tests:** the roster contract (live set, retired pointers, genera, digest roster) and the
   absorbed-text test, which pins the current/target clause the owner ruled.
 - **Type:** cumulative-final

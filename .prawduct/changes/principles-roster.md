@@ -18,6 +18,10 @@ says what it does now, and documentation of future state (plans, specs, norms) i
 says it is target. #25 and #26 stay separate. Both retired numbers keep a pointer, and the live
 guides that cited #3 now cite #13.
 
+Also carried: the last observation of parallelize-cheap-work's review — `review-cycle.md`'s prep
+paragraph and #928's inventory row 21 now defer to `drift_needing_attestation` rather than calling
+every non-judgeable write free (settings and project-state are not).
+
 ## Consumer note
 The principles roster is two shorter: Living Documentation folds into Coherent Artifacts and
 Automatic Reflection into Close the Learning Loop. Documentation may describe future state — a

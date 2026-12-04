@@ -1285,7 +1285,10 @@ LAST_MEASURED_TOKENS = {
     # Then -4 in its Critic round: the manifest paragraph names the drift check instead of
     # restating the refusal it no longer always makes; the free-write sentence defers to
     # `drift_needing_attestation` instead of restating its set (-1 net).
-    "skills/critic/review-cycle.md": 8239,
+    # -1 on 2026-12-03 (principles-roster, carrying parallelize-cheap-work's last review
+    # observation): the prep paragraph names `drift_needing_attestation` instead of calling every
+    # non-judgeable write free. Ceiling lowered with it.
+    "skills/critic/review-cycle.md": 8238,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -7167,8 +7170,8 @@ class TestReviewCycle:
         # RAISED 8223 -> 8266 (verify-links-review-id, #1220, 2026-11-23) — see LAST_MEASURED_TOKENS.
         # LOWERED 8266 -> 8261 (static-content, #1239, 2026-11-24) — see LAST_MEASURED_TOKENS.
         # LOWERED 8261 -> 8258 (live-review-writes, 2026-11-24) — see LAST_MEASURED_TOKENS.
-        # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
-        assert tokens < 8241, f"review-cycle.md is ~{tokens} tokens, should be <8241"
+        # LOWERED 8258 -> 8239 (parallelize-cheap-work and principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        assert tokens < 8239, f"review-cycle.md is ~{tokens} tokens, should be <8239"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to
