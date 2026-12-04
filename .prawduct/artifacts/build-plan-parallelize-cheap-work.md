@@ -58,15 +58,16 @@ names as not cheap); any change to what a reviewer reads.
   `plugin/skills/pr/SKILL.md`; `.prawduct/changes/parallelize-cheap-work.md`
 - **Tests:** a records-only drift consolidates with `attested: false`; mixed drift refuses naming
   only the judgeable path; a nested project's path outside it needs attestation.
-- **Type:** chunk
+- **Type:** chunk — reviewed by Chunk 02's cumulative (short plan: one boundary review)
 
 ### Chunk 02: the principle, and overlap in the sequences
 
 - **Description:** Principle 27 in `docs/principles.md` and the digest roster; the release runbook
-  marks which Phase 1 steps overlap Phase 0's suite and review; roster merges the owner approves.
+  overlaps Phase 1's preview and headline draft with a Phase 0 suite run. Roster merges from the
+  audit are the owner's to decide and land on their own branch, not here.
 - **Deliverables:** `plugin/docs/principles.md`; `plugin/methodology/session-digest.md`;
-  `.prawduct/runbooks/cut-and-publish-a-plugin-release.md`; `plugin/methodology/delegation.md`;
-  roster-count tests
+  `.prawduct/runbooks/cut-and-publish-a-plugin-release.md`; `tests/test_v5_methodology.py`
+  (roster and budget readings)
 - **Type:** cumulative-final
 - **Done when:**
   1. The changed files' tests and the digest, budget, fragment and whole-tree guards pass

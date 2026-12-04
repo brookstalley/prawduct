@@ -64,8 +64,8 @@ coding without it is the most common governance failure.
   `git merge --no-ff`; never squash or rebase-merge unless `project-preferences.md` sets
   `PR merge strategy` to say so or the user explicitly asks. If `--merge` fails, surface it — never silently fall back to `--squash`. Where squash
   or rebase-merge IS configured, branches are single-use: delete after merge.
-- **Delegate when that finishes sooner without collision** — plan chunks, or a tangent that is
-  ready to build — unless `project-preferences.md` sets
+- **Delegate when that finishes sooner without collision** — plan chunks, a tangent ready to build —
+  unless `project-preferences.md` sets
   `Delegation: off`. Say how many, which models, who integrates; name each model, never inherit a
   stronger one; delegates run no heavy tests (`/prawduct:methodology delegation`).
 - **Backlog goes through `/prawduct:backlog`** — pick/add/update via the skill, not hand-edits;
@@ -81,7 +81,8 @@ coding without it is the most common governance failure.
   Propagating · Root Cause Discipline · Retrieval Over Generation
 - **Governance and stance** — Requirements Precede Code · Bring Expertise · Proportional Effort ·
   Independent Review · Automatic Reflection · Close the Learning Loop · Governance Is Structural ·
-  Challenge Gently, Defer Gracefully · Third Rework Is a Deletion Signal · Graceful Cession
+  Challenge Gently, Defer Gracefully · Third Rework Is a Deletion Signal · Graceful Cession ·
+  Parallelize When Rework Is Cheap
 - **Coverage** — Accessibility From the Start · Visible Costs · Clean Deployment · Structural
   Awareness
 

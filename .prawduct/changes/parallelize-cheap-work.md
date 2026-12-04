@@ -24,8 +24,7 @@ the review runs, the PR description included.
 A new principle in Governance and Stance: overlap work when the chance a pending result
 invalidates it, times the cost of redoing it, is less than the wait it removes — bounded by "a
 failed thread damages no other" and by Principle 15. The digest roster carries it; the release
-runbook overlaps Phase 1's preview and headline draft with a Phase 0 suite run; `delegation.md`
-names its default as this principle applied.
+runbook overlaps Phase 1's preview and headline draft with a Phase 0 suite run.
 
 ## Consumer note
 Agents now write the change record, PR description and release notes while the suite and the
