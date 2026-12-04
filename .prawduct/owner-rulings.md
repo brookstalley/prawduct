@@ -27,6 +27,31 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-04 (#1309, the stage line's shape and measuring reliability).** "yes to all recommendations", answering
+two asks:
+(1) The stage is a visible `Stage: <stages>` line. It counts only as the unquoted non-blank line directly above the
+close, which the existing close reader locates, with a blank line between the two. It is not a hidden HTML comment.
+(2) The Stop hook compares the stated stage with what it can observe this turn, and blocks nothing. After enough
+turns it reports how often the two disagreed. That report is the evidence for deciding later whether a check is
+needed, per the ruling below.
+
+**2026-12-04 (#1309, the build-cycle stage for Draupnir, answers).** "1. no let's start with model and only
+check if that isn't reliable 2. yes 3. I think it needs to be well structured. probably a separate line, but it has
+to be something that won't be mistakenly used from history, quoted, etc. This needs thought. 4. Yes file". These
+answer four asks:
+(1) The model writes the stage itself. No Stop-hook check blocks on it. A check comes only if the
+self-report proves unreliable.
+(2) A committed per-repo switch, a `project-preferences.md` row, turns the stage on. It replaces the
+per-user environment variable.
+(3) The stage must be well structured, probably on a separate line. It must not be mistakenly read
+from history or from quoted text. Its exact shape is still open and goes back to the owner.
+(4) File Draupnir's PW1 (a closing-line reader other programs can use) and PW3 (a stated grammar
+version) as their own backlog items.
+Earlier the same day the owner said to prioritize #1309 because Draupnir needs it. They said to
+understand the need rather than follow the requirement blindly, that structured data or a file may
+be better, and to refine and plan with the Draupnir session. Lands in
+`documentation/issues/1309-requirements.md` and in #1309.
+
 **2026-12-03 (lapsed stopgaps and the #987 re-run).** "Yes to your recommendations" — answering two
 asks:
 1. #987: run the full escape re-run now, including the multi-agent fix-or-evolution classification
