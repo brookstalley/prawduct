@@ -1048,3 +1048,17 @@ parallelism when cost is low", plus an audit of the roster for principles that a
 drift confined to non-judgeable paths — every non-code record, build plans included; the owner accepts the risk
 that a builder edits an oracle (plan, spec) mid-review. Judgeable drift still needs `--tree-changed-by-builder`.
 (3) Build it on a feature branch off develop.
+
+**2026-12-03 (principles roster, #1306).** "1. Yes 2. Yes separate, that third rework one has been very valuable
+3. Yes 4. Be careful. Lots of documentation is for future state. Docs need to be clear about the difference but we
+can't ban planning. 5. Agreed" — answering five asks: (1) retire #17 Automatic Reflection into #18 Close the Learning
+Loop; (2) keep #25 Third Rework Is a Deletion Signal and #26 Graceful Cession separate — #25 has been very valuable;
+(3) retire #3 Living Documentation into #13 Coherent Artifacts; (4) #3's "describes what IS, not what SHOULD BE" is
+not to become a ban on future-state documentation: the absorbing text says documentation may describe future state
+(plans, specs, norms) and must make clear which is current and which is target; (5) the drift check keeps
+`.claude/settings.json` and `.prawduct/project-state.yaml` behind `--tree-changed-by-builder` (parallelize-cheap-work).
+Items 1, 3 and 4 land on their own branch for #1306.
+
+**2026-12-03 (land both branches).** "When done pleas push everything to main" then "Hang on I meant develop, not
+main" — when the work is done, land `feat/parallelize-cheap-work` and then `feat/principles-roster-1306` into
+`develop` through `/prawduct:pr` (merge commits); nothing goes to `main`.

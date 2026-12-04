@@ -17,8 +17,8 @@ the harness enforces. Nothing on that list can run a test, a build, or the produ
 mutate the session you are reviewing. Review through code analysis only.
 
 Your `Write` tool is not path-scoped, but your contract is to write exactly two files — your
-started marker, then your partial (both below); consolidation validates the partial and refuses
-the review if anything else changed.
+started marker, then your partial (both below); consolidation validates the partial and records
+anything else that changed.
 
 ## What the coordinator gives you
 

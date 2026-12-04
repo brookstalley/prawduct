@@ -10,9 +10,13 @@ governed_by:
   - artifact: architecture
     dispositions:
       - "authority fails closed; advice fails soft → conforms: the drift check still refuses judgeable drift and an unverifiable tree, and fails closed toward attestation for a path it cannot place"
-      - "an independent reviewer never mutates the session it reviews → exception, owner-ruled 2026-12-03 (option b): a reviewer's write to a non-judgeable path now consolidates; it is recorded in the review fact and surfaces as `review-tree-changed` at the PR hygiene check"
+      - "an independent reviewer never mutates the session it reviews → exception, owner-ruled 2026-12-03 (option b): a reviewer's write to a non-judgeable path now consolidates; it is recorded in the review fact as `attested: false` and surfaces as `review-tree-changed` at the PR hygiene check. Narrowed by the builder (review rev-20261204T043722Z-da3a5a8b, native finding): `.claude/settings.json` and `.prawduct/project-state.yaml` still need attestation, since a reviewer write there re-arms its harness or switches a gate — outside what the ruling weighed"
       - "every fact has one home → conforms: the free-write set is `coverage_algebra.is_judgeable_path`, read, not restated"
-      - "local-first, no network, no daemon → conforms"
+      - "local-first, no network, no daemon → conforms: a path classification over two local trees"
+      - "the plugin writes nothing into a governed repo but its own state → conforms: consolidation writes only the review fact it already wrote, with the drift recorded on it"
+      - "never specific to Python → conforms: the free set is classified by path, never by language or content"
+      - "prawduct guides and reviews; it never implements → conforms: governance mechanism and prose only"
+      - "goals and verification bind; prescribed method is advice → conforms: Principle 27 states a test (expected rework against time saved) and two bounds, not a prescribed order of steps"
 partition: serial for the build (each chunk is small and the prose cites the mechanism); the principles-roster audit runs in parallel as one read-only Opus delegate, integrated by the main session
 ---
 

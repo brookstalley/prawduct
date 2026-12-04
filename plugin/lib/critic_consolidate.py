@@ -7965,7 +7965,8 @@ def fact_to_cache_record(
         # Additive key: `--json` readers tolerate unknown fields.
         "likely_duplicate_groups": groups,
     }
-    # Only when the builder attested a change: the next builder and the PR
+    # Only when the tree moved during the review (attested by the builder, or
+    # records-only and recorded unattested): the next builder and the PR
     # reviewer read this file, and an absent key means the tree was unchanged.
     if body.get(TREE_CHANGED_KEY):
         record[TREE_CHANGED_KEY] = body[TREE_CHANGED_KEY]
@@ -8209,9 +8210,19 @@ def _already_consolidated_note(prawduct_dir: Path) -> str:
 #: the CLI parses it — one spelling for both.
 TREE_CHANGED_FLAG = "--tree-changed-by-builder"
 
-#: The review-fact body key (and findings-cache key) carrying the attestation.
+#: The review-fact body key (and findings-cache key) recording a tree that moved
+#: during the review: the builder's attestation, or records-only drift
+#: (``attested: false``, :func:`drift_needing_attestation`).
 TREE_CHANGED_KEY = "tree_changed_during_review"
 
+
+#: Non-judgeable paths that still need an attestation when they move under a
+#: review: they configure what the agent may do (permissions, hooks) or what the
+#: gates enforce, so a reviewer's write there is not housekeeping. The owner's
+#: 2026-12-03 ruling freed records a builder edits beside a review (plans,
+#: change log, release notes); it said nothing about a reviewer re-arming its own
+#: harness or switching a gate off.
+CONFIG_PATHS_NEEDING_ATTESTATION = (".claude/settings.json", ".prawduct/project-state.yaml")
 
 #: The reason a review fact carries when the tree moved during the review only
 #: in paths that need no review coverage, so consolidation recorded the drift
@@ -8224,6 +8235,8 @@ def describe_tree_change(changed: dict) -> str:
     paths = ", ".join(changed.get("paths") or []) or "(tree unverifiable)"
     if changed.get("attested") is False:
         return f"{paths} — {RECORDS_ONLY_REASON}"
+    # `attested` absent: a fact written before the key existed, when every
+    # recorded change was the builder's attestation.
     return f"{paths} — builder's reason: {changed.get('reason')}"
 
 
@@ -8240,6 +8253,7 @@ def drift_needing_attestation(project_dir: Path, paths: "list[str]") -> "list[st
     which accepts that the plan a review judges against can move under it; the
     drift is still written into the review fact.
 
+    Two non-judgeable paths still need it: :data:`CONFIG_PATHS_NEEDING_ATTESTATION`.
     Fails closed toward attestation: a path outside this project, or one that
     cannot be placed because git cannot name the project's prefix, needs it."""
     rc, prefix, _err = evidence.run_git(project_dir, "rev-parse", "--show-prefix")
@@ -8250,7 +8264,8 @@ def drift_needing_attestation(project_dir: Path, paths: "list[str]") -> "list[st
         if prefix and not path.startswith(prefix):
             needs.append(path)
             continue
-        if coverage_algebra.is_judgeable_path(path[len(prefix):]):
+        rel = path[len(prefix):]
+        if coverage_algebra.is_judgeable_path(rel) or rel in CONFIG_PATHS_NEEDING_ATTESTATION:
             needs.append(path)
     return needs
 
@@ -8269,8 +8284,9 @@ def tree_changed_since_dispatch(
     writes the marker and the dispatch clock after capturing the tree, and the
     reviewer must write its started marker and partial, so a repo missing the
     ignore entries would otherwise refuse every review over them. Nothing else
-    is exempt, because a diff cannot say who changed a path — that is the
-    builder's call, made with the flag."""
+    is exempt here, because a diff cannot say who changed a path; what the
+    caller then lets through unattested is :func:`drift_needing_attestation`'s
+    answer, and the rest is the builder's call, made with the flag."""
     dispatch_tree = manifest.get("dispatch_tree")
     if not dispatch_tree:
         return "unrecorded", None
@@ -8279,7 +8295,9 @@ def tree_changed_since_dispatch(
         return "unverifiable", f"tree capture failed: {capture.get('reason', 'unknown')}"
     if capture["tree"] == dispatch_tree:
         return "unchanged", []
-    changed = evidence.tree_diff(project_dir, dispatch_tree, capture["tree"])
+    # Rename detection off: the list feeds a relaxation (:func:`drift_needing_attestation`),
+    # so a judgeable file moved to a free path must list its old path too.
+    changed = evidence.tree_diff(project_dir, dispatch_tree, capture["tree"], renames=False)
     if changed is None:
         return "unverifiable", f"could not diff against dispatch tree {dispatch_tree[:12]}"
     # `tree_diff` paths are repo-root relative; the entries are project relative.
@@ -9050,7 +9068,8 @@ def _consolidate(
       - ``1`` — fail-closed: malformed manifest/partial, a partial reviewed a
         different commit than dispatched, off-protocol resolutions, a
         resolution referencing a finding the store doesn't hold, a working
-        tree that changed since dispatch without ``tree_changed_by_builder``
+        tree that changed since dispatch in a path
+        :func:`drift_needing_attestation` names, without ``tree_changed_by_builder``
         (:func:`tree_changed_since_dispatch`), a store write failure, or a
         ledger failure. Nothing partial is persisted as
         complete; the manifest is left in place so the fix can retry (fact
@@ -9252,6 +9271,7 @@ def _consolidate(
             body[TREE_CHANGED_KEY] = {
                 "paths": tree_detail if tree_state == "changed" else [],
                 "reason": tree_changed_by_builder,
+                "attested": True,
             }
             if tree_state == "unverifiable":
                 body[TREE_CHANGED_KEY]["unverifiable"] = tree_detail
