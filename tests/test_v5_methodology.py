@@ -2655,8 +2655,12 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # owner ruled a numbered principle; the roster is the only surface naming every principle each
     # session. Paid in part in place: the delegation rule's examples shrank, since the principle
     # now states the general case; its pinned bar, "ready to build", stays.
-    "framework": 3068,
-    "product": 2189,
+    # framework 3068 -> 3060, product 2189 -> 2181 on 2026-12-03 (principles-roster, #1306, owner
+    # ruling "principles roster"): the roster drops Living Documentation and Automatic
+    # Reflection, retired into Coherent Artifacts and Close the Learning Loop. A cut; it repays
+    # the declared +4 above and more.
+    "framework": 3060,
+    "product": 2181,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2837,8 +2841,10 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # the reading's cut, one over each.
     # 3065 -> 3069, 2186 -> 2190 on 2026-12-03 (parallelize-cheap-work): raised with the declared
     # raise in the reading above, one over each.
-    "framework": 3069,
-    "product": 2190,
+    # 3069 -> 3061, 2190 -> 2182 on 2026-12-03 (principles-roster, #1306): ratcheted with the
+    # reading's cut, one over each.
+    "framework": 3061,
+    "product": 2182,
 }
 
 
@@ -7456,13 +7462,13 @@ class TestPrinciplesDoc:
     principle that absorbed it, and no number is reused. Roster history: 24 added
     2026-07-17 (MET-4V8Q); 25 and 26 added 2026-08-13 (owner decision 2026-08-12);
     12, 19 and 20 retired by owner decision 2026-08-19 (brookstalley/prawduct#686);
-    27 added by owner ruling 2026-12-03 ("parallelize cheap-to-redo work").
+    27 added by owner ruling 2026-12-03 ("parallelize cheap-to-redo work"); 3 and 17
+    retired into 13 and 18 by owner ruling 2026-12-03 (brookstalley/prawduct#1306).
     """
 
     PRINCIPLES = [
         (1, "Tests Are Contracts"),
         (2, "Complete Delivery"),
-        (3, "Living Documentation"),
         (4, "Reasoned Decisions"),
         (5, "Honest Confidence"),
         (6, "Requirements Precede Code"),
@@ -7475,7 +7481,6 @@ class TestPrinciplesDoc:
         (14, "Independent Review"),
         (15, "Validate Before Propagating"),
         (16, "Root Cause Discipline"),
-        (17, "Automatic Reflection"),
         (18, "Close the Learning Loop"),
         (21, "Structural Awareness"),
         (22, "Governance Is Structural"),
@@ -7491,12 +7496,14 @@ class TestPrinciplesDoc:
         12: ("Scope Discipline", 2),
         19: ("Evolving Principles", None),
         20: ("Infer, Confirm, Proceed", 7),
+        3: ("Living Documentation", 13),
+        17: ("Automatic Reflection", 18),
     }
 
     #: The three genera, each a `## ` section holding exactly these numbers.
     GENERA = {
-        "Craft": {1, 2, 3, 4, 5, 13, 15, 16, 24},
-        "Governance and Stance": {6, 7, 11, 14, 17, 18, 22, 23, 25, 26, 27},
+        "Craft": {1, 2, 4, 5, 13, 15, 16, 24},
+        "Governance and Stance": {6, 7, 11, 14, 18, 22, 23, 25, 26, 27},
         "Coverage": {8, 9, 10, 21},
     }
 
@@ -7557,6 +7564,13 @@ class TestPrinciplesDoc:
         assert "Do what was asked." in self._section(principles, "### 2. Complete Delivery\n")
         assert "Lead with your reading, not a questionnaire" in self._section(
             principles, "### 7. Bring Expertise\n"
+        )
+        coherent = self._section(principles, "### 13. Coherent Artifacts\n")
+        assert "Documentation that describes the system says what it does now" in coherent
+        # The owner's 2026-12-03 ruling: future state is allowed, labelled, never banned.
+        assert "current state and target state never share a voice" in coherent
+        assert "reflect at once, while the context is fresh" in self._section(
+            principles, "### 18. Close the Learning Loop\n"
         )
 
     @pytest.mark.parametrize("genus", sorted(GENERA))

@@ -13,7 +13,7 @@ Expecting each owner to work that out unprompted is the gap this closes.
 
 **The harm is behavioural, not spatial, and that is what shapes the message.**
 The block's cost was never its bytes. It is that an agent meeting a stale count
-in a product's *source of truth* is obliged by Living Documentation to correct
+in a product's *source of truth* is obliged by Coherent Artifacts to correct
 it — and every correction is a commit, every commit extends HEAD, and that is how
 a record defect buys a review round. So the summary leads with **"retired; do not
 maintain it"** rather than with a diagnosis: that instruction reaches the agent
