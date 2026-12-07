@@ -27,6 +27,16 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-07 (flakes and tier 2).** Answering two asks:
+1. "backlog issue per test": a flaky test that no branch touched gets its own backlog item, one per test id,
+   filed through `/prawduct:backlog`. The alternatives were a session-start advisory listing the flakes (which
+   was recommended), or `flaky_policy: block`. Reading: a newly seen flake is filed once, not again on each
+   flip, and its item closes when the flake is fixed. Tests that already flip are filed now.
+2. "Yes lower target and turn on": prawduct's testament tier-2 gate target for suite `default` drops from the
+   1,000,000 default to 200,000 (`testament cache target`), and tier 2 serves it (`cache serve2 --on`). The
+   evidence: 203,644 results that could have come from cache, 0 contradicted. Turn it off at the first
+   contradiction `testament cache disagreements` shows.
+
 **2026-12-07 (test-efficiency sweep outcome, PR #1314).** Answering six asks:
 1. "yes that's better": filesystem ages read the plugin's one clock (`lib.clock`), as #1314 builds. That
    closes the "left on the real clock" list in `tests/test_clock.py`. It is what the 2026-11-23 ruling (2)
