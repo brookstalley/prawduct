@@ -19,7 +19,9 @@ branch cut after the feature merged into main.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import subprocess
 import sys
@@ -40,6 +42,15 @@ def _load():
 
 
 tool = _load()
+
+
+def _cli(*argv: str) -> str:
+    """The tool's `main(argv)` in-process: its stdout, after asserting it exited 0."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = tool.main(list(argv))
+    assert code == 0
+    return out.getvalue()
 
 def _git(repo: Path, *args: str) -> str:
     out = subprocess.run(["git", "-C", str(repo), *args], check=True,
@@ -367,10 +378,8 @@ class TestWindow:
         assert {r["id"]: r["prior"] for r in data["repeats"]} == {"R3": "R2b", "RN": "R3"}
 
     def test_the_cli_passes_the_window_through(self, world):
-        out = subprocess.run([sys.executable, str(_TOOL), str(world["repo"]), "--json",
-                              "--until", "2026-09-01T03:00:00Z", "--no-sweep"],
-                             capture_output=True, text=True, check=True)
-        data = json.loads(out.stdout)
+        data = json.loads(_cli(str(world["repo"]), "--json",
+                               "--until", "2026-09-01T03:00:00Z", "--no-sweep"))
         assert data["window"]["until"] == "2026-09-01T03:00:00Z"
         assert data["tables"]["all"]["repeats"] == 2
 
@@ -457,9 +466,7 @@ class TestVanishedIn:
         """Red if `--vanished-in` is parsed but not passed down: O1's docs.md is
         reached through LEGACY_MODE only under the literal reading."""
         def o1(*extra):
-            out = subprocess.run([sys.executable, str(_TOOL), str(world["repo"]), "--json", *extra],
-                                 capture_output=True, text=True, check=True)
-            data = json.loads(out.stdout)
+            data = json.loads(_cli(str(world["repo"]), "--json", *extra))
             (entry,) = [e for e in data["old_only_blocking"] if e["fid"] == "O1"]
             return data["sweep_caps"]["vanished_in"], entry["hit_tokens"]
 
@@ -471,10 +478,7 @@ class TestVanishedIn:
 
 class TestCli:
     def test_json_and_human_output(self, world):
-        out = subprocess.run([sys.executable, str(_TOOL), str(world["repo"]), "--json"],
-                             capture_output=True, text=True, check=True)
-        data = json.loads(out.stdout)
+        data = json.loads(_cli(str(world["repo"]), "--json"))
         assert data["tables"]["all"]["repeats"] == 4
-        human = subprocess.run([sys.executable, str(_TOOL), str(world["repo"])],
-                               capture_output=True, text=True, check=True)
-        assert "same base" in human.stdout and "blocking" in human.stdout
+        human = _cli(str(world["repo"]))
+        assert "same base" in human and "blocking" in human

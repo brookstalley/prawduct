@@ -21,7 +21,7 @@ _ROOT = Path(__file__).resolve().parent.parent / "plugin"
 sys.path.insert(0, str(_ROOT))
 
 from lib import evidence, stats  # noqa: E402
-from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 def _fact(kind, body, *, fid="f", ts="2026-10-01T10:00:00Z", plugin="3.7.1-dev.2", session="s1"):
@@ -520,14 +520,11 @@ class TestCli:
         return repo
 
     def _run(self, repo, *args):
-        return subprocess.run(
-            [sys.executable, str(_ROOT / "bin" / "prawduct-hook"), "stats", *args],
-            cwd=str(repo), capture_output=True, text=True, timeout=60,
-            env=scrubbed_env(
-                repo.parent,
-                CLAUDE_PROJECT_DIR=str(repo),
-                CLAUDE_PLUGIN_ROOT=str(_ROOT),
-            ),
+        home = repo.parent
+        return run_hook(
+            "stats", *args, cwd=repo,
+            env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo),
+                 "CLAUDE_PLUGIN_ROOT": str(_ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
         )
 
     def test_json_contract(self, tmp_path):

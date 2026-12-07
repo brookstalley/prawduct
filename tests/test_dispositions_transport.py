@@ -32,7 +32,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
-HOOK = ROOT / "bin" / "prawduct-hook"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -47,6 +46,7 @@ from lib import (  # noqa: E402
     stats,
     telemetry,
 )
+from _hook_inproc import run_hook  # noqa: E402
 from lib import clock as lib_clock  # noqa: E402
 
 NOTES_REF = "refs/notes/prawduct"
@@ -580,10 +580,9 @@ class TestALegacyIdCollisionIsReported:
         self._collide(a, b)
 
         def run(*args: str) -> subprocess.CompletedProcess:
-            env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "CLAUDE_PROJECT_DIR": str(b),
+            env = {"PYTHONDONTWRITEBYTECODE": "1", "CLAUDE_PROJECT_DIR": str(b),
                    "CLAUDE_PLUGIN_ROOT": str(ROOT)}
-            return subprocess.run([sys.executable, str(HOOK), "evidence", *args], cwd=str(b),
-                                  capture_output=True, text=True, env=env, timeout=60)
+            return run_hook("evidence", *args, cwd=b, env=env)
 
         _git(b, "fetch", "-q", "origin", f"+{NOTES_REF}:{TRACKING_REF}")
         ingested = run("ingest")

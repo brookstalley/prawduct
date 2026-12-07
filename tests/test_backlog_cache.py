@@ -1314,6 +1314,7 @@ class TestConcurrentWriters:
     relying on xdist for the contention would produce a test that passes because
     nothing concurrent happened."""
 
+    @pytest.mark.uncacheable("its subject is two concurrent writer processes")
     def test_two_writer_processes_leave_a_readable_store(self, repo_dir):
         program = textwrap.dedent(
             f"""

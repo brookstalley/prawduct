@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import shlex
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -25,9 +24,8 @@ from lib.advisory_store import (
     read_store,
     run_sync_advisories,
 )
-from conftest import scrubbed_env
+from _hook_inproc import run_hook
 
-HOOK = Path(__file__).resolve().parents[1] / "plugin" / "bin" / "prawduct-hook"
 
 
 @pytest.fixture(autouse=True)
@@ -161,10 +159,10 @@ class TestFollowingTheRemedy:
 
         argv = shlex.split(action)
         assert argv[:3] == ["prawduct-hook", "plan", "bind"]
-        proc = subprocess.run(
-            [sys.executable, str(HOOK), *argv[1:]],
-            cwd=str(repo), capture_output=True, text=True, timeout=60,
-            env=scrubbed_env(tmp_path, CLAUDE_PROJECT_DIR=str(repo)),
+        proc = run_hook(
+            *argv[1:], cwd=repo,
+            env={"HOME": str(tmp_path), "CLAUDE_PROJECT_DIR": str(repo),
+                 "PYTHONDONTWRITEBYTECODE": "1"},
         )
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.startswith("bound: ")
