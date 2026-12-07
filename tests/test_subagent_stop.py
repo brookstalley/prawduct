@@ -23,6 +23,7 @@ import sys
 import subprocess
 from pathlib import Path
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -126,10 +127,8 @@ def _set_marker(repo: Path) -> None:
 
 
 def _run(repo: Path, stdin_obj: dict, *, run_cwd: Path | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "subagent-stop"],
-        cwd=str(run_cwd or repo), capture_output=True, text=True,
-        env=_git_env(repo), input=json.dumps(stdin_obj), timeout=30,
+    return run_hook(
+        "subagent-stop", cwd=run_cwd or repo, env=_git_env(repo), input=json.dumps(stdin_obj),
     )
 
 
