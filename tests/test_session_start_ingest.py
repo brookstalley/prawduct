@@ -18,7 +18,6 @@ Real git repos and the real hook binary, with the environment notices removed
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -30,6 +29,8 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from _hook_inproc import run_hook  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
 from fixtures.hook_env import isolated_hook_run  # noqa: E402
 from lib import evidence  # noqa: E402
 
@@ -38,7 +39,7 @@ INGESTED = "1 evidence fact(s) ingested from refs/notes/prawduct"
 
 
 def _env(home: Path) -> dict[str, str]:
-    return {**os.environ, "HOME": str(home)}
+    return scrubbed_env(home)
 
 
 @pytest.fixture
@@ -102,11 +103,8 @@ def _ids(repo: Path) -> set[str]:
 
 
 def _clear(project: Path, home: Path, *flags: str) -> subprocess.CompletedProcess:
-    kwargs = isolated_hook_run(project, env=_env(home))
-    return subprocess.run(
-        [sys.executable, str(HOOK), "clear", "--session-start", *flags],
-        capture_output=True, text=True, timeout=120, **kwargs,
-    )
+    kwargs = isolated_hook_run(project, env=scrubbed_env(home))
+    return run_hook("clear", "--session-start", *flags, **kwargs)
 
 
 def _ingest_lines(stdout: str) -> list[str]:
