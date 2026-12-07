@@ -77,9 +77,16 @@ workflow's `continue-on-error` covers the failures the stage cannot catch (a che
 so that the job's failure is never the run's.
 
 Anything not known to be an outage is a refusal: the two are told apart by the `verdict` the
-pool's envelope carries (`unavailable` is an outage; a `failed` test is the tree's result, never
-retried) or by what the console answers, and an ending this file does not recognise fails the
-job rather than passing as a fallback nobody reads.
+pool's envelope carries (`unavailable` is an outage; a `failed` test is the tree's result) or by
+what the console answers, and an ending this file does not recognise fails the job rather than
+passing as a fallback nobody reads.
+
+A failed test gets one rerun, and it is testament's: the manifest's `[retry] failed = 1` runs it
+once more, alone, on another runner, inside the same pool run. A test that fails both times is
+red. One that passes on its retry is a flake: the run passes (`verdict_reason` `passed_flaky`),
+and the job names it, under "Passed only on retry" in the summary and as a warning on the run's
+page, so a green that needed a retry never reads as a clean one. This runner never runs the pool
+again to clear a red.
 
 The CLI is the pool's own published build, fetched from its console with the job's key.
 Testament's source is private, so a public repository's job cannot install it from source, and
@@ -173,7 +180,8 @@ CONSOLE_OUTAGES = (408, 429)
 # testament's envelope says how a run ended in `verdict` (`testament run --help`: its exit codes
 # are frozen, and a script keys on `verdict`). `failed` covers a failed test, an empty selection
 # and a refusal alike, so `verdict_reason` tells the tree's result from the pool's refusal: a
-# test that failed wins over how the run then ended, and is never retried away.
+# test that failed wins over how the run then ended, and the run is never sent again to clear it.
+# `passed_flaky` is a `passed` verdict: a test failed and passed on testament's own retry.
 VERDICT_PASSED, VERDICT_FAILED, VERDICT_UNAVAILABLE = "passed", "failed", "unavailable"
 TREE_RESULTS = ("tests_failed", "no_tests")
 NOTHING_COLLECTED = 5
@@ -404,8 +412,8 @@ class Report:
     def notice(self, message: str) -> None:
         self._annotate("notice", message)
 
-    def warning(self, message: str) -> None:
-        self._annotate("warning", message)
+    def warning(self, message: str, title: str = "") -> None:
+        self._annotate("warning", message, title)
 
     def error(self, message: str, title: str = "") -> None:
         self._annotate("error", message, title)
@@ -439,8 +447,10 @@ def _pool_verdict(
     Decided by the envelope's `verdict`, never by the exit code alone. An `unavailable` ending
     (the pool could not give a verdict: exit 75) is run once more; twice is an outage. A
     `failed` verdict from a failed test is the tree's result even when the run was then cut
-    short, and is never run again: a retry could let it pass and vanish. Both attempts share
-    one allowance, so a run lost late leaves the second only what remains of it.
+    short, and the run is never sent again: a second run could let it pass and vanish. The one
+    retry a failed test gets is testament's, inside the run, and a test it passes is reported
+    as flaky (:func:`_name_flaky`). Both attempts share one allowance, so a run lost late leaves
+    the second only what remains of it.
     """
     deadline = clock() + POOL_WAIT_SECONDS
     code, envelope = 2, None
@@ -454,7 +464,7 @@ def _pool_verdict(
         if verdict == VERDICT_PASSED and code == 0:
             return code, envelope
         if verdict == VERDICT_FAILED and reason in TREE_RESULTS:
-            # The tree's result, however the run then ended: never retried.
+            # The tree's result, however the run then ended: never sent to the pool again.
             return (code or 1), envelope
         _name_missing(envelope, report)
         if verdict != VERDICT_UNAVAILABLE:
@@ -465,9 +475,37 @@ def _pool_verdict(
     raise Unavailable(_why(code, envelope))
 
 
+def _first_line(message: object) -> str:
+    """The line of a failure that says the most: pytest's own assertion line (``E   …``) over
+    the file:line that follows it, cut to fit a summary."""
+    text = str(message or "").strip().splitlines() or [""]
+    said = [line[1:].strip() for line in text if line.startswith("E ")]
+    return (said[0] if said else text[-1])[:300]
+
+
+def _name_flaky(envelope: dict, report: Report) -> None:
+    """Each test that passed only on testament's retry, under its own heading and as a warning
+    on the run's page, whatever the run's verdict: a green that needed a retry must not read as
+    a clean one. The first attempt's failure is named; the runner it failed on is not, for the
+    reason :func:`_describe` gives, and `testament history '<id>'` names it to whoever holds a
+    key."""
+    flaky = [f for f in ((envelope.get("report") or {}).get("flaky") or []) if isinstance(f, dict)]
+    if not flaky:
+        return
+    report.summary(f"#### Passed only on retry ({len(flaky)})")
+    for entry in flaky[:NAMED_FAILURES]:
+        first = _first_line(entry.get("message"))
+        outcome = entry.get("first_outcome") or "failed"
+        report.summary(f"- `{entry.get('id')}` {outcome} first, then passed on its retry: {first}")
+        report.warning(f"flaky: {outcome} first, then passed on its retry: {first}", title=str(entry.get("id")))
+    if len(flaky) > NAMED_FAILURES:
+        report.summary(f"…and {len(flaky) - NAMED_FAILURES} more")
+
+
 def _describe(envelope: dict, report: Report) -> None:
-    """The pool run in the summary: its counts and each failing test. No runner is named: the
-    summary is as public as the repository, and a runner's name is somebody's machine."""
+    """The pool run in the summary: its counts, each failing test and each flaky one. No runner
+    is named: the summary is as public as the repository, and a runner's name is somebody's
+    machine."""
     result = envelope.get("report") or {}
     counts = result.get("counts")
     tally = ", ".join(f"{n} {outcome}" for outcome, n in counts.items()) if isinstance(counts, dict) and counts else ""
@@ -475,14 +513,12 @@ def _describe(envelope: dict, report: Report) -> None:
     _name_missing(envelope, report)
     failing = [i for i in result.get("items") or [] if isinstance(i, dict) and i.get("outcome") in ("failed", "error")]
     for item in failing[:NAMED_FAILURES]:
-        text = str(item.get("message") or "").strip().splitlines() or [""]
-        # pytest's own assertion line ("E   …") says more than the file:line that follows it.
-        said = [line[1:].strip() for line in text if line.startswith("E ")]
-        last = (said[0] if said else text[-1])[:300]
+        last = _first_line(item.get("message"))
         report.summary(f"- `{item.get('id')}` {item.get('outcome')}: {last}")
         report.error(last, title=str(item.get("id")))
     if len(failing) > NAMED_FAILURES:
         report.summary(f"…and {len(failing) - NAMED_FAILURES} more")
+    _name_flaky(envelope, report)
 
 
 def pool_stage(

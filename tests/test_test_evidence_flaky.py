@@ -82,6 +82,40 @@ class TestJunitFlakesAreRecorded:
         # the plugin's own validator accepts what the plugin produced
         assert _run_in(tmp_path / "flaky", "validate-evidence").returncode == 0
 
+    def test_testaments_report_of_a_retried_pass_records_a_flake(self, tmp_path):
+        """testament's merged report, as 0.95.0 writes it for a test its ``[retry]`` passed
+        (measured on a real retried flake, its stack trace cut short here): the suite carries
+        ``<properties>``, the case a ``file`` and one ``<flakyFailure>`` with no final failure.
+        The recorder reads that as the Surefire shape it already knows, so a retry testament
+        reports is never a silent green here."""
+        repo = _repo(tmp_path)
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_probe.py").write_text("def test_flips(request):\n    pass\n")
+        junit = repo / "report.xml"
+        junit.write_text(
+            '<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests" time="5.958">'
+            '<testsuite name="pytest" errors="0" failures="0" skipped="0" tests="2" time="5.842" '
+            'timestamp="2026-12-07T10:28:42.231063-07:00" hostname="h"><properties>'
+            '<property name="cache.judged" value="true" /></properties>'
+            '<testcase classname="tests.test_probe" name="test_anchor" time="0.018" />'
+            '<testcase classname="tests.test_probe" name="test_flips" time="0.019" '
+            'file="tests/test_probe.py"><flakyFailure message="tests/test_probe.py:7: AssertionError">'
+            "<stackTrace>[call] def test_flips(request):\nE       AssertionError: shares its session"
+            "\n\ntests/test_probe.py:7: AssertionError</stackTrace></flakyFailure></testcase>"
+            "</testsuite></testsuites>"
+        )
+        as_just_run(junit)
+        res = _run_in(repo, "test-evidence", "record", "--from-junit", str(junit))
+        ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
+
+        assert res.returncode == 0, res.stderr
+        assert (ev["passed"], ev["failed"]) == (2, 0)
+        (entry,) = ev["flaky"]
+        assert (entry["id"], entry["source"], entry["attempts"], entry["file"]) == (
+            "tests.test_probe::test_flips", "junit", 1, "tests/test_probe.py",
+        )
+        assert entry["first_failure"] == "tests/test_probe.py:7: AssertionError"
+
     def test_a_flaky_error_counts_and_every_attempt_is_counted(self, tmp_path):
         """No ``message`` falls back to the stack trace's first line; two
         attempts before the pass are two, whichever element kind each is; and

@@ -39,6 +39,13 @@ inputs = ["docker/testament.Dockerfile"]
 [git]
 tags = ["v[0-9]*"]
 
+# A failed test is run once more, alone, on another runner. One that passes there is a flake: the
+# run passes (`verdict_reason` `passed_flaky`), the test is listed in the envelope's `report.flaky`
+# and as a `<flakyFailure>` in the JUnit report, and every reader here shows it rather than counting
+# it green. One that fails both times is red. This is the only rerun a failure gets.
+[retry]
+failed = 1
+
 [setup]
 steps = [["uv", "sync", "--extra", "dev", "--quiet"]]
 

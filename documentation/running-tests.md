@@ -172,6 +172,12 @@ state, meaning the backlog cache and the evidence store (`requires_history`,
 `prawduct-hook test-evidence record --parallel` starts all three at once and the record takes
 as long as the slowest of them rather than their sum.
 
+The manifest turns on testament's retry (`[retry] failed = 1`): a test that fails is run once more,
+alone, on another runner. One that passes there is a flake. The run passes, and testament's JUnit
+report marks the test with a `<flakyFailure>`, which the recorder keeps as a `flaky` entry that
+`test-status` and the handoff print. One that fails again is red. That retry is the only rerun a
+failure gets: a red run is fixed, never rerun until it passes.
+
 A run that reaches no result leaves no report, and the recorder refuses to record it. So does a
 command that exits non-zero while its report shows no failing test, which is what a pool run
 reporting `population_mismatch` looks like. A refused or interrupted record does not leave the
@@ -253,7 +259,13 @@ The runner decides by the `verdict` testament's envelope carries, not by its exi
   whether the tree is sound, and `pool` stays red until the cause is fixed. Read the named error
   before replacing the key.
 - **`pool` failed with failing tests**: the pool ran the suite and tests failed there, even when
-  the run was then cut short. Such a run is never retried, so a failure cannot pass on a second
-  attempt and vanish. `pytest-local` ran the tests the pool leaves out, and `pytest-fallback` is
-  skipped: the pool's red is the verdict.
+  the run was then cut short. Each of them already had testament's one retry and failed it too,
+  so it is a real red, fixed as a defect. The run is never sent to the pool again to clear it.
+  `pytest-local` ran the tests the pool leaves out, and `pytest-fallback` is skipped: the pool's
+  red is the verdict.
+- **`pool` passed with warnings, "Passed only on retry"**: a test failed and then passed on
+  testament's retry (`[retry] failed = 1` in `.testament.toml`, one retry, alone, on another
+  runner). The run is green and the summary names each such test with its first failure; the
+  runner it failed on is in `testament history '<test id>'`. A flake is not fixed by the retry: it
+  gets a backlog item of its own.
 - **Failing tests** are named in the summary whichever machine ran them.

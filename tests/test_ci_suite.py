@@ -98,6 +98,37 @@ FAILED_THEN_CUT = (
                            "message": "E   assert 1 == 2", "runner": "a-machine-name"}],
                 "missing": ["tests/test_c.py::test_d"]}},
 )
+# A test that failed and then passed on testament's own retry (`[retry] failed = 1`). The shape is
+# testament 0.95.0's `--json=summary` envelope for a real retried flake: `report.flaky` names it with
+# its first attempt's outcome, runner and text, and the run passed with `passed_flaky`.
+_FLAKE_TEXT = (
+    "[call] def test_flaky(request):\n>       assert len(request.session.items) == 1\n"
+    "E       AssertionError: shares its session with 1 other test(s)\nE       assert 2 == 1\n\n"
+    "tests/test_a.py:7: AssertionError"
+)
+_FLAKE = {
+    "id": "tests/test_a.py::test_flaky", "suite": "default", "first_outcome": "failed",
+    "runner": "a-machine-name", "message": _FLAKE_TEXT, "retry_runner": "another-machine-name",
+}
+FLAKY_PASS = (
+    0,
+    {"exit_code": 0, "verdict": "passed", "verdict_reason": "passed_flaky",
+     "report": {"counts": {"passed": 2, "flaky": 1}, "flaky": [_FLAKE], "missing": [],
+                "retry": {"limit": 1, "retried": 1, "flaky": 1, "still_failed": 0},
+                "items": [{"id": _FLAKE["id"], "outcome": "passed", "runner": "another-machine-name",
+                           "flaky": {k: v for k, v in _FLAKE.items() if k not in ("id", "suite")}}]}},
+)
+# A test red on both attempts beside a flake: the run is red, and still names the flake.
+RED_AFTER_RETRY_BESIDE_A_FLAKE = (
+    1,
+    {"exit_code": 1, "verdict": "failed", "verdict_reason": "tests_failed",
+     "report": {"counts": {"passed": 1, "flaky": 1, "failed": 1}, "flaky": [_FLAKE], "missing": [],
+                "retry": {"limit": 1, "retried": 2, "flaky": 1, "still_failed": 1},
+                "items": [{"id": "tests/test_a.py::test_red", "outcome": "failed",
+                           "runner": "another-machine-name",
+                           "message": "E   AssertionError: red on every attempt",
+                           "retried": {"outcome": "failed", "runner": "another-machine-name"}}]}},
+)
 
 
 def _load():
@@ -280,6 +311,55 @@ class TestThePoolJobWhosePoolAnswers:
         assert len(job.waits) == 1
         assert "- `tests/test_a.py::test_b` failed: assert 1 == 2" in job.summary
         assert "tests/test_c.py::test_d" in job.all, "the tests the cut left unrun are named"
+
+    def test_a_run_that_passed_only_on_a_retry_passes_and_is_never_sent_again(self):
+        job = PoolJob(pool=[FLAKY_PASS, PASSED])
+
+        assert job.run(dict(FULL)) == (0, ci.ON_POOL)
+        assert len(job.waits) == 1
+
+    def test_each_flake_is_listed_under_its_own_heading_with_its_first_failure_and_no_runner(self):
+        # A green that needed a retry must not read as a clean one. The runners' names stay out
+        # for the reason failing tests' do: the summary is public.
+        job = PoolJob(pool=[FLAKY_PASS])
+
+        job.run(dict(FULL))
+
+        heading = job.summary.index("#### Passed only on retry (1)")
+        assert job.summary[heading + 1] == (
+            "- `tests/test_a.py::test_flaky` failed first, then passed on its retry: "
+            "AssertionError: shares its session with 1 other test(s)"
+        )
+        assert "a-machine-name" not in job.all and "another-machine-name" not in job.all
+
+    def test_each_flake_is_a_warning_on_the_runs_page_and_never_an_error(self):
+        job = PoolJob(pool=[FLAKY_PASS])
+
+        job.run(dict(FULL))
+
+        assert (
+            "::warning title=tests/test_a.py%3A%3Atest_flaky::flaky: failed first, then passed on "
+            "its retry: AssertionError: shares its session with 1 other test(s)"
+        ) in job.annotations
+        assert not [line for line in job.annotations if line.startswith("::error")]
+
+    def test_a_clean_pass_names_no_flake(self):
+        job = PoolJob(pool=[PASSED])
+
+        job.run(dict(FULL))
+
+        assert "Passed only on retry" not in job.all
+        assert not [line for line in job.annotations if line.startswith("::warning")]
+
+    def test_a_test_red_on_both_attempts_fails_the_job_and_the_flake_beside_it_is_still_named(self):
+        job = PoolJob(pool=[RED_AFTER_RETRY_BESIDE_A_FLAKE])
+
+        code, ran_on = job.run(dict(FULL))
+
+        assert code == 1 and ran_on == ci.ON_POOL and len(job.waits) == 1
+        assert "::error title=tests/test_a.py%3A%3Atest_red::AssertionError: red on every attempt" in job.annotations
+        flaky = job.summary[job.summary.index("#### Passed only on retry (1)") + 1 :]
+        assert [line for line in flaky if "test_flaky" in line] and not [line for line in flaky if "test_red" in line]
 
     def test_tests_the_pool_never_reported_are_named(self):
         answer = (2, {"exit_code": 2, "verdict": "failed", "verdict_reason": "population_mismatch",
@@ -618,6 +698,13 @@ class TestTheTwoSharesAreTheWholeSuite:
 
         with pytest.raises(ci.Refused):
             ci.selected_out(manifest)
+
+
+class TestTheManifestRetriesAFailureOnce:
+    def test_testaments_retry_is_on_and_is_one(self):
+        # Red if the retry is dropped (a flake holds the run red again, with nothing to tell it
+        # from a defect) or raised (a test failing twice could pass on a third try and vanish).
+        assert tomllib.loads(MANIFEST.read_text()).get("retry") == {"failed": 1}
 
 
 class TestTheAgentGuideAgrees:
