@@ -109,3 +109,14 @@ why = "its corpus is this checkout's commit subjects, read with git log"
 [[uncacheable]]
 site = "tests/test_unloaded_tripwire.py:_run_hook"
 why = "its subject is the shell command the SessionStart hook runs, under sh and bash"
+
+[[uncacheable]]
+items = "tests/test_unloaded_tripwire.py::test_the_shell_picks_the_managed_directory_the_lib_names*"
+why = "its subject is the shell command's choice of managed directory, run under sh"
+
+# Declined on purpose: a recorder genuinely in progress. The status, the gates and the wait
+# read a recording run's liveness from the OS (its pid, its start), so the run is a real process
+# started beside the test, not a stand-in.
+[[uncacheable]]
+site = "tests/test_test_status_in_progress.py:_popen"
+why = "its subject is a test-evidence recorder running in another process"

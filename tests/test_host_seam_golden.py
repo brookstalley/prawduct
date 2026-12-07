@@ -55,6 +55,12 @@ HOOK = PLUGIN / "bin" / "prawduct-hook"
 GOLDEN_DIR = Path(__file__).resolve().parent / "fixtures" / "host_seam_golden"
 UPDATE = os.environ.get("PRAWDUCT_UPDATE_GOLDENS") == "1"
 
+# Each case's subject is the entry point as the harness starts it: a fresh interpreter, its
+# exact streams and exit code. The in-process runner would test a different thing.
+pytestmark = pytest.mark.uncacheable(
+    "golden output of the hook entry points as the harness runs them, one real child per case"
+)
+
 # A standing block the Stop gate's verdict readers parse (see
 # `lib/gates.turn_declares_in_flight`).
 _RUNNING_TURN = (

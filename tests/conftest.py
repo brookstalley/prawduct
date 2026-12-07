@@ -129,6 +129,9 @@ TEST_ENV[ENTROPY_SEED_ENV] = TEST_ENTROPY_SEED
 #: they are spelled here and held to those names by `test_pinned_suite_identity.py`).
 TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_PLUGIN_BUILD"] = "0123456789ab"
 TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_CODE_IDENTITY"] = "pinned-by-the-suite"
+#: This machine's managed-settings directory belongs to whoever administers it; the suite reads
+#: an empty one of its own (`lib.plugin_activation.PINNED_MANAGED_DIR_ENV`).
+TEST_ENV["PRAWDUCT_TEST_ONLY_MANAGED_SETTINGS_DIR"] = str(_EMPTY_HOME / "managed-settings")
 os.environ.update(TEST_ENV)
 os.environ.pop("CLAUDE_CONFIG_DIR", None)
 

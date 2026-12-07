@@ -402,6 +402,16 @@ def test_only_this_platforms_managed_directory_is_read(platform, expected):
     assert pa.managed_settings_dirs(platform) == (expected,)
 
 
+def test_the_suite_pins_this_machines_managed_directory(monkeypatch, tmp_path):
+    """With no platform named, the suite's stand-in is read, not the machine's; unset, the
+    running OS's own directory is."""
+    monkeypatch.setenv(pa.PINNED_MANAGED_DIR_ENV, str(tmp_path))
+    assert pa.managed_settings_dirs() == (str(tmp_path),)
+    assert pa.managed_settings_dirs("darwin") == ("/Library/Application Support/ClaudeCode",)
+    monkeypatch.delenv(pa.PINNED_MANAGED_DIR_ENV)
+    assert pa.managed_settings_dirs() == pa.managed_settings_dirs(sys.platform)
+
+
 def test_an_uninstalled_plugin_stays_inactive_whatever_the_settings_say(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
