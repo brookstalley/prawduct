@@ -15,7 +15,7 @@ broadening). `TestDesignerHandoffSkipsCriticGate` is its contrast partner —
 the one value that legitimately skips — so the pair reads as a complete
 truth-table for the carveout (Tests Are Contracts).
 
-Harness is a subprocess invocation of `bin/prawduct-hook stop` with a mock git
+Harness is an in-process run (`_hook_inproc`) of `bin/prawduct-hook stop` with a mock git
 on PATH, because the
 gate decision is only observable end-to-end (the Type parse, the empirical
 doc-only check, and the findings-freshness check all compose inside `cmd_stop`).
@@ -30,6 +30,7 @@ from pathlib import Path
 
 import pytest
 
+from _hook_inproc import run_hook
 from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
@@ -85,6 +86,39 @@ def _write_mock_git(
     gh.chmod(0o755)
 
 
+def _mock_stubs(
+    mock_bin: Path, *, status: str, branch: str = "main", symbolic_ref: str = "main"
+) -> dict:
+    """The stubs `_write_mock_git` writes, as `run_hook`'s ``stubs``: the same answer for every
+    argv (`TestMockGitParity` holds the two equal), so the stop runs in-process."""
+    def git(argv: list[str], _input):
+        args = argv[1:]
+        first = args[0] if args else ""
+        second = args[1] if len(args) > 1 else ""
+        if first == "rev-parse" and second == "HEAD":
+            return 0, "deadbeefdeadbeef\n", ""
+        if first == "rev-parse":
+            return 0, ".git\n", ""
+        if first == "status":
+            return 0, status, ""
+        if first == "branch" and second == "--show-current":
+            return 0, f"{branch}\n", ""
+        if first == "symbolic-ref" and symbolic_ref and args[-1] == "HEAD":
+            return 0, f"{symbolic_ref}\n", ""
+        if first == "symbolic-ref":
+            return 1, "", ""
+        if first == "worktree":
+            return 0, "", ""
+        if first == "ls-files":
+            return 1, "", ""
+        return 0, "", ""
+
+    def gh(_argv: list[str], _input):
+        return 0, "[]\n", ""
+
+    return {"git": git, "gh": gh}
+
+
 def _run_stop(
     project_dir: Path, *, status: str, symbolic_ref: str = "main"
 ) -> subprocess.CompletedProcess:
@@ -101,10 +135,43 @@ def _run_stop(
         CLAUDE_PLUGIN_ROOT=str(ROOT),
         PATH=f"{mock_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
     )
-    return subprocess.run(
-        [sys.executable, str(HOOK), "stop"],
-        capture_output=True, text=True, env=env, timeout=20,
+    return run_hook(
+        "stop", env=env,
+        stubs=_mock_stubs(mock_bin, status=status, symbolic_ref=symbolic_ref),
     )
+
+
+class TestMockGitParity:
+    """`_mock_stubs` answers the in-process stop; `_write_mock_git`'s script is the fake the
+    suite once ran as a child. Two copies of one fake: these hold them equal over every branch
+    of the script, with and without a `symbolic-ref` answer."""
+
+    _ARGVS = [
+        ["rev-parse", "HEAD"], ["rev-parse", "--show-toplevel"], ["rev-parse", "--git-common-dir"],
+        ["status", "--porcelain"], ["branch", "--show-current"], ["branch", "-a"],
+        ["symbolic-ref", "--short", "HEAD"], ["symbolic-ref", "-q", "HEAD"],
+        ["symbolic-ref", "HEAD", "x"], ["worktree", "list"], ["ls-files"], ["log", "-1"],
+        ["-C", "somewhere", "status"], [],
+    ]
+
+    @pytest.mark.uncacheable("its subject is the shell script's answers, which run as a child")
+    @pytest.mark.parametrize("symbolic_ref", ["fix/mine", ""])
+    def test_the_two_fakes_answer_every_argv_alike(self, tmp_path, symbolic_ref):
+        mock_bin = tmp_path / "_mock_bin"
+        status = " M src/app.py\n?? new.txt\n"
+        _write_mock_git(mock_bin, status=status, branch="feature/x", symbolic_ref=symbolic_ref)
+        stubs = _mock_stubs(mock_bin, status=status, branch="feature/x", symbolic_ref=symbolic_ref)
+        mismatched = {}
+        for args in self._ARGVS:
+            proc = subprocess.run([str(mock_bin / "git"), *args], capture_output=True, text=True,
+                                  timeout=30, cwd=mock_bin)
+            script = (proc.returncode, proc.stdout, proc.stderr)
+            if stubs["git"](["git", *args], None) != script:
+                mismatched[tuple(args)] = (stubs["git"](["git", *args], None), script)
+        assert mismatched == {}
+        gh = subprocess.run([str(mock_bin / "gh"), "pr", "list"], capture_output=True, text=True,
+                            timeout=30, cwd=mock_bin)
+        assert stubs["gh"](["gh", "pr", "list"], None) == (gh.returncode, gh.stdout, gh.stderr)
 
 
 def _active_plan_repo(tmp_path: Path, *, chunk_type: str) -> Path:

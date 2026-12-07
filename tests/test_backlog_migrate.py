@@ -1994,6 +1994,7 @@ class TestPacingObservability:
         assert "\u2265" in out
 
 
+@pytest.mark.uncacheable("its subject is the script run as a fresh interpreter's __main__, from another cwd")
 def test_s2_spike_imports_when_run_as_a_script(tmp_path: Path):
     """`python tests/spikes/s2_migration.py` must import outside pytest.
 

@@ -19,9 +19,7 @@ while one of them regressed to ``inactive``.
 from __future__ import annotations
 
 import json
-import os
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 
@@ -39,7 +37,7 @@ _TESTS_DIR = str(Path(__file__).resolve().parent)
 if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
 
-from fixtures.hook_env import isolated_hook_run  # noqa: E402
+from _hook_inproc import PLUGIN_ROOT, run_hook  # noqa: E402
 
 
 def _manifest(tmp_path: Path, payload) -> Path:
@@ -485,7 +483,6 @@ def test_default_plugins_file_is_resolved_at_call_time(monkeypatch):
 # command exists to close.
 # --------------------------------------------------------------------------
 
-_HOOK = Path(__file__).resolve().parent.parent / "plugin" / "bin" / "prawduct-hook"
 
 
 def _run(args, *, config_dir, cwd=None):
@@ -494,12 +491,11 @@ def _run(args, *, config_dir, cwd=None):
     Never from the ambient checkout: these tests assert on the whole of stderr,
     and the hook's environment notices would land there (``fixtures.hook_env``).
     """
-    env = dict(os.environ)
-    env["CLAUDE_CONFIG_DIR"] = str(config_dir)
     project = Path(cwd) if cwd else Path(config_dir).parent
-    return subprocess.run(
-        [sys.executable, str(_HOOK), "check-plugin-active", *args],
-        capture_output=True, text=True, **isolated_hook_run(project, env=env),
+    return run_hook(
+        "check-plugin-active", *args, cwd=project,
+        env={"CLAUDE_CONFIG_DIR": str(config_dir), "CLAUDE_PROJECT_DIR": str(project),
+             "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT)},
     )
 
 
