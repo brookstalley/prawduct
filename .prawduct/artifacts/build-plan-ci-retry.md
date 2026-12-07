@@ -46,14 +46,26 @@ differently. What makes an untouched flake get fixed is the owner's open decisio
   attempts as `<failure>` beside `<rerunFailure>`; the envelope lists the first in `report.flaky`
   (also under `--json=summary`), with `verdict_reason` `passed_flaky`, exit 0. The recorder already
   reads both shapes (Surefire's convention), so it needs no change; a test pins testament's shape.
-- The flaky-test advisory reads local files only, as every session-start probe must; testament's
-  flakiest list reaches it through a snapshot the recorder refreshes after a run that went to
-  testament (`plugin/bin/prawduct-hook`, a minimal call into `lib/flaky_test_probes.py`; that file is
-  also changed on `origin/codex-phase1-spike-1038`).
+- The flaky-test advisory reads local files only, as every session-start probe must: the saved
+  record and the `flaky` entries on `test-run` facts, which a whole run's fact now carries too
+  (`plugin/bin/prawduct-hook`, four lines beside `failed_tests`; that file is also changed on
+  `origin/codex-phase1-spike-1038`).
+- **Descoped at the cumulative review (R-2): testament's flakiest list as a source.** The first cut
+  had `test-evidence record` run `testament tests flakiest` after a testament run and keep a
+  snapshot for the probe. That makes prawduct's own runtime call testament's coordinator, an egress
+  site the architecture's Local-first norm says only an owner decision admits (recorded in
+  `security-model.md` and `egress_boundary`). Taken out rather than self-authorised; an owner ask.
+  Flakes the recorder sees (every recorded run, testament's included, through its JUnit) still
+  reach the advisory; flakes seen only on CI's pool are named in CI's job summary.
+- Cumulative review fixes: closed items count as filed (a fixed flake is not filed again inside
+  the lookback); a flake tagged `touched` is the branch's (the ruling's "no branch touched"); an
+  unshowable id is noted and holds nothing open; the id check is `caching_switch.TEST_ID_RE`; a
+  test file is looked for one or two directories down; the test's name matches as a whole word.
 - The advisory is one per repo, its evidence the sorted unfiled keys, so filing an item for one test
   takes that test out at the next sync and a dismissal holds until the set changes.
-- Live control, 2026-12-07: `refresh_testament` against prawduct's pool returned the scratch probe's
-  id (3 flips); its file is not in the tree, so the probe raised nothing.
+- Live control, 2026-12-07: testament's flakiest list on prawduct's pool returned the scratch
+  probe's id (3 flips); its file is not in the tree, so the probe raised nothing. The id is the
+  tests' gone-from-the-tree control.
 
 ## Build Chunks
 
@@ -96,8 +108,8 @@ only lists flakes and over `flaky_policy: block`. Framework-wide, for every prod
   - A session-start advisory (the `testament-cache` and `untriaged-upstream-reports` pattern) naming
     each test seen flaky that is still in the tree and has no open backlog item naming its id. Its
     agent action files one item per test through `/prawduct:backlog`; the hook posts nothing.
-  - The flake sources: the recorder's flaky entries (every product), and testament's flakiest list
-    where the repo uses testament.
+  - The flake sources: the recorder's flaky entries (every product). Testament's flakiest list
+    is descoped (see Decisions: it needs an owner-admitted egress site).
   - Dedupe by test id through a fixed, queryable form in the item; the advisory clears per test once
     an open item names it.
   - Docs: `flaky_policy` in `plugin/docs/project-state-keys.md`, building.md's test discipline, the

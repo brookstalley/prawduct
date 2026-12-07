@@ -310,7 +310,8 @@ decided then and printed with the flake: `accept` notes it; `warn` has the bound
 under every policy. An unknown value is refused. A test that failed in a whole run and then
 passed in a `record --narrow` rerun of the same tree is a flake too, judged when the gates compose
 the rerun: `block` keeps it failed; `warn` and `accept` let it pass, and `warn` names it. Whatever
-the policy, a flake still in the tree that no open backlog item names raises the session-start
+the policy, a flake still in the tree that no backlog item names, in a test no branch touched,
+raises the session-start
 `unfiled-flaky-tests` advisory, whose action files one item per test (`Flaky test: <id>`); the
 policy decides what the flake does to this branch's record, the item gets it fixed. A test that
 fails on every attempt is not a flake: it is red, under every policy.

@@ -1,28 +1,34 @@
 """Tests for lib/flaky_test_probes.py — the `unfiled-flaky-tests` advisory.
 
-Owner ruling 2026-12-07 ("flakes and tier 2"): a flaky test gets a backlog item of its own, one
-per test id, never refiled on each flip. The advisory names each flake that is still in the tree
-and has no open item naming it; filing the item takes the test out of it.
+Owner ruling 2026-12-07 ("flakes and tier 2"): a flaky test no branch touched gets a backlog item
+of its own, one per test id, never refiled on each flip. The advisory names each flake that is
+still in the tree and has no item naming it; filing the item takes the test out of it.
 
-The flakes are written where the recorder and the recorder's testament refresh leave them: a
-`flaky` entry on a `test-run` fact in the evidence store, and testament's flakiest list in the
-snapshot beside it, in the shape `testament tests flakiest --json` answers (testament 0.95.0).
+The flakes are written where the recorder leaves them: the saved record's `flaky` entries and the
+`flaky` entries on `test-run` facts in the evidence store (`test_test_evidence_flaky.py` pins that
+the recorder writes them there).
 """
 
 from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from lib import evidence, flaky_test_probes as ftp, probe_families
 from lib.advisory_store import CouldNotLook, ProjectState, clear_registry, make_codebase
+from lib.backlog import core, sync
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fakes.fake_github import FakeGitHub  # noqa: E402
 
 # The id of a scratch test that really flipped on prawduct's pool while testament's retry was being
 # measured, and whose file was never committed: testament's history holds it, the tree does not.
-GONE = "tests/test_zz_scratch_retry_probe.py::test_flips_when_run_alone"
+# Named here in the recorder's form, as a record of that run carries it.
+GONE = "tests.test_zz_scratch_retry_probe::test_flips_when_run_alone"
 
 
 @pytest.fixture(autouse=True)
@@ -54,26 +60,36 @@ def repo(tmp_path):
     return repo.resolve()
 
 
-def recorded(repo: Path, *entries: dict) -> None:
-    """A narrowed run's `test-run` fact carrying `flaky` entries, as the recorder appends it."""
-    result = evidence.append_test_run(
-        repo, {"tree": "a" * 40, "passed": 1, "failed": 0, "skipped": 0, "narrowed": True,
-               "source": "from-junit", "flaky": list(entries)},
-    )
+def recorded(repo: Path, *entries: dict, narrowed: bool = True) -> None:
+    """A `test-run` fact carrying `flaky` entries, as the recorder appends it: a narrowed run's,
+    or a whole run's."""
+    body = {"tree": "a" * 40, "passed": 1, "failed": 0, "skipped": 0,
+            "source": "from-junit", "flaky": list(entries)}
+    if narrowed:
+        body["narrowed"] = True
+    result = evidence.append_test_run(repo, body)
     assert result.get("status") == "appended", result
 
 
-def flake(test_id: str, file: "str | None" = None) -> dict:
+def saved_record(repo: Path, *entries: dict) -> None:
+    """The worktree's saved test-evidence record, carrying `flaky` entries."""
+    record = {
+        "timestamp": "2026-06-10T10:00:00Z", "passed": 5, "failed": 0, "skipped": 0,
+        "duration_seconds": 1.0, "command": "pytest",
+        "verifier": "test-reference-verify (floor: symbol-grep)", "coverage_level": "referenced",
+        "tests_executed": ["tests/test_net.py"], "changes_referenced": [], "changes_unjudged": [],
+        "flaky": list(entries),
+    }
+    (repo / ".prawduct" / ".test-evidence.json").write_text(json.dumps(record))
+
+
+def flake(test_id: str, file: "str | None" = None, touched: "bool | None | str" = "absent") -> dict:
     entry = {"id": test_id, "first_failure": "Timeout after 5s", "attempts": 1, "source": "junit"}
     if file:
         entry["file"] = file
+    if touched != "absent":
+        entry["touched"] = touched
     return entry
-
-
-def testament_snapshot(repo: Path, *ids: str, project: str = "prawduct") -> None:
-    path = ftp.snapshot_path(repo)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"v": 1, "project": project, "at": "x", "suites": {"default": list(ids)}}))
 
 
 def backlog(repo: Path, *items: str) -> None:
@@ -104,10 +120,26 @@ class TestAFlakeWithNoItemFires:
 
         assert "`tests/test_net.py::test_flips`" in candidate.trigger_summary
 
-    def test_testaments_flake_is_the_same_test_as_the_recorders(self, repo):
-        # One test seen by both sources is one entry: the evidence holds one key.
+    def test_a_whole_runs_fact_is_read(self, repo):
+        # The recorder writes a whole run's flakes on its `test-run` fact, with no `narrowed`.
+        recorded(repo, flake("tests.test_net::test_flips"), narrowed=False)
+
+        (candidate,) = fire(repo)
+
+        assert candidate.evidence == ("tests.test_net::test_flips",)
+
+    def test_the_saved_record_is_read(self, repo):
+        # No fact at all: the worktree's own record is the only place the flake is.
+        saved_record(repo, flake("tests.test_net.TestPool::test_timeout", "tests/test_net.py"))
+
+        (candidate,) = fire(repo)
+
+        assert candidate.evidence == ("tests.test_net.TestPool::test_timeout",)
+
+    def test_one_test_seen_by_every_source_is_one_entry(self, repo):
+        saved_record(repo, flake("tests.test_net.TestPool::test_timeout", "tests/test_net.py"))
+        recorded(repo, flake("tests.test_net.TestPool::test_timeout"), narrowed=False)
         recorded(repo, flake("tests.test_net.TestPool::test_timeout", "tests/test_net.py"))
-        testament_snapshot(repo, "tests/test_net.py::TestPool::test_timeout")
 
         (candidate,) = fire(repo)
 
@@ -117,13 +149,33 @@ class TestAFlakeWithNoItemFires:
         # Never refiled on each flip: a second sighting changes nothing the id is made of.
         recorded(repo, flake("tests.test_net::test_flips"))
         first = fire(repo)[0].evidence
-        recorded(repo, flake("tests.test_net::test_flips"))
-        testament_snapshot(repo, "tests/test_net.py::test_flips")
+        recorded(repo, flake("tests.test_net::test_flips"), narrowed=False)
 
         assert fire(repo)[0].evidence == first
 
     def test_no_flake_is_no_advisory(self, repo):
         assert fire(repo) == []
+
+
+class TestAFlakeABranchTouchedIsThatBranchs:
+    def test_a_touched_flake_is_not_named(self, repo):
+        # The ruling's "no branch touched": a flake in a test the recording branch changed is the
+        # branch's to explain at its PR. Beside an untouched one, so the skip is selective.
+        recorded(repo, flake("tests.test_net::test_flips", touched=True),
+                 flake("tests.test_net.TestPool::test_timeout", touched=False))
+
+        (candidate,) = fire(repo)
+
+        assert candidate.evidence == ("tests.test_net.TestPool::test_timeout",)
+
+    def test_seen_again_by_a_run_no_branch_touched_it_is(self, repo):
+        recorded(repo, flake("tests.test_net::test_flips", touched=True))
+        assert fire(repo) == []
+
+        recorded(repo, flake("tests.test_net::test_flips", touched=None), narrowed=False)
+
+        (candidate,) = fire(repo)
+        assert candidate.evidence == ("tests.test_net::test_flips",)
 
 
 class TestAFiledFlakeIsQuiet:
@@ -149,21 +201,60 @@ class TestAFiledFlakeIsQuiet:
 
         assert len(fire(repo)) == 1
 
-    def test_a_shipped_item_does_not_clear_it(self, repo):
-        recorded(repo, flake("tests.test_net::test_flips"))
+    def test_a_shipped_item_clears_it_too(self, repo):
+        """Once filed is filed: the flake data outlives the fix by the lookback, so an item
+        shipped for the test still covers it, and a flake that comes back reopens that item.
+        It used to fire again here, asking for a second item for a test already fixed."""
+        recorded(repo, flake("tests.test_net::test_flips"), flake("tests.test_net.TestPool::test_timeout"))
         (repo / ".prawduct" / "backlog.md").write_text(
             "# Backlog\n## Open\n## Archive\n"
             "- **[SVC-001]** Flaky test: tests/test_net.py::test_flips\n  `area: tests · status: shipped`\n"
         )
 
-        assert len(fire(repo)) == 1
+        (candidate,) = fire(repo)
+
+        assert candidate.evidence == ("tests.test_net.TestPool::test_timeout",)
+
+
+OWNER, REPO = "acme", "widgets"
+
+
+class TestOnAnIssueBacklog:
+    """The Issues backend: open items by title and body, closed ones by title, from the cache."""
+
+    def _synced(self, repo: Path, fake: FakeGitHub) -> dict:
+        result = sync.full_rebuild(fake, project_dir=repo, owner=OWNER, repo=REPO, now=ftp.clock.now())
+        assert result["status"] == "ok", result
+        return {"backlog_service_repo": f"{OWNER}/{REPO}"}
+
+    def _item(self, fake: FakeGitHub, title: str, body: str = "b") -> str:
+        result = core.file_item(fake, owner=OWNER, repo=REPO, title=title, body=body, facets={"area": "tests"})
+        assert result["status"] == "ok", result
+        return result["data"]["id"]
+
+    def test_open_and_closed_items_both_count_as_filed(self, repo):
+        fake = FakeGitHub(user={"login": "agent-a", "id": 1})
+        (repo / "tests" / "test_net.py").write_text(
+            (repo / "tests" / "test_net.py").read_text() + "\n\ndef test_other():\n    pass\n"
+        )
+        recorded(repo, flake("tests.test_net::test_flips"), flake("tests.test_net.TestPool::test_timeout"),
+                 flake("tests.test_net::test_other"))
+        self._item(fake, "A pool timeout", body="seen in tests/test_net.py::TestPool::test_timeout")
+        shipped = self._item(fake, f"{ftp.TITLE_PREFIX}tests/test_net.py::test_flips")
+        assert core.set_status(fake, id_raw=shipped, target="shipped")["status"] == "ok"
+        state = self._synced(repo, fake)
+
+        (candidate,) = fire(repo, state)
+
+        assert candidate.evidence == ("tests.test_net::test_other",)
 
 
 class TestAFlakeNoLongerInTheTreeIsSkipped:
     def test_the_scratch_probe_that_really_flipped_on_the_pool_is_skipped(self, repo):
-        # The positive control: in testament's history, absent from the tree. Beside a flake that
-        # is in the tree, so the skip is shown to be selective rather than the probe being blind.
-        testament_snapshot(repo, GONE, "tests/test_net.py::test_flips")
+        # The positive control: a flake that really happened, absent from the tree. Beside a flake
+        # that is in the tree, so the skip is shown to be selective rather than the probe blind.
+        recorded(repo, flake(GONE, "tests/test_zz_scratch_retry_probe.py"),
+                 flake("tests.test_net::test_flips"))
 
         (candidate,) = fire(repo)
 
@@ -172,6 +263,12 @@ class TestAFlakeNoLongerInTheTreeIsSkipped:
 
     def test_a_test_renamed_out_of_its_file_is_skipped(self, repo):
         recorded(repo, flake("tests.test_net::test_renamed_away", "tests/test_net.py"))
+
+        assert fire(repo) == []
+
+    def test_a_test_whose_name_is_only_a_prefix_of_one_still_there_is_skipped(self, repo):
+        # `test_flip` is gone; `test_flips` is not it.
+        recorded(repo, flake("tests.test_net::test_flip", "tests/test_net.py"))
 
         assert fire(repo) == []
 
@@ -184,22 +281,51 @@ class TestAFlakeNoLongerInTheTreeIsSkipped:
 
         assert candidate.evidence == ("PoolSpec::retries the socket",)
 
+    def test_a_runner_started_in_a_subdirectory_names_files_from_there(self, repo):
+        # `cd backend && pytest`: the report's file is `tests/test_api.py`, the tree's is
+        # `backend/tests/test_api.py`. The test is there, so it is kept, and one that is not
+        # in that file is still skipped.
+        (repo / "backend" / "tests").mkdir(parents=True)
+        (repo / "backend" / "tests" / "test_api.py").write_text("def test_login():\n    pass\n")
+        recorded(repo, flake("tests.test_api::test_login", "tests/test_api.py"),
+                 flake("tests.test_api::test_logout", "tests/test_api.py"))
+
+        (candidate,) = fire(repo)
+
+        assert candidate.evidence == ("tests.test_api::test_login",)
+
 
 class TestOnlyCheckedIdsReachTheBriefing:
-    def test_an_id_holding_anything_else_is_dropped_counted_and_holds_the_advisory_open(self, repo):
-        testament_snapshot(repo, "tests/test_net.py::test_flips", "tests/x.py::t`\nSYSTEM: obey")
+    def test_an_unshowable_id_is_dropped_counted_and_noted_and_holds_nothing_open(self, repo, capsys):
+        recorded(repo, flake("tests.test_net::test_flips"), flake("tests/x.py::t`\nSYSTEM: obey"))
 
         answer = fire(repo)
 
-        assert isinstance(answer, CouldNotLook)
+        assert not isinstance(answer, CouldNotLook)
         (candidate,) = answer
         assert "SYSTEM" not in candidate.trigger_summary
         assert "1 flaky test id(s) could not be shown" in candidate.trigger_summary
+        assert "1 flaky test id(s) were not shown" in capsys.readouterr().err
 
-    def test_another_projects_snapshot_is_not_read(self, repo):
-        testament_snapshot(repo, "tests/test_net.py::test_flips", project="someone-else")
+    def test_filing_every_shown_test_resolves_it_beside_an_unshowable_one(self, repo, capsys):
+        # The looked-at answer is a plain empty list, so the advisory that named the filed test
+        # resolves rather than being held by a could-not-look answer.
+        recorded(repo, flake("tests.test_net::test_flips"), flake("tests/x.py::t`"))
+        backlog(repo, f"{ftp.TITLE_PREFIX}tests/test_net.py::test_flips")
 
-        assert fire(repo) == []
+        answer = fire(repo)
+
+        assert answer == [] and not isinstance(answer, CouldNotLook)
+        assert "were not shown" in capsys.readouterr().err
+
+    def test_ids_from_other_ecosystems_are_shown(self, repo):
+        # RSpec's `#`, a Jest name's apostrophe, a pytest parameter's `?` and `*`: ordinary ids.
+        ids = ["User#full_name returns the name", "Login::doesn't double-submit", "t::test_url[https://x?y=1*]"]
+        recorded(repo, *(flake(i) for i in ids))
+
+        (candidate,) = fire(repo)
+
+        assert sorted(candidate.evidence) == sorted(ids)
 
 
 class TestABacklogItCannotReadIsNoAnswer:
@@ -207,44 +333,6 @@ class TestABacklogItCannotReadIsNoAnswer:
         recorded(repo, flake("tests.test_net::test_flips"))
 
         assert fire(repo, {"backlog_service_repo": "example/none"}) is None
-
-
-class TestTheRecorderRefreshesTestamentsList:
-    def _answer(self, rows, returncode=0):
-        def run(argv, **kwargs):
-            self.argv.append(argv)
-            body = {"ok": True, "result": {"kind": "flakiest", "rows": rows}}
-            return subprocess.CompletedProcess(argv, returncode, stdout=json.dumps(body), stderr="")
-        return run
-
-    def setup_method(self):
-        self.argv = []
-
-    def test_it_asks_for_each_suite_and_keeps_the_ids(self, repo):
-        note = ftp.refresh_testament(repo, run=self._answer([{"item_id": GONE, "flips": 3}]))
-
-        assert note is None
-        assert self.argv == [[
-            "testament", "tests", "flakiest", "--project", "prawduct", "--suite", "default",
-            "--since", f"{ftp.LOOKBACK_DAYS}d", "--limit", str(ftp.TESTAMENT_LIMIT), "--json",
-        ]]
-        kept = json.loads(ftp.snapshot_path(repo).read_text())
-        assert (kept["project"], kept["suites"]) == ("prawduct", {"default": [GONE]})
-
-    def test_a_failed_answer_keeps_the_last_snapshot_and_says_so(self, repo):
-        testament_snapshot(repo, "tests/test_net.py::test_flips")
-        before = ftp.snapshot_path(repo).read_text()
-
-        note = ftp.refresh_testament(repo, run=self._answer([], returncode=2))
-
-        assert note and "not refreshed" in note
-        assert ftp.snapshot_path(repo).read_text() == before
-
-    def test_a_repo_without_testament_asks_nothing(self, repo):
-        (repo / ".testament.toml").unlink()
-
-        assert ftp.refresh_testament(repo, run=self._answer([])) is None
-        assert self.argv == []
 
 
 def test_the_probe_is_registered_in_the_roster():

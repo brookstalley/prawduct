@@ -230,7 +230,8 @@ whether a pull request needs them at all:
 - **`pytest-fallback`** waits for `pool` and runs the pool's share on GitHub's runner when the pool
   did not run it, whatever `pool`'s result; it is skipped when the pool did run it. It is given no
   secret, and reads only `pool`'s word on where the share ran. A pull request from a fork always
-  runs it: it gets no key.
+  runs it: it gets no key. It runs plain pytest, so it has no retry: a test that flips is red
+  there where the pool would have passed it as a flake.
 
 Each job's summary on GitHub says what it ran.
 

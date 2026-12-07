@@ -181,15 +181,25 @@ class TestJunitFlakesAreRecorded:
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert [e["id"] for e in ev["flaky"]] == ["tests.test_net.TestPool::test_timeout"]
 
-    def test_the_test_run_fact_carries_no_flakes(self, tmp_path):
-        """Nothing reads a plain fact's flakes — a worktree the store vouches
-        for reads its own record — so the fact does not carry them. A scratch
-        worktree's narrowed fact does: it is that run's only write
-        (``TestNarrowedRunsListTheirFlakes``)."""
+    def test_the_test_run_fact_carries_the_records_flakes(self, tmp_path):
+        """The fact carries the record's flakes, because a reader of them now exists:
+        the session-start flaky-test advisory finds every flake of its lookback on the
+        store's facts (``flaky_test_probes``), not on one worktree's record. It used to
+        carry none, when nothing read them. A run with no flake writes no key
+        (``test_a_clean_runs_fact_carries_no_flaky_key``)."""
         repo = _repo(tmp_path)
-        _record(repo, _FLAKY_CASE)
+        res, ev = _record(repo, _FLAKY_CASE)
+        assert res.returncode == 0, res.stderr
         (fact,) = evidence.facts_of_kind(evidence.read_facts(repo), "test-run")
         assert fact["body"]["passed"] == 2
+        assert fact["body"]["flaky"] == ev["flaky"]
+        assert [e["id"] for e in fact["body"]["flaky"]] == ["tests.test_net.TestPool::test_timeout"]
+
+    def test_a_clean_runs_fact_carries_no_flaky_key(self, tmp_path):
+        repo = _repo(tmp_path)
+        res, _ev = _record(repo, '<testcase classname="t" name="ok"/>')
+        assert res.returncode == 0, res.stderr
+        (fact,) = evidence.facts_of_kind(evidence.read_facts(repo), "test-run")
         assert "flaky" not in fact["body"]
 
 

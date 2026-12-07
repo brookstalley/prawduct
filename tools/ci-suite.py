@@ -86,7 +86,8 @@ once more, alone, on another runner, inside the same pool run. A test that fails
 red. One that passes on its retry is a flake: the run passes (`verdict_reason` `passed_flaky`),
 and the job names it, under "Passed only on retry" in the summary and as a warning on the run's
 page, so a green that needed a retry never reads as a clean one. This runner never runs the pool
-again to clear a red.
+again to clear a red. The local and fallback stages run plain pytest, which has no retry: there a
+test that flips is red.
 
 The CLI is the pool's own published build, fetched from its console with the job's key.
 Testament's source is private, so a public repository's job cannot install it from source, and

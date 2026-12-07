@@ -100,8 +100,10 @@ UNJUDGED_PROPERTY = "cache.unjudged"
 CAUSES_KEPT = 50
 TESTS_KEPT = 5
 
-#: What a kept test id may look like: one printable line, bounded (``fullmatch``).
-TEST_ID_RE = re.compile(r"[^\x00-\x1f\x7f]{1,300}")
+#: What a test id, the product's own text, may look like to reach a governance surface:
+#: one printable line, bounded, with no backtick to close the code span it is shown in
+#: (``fullmatch``). The cache verdict and the flaky-test advisory share it.
+TEST_ID_RE = re.compile(r"[^\x00-\x1f\x7f`]{1,300}")
 
 
 def _properties(element) -> "list[tuple[str, str]]":
