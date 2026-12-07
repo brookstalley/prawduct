@@ -108,7 +108,16 @@ class TestShippedSetDerivation:
             "## 2026-01-01: first\n<!-- prawduct: scope=auth | release=v1.9.0 -->\n\n"
             "## 2026-05-01: second\n<!-- prawduct: scope=auth | release=1.10.0 -->\n"
         )
-        assert plan_backfill.shipped_scopes(log)["auth"] == "1.10.0"
+        # Stamped as the tag is spelled, so `released_in:` matches `v1.10.0`.
+        assert plan_backfill.shipped_scopes(log)["auth"] == "v1.10.0"
+
+    def test_a_release_tag_naming_no_version_holds_the_scope_back(self) -> None:
+        log = (
+            "# Change Log\n\n"
+            "## 2026-06-01: in flight\n<!-- prawduct: scope=auth | release=unreleased -->\n\n"
+            "## 2026-01-01: first\n<!-- prawduct: scope=auth | release=v1.0.0 -->\n"
+        )
+        assert "auth" not in plan_backfill.shipped_scopes(log)
 
 
 class TestSurvey:

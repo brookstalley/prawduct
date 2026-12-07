@@ -798,7 +798,7 @@ def scope_change_records(
     A scope name is reused from release to release, so the release is what tells
     its entries apart: ``release`` when given, which reads the archive only
     (a pending fragment has no release), else the highest the scope was cut in,
-    by :func:`change_log.release_order`. Never by date: an entry's date is when
+    by :func:`change_log.release_rank`. Never by date: an entry's date is when
     its fragment was written, so two releases' entries can share one, or a later
     release's carry the earlier. One release can hold several entries for a
     scope, and all are returned, newest date first. Entries with no readable
@@ -828,14 +828,19 @@ def scope_change_records(
                 found.append((block.date or "", change))
     found.sort(key=lambda item: item[0], reverse=True)
     records = [change for _date_text, change in found]
-    wanted = change_log_mod.release_order(release)
     if release is None:
-        orders = [o for c in records if (o := change_log_mod.release_order(c.release)) is not None]
-        if not orders:
+        if not found:
+            return []
+        # change_log.release_rank is the one home of which entry is a scope's
+        # newest release; plan_backfill reads the same rank, so the plan archive
+        # and the merge-time close never name different releases for one scope.
+        versioned, wanted, _date = max(change_log_mod.release_rank(c.release, d) for d, c in found)
+        if not versioned:
             return records[:1]
-        wanted = max(orders)
-    elif wanted is None:
-        return []
+    else:
+        wanted = change_log_mod.release_order(release)
+        if wanted is None:
+            return []
     return [c for c in records if change_log_mod.release_order(c.release) == wanted]
 
 

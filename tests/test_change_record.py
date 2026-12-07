@@ -368,6 +368,25 @@ class TestEntriesWithNoReadableVersion:
         assert _closes(repo, "--release", "v1.10.0") == ["owner/repo#2"]
 
 
+class TestOneHomeForTheRank:
+    def test_change_record_and_plan_backfill_read_one_rank(self, tmp_path, monkeypatch):
+        """The rank of a scope's entries lives in ``change_log.release_rank``; a
+        policy change there must move change-record and plan-backfill together."""
+        from lib import change_log, plan_backfill  # noqa: PLC0415
+
+        entry = TestEntriesWithNoReadableVersion._entry
+        repo = _trunk(tmp_path)
+        _write(repo, f"{ARCHIVE}/2026-10.md", "# Archive\n\n" + entry("2026-10-25", "owner/repo#1", "v1.0.0")
+               + "\n" + entry("2026-10-20", "owner/repo#2", "v2.0.0"))
+        log = (repo / ARCHIVE / "2026-10.md").read_text(encoding="utf-8")
+        assert [r.release for r in change_fragments.scope_change_records(repo, "x")] == ["v2.0.0"]
+        assert plan_backfill.shipped_scopes(log)["x"] == "v2.0.0"
+        # Change the policy in its home: rank by date alone, so the newer v1.0.0 entry leads.
+        monkeypatch.setattr(change_log, "release_rank", lambda release, date: (0, (), date))
+        assert [r.release for r in change_fragments.scope_change_records(repo, "x")] == ["v1.0.0"]
+        assert plan_backfill.shipped_scopes(log)["x"] == "v1.0.0"
+
+
 class TestEntriesPrintNewestFirst:
     def test_an_undated_or_out_of_order_bucket_does_not_lead(self, tmp_path):
         entry = TestEntriesWithNoReadableVersion._entry

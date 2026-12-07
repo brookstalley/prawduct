@@ -105,14 +105,17 @@ def shipped_scopes(change_log_text: str) -> dict[str, str]:
             continue
         match = _ENTRY_DATE_RE.match(entry.title)
         release = entry.tags.get("release")
-        if isinstance(release, str) and release:
+        if isinstance(release, str) and change_log.release_order(release) is not None:
             # An undated *tagged* entry is the weak one: treat it as oldest, so
             # it cannot out-rank a dated untagged entry and release a live scope.
             date = match.group(1) if match else ""
             rank = change_log.release_rank(release, date)
             if scope not in best or rank > best[scope][0]:
-                best[scope] = (rank, release)
+                best[scope] = (rank, change_log.normalize_version(release))
         else:
+            # Untagged, or a `release=` that names no version (`unreleased`,
+            # `TBD`): neither says the work shipped, so both hold the scope back
+            # rather than let an older release's entry stamp the live plan.
             date = match.group(1) if match else "9999-99-99"
             if date > newest_untagged.get(scope, ""):
                 newest_untagged[scope] = date
