@@ -50,7 +50,16 @@ loses an assertion.
   a test that needs an old file dates it from the suite clock. This reverses the "left on the real
   clock" list in `tests/test_clock.py`.
 
-**Decisions made mid-build:** none yet.
+**Decisions made mid-build:**
+- A test whose subject is a real child, a shell, a locale or the OS's real clock keeps it and is
+  declared; a whole file is declared only where every case is that (the host-seam goldens).
+- The recorder's in-progress stamp in `bin/prawduct-hook` stays on the real clock for now: moving it
+  means re-deriving the pid-start comparison in `record_progress._probe`, and the file is changed on
+  another branch. It is the largest remaining cause, written up in the change record.
+- An unmanifested review archive's name carries an entropy token: under the pinned clock every
+  archive in a run shares one stamp, and the directory is made with `exist_ok`.
+- The stop-gate fixtures' mock git is written up rather than fixed: given the project directory as
+  cwd their gates go quiet, so the fix is the fixtures' own paths, not a cwd.
 
 ## Build Chunks
 
