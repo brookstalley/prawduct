@@ -17,11 +17,11 @@ rather than details — it never publishes, and it never waves through an
 unverifiable result — because both are invisible in the diff of a future edit that
 removes them.
 
-And what must hold of `tests.yml` now that it holds a key to testament's pool, a key that
-runs code on the pool's machines: no workflow hands that key to a fork's code, the job
-that holds it installs nothing from a package index and runs no test, and the jobs that
-run the tests reference no secret. The pool runs the suite in an image of its own, so
-that image's Python is a third copy of the floor and is checked here like the matrix's.
+And what must hold of `tests.yml` now that the suite runs on the owner's self-hosted CI, which
+holds the key to testament's pool and never runs a fork's code: GitHub runs only a pull request
+from a fork, every job of it gated to one, and no workflow here reads a secret, so a fork's code
+has nothing to reach. The pool runs the suite in an image of its own, so that image's Python is
+a third copy of the floor and is checked here like the matrix's.
 """
 
 from __future__ import annotations
@@ -45,21 +45,13 @@ WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 TESTS_WORKFLOW = WORKFLOWS / "tests.yml"
 VERIFY_WORKFLOW = WORKFLOWS / "verify-release.yml"
 POOL_IMAGE = REPO_ROOT / "docker" / "testament.Dockerfile"
-POOL_KEY = "${{ secrets.TESTAMENT_KEY }}"
-POOL_STAGE = "python tools/ci-suite.py pool"
 LOCAL_STAGE = "python tools/ci-suite.py local"
 FALLBACK_STAGE = "python tools/ci-suite.py fallback"
-# The two jobs that run pytest, each with its one stage: the tests the pool never runs, beside
-# the pool, and the pool's share when the pool did not run it.
+# The two jobs that run pytest, each with its one stage: between them, the whole suite.
 PYTEST_JOBS = {"pytest-local": LOCAL_STAGE, "pytest-fallback": FALLBACK_STAGE}
-PLAN_STAGE = "python tools/ci-suite.py plan"
-# What each job below the plan job waits on: run unless the plan job said the push run of the same
-# commit already tests this tree. `!cancelled()` is what keeps a plan job that failed, or that was
-# never created (a push, a fork), from skipping the suite along with it.
-NOT_COVERED = "${{ !cancelled() && needs.plan.outputs.skip != 'true' }}"
-# The fallback job's condition: that, and the pool did not run its share. Any word but "pool",
-# an empty one from a pool job that died included, runs it.
-POOL_DID_NOT_RUN = "${{ !cancelled() && needs.plan.outputs.skip != 'true' && needs.pool.outputs.suite != 'pool' }}"
+# What every job of tests.yml runs on: a pull request whose head is in another repository.
+FORK_ONLY = "${{ github.event.pull_request.head.repo.full_name != github.repository }}"
+JOBS = {"pytest-local", "pytest-fallback", "collector"}
 
 
 @functools.cache
@@ -194,22 +186,22 @@ class TestThePoolImageRunsTheDeclaredFloor:
         )
 
 
-class TestThePoolKeyIsHeldByAJobThatRunsNoTest:
-    """`TESTAMENT_KEY` submits code to the pool, where it runs on the owner's machines.
+class TestGitHubRunsOnlyAForksPullRequestAndHoldsNoSecret:
+    """The suite runs on the owner's self-hosted CI, which holds the key to testament's pool and
+    never starts for a fork's pull request. GitHub runs that pull request, and only that: it gives
+    a fork's run no secrets, and this repository gives GitHub none to give. Each test here is one
+    edit that would hand a fork's code something, or run a branch of this repository twice.
 
-    GitHub gives a pull request from a fork no secrets, and that is the whole reason a
-    stranger's code cannot reach the pool. Inside a run, the key is kept from the tests
-    and from everything they import by being in a different job: a step's environment is
-    readable by its child processes' children (`/proc/<ppid>/environ`), so a step, or a
-    stripped environment, is not a boundary. Each test here is one way of undoing that.
+    The rule the key itself obeys there (a step that runs no test and installs nothing from a
+    package index) is pinned where that CI is defined; this file pins the half that lives here.
     """
 
     def test_no_workflow_runs_on_pull_request_target(self):
         # Red if any workflow adds the trigger. `pull_request_target` runs with the base
         # repository's secrets, and a job that then checks out the pull request's head
-        # has handed a fork's code the key.
+        # has handed a fork's code whatever secret the repository holds.
         workflows = sorted(WORKFLOWS.glob("*.y*ml"))
-        assert TESTS_WORKFLOW in workflows, "the scan must reach the workflow that holds the key"
+        assert TESTS_WORKFLOW in workflows, "the scan must reach the workflow that runs a fork's code"
         for path in workflows:
             triggers = _load(path)["on"]
             names = [triggers] if isinstance(triggers, str) else list(triggers)
@@ -218,112 +210,69 @@ class TestThePoolKeyIsHeldByAJobThatRunsNoTest:
                 "pull request this repository's secrets"
             )
 
-    def test_the_key_is_named_once_by_the_pool_jobs_own_step(self):
-        # Red if the key moves to a job's or the workflow's `env`, if a second step or
-        # job names it, or if the step that holds it runs anything but the pool stage.
-        doc = _load(TESTS_WORKFLOW)
-        holders = [
-            (name, step) for name, job in doc["jobs"].items() for step in job.get("steps", [])
-            if POOL_KEY in (step.get("env") or {}).values()
+    def test_no_workflow_reads_a_secret(self):
+        # Red if any workflow names `secrets` (a key, `secrets: inherit`, `secrets.GITHUB_TOKEN`):
+        # the pool's key is not GitHub's to hold any more, and a fork's run must reach nothing.
+        workflows = sorted(WORKFLOWS.glob("*.y*ml"))
+        assert TESTS_WORKFLOW in workflows and VERIFY_WORKFLOW in workflows
+        found = {path.name: [s for s in _scalars(_load(path)) if "secrets" in s] for path in workflows}
+        assert {name: hits for name, hits in found.items() if hits} == {}
+
+    def test_no_job_of_the_fork_workflow_is_given_the_workflows_token(self):
+        # The token is no key to the pool, but a fork's tests run in these jobs: none is given
+        # even a read of the repository through it.
+        assert not [s for s in _scalars(_load(TESTS_WORKFLOW)) if "github.token" in s]
+
+    def test_no_checkout_leaves_the_token_where_a_test_can_read_it(self):
+        # `actions/checkout` writes the workflow's token into `.git/config` unless told not to,
+        # and every process of the job, a fork's tests included, can read that file.
+        checkouts = [
+            step for job in _load(TESTS_WORKFLOW)["jobs"].values() for step in job.get("steps", [])
+            if str(step.get("uses", "")).startswith("actions/checkout")
         ]
-        assert [(name, step.get("run")) for name, step in holders] == [("pool", POOL_STAGE)]
-        mentions = [s for s in _scalars(doc) if "secrets" in s]
-        assert mentions == [POOL_KEY], (
-            "tests.yml reads `secrets` somewhere other than the pool step's own env "
-            f"(every mention: {mentions})"
-        )
+        assert len(checkouts) == len(JOBS), "every job checks out the tree once"
+        assert [(step.get("with") or {}).get("persist-credentials") for step in checkouts] == [False] * len(JOBS)
 
-    def test_no_workflow_reads_a_secret_except_that_step(self):
-        # The same property over the whole directory: a new workflow that reads the key,
-        # or passes every secret on with `secrets: inherit`, is a second holder.
-        found = {
-            path.name: [s for s in _scalars(_load(path)) if "secrets" in s]
-            for path in sorted(WORKFLOWS.glob("*.y*ml"))
-        }
-        assert {name: hits for name, hits in found.items() if hits} == {"tests.yml": [POOL_KEY]}
+    def test_it_triggers_on_pull_requests_only(self):
+        # Red if `push` comes back: the self-hosted CI runs every push to a branch here, so a
+        # GitHub push run would be a second run of the same commit.
+        assert _load(TESTS_WORKFLOW)["on"] == {"pull_request": None}
 
-    def test_the_job_that_holds_the_key_installs_nothing_and_runs_no_test(self):
-        # Red if the pool job gains a step: a `pip install`, a `pytest`, a third-party
-        # action. Whatever runs in that job runs within reach of the key, so the job is
-        # held to exactly what it needs: GitHub's own checkout and Python, and the stage.
-        steps = _load(TESTS_WORKFLOW)["jobs"]["pool"]["steps"]
-        assert [step["run"] for step in steps if "run" in step] == [POOL_STAGE]
-        actions = [str(step["uses"]).split("@")[0] for step in steps if "uses" in step]
-        assert actions == ["actions/checkout", "actions/setup-python"], actions
-        assert len(steps) == 3, "a step that neither runs nor uses is not one this test can read"
+    def test_every_job_runs_only_for_a_fork(self):
+        # Red if a job loses the condition, or it is widened (an `||`) or inverted: a branch of
+        # this repository is the self-hosted CI's to run, and a second run here is a second
+        # answer. A new job must say here that it is gated too.
+        jobs = _load(TESTS_WORKFLOW)["jobs"]
+        assert set(jobs) == JOBS, "a new job must be added here, gated to a fork's pull request"
+        for name, job in jobs.items():
+            assert job.get("if") == FORK_ONLY, (name, job.get("if"))
 
-    def test_the_fallback_job_is_given_no_secret_and_only_the_pool_jobs_word(self):
-        # The fallback job's one input from the pool job is where the pool's share ran.
-        # Anything else passed across (a second output, the job's whole context) is a channel
-        # the key could be put on by a later edit. The plan job's answer is the one other thing
-        # it reads, and only in its `if`: that job holds no secret.
-        doc = _load(TESTS_WORKFLOW)
-        assert doc["jobs"]["pool"].get("outputs") == {"suite": "${{ steps.pool.outputs.suite }}"}
-        job = doc["jobs"]["pytest-fallback"]
-        stage = [step for step in job["steps"] if step.get("run") == FALLBACK_STAGE]
-        assert len(stage) == 1, "the fallback job must run the fallback stage, once"
-        assert stage[0].get("env") == {_runner().RAN_ON: "${{ needs.pool.outputs.suite }}"}
-        crossing = [s for s in _scalars(job) if "needs." in s]
-        assert sorted(crossing) == sorted(["${{ needs.pool.outputs.suite }}", POOL_DID_NOT_RUN]), crossing
-        assert not [s for s in _scalars(job) if "secrets" in s]
-
-    def test_the_local_job_reads_nothing_of_the_pool_job_and_holds_no_secret(self):
-        # Red if the local job is made to wait for the pool, or to read its word. Its share does
-        # not depend on the pool's outcome, which is the whole reason it runs beside the pool
-        # instead of after it; a `needs: pool` would put it back in line.
-        job = _load(TESTS_WORKFLOW)["jobs"]["pytest-local"]
-        assert job.get("needs") == "plan", job.get("needs")
-        stage = [step for step in job["steps"] if step.get("run") == LOCAL_STAGE]
-        assert len(stage) == 1, "the local job must run the local stage, once"
-        assert not stage[0].get("env"), "the local stage is handed nothing"
-        assert [s for s in _scalars(job) if "needs." in s] == [NOT_COVERED]
-        assert not [s for s in _scalars(job) if "secrets" in s]
-
-    def test_the_pool_jobs_time_limit_outlasts_what_the_runner_may_wait(self):
-        # Red if the allowance is raised and only its pin is updated. A job killed at its
-        # limit writes no `suite=` output, so the fallback job runs the pool's share with
-        # nothing saying why. The margin is for checkout, setup and the install itself.
+    def test_the_two_pytest_jobs_run_the_whole_suite_with_nothing_crossing(self):
+        # Red if the fallback job is handed a word (it would then skip the pool's share, which no
+        # pool runs for a fork) or either job waits on another: nothing passes between them.
         runner = _runner()
-        limit = _load(TESTS_WORKFLOW)["jobs"]["pool"]["timeout-minutes"] * 60
-        margin = 120
-        assert limit >= runner.POOL_WAIT_SECONDS + runner.DOWNLOAD_SECONDS + margin, (
-            limit, runner.POOL_WAIT_SECONDS, runner.DOWNLOAD_SECONDS)
+        jobs = _load(TESTS_WORKFLOW)["jobs"]
+        for name, stage in PYTEST_JOBS.items():
+            steps = [step for step in jobs[name]["steps"] if step.get("run") == stage]
+            assert len(steps) == 1, f"{name} must run its stage, once"
+            assert not steps[0].get("env"), f"{name}'s stage is handed nothing"
+            assert "needs" not in jobs[name], name
+            assert not [s for s in _scalars(jobs[name]) if "needs." in s or runner.RAN_ON in s], name
 
-    def test_the_fallback_job_runs_whatever_the_pool_jobs_result_unless_the_pool_ran_its_share(self):
-        # Red if the `if` loses `!cancelled()`: a job that `needs` a failed job is skipped by
-        # default, so a refused key would leave the pool's share with no verdict at all, a red
-        # run that says nothing about the code. Red too if it loses the pool's word: the job
-        # would then rerun the pool's share after a failing pool run, a second answer to a
-        # question the pool already answered.
-        job = _load(TESTS_WORKFLOW)["jobs"]["pytest-fallback"]
-        assert job.get("needs") == ["plan", "pool"]
-        assert job.get("if") == POOL_DID_NOT_RUN, job.get("if")
+    def test_no_step_runs_the_pool_stage(self):
+        # The pool stage is the self-hosted CI's: here no key exists for it to use.
+        runs = [str(step.get("run", "")) for job in _load(TESTS_WORKFLOW)["jobs"].values()
+                for step in job.get("steps", [])]
+        assert runs, "the scan must reach the steps"
+        assert not [r for r in runs if "ci-suite.py pool" in r], runs
 
     def test_the_jobs_token_is_read_only(self):
-        # The pool job runs a CLI it downloaded. What that process can do to this
-        # repository is bounded by the token, as `verify-release.yml`'s no-publish rule is.
+        # A fork's tests run under this token; what they can do to this repository is bounded
+        # by it, as `verify-release.yml`'s no-publish rule is.
         doc = _load(TESTS_WORKFLOW)
         assert doc.get("permissions") == {"contents": "read"}, doc.get("permissions")
-        # One job widens the grant, and only to a read: the plan job lists the push runs of a
-        # head, which is `actions: read`. It holds no pool key and runs no test.
         widened = {name: job["permissions"] for name, job in doc["jobs"].items() if "permissions" in job}
-        assert widened == {"plan": {"contents": "read", "actions": "read"}}, widened
-
-    def test_the_workflows_own_token_is_in_one_step_of_the_plan_job(self):
-        # Red if the token reaches another job or step. It is no pool key, but the pool job
-        # runs a CLI it downloaded and the pytest jobs run the tree's tests: none is given
-        # even a read of the repository's runs.
-        doc = _load(TESTS_WORKFLOW)
-        holders = [
-            (name, step.get("run")) for name, job in doc["jobs"].items() for step in job.get("steps", [])
-            if any("github.token" in str(value) for value in (step.get("env") or {}).values())
-        ]
-        assert holders == [("plan", PLAN_STAGE)], holders
-        assert [s for s in _scalars(doc) if "github.token" in s] == ["${{ github.token }}"]
-        env = next(
-            step["env"] for step in doc["jobs"]["plan"]["steps"] if step.get("run") == PLAN_STAGE
-        )
-        assert env["GITHUB_TOKEN"] == "${{ github.token }}"
+        assert widened == {}, widened
 
     def test_no_step_runs_pytest_but_through_the_runner(self):
         # Red if a step runs `pytest` itself. The runner owns where the suite runs; a
@@ -335,16 +284,6 @@ class TestThePoolKeyIsHeldByAJobThatRunsNoTest:
         ]
         assert LOCAL_STAGE in runs and FALLBACK_STAGE in runs
         assert not [r for r in runs if "pytest" in r], runs
-
-    def test_the_pool_addresses_are_variables_not_text(self):
-        # The addresses are the pool operator's to change; a tracked file is not where
-        # they are kept.
-        env = next(
-            step["env"] for step in _load(TESTS_WORKFLOW)["jobs"]["pool"]["steps"]
-            if step.get("run") == POOL_STAGE
-        )
-        assert env["TESTAMENT_COORDINATOR"] == "${{ vars.TESTAMENT_COORDINATOR }}"
-        assert env["TESTAMENT_CONSOLE"] == "${{ vars.TESTAMENT_CONSOLE }}"
 
 
 class TestNoRestatedConfiguration:
@@ -391,110 +330,6 @@ class TestSuiteRunsOnEverything:
                     f"tests.yml filters {event} by {key}; a docs-only change can "
                     "still break this suite"
                 )
-
-    def test_runs_on_push_and_pull_request(self):
-        triggers = _load(TESTS_WORKFLOW)["on"]
-        assert "push" in triggers and "pull_request" in triggers, (
-            "the suite must run on both push and pull_request"
-        )
-
-
-class TestAPullRequestThatRepeatsAPushIsSkipped:
-    """A branch with an open pull request is pushed and pulled at once, and when the base was
-    merged into the branch the two runs are one tree. The `plan` job says so and the rest of the
-    pull request's run is skipped. Each test is an edit that would skip a run that must happen,
-    or stop skipping one that need not."""
-
-    def test_the_plan_job_exists_only_for_a_pull_request_from_this_repository(self):
-        # Red if the fork clause is dropped. A fork's pull request has no push run here, so a
-        # skip would leave its tree with no verdict; and a job that exists for it runs the
-        # fork's copy of the runner. With this file unmodified the expression is GitHub's own
-        # reading of the event, so an unmodified workflow never skips a fork's pull request.
-        # A pull request's workflow file is the merge commit's: a fork that edits this file
-        # decides its own run, and the diff shows it. This pins the file, not that diff.
-        condition = _load(TESTS_WORKFLOW)["jobs"]["plan"].get("if")
-        assert isinstance(condition, str), "the plan job must say where it exists"
-        assert "github.event.pull_request.head.repo.full_name == github.repository" in condition
-        assert "github.event_name == 'pull_request'" in condition
-        assert " || " not in condition, f"an `or` can let the clauses above be bypassed: {condition}"
-
-    def test_the_plan_job_is_told_the_head_by_the_event_and_runs_only_the_plan_stage(self):
-        # Red if the stage is told another head, or a second step joins it. The values are the
-        # event's and travel as environment values; the stage compares them with the checkout.
-        job = _load(TESTS_WORKFLOW)["jobs"]["plan"]
-        runs = [step for step in job["steps"] if "run" in step]
-        assert [step["run"] for step in runs] == [PLAN_STAGE]
-        assert runs[0]["env"] == {
-            "GITHUB_TOKEN": "${{ github.token }}",
-            _runner().PR_HEAD_REPO: "${{ github.event.pull_request.head.repo.full_name }}",
-            _runner().PR_HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
-        }
-        assert job["outputs"] == {"skip": "${{ steps.plan.outputs.skip }}"}
-        actions = [str(step["uses"]).split("@")[0] for step in job["steps"] if "uses" in step]
-        assert actions == ["actions/checkout", "actions/setup-python"], actions
-        assert not [s for s in _scalars(job) if "secrets" in s]
-
-    def test_a_failure_of_the_plan_job_is_not_a_failure_of_the_run(self):
-        # Red if `continue-on-error` is dropped. A checkout, a runner or the time limit failing
-        # the plan job would fail the run whatever the suite said, which turns a job that exists
-        # only to save a run into one that can cost a verdict its green.
-        job = _load(TESTS_WORKFLOW)["jobs"]["plan"]
-        assert job.get("continue-on-error") is True, job.get("continue-on-error")
-
-    def test_the_runner_asks_about_this_workflows_push_runs(self):
-        # The lookup names the workflow file; red if the file is renamed and the name is not,
-        # which would find no push run and run every pull request in full without a word.
-        assert _runner().WORKFLOW_FILE == TESTS_WORKFLOW.name
-
-    def test_the_plan_job_checks_out_the_merge_commit_and_both_parents(self):
-        # Red if the depth drops to 1: the second parent is then absent, git cannot answer, and
-        # the stage runs every pull request in full, which is correct and defeats the job.
-        checkout = next(
-            step for step in _load(TESTS_WORKFLOW)["jobs"]["plan"]["steps"]
-            if str(step.get("uses", "")).startswith("actions/checkout")
-        )
-        depth = checkout["with"]["fetch-depth"]
-        assert depth == 0 or depth >= 2, depth
-
-    def test_every_job_that_runs_the_suite_waits_for_the_plan_and_skips_only_on_its_word(self):
-        # Red if a job is added or left out: a job without the `if` runs for a pull request
-        # that was skipped, and one with `needs: plan` alone is skipped when the plan job
-        # fails or is not created (a push, a fork), which would leave those with no run at all.
-        # The fallback job's `if` adds one clause to the same condition, pinned above.
-        jobs = _load(TESTS_WORKFLOW)["jobs"]
-        assert set(jobs) == {"plan", "pool", "pytest-local", "pytest-fallback", "collector"}, (
-            "a new job must say here whether the plan job's word skips it"
-        )
-        expected = {"pytest-fallback": POOL_DID_NOT_RUN}
-        for name in ("pool", "pytest-local", "pytest-fallback", "collector"):
-            needs = jobs[name]["needs"]
-            assert "plan" in ([needs] if isinstance(needs, str) else needs), name
-            assert jobs[name].get("if") == expected.get(name, NOT_COVERED), (name, jobs[name].get("if"))
-
-    def test_only_the_plan_job_decides_a_skip_and_installs_nothing(self):
-        # An install here would put a stranger's dependency in the one job that decides
-        # whether the suite runs.
-        jobs = _load(TESTS_WORKFLOW)["jobs"]
-        assert [name for name, job in jobs.items() if "skip" in (job.get("outputs") or {})] == ["plan"]
-        runs = [str(step.get("run", "")) for step in jobs["plan"]["steps"]]
-        assert not [r for r in runs if "pip" in r], runs
-
-    def test_the_trigger_comment_names_what_still_runs(self):
-        # The workflow's own account of the pair was once false ("they test different trees").
-        # Parsing drops comments from every other test here, so this reads the text: the fork
-        # rule, and the case where the pull request still runs.
-        text = TESTS_WORKFLOW.read_text()
-        trigger = text[text.index("\non:\n"):text.index("  push:\n  pull_request:")]
-        flat = " ".join(line.strip().lstrip("#").strip() for line in trigger.splitlines())
-        flat = " ".join(flat.split())
-        for claim in (
-            "A fork's pull request is not skipped by this file as it stands",
-            "a fork that edits this file decides its own run",
-            "when the base moved and was not merged in",
-            "a commit pushed with a workflow's own token starts none, and a run can be cancelled",
-        ):
-            assert claim in flat, claim
-        assert "different trees" not in trigger
 
 
 class TestVerifyReleaseNeverPublishes:
