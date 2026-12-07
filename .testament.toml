@@ -2,9 +2,9 @@
 # settings (the coordinator's address, this machine's key) live in ~/.config/testament, never here.
 #
 # The suite is pyproject's ([tool.pytest.ini_options]: testpaths and options), and CI sends it here
-# too: `.github/workflows/tests.yml` runs `tools/ci-suite.py`, whose `pool` job submits this
-# manifest when the workflow holds the pool's key, and whose `pytest-fallback` job runs the same
-# selection on GitHub's runner when the pool did not. On a runner
+# too: CI runs `tools/ci-suite.py`, whose `pool` step submits this manifest with the pool's key,
+# and whose `fallback` step runs the same selection on CI's own machine when the pool did not
+# (`documentation/running-tests.md` § In CI). On a runner
 # Testament forces `-n 0`, so the `-n`/`--dist` in addopts apply only to local runs; the pool is
 # the parallelism. The collector's node suite is not pytest and stays with `prawduct-hook
 # test-evidence record`.
@@ -16,7 +16,7 @@
 # evidence store), so tests marked
 # `requires_history` or `requires_local_cache` are selected out here; the evidence recorder runs
 # exactly those locally (`test_commands` in `.prawduct/project-state.yaml`), a plain `pytest` run
-# includes them, and CI runs them in its `pytest-local` job, beside the pool: `tools/ci-suite.py`
+# includes them, and CI runs them in its `local` step, beside the pool: `tools/ci-suite.py`
 # reads the `-m` expression of `command` below and runs its negation there, so that expression is
 # the one place they are named for CI. The runner refuses what it cannot complement exactly: the command
 # selects with one `-m <expression>` after `pytest` and passes only output flags beside it,

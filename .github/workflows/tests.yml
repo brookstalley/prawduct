@@ -1,9 +1,30 @@
-# Run the suite — on every push, and on every pull request that is not a repeat of one.
+# Run the suite for a pull request from a fork. Everything else runs on the owner's self-hosted CI.
 #
-# Until this file existed, `tests/` ran only when someone remembered to run it.
-# Every release this repo ever cut shipped that way. The gap is independent of any
-# one release and is the larger half of the problem: a suite nothing invokes is a
+# Until a workflow existed, `tests/` ran only when someone remembered to run it.
+# Every release this repo ever cut shipped that way. A suite nothing invokes is a
 # suite that is green by assumption.
+#
+# **Where the suite runs.** The owner's self-hosted CI runs it on every push to a
+# branch of this repository, and on a pull request whose merge result is not
+# already its head's tree, with the pool's key held by a step of its own that runs
+# no test. It never runs a fork's code: it does not start for a pull request whose
+# head is in another repository, by design, so that a stranger's code never reaches
+# the owner's machines or the key. That pull request runs here instead, on GitHub's
+# runner, which gives a fork's run no secrets. This workflow does nothing else: every
+# job below runs only when the head is in another repository, so a branch of this
+# repository is never run twice. `documentation/running-tests.md` § In CI has both.
+#
+# **No secret, and no `pull_request_target`.** No job here names a secret or the
+# workflow's token, and this workflow never triggers on `pull_request_target`,
+# which would run a fork's code with this repository's secrets. The pool's key is
+# not given to GitHub at all. `tests/preferences/test_ci_workflow_conventions.py`
+# pins all of it.
+#
+# **The whole suite, through the runner.** `tools/ci-suite.py` splits the suite by
+# the one `-m` expression in `.testament.toml`: `pytest-local` runs the tests it
+# selects out (they read git history or a clone's cache), and `pytest-fallback` runs
+# the pool's share, which it does whenever it is given no word that the pool ran it.
+# Here nothing gives that word, so the two jobs between them run the whole suite.
 #
 # **No path filters, deliberately.** The obvious economy here — skip the run when
 # only `.md` or `.prawduct/**` changed — reproduces a hole this repo has already
@@ -20,33 +41,6 @@
 # third-party action would be pinned to a SHA instead — the supply-chain exposure
 # there is somebody else's account, not GitHub's own org.
 #
-# **The suite runs on testament's pool when the workflow can use it, and on
-# GitHub's runner when it cannot.** `tools/ci-suite.py` decides, in stages that are
-# the `pool`, `pytest-local` and `pytest-fallback` jobs below (the `plan` job first
-# decides whether a pull request needs them), and its docstring holds the table. The
-# `pool` job sends the pool's share of the tree to the pool: the same image and
-# selection a developer's `testament run` uses, so a CI verdict and a developer's are
-# the same kind of fact. Beside it, not after it, the `pytest-local` job runs the
-# tests `.testament.toml` selects out (they read git history or a clone's cache, which
-# a pool runner has neither of); it needs nothing from the pool, so it starts as soon
-# as `plan` allows. When the pool did not run its share the `pytest-fallback` job runs
-# it here, and that is every pull request from a fork: GitHub gives those no secrets,
-# which is also what keeps a stranger's code off the pool's machines. When the pool
-# did run it, `pytest-fallback` is skipped. A pool that cannot be reached costs a
-# warning and a run of its share here; a pool that refuses the key fails the `pool`
-# job, because nothing else would say that CI had stopped using it.
-#
-# **The key is in a job that runs no test.** `TESTAMENT_KEY` runs code on the pool's
-# machines. Keeping it out of pytest's environment would not keep it from a test: a
-# process can read its parent's environment, and everything a test imports runs as
-# the same user. So the `pool` job holds the key, installs nothing from a package
-# index and runs no test, and the two pytest jobs, which install the dev extra and run
-# the tests, reference no secret. This workflow never triggers on
-# `pull_request_target`, which would hand the `pool` job a fork's code together with
-# the key. The pool's two addresses are repository variables rather than text in this
-# file; GitHub prints them in the run's log, and the pool's console publishes both.
-# `tests/preferences/test_ci_workflow_conventions.py` pins all of it.
-#
 # **No pytest flags here.** Distribution mode, timeouts and `testpaths`
 # all live in `pyproject.toml`, and are deliberately not named here — repeating a
 # value makes this a second home for it, and the next person to tune one would
@@ -57,43 +51,19 @@
 # a reference to it.
 #
 # That includes the worker count, which is pinned at 5 for a developer's machine
-# and therefore OVERSUBSCRIBES a 4-core runner whenever pytest runs there (a pool
-# run takes its parallelism from the pool). Accepted rather than overridden
-# here, and named so it is a known state rather than an oversight: an override
-# would be a pytest flag in this file, which is what the paragraph above forbids,
-# and no CI timing has been measured to justify amending that. If runs start
-# timing out under contention, the fix is to make the count environment-driven
-# WITH that evidence — not to inline a flag here.
+# and therefore OVERSUBSCRIBES a 4-core runner whenever pytest runs there.
+# Accepted rather than overridden here, and named so it is a known state rather
+# than an oversight: an override would be a pytest flag in this file, which is
+# what the paragraph above forbids, and no CI timing has been measured to justify
+# amending that. If runs start timing out under contention, the fix is to make the
+# count environment-driven WITH that evidence — not to inline a flag here.
 
 name: tests
 
 on:
-  # Unfiltered by branch as well as by path. A branch that never opens a PR is
-  # precisely the branch nobody is watching.
-  #
-  # Weighed, kept, then narrowed: pairing these runs the suite twice for any branch
-  # with an open PR, and the concurrency group below cannot collapse the pair because
-  # the two events carry different refs (`refs/heads/<branch>` vs
-  # `refs/pull/N/merge`). The pair was kept for the second answer it can give: the push
-  # tests the branch tip, the pull request tests the merge result. But the PR flow
-  # merges the base into the branch before it opens the PR, and then the merge result
-  # and the tip are one tree, so the second run only repeated the first.
-  #
-  # So the `plan` job asks, for every pull request from a branch of this repository,
-  # whether the two trees are the same and whether GitHub lists a push run of the head
-  # that is running or finished green or red, and when both hold every job of the pull
-  # request's run is skipped: the push run on the same commit shows its result on the
-  # PR. The run still happens when the base moved and was not merged in (it is then
-  # the only run that tests the merge result), when no such push run exists (a commit
-  # pushed with a workflow's own token starts none, and a run can be cancelled), and
-  # whenever anything about the question is in doubt. A fork's pull request is not
-  # skipped by this file as it stands: no push run happens here for it, its run is the
-  # one that must give the tree a verdict, and `plan` is not created for it. A
-  # pull request's workflow file is the merge commit's, so a fork that edits this file
-  # decides its own run; the diff of the pull request shows it.
-  # Nothing requires these checks (no branch protection or ruleset names one), and a
-  # skipped job reports as skipped, which a requirement would accept as well.
-  push:
+  # Pull requests only, and every job below runs only for a fork's. A pull request's
+  # workflow file is the merge commit's, so a fork that edits this file decides its
+  # own run; the diff of the pull request shows it, and the run still has no secret.
   pull_request:
 
 # A superseded run tells you about a commit that no longer exists. Cancel it.
@@ -105,94 +75,9 @@ permissions:
   contents: read
 
 jobs:
-  plan:
-    # Whether this pull request's run repeats the push run of its head. The `if` is
-    # GitHub's own reading of the event: with this file as it stands, a fork's pull
-    # request has no such job, so its copy of `tools/ci-suite.py` is never asked.
-    # The job holds no pool key, installs nothing and runs no test. Its token is the
-    # workflow's own, with `actions: read` added so that the stage can list the push
-    # runs of the head, and only the step that asks has it in its environment. The
-    # runner's docstring has the table of what it decides, and every doubt in it runs
-    # the suite. The jobs below run unless this one says `true`, and
-    # `continue-on-error` keeps a failure of this job (a checkout, a runner, the time
-    # limit) from failing the run: it then says nothing, and they run. So it can only
-    # ever save a run.
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-    continue-on-error: true
-    permissions:
-      contents: read
-      actions: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      skip: ${{ steps.plan.outputs.skip }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # The merge commit and both of its parents are the whole question.
-          fetch-depth: 2
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-
-      - name: Compare the merge result with the head the push run tests
-        id: plan
-        # Values from the event travel as environment values, never spliced into a command.
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          CI_SUITE_PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          CI_SUITE_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python tools/ci-suite.py plan
-
-  pool:
-    # The only job given the key. It checks out the tree, installs the pool's own CLI
-    # build, and waits on the pool. Nothing here comes from a package index and no
-    # test runs here; `needs.pool.outputs.suite` tells the `pytest-fallback` job whether
-    # the pool ran its share ("pool") or left it to that job ("job").
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' }}
-    runs-on: ubuntu-latest
-    # The runner gives the pool ten minutes over both of its attempts
-    # (`POOL_WAIT_SECONDS`); the rest is checkout, the download and the install.
-    timeout-minutes: 15
-    outputs:
-      suite: ${{ steps.pool.outputs.suite }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # The client sends the tree as a commit and walks its objects, and the
-          # manifest sends release tags (`[git] tags`): both need the history.
-          fetch-depth: 0
-
-      - uses: actions/setup-python@v7
-        with:
-          # What testament's CLI needs, not this project's floor: the two are the
-          # same number today and move for different reasons.
-          python-version: "3.14"
-
-      - name: Send the suite to the pool
-        id: pool
-        # An unset secret or variable renders as the empty string, which the runner
-        # reads as unset. `github.head_ref` is a fork's to choose, so it travels as
-        # an environment value and is never spliced into a command.
-        env:
-          TESTAMENT_KEY: ${{ secrets.TESTAMENT_KEY }}
-          TESTAMENT_COORDINATOR: ${{ vars.TESTAMENT_COORDINATOR }}
-          TESTAMENT_CONSOLE: ${{ vars.TESTAMENT_CONSOLE }}
-          # A pull request's checkout is its merge commit, not a branch; this is
-          # the branch the pool's history files the run under.
-          TESTAMENT_BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: python tools/ci-suite.py pool
-
   pytest-local:
-    # The tests the pool never runs, beside the pool rather than after it: what this
-    # job runs does not depend on the pool's outcome, so it waits for nothing but
-    # `plan`. It is given no secret and reads no output of the `pool` job. Skipped
-    # only when the run is cancelled, or `plan` found the push run already covers
-    # this tree.
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' }}
+    # The tests the pool never runs. Given no secret.
+    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -203,15 +88,8 @@ jobs:
         # The floor. It mirrors `requires-python` in `pyproject.toml` — that file
         # is the fact, this is a copy of it, and
         # `tests/preferences/test_ci_workflow_conventions.py` fails if the two
-        # drift. When the pool runs its share, the pytest jobs run only the tests
-        # the pool leaves out, so a second leg here would not prove a newer
-        # release: that release would have to be the pool image's Python as well.
-        #
-        # A pool run executes in the pool's image, not on this interpreter, and the
-        # same test holds that image (`docker/testament.Dockerfile`) to the floor.
-        # This interpreter runs the tests the pool leaves out, and
-        # `pytest-fallback` runs the pool's share on the same floor whenever the
-        # pool did not run it.
+        # drift. The pool's image (`docker/testament.Dockerfile`) is held to the same
+        # floor by the same test, since the self-hosted CI runs the pool's share there.
         python-version: ["3.14"]
     steps:
       - uses: actions/checkout@v7
@@ -258,15 +136,11 @@ jobs:
         run: python tools/ci-suite.py local
 
   pytest-fallback:
-    # The pool's share, on GitHub's runner, when the pool did not run it: no key (a
-    # fork's pull request), an outage, a refusal, or a `pool` job that ended without
-    # answering. Skipped when the pool ran it, whatever its result: a failing pool run
-    # is the tree's verdict, and running its share again here could only hide it.
-    # Given no secret; its one input from the `pool` job is where the share ran. Its
-    # checkout and install are `pytest-local`'s, and the full-history checkout matters
-    # here too: the pool's share reads release tags, which a shallow one does not fetch.
-    needs: [plan, pool]
-    if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' && needs.pool.outputs.suite != 'pool' }}
+    # The pool's share, which no pool runs for a fork: the runner reads no word as
+    # "the pool did not run it". Given no secret. Its checkout and install are
+    # `pytest-local`'s; the full history matters here too, since the pool's share
+    # reads release tags, which a shallow checkout does not fetch.
+    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -290,20 +164,14 @@ jobs:
         run: python -m pip install ".[dev]"
 
       - name: Run the pool's share
-        # Any word but "pool", an empty one included, means the pool did not run it.
-        env:
-          CI_SUITE_RAN_ON: ${{ needs.pool.outputs.suite }}
         run: python tools/ci-suite.py fallback
 
   collector:
-    # Skipped with the rest when `plan` finds the push run covers this tree: the same
-    # tree is the same answer here as for the suite above.
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.outputs.skip != 'true' }}
     # The stats collector (`collector/`) is a Cloudflare Worker with no
     # dependencies; its suite runs on node's built-in test runner, each file in
     # its own process. Pinned to the Active LTS; the suite was verified on 22,
     # 24 and 25.
+    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

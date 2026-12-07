@@ -202,73 +202,60 @@ suite.
 
 ## In CI
 
-`.github/workflows/tests.yml` runs the pytest suite through `tools/ci-suite.py`, whose docstring
-is the reference for what follows. The `-m` expression in `.testament.toml`'s `command` splits the
-suite in two: the pool's share, and the tests it selects out (they need git history or a clone's
-local state, which a runner has neither of). Three jobs run them, and a small job in front decides
-whether a pull request needs them at all:
-
-- **`plan`** exists only for a pull request from a branch of this repository. It skips the pull
-  request's other jobs (they report as skipped) when two things hold:
-  the merge commit's tree is the tree of the head the event names, which is so when the base was
-  merged into the branch before the PR opened; and GitHub lists a `push` run of this workflow for
-  that head that is queued, running, or finished green or red, so that run is the verdict. It
-  installs nothing and holds no pool key; its token is the workflow's own with `actions: read` added.
-  It runs in full instead when the base moved on without being merged in, when no such push run is
-  found (a commit pushed with a workflow's own token starts none; a run can be cancelled; a push run
-  not yet registered when the PR run asks lands here too), and whenever the answer is in doubt. A
-  fork's pull request has no `plan` job and runs in full, unless the fork edits the workflow file,
-  which its diff shows. The stage always exits 0 and the job is `continue-on-error`, so a failure of
-  `plan` itself does not fail the run and the jobs below it run.
+The suite runs on the owner's self-hosted CI, through `tools/ci-suite.py`, whose docstring is the
+reference for what follows. It runs on every push to a branch of this repository, and on a pull
+request whose merge result is not already its head's tree (when it is, the head's push run is the
+verdict). Release tags are not run: a tag names a commit its branch's push already ran, and
+`verify-release.yml` checks the release. The run posts one commit status, `tests` (`tests (merge)`
+for a pull request's merge result), made of four steps, each its own container:
 
 - **`pool`** holds the pool's key. It downloads the pool's own CLI build from the pool's console,
   runs `testament run --no-fallback` on the pool's share, and says whether the pool ran it. It
   installs nothing from a package index and runs no test, which is why it may hold the key.
-- **`pytest-local`** runs the tests `.testament.toml` selects out, beside `pool` rather than after
-  it: what it runs does not depend on the pool, so it starts as soon as `plan` allows. It is given
-  no secret and reads nothing from `pool`.
-- **`pytest-fallback`** waits for `pool` and runs the pool's share on GitHub's runner when the pool
-  did not run it, whatever `pool`'s result; it is skipped when the pool did run it. It is given no
-  secret, and reads only `pool`'s word on where the share ran. A pull request from a fork always
-  runs it: it gets no key. It runs plain pytest, so it has no retry: a test that flips is red
-  there where the pool would have passed it as a flake.
+- **`local`** runs the tests `.testament.toml` selects out (they need git history or a clone's local
+  state, which a pool runner has neither of), beside `pool` rather than after it. It is given no
+  secret and reads nothing from `pool`.
+- **`fallback`** waits for `pool` and runs the pool's share on CI's own machine when the pool did not
+  run it, whatever `pool`'s result; it is skipped when the pool did run it. It is given no secret,
+  and reads only `pool`'s word on where the share ran. It runs plain pytest, so it has no retry: a
+  test that flips is red there where the pool would have passed it as a flake.
+- **`collector`** runs the stats collector's node suite.
 
-Each job's summary on GitHub says what it ran.
+The status is the worst of the four: a skipped `fallback` counts as passed, and a step that never
+ran is an error, never a pass. A run that did not pass links a comment, on the pull request or the
+commit, naming each failing step's failing tests. The self-hosted CI never runs a fork's code: a
+pull request whose head is in another repository starts nothing there.
 
-Three repository settings feed it (*Settings → Secrets and variables → Actions*):
+**A pull request from a fork** runs on GitHub instead: `.github/workflows/tests.yml` runs
+`pytest-local` and `pytest-fallback` (the same two stages, with no word from any pool, so between
+them the whole suite) and `collector`, and nothing else. Every job is gated to a fork's pull
+request, and no workflow reads a secret, so GitHub holds no key a fork's code could reach.
 
-- `TESTAMENT_KEY`, a secret: a client key made for this CI in the pool's console (People, **+ New
-  client key**). Revoke it there when CI should stop using the pool.
-- `TESTAMENT_COORDINATOR`, a variable: the pool's wire address, the one `testament run` submits to.
-- `TESTAMENT_CONSOLE`, a variable: the address the console is opened at, `https://…`. The CLI
-  build is downloaded from it.
-
-Reading a red or yellow run:
+Reading a red or yellow run (on the self-hosted CI, the `pool` step's log):
 
 The runner decides by the `verdict` testament's envelope carries, not by its exit code.
 
-- **A warning on `pool`, "the pool could not be used"**: the pool could not give a verdict twice
+- **A warning, "the pool could not be used"**: the pool could not give a verdict twice
   (`unavailable`: unreachable, no runner, a lost connection or batches), its console did not
   answer or was busy, or the run took longer than the ten minutes the runner gives it. `pool`
-  passes, `pytest-fallback` ran the pool's share, and it and `pytest-local` are the verdict.
-  Nothing to fix in the repository.
-- **`pool` failed with "this workflow cannot use the pool"**: an ending that is neither a result
-  nor an outage. The error names it. Often it is the key (refused or revoked) or a missing
-  variable, but it can be an error the pool reports about the run itself, such as
-  `population_mismatch` (a requested test never reported), or a manifest selection the runner
-  cannot complement. `pytest-fallback` still ran the pool's share, so it and `pytest-local` say
-  whether the tree is sound, and `pool` stays red until the cause is fixed. Read the named error
-  before replacing the key.
+  passes, `fallback` ran the pool's share, and it and `local` are the verdict. Nothing to fix in
+  the repository.
+- **`pool` failed with "CI cannot use the pool"**: an ending that is neither a result nor an
+  outage. The error names it. Often it is the key (refused or revoked) or a missing setting, but it
+  can be an error the pool reports about the run itself, such as `population_mismatch` (a requested
+  test never reported), or a manifest selection the runner cannot complement. `fallback` still ran
+  the pool's share, so it and `local` say whether the tree is sound, and `pool` stays red until the
+  cause is fixed. Read the named error before replacing the key.
 - **`pool` failed with failing tests**: the pool ran the suite and tests failed there, even when
   the run was then cut short. Each of them already had testament's one retry and failed it too,
   so it is a real red, fixed as a defect. The run is never sent to the pool again to clear it.
-  `pytest-local` ran the tests the pool leaves out, and `pytest-fallback` is skipped: the pool's
-  red is the verdict.
+  `local` ran the tests the pool leaves out, and `fallback` is skipped: the pool's red is the
+  verdict.
 - **`pool` passed with warnings, "Passed only on retry"**: a test failed and then passed on
   testament's retry (`[retry] failed = 1` in `.testament.toml`, one retry, alone, on another
-  runner). The run is green and the summary names each such test with its first failure; the
-  runner it failed on is in `testament history '<test id>'`. A flake is not fixed by the retry: it
-  gets a backlog item of its own, filed by hand through `/prawduct:backlog` (`Flaky test: <id>`)
-  when only CI saw it, because the session-start advisory that asks for one reads only runs this
-  clone recorded.
-- **Failing tests** are named in the summary whichever machine ran them.
+  runner). The run is green and the log names each such test with its first failure; the runner
+  it failed on is in `testament history '<test id>'`. A flake is not fixed by the retry: it gets a
+  backlog item of its own, filed by hand through `/prawduct:backlog` (`Flaky test: <id>`) when only
+  CI saw it, because the session-start advisory that asks for one reads only runs this clone
+  recorded.
+- **Failing tests** are named in the log, and in the run's comment, whichever machine ran them.
