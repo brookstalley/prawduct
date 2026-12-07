@@ -1,7 +1,8 @@
 # Release Plan — v3.12.0
 
-**Status:** in progress, opened 2026-12-07. Re-derive rather than reading this line as a measurement:
-`prawduct-hook check-released v3.12.0`.
+**Status:** COMPLETE as measured 2026-12-07: `main` promoted at `26535c95`, tag and Release
+`v3.12.0` published in one call, `check-released v3.12.0` verified 3 of 3, develop reopened on
+`3.12.1-dev`. Re-derive rather than reading this as a measurement: `prawduct-hook check-released v3.12.0`.
 
 **Version:** v3.12.0, a **minor**, on the owner's "Yes to all recommendations" of 2026-12-07
 (`.prawduct/owner-rulings.md`, "landing, release and the stage-line sample"), which accepted cutting
