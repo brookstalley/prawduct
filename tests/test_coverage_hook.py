@@ -12,13 +12,14 @@ default, never overwriting, never auto-deciding relevance).
 
 from __future__ import annotations
 
+import importlib
 import json
-import sys
 import subprocess
+from unittest import mock
 
 import pytest
 from pathlib import Path
-from conftest import scrubbed_env
+from _hook_inproc import run_hook
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -27,15 +28,10 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 def _run(command: str, project_dir: Path, *args: str) -> subprocess.CompletedProcess:
     home = project_dir.parent / "_home"
     home.mkdir(exist_ok=True)
-    env = scrubbed_env(
-        home,
-        CLAUDE_PLUGIN_ROOT=str(ROOT),
-        CLAUDE_PROJECT_DIR=str(project_dir),
-        PATH="/usr/bin:/bin:/usr/sbin:/sbin",
-    )
-    return subprocess.run(
-        [sys.executable, str(HOOK), command, *args],
-        capture_output=True, text=True, env=env, timeout=30,
+    return run_hook(
+        command, *args, cwd=project_dir,
+        env={"CLAUDE_PLUGIN_ROOT": str(ROOT), "CLAUDE_PROJECT_DIR": str(project_dir),
+             "HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1"},
     )
 
 
@@ -325,50 +321,22 @@ def _run_with_broken_staging(
     Shared by the two staging-unavailable cases so they exercise the SAME
     failure, not two hand-rolled approximations of it.
     """
-    broken = tmp_path.parent / "_broken_lib"
-    broken.mkdir(exist_ok=True)
-    # A sitecustomize that lets the target module import normally and then
-    # breaks the one call the report makes. Poisoning `lib.gitstate` outright
-    # would not reach this branch — the hook resolves its project dir through
-    # gitstate before dispatching, so the crash would land upstream of the code
-    # under test, which is its own lesson about fixtures that never arrive.
-    (broken / "sitecustomize.py").write_text(
-        "import importlib, importlib.abc, importlib.util, sys\n"
-        f"TARGET = {target!r}\n"
-        "class _Wrap(importlib.abc.MetaPathFinder, importlib.abc.Loader):\n"
-        "    busy = False\n"
-        "    def find_spec(self, name, path=None, target=None):\n"
-        "        if name != TARGET or _Wrap.busy:\n"
-        "            return None\n"
-        "        return importlib.util.spec_from_loader(name, self)\n"
-        "    def create_module(self, spec):\n"
-        "        _Wrap.busy = True\n"
-        "        try:\n"
-        "            mod = importlib.import_module(TARGET)\n"
-        "        finally:\n"
-        "            _Wrap.busy = False\n"
-        "        def _boom(*a, **k):\n"
-        "            raise RuntimeError('staging predicate is broken')\n"
-        f"        mod.{attr} = _boom\n"
-        "        return mod\n"
-        "    def exec_module(self, module):\n"
-        "        pass\n"
-        "sys.meta_path.insert(0, _Wrap())\n",
-        encoding="utf-8",
-    )
+    # The attribute is replaced on the module the hook imports, for the call. Poisoning
+    # `lib.gitstate` outright would not reach this branch: the hook resolves its project dir
+    # through gitstate before dispatching, so the crash would land upstream of the code under
+    # test, which is its own lesson about fixtures that never arrive.
+    def _boom(*a, **k):
+        raise RuntimeError("staging predicate is broken")
+
     home = tmp_path.parent / "_home"
     home.mkdir(exist_ok=True)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "coverage-status", *extra],
-        capture_output=True, text=True, timeout=30,
-        env=scrubbed_env(
-            home,
-            CLAUDE_PLUGIN_ROOT=str(ROOT),
-            CLAUDE_PROJECT_DIR=str(tmp_path),
-            PATH="/usr/bin:/bin:/usr/sbin:/sbin",
-            PYTHONPATH=str(broken),
-        ),
-    )
+    module = importlib.import_module(target)
+    with mock.patch.object(module, attr, _boom):
+        return run_hook(
+            "coverage-status", *extra, cwd=tmp_path,
+            env={"CLAUDE_PLUGIN_ROOT": str(ROOT), "CLAUDE_PROJECT_DIR": str(tmp_path),
+                 "HOME": str(home), "PYTHONDONTWRITEBYTECODE": "1"},
+        )
 
 
 # ---------------------------------------------------------------------------

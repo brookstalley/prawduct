@@ -29,10 +29,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
-HOOK = ROOT / "bin" / "prawduct-hook"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from _hook_inproc import run_hook  # noqa: E402
 from fixtures.hook_env import isolated_hook_run  # noqa: E402
 from lib import gitstate  # noqa: E402
 
@@ -81,10 +81,7 @@ def _stage_legacy_name(repo: Path, home: Path) -> None:
 
 
 def _clear(repo: Path, home: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "clear", "--session-start"],
-        capture_output=True, text=True, timeout=120, **isolated_hook_run(repo, env=_env(home)),
-    )
+    return run_hook("clear", "--session-start", **isolated_hook_run(repo, env=_env(home)))
 
 
 def test_status_names_the_legacy_path_raw(repo, home):

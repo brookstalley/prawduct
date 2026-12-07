@@ -33,6 +33,7 @@ _ROOT = Path(__file__).resolve().parent.parent / "plugin"
 import sys
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
+from _hook_inproc import run_hook  # noqa: E402
 from lib import core as _mod  # noqa: E402
 from lib import work_unit as _work_unit  # noqa: E402
 read_str_yaml_key = _mod.read_str_yaml_key
@@ -409,10 +410,7 @@ class TestBranchScopedResolution:
         governs = "no build plan governs this branch"
         assert governs in _bpr._parse_build_plan_chunk_refs(prawduct, "01")["error"]
         assert governs in _bpr._parse_build_plan_chunk_type(prawduct, "01")[1]
-        proc = subprocess.run(
-            [sys.executable, str(_ROOT / "bin" / "prawduct-hook"), "verify-chunk-refs", "01"],
-            cwd=str(repo), capture_output=True, text=True, timeout=60,
-        )
+        proc = run_hook("verify-chunk-refs", "01", cwd=repo)
         assert proc.returncode == 1
         assert governs in proc.stderr
         # The control: on the branch the plan claims, the same call reads it.
@@ -426,10 +424,7 @@ class TestBranchScopedResolution:
         words with the binding's reason — not another plan's current chunk."""
         repo = _branch_repo(tmp_path, "fix/unrelated")
         _plan(repo / ".prawduct", "build-plan.md", branch="feature/finished")
-        proc = subprocess.run(
-            [sys.executable, str(_ROOT / "bin" / "prawduct-hook"), "verify-chunk-refs"],
-            cwd=str(repo), capture_output=True, text=True, timeout=60,
-        )
+        proc = run_hook("verify-chunk-refs", cwd=repo)
         assert proc.returncode == 0, proc.stderr
         assert "no plan governs this checkout" in proc.stdout
         assert "no live plan claims `fix/unrelated`" in proc.stdout
@@ -441,10 +436,7 @@ class TestBranchScopedResolution:
         prawduct = repo / ".prawduct"
         _plan(prawduct, "build-plan-a.md", branch="feat/x")
         _plan(prawduct, "build-plan-b.md", branch="feat/x")
-        proc = subprocess.run(
-            [sys.executable, str(_ROOT / "bin" / "prawduct-hook"), "verify-chunk-refs", "01"],
-            cwd=str(repo), capture_output=True, text=True, timeout=60,
-        )
+        proc = run_hook("verify-chunk-refs", "01", cwd=repo)
         assert proc.returncode == 1
         assert "cannot-verify: the plan binding is broken" in proc.stderr
         assert "2 live plans claim `feat/x`" in proc.stderr
@@ -595,18 +587,13 @@ class TestTheCliResolvesRatherThanRefusing:
     """A contested branch is ordinary, through the real binary.
 
     Resolution used to refuse when a second plan claimed the branch, which
-    blocked the arrangement the declaration exists to serve. Subprocess because
-    the whole point is what the operator's command actually does — a command
+    blocked the arrangement the declaration exists to serve. Through the hook's own
+    entry point because the whole point is what the operator's command actually does — a command
     that exits non-zero on a legitimate repo shape is the defect.
     """
 
-    _HOOK = Path(__file__).resolve().parent.parent / "plugin" / "bin" / "prawduct-hook"
-
     def _run(self, repo: Path, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [sys.executable, str(self._HOOK), *args],
-            cwd=str(repo), capture_output=True, text=True,
-        )
+        return run_hook(*args, cwd=repo)
 
     def test_a_contested_branch_answers_instead_of_refusing(self, tmp_path: Path):
         repo = _branch_repo(tmp_path, "feat/x")
