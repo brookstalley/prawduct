@@ -20,7 +20,13 @@ governed_by:
       - "goals and verification bind; prescribed method is advice → conforms"
       - "every fact has one home → conforms: the relief's conditions live in one gates function the precondition and the refusal's hint both read"
 partition: serial — one chunk; the recorder flag and the precondition share the fact's shape
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: a fixed failing test clears the verify pass without a whole-suite rerun
 

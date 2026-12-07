@@ -10,6 +10,112 @@ The full internal development log (with blast-radius and rationale) lives in the
 Prawduct repo's `.prawduct/change-log.md`; this file is the public digest. The
 release process keeps the two in sync (one headline per shipped release).
 
+## v3.12.0
+
+**Tests now earn their cost: your agent proves each behaviour once at the cheapest level that can observe it, runs only what a change can break while it works, and runs your declared suite once, at the boundary, not at session start — and when it needs you, each question is posed in terms you can judge from, its decision in bold with the recommendation beside it.** Also in this release: products on testament can turn on test caching through `/prawduct:doctor`, each declared test command is recorded and judged on its own, agents write the change record and PR description while the suite and the Critic run, a fixed failing test no longer forces a whole-suite rerun before its follow-up review, one defect filed by several reviewers reads as one, the principles roster folds two overlapping principles, and a repo can opt in to a `Stage:` line above each close for programs that read turn text.
+
+**`stage-line`**: New, and off unless you turn it on: the `Stage line` row in `project-preferences.md`. Set it to
+`on` when a program that reads your sessions' turn text (Draupnir, for one) should show which
+build-cycle stage each session is in. Sessions in that repo then write a one-line `Stage:` above
+their closing line, and the Stop hook measures how often it matches what it observes, blocking
+nothing; after 100 compared turns an advisory reports the result. Repos that leave it unset see no change.
+
+**`parallelize-cheap-work`**: Agents now write the change record, PR description and release notes while the suite and the
+Critic run instead of after, and a review no longer refuses to record because those files moved
+under it — a code, test, config or governance-prose change, `.claude/settings.json` and
+`project-state.yaml` still need the builder's attestation. New Principle 27, Parallelize When Rework Is Cheap.
+
+**`principles-roster`**: The principles roster is two shorter: Living Documentation folds into Coherent Artifacts and
+Automatic Reflection into Close the Learning Loop. Documentation may describe future state — a
+plan, a spec, a norm — as long as it is clear which parts are current and which are target.
+
+**`question-framing-judgment`**: Your agent no longer ends questions with "Framed as … say business or technical". It picks the
+terms you can judge from and adds a sentence from another angle only when that helps you decide.
+When a turn ends needing you, each ask's decision is in bold and the agent's recommendation, when
+it has one, starts with "Recommend".
+
+**`verify-coverage-judged-none`**: In a product whose changes are in a language prawduct's floor verifier does not read, `prawduct-hook verify-coverage` now ends with an `unchecked:` line instead of `ok: 0 … covered`, and so does a config-only change the floor verifier did not read. Its exit code is unchanged (0), so nothing that keys on the exit status moves. A language-native coverage tool that writes `coverage_level: executed` evidence is still the way to get a real verdict.
+
+**`narrow-verify`**: When a review's only blocker is a test you fixed, you no longer need to rerun the whole suite before
+`/prawduct:critic verify-resolutions`. Run the fixed tests through your runner with a JUnit report
+(for example `testament run --junit-xml r.xml -- tests/test_x.py`), then run
+`prawduct-hook test-evidence record --narrow --from-junit r.xml`. The whole suite still runs once
+before the PR.
+
+**`question-framing`**: When your agent asks you something that takes understanding to answer, it now puts the question
+in product, business or technical terms, whichever it judges you can best decide from, without
+labelling them. Where another angle matters to your decision, such as what it costs or exactly what
+the agent will do, it adds a plain sentence; where none does, it adds nothing. Ask for it in other
+terms at any time; the options and the recommendation do not change. When a turn ends needing you,
+each ask leads with the decision in bold and puts the agent's recommendation, opening on
+"Recommend", right under it. It reads your expertise per subject from what you ask and adjusts
+as you go. A plain "proceed: yes/no" stays plain.
+
+**`suite-cache-verdict`**: If your product has `Test caching` on, use testament v0.86.0 or later: its reports carry the
+cache verdict in the shape prawduct now reads. An earlier testament writes none, so the merge check
+reports "not checked" and never blocks.
+
+**`test-caching-wave-a`**: If your product runs its tests on testament and the session briefing shows the `uncacheable-tests`
+advisory, ask for the janitor's test sweep (`/prawduct:janitor scope=tests`). It works through
+the causes in one branch and reports before-and-after figures. Products not on testament see no
+change, except that reviews of test files in languages other than Python no longer carry an
+"unchecked" line.
+
+**`test-caching-wave-b`**: If your tests run on testament, run `/prawduct:doctor`. Once every suite has no undeclared
+uncacheable tests, it offers the `Test caching` switch. If some remain, `/prawduct:janitor
+scope=tests` works them through first. Products not on testament see no change.
+
+**`test-ledger`**: If you declare more than one test command, each is now recorded on its own as well as together,
+and the gates judge each command by its own newest run. When one command fails, fix it and
+re-record that command alone (`test-evidence record --command 2`); if nothing else changed, your
+evidence is current again without re-running the rest. `test-evidence record --parallel` runs
+all your commands at once, which suits suites on a remote test pool. A repo with one command
+behaves as before, except that a red run recorded after your saved record on the same tree, from
+any worktree of the clone, now makes the suite stale.
+
+After a review's fix, rerun through your runner the tests your last whole run failed plus every
+test file you changed, with a JUnit report, and ingest it with `test-evidence record --narrow
+--from-junit <report>` (add `--command <n>` if you declare several commands). The follow-up
+`/prawduct:critic verify-resolutions` then dispatches without a whole-suite run; if something is
+missing, its refusal says which test or file. The whole suite still runs once before the PR.
+
+Per-test result files are kept 30 days, or while they are a command's newest run on a branch that
+still exists, and the recorder prunes the rest itself. A review may now name the slow tests in the
+test files you changed, as your recorded runs timed them; it is evidence for the reviewer, and
+nothing is blocked by it.
+
+**`test-proportionality`**: Your agent now proves each behaviour once, at the cheapest level that can observe it, runs only
+what a change can break while it works, and runs your declared suite once, at the boundary. It no
+longer runs the whole suite at session start. Removing a test that another test fully covers,
+at the same or a cheaper level, is allowed and recorded as consolidation, naming that test. The Critic's
+boundary review now warns about a test that repeats another, runs at a costlier level than it
+needs, or adds a cost to every run, and recommends deleting, merging, moving or deferring it.
+
+**`scope-temp-cacheable`**: If you copied the worked pytest producer from `docs/test-report-contract.md`, change its `mkstemp` call to
+`tempfile.mkstemp(dir=str(target.parent), prefix=target.name + ".", suffix=".prawduct.tmp")`. The default name
+is an untracked file in `.prawduct/` that git does not ignore, written before any test runs, and a result cache
+that watches the tree (testament) then caches none of your tests across commits. The managed ignore covers the
+conventional report path under `.prawduct/`; a report kept elsewhere needs its own ignore line for `*.prawduct.tmp`.
+Also unlink the temp file in the `except OSError` branch: its name is now ignored, so a failed write's leftover
+would otherwise pile up unseen.
+
+**`change-record-scope`**: On a trunk repo that cuts change fragments, the items a merge closes now come from the release just
+cut, even when an earlier release used the same scope name. `prawduct-hook change-record <scope>
+--release vX.Y.Z` names one release's record.
+
+**`chunks-named-at-boundary`**: Before a `final` or `cumulative` review, the Critic now asks which chunks it completes when neither the
+commit subjects nor `--chunks` say. Commit each chunk as `<type>(<scope>): … (Chunk <id>)` and it has
+nothing to ask. A plan whose chunks are all committed, with a `cumulative-final` last chunk, gets its one
+boundary review instead of a `chunk` review first. An archived plan's `unbuilt_at_archive` now says which chunks no review certifies.
+
+**`clear-verdict-reminder`**: When a turn hands the session to you but says `DO NOT CLEAR`, and nothing prawduct can see would be
+lost, you now see one line under it: a clear is safe if `.prawduct/.handoff-notes.md` carries the
+work. Agents are told to close `SAFE TO CLEAR` in that case themselves.
+
+**`duplicate-groups`**: When two or three Critic reviewers report the same defect, the review's NEXT-ACTION now says which
+findings are probably one defect, and the findings file links them, so you handle it once. Each finding still
+needs its own resolution or disposition.
+
 ## v3.11.0
 
 **A forked skill now acts on the repo its caller names with `--project-dir`, so a Critic review started from a worktree reviews that worktree's tree and every run's first line names the tree it read — and a repo can opt into one boundary review per release instead of per PR with `boundary_review: per_release` in `.prawduct/project-state.yaml`.** Also in this release: file names holding a non-ASCII character, a quote or a backslash are no longer missed by the review, coverage, doc-only and change-record checks; the Critic rates a failure that needs someone to act in bad faith later as an observation, not a warning; an agent can run `/prawduct:janitor` itself, and `/prawduct:doctor` runs a repair once you say yes; and if your repo uses testament, the uncacheable-tests advisory now fires and names each cause's remedy.

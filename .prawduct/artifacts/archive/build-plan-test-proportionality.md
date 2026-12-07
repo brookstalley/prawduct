@@ -26,7 +26,13 @@ governed_by:
       - "never specific to Python → conforms: the norm names levels and runs, no runner; the Critic check reads any language's tests"
       - "prawduct guides and reviews; it never implements → conforms: it tells the agent what a test must earn; each repo's agent decides what to delete or defer"
 partition: serial — three small prose chunks sharing the budget tests (digest wall, reviewer payload, yield tokens); briefing a delegate costs more than each chunk
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: tests earn their cost (wave 1 of test proportionality)
 

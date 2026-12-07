@@ -38,7 +38,13 @@ governed_by:
       - "review wall-clock is P0 → conforms: the Critic gets one line per slow test the diff touches, nothing otherwise"
       - "proportionality ratchets both ways → conforms: the slow-test line rides the existing test-economy yield token"
 partition: serial — every chunk edits the recorder in plugin/bin/prawduct-hook or the readers in plugin/lib/gates.py, and Chunks 02-04 build on the composer Chunk 02 introduces
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: test evidence that composes (wave 2 of test proportionality)
 

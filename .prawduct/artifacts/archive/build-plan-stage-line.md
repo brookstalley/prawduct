@@ -23,7 +23,13 @@ governed_by:
       - "exit codes are the contract → inapplicable because no subcommand's exit semantics change"
       - "additive-first evolution → conforms: a new reader function, a new stats key and a new preference row; no existing key, flag or reader result is repurposed (R3)"
 partition: serial — chunk 02 reads chunk 01's reader and switch, and both touch the Stop/briefing seam
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: the build-cycle stage in each turn's close (#1309)
 

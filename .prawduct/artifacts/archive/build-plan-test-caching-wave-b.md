@@ -27,7 +27,13 @@ governed_by:
       - "state-file growth surfaces as an advisory, never a block → inapplicable because no state file grows: one optional field on the test-run fact, capped"
       - "review rigor is stage-keyed → conforms: blocking at the boundary, an observation inside (owner ruling on #1244)"
 partition: serial — 02 and 03 share the fact field, and 01's switch gates both; one builder
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: test caching, wave B — one opt-in switch, the authoring step, and the merge check
 

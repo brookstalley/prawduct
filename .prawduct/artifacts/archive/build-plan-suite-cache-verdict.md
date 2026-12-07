@@ -20,7 +20,13 @@ governed_by:
       - "goals and verification bind; prescribed method is advice → conforms"
       - "every fact has one home → conforms: the shape lives in docs/test-report-contract.md and one reader, caching_switch.cache_verdict"
 partition: serial — one chunk: the contract and its one reader change together
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: the cache verdict is read from testament's suite-level properties
 

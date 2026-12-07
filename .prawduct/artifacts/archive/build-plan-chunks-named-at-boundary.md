@@ -22,7 +22,13 @@ governed_by:
       - "goals and verification bind; prescribed method is advice → conforms"
       - "every fact has one home → conforms: the subject form has one constant, which the template test, the last-chunk step, the inference clause and the refusal all read; the subject grammar stays in `_CHUNK_COMMIT_RE`'s neighbourhood"
 partition: serial — 01 and 02 both edit `plan_status.py`, 02 and 03 both edit `critic_mode.py`
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: a boundary review is told which chunks it certifies
 

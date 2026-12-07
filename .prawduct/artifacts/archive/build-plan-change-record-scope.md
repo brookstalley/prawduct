@@ -20,7 +20,13 @@ governed_by:
       - "goals and verification bind; prescribed method is advice → conforms: the plan binds the answers, not the functions"
       - "every fact has one home → conforms: release order, its rank and version normalization live in `change_log`; `boundary_coverage`, `plan_backfill` and `change_fragments` call them"
 partition: serial — one chunk
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: change-record answers with the newest release's entry
 

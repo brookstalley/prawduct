@@ -5,7 +5,13 @@ scope: duplicate-groups
 branch: fix/1170-duplicate-groups
 partition: serial — one chunk; the matcher, its two readers and the verify roll-call share one function
 last_validated: 2026-11-29
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 ## Goals
 

@@ -18,7 +18,13 @@ governed_by:
       - "prawduct guides and reviews; it never implements → conforms"
       - "goals and verification bind; prescribed method is advice → conforms: the absorbed text states what documents must make clear, not how"
 partition: serial — one prose chunk; stacked on feat/parallelize-cheap-work (Principle 27 is on the same roster), merged after it
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: fold overlapping principles (#1306)
 

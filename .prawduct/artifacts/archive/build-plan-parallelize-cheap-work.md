@@ -18,7 +18,13 @@ governed_by:
       - "prawduct guides and reviews; it never implements → conforms: governance mechanism and prose only"
       - "goals and verification bind; prescribed method is advice → conforms: Principle 27 states a test (expected rework against time saved) and two bounds, not a prescribed order of steps"
 partition: serial for the build (each chunk is small and the prose cites the mechanism); the principles-roster audit runs in parallel as one read-only Opus delegate, integrated by the main session
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: overlap work whose rework is cheap
 

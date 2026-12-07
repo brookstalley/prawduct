@@ -20,7 +20,13 @@ governed_by:
       - "goals and verification bind; prescribed method is advice → conforms"
       - "every fact has one home → conforms: the sweep's procedure lives in the brief, and the theme and the advisory point at it"
 partition: serial — two small chunks; a delegate's setup would cost more than either chunk
+lifecycle: completed
+archived: 2026-12-07
+released_in: v3.12.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: test caching, wave A — quiet for products that don't use it, findable for those that do
 
