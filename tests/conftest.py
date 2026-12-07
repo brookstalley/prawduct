@@ -69,6 +69,11 @@ if str(_PLUGIN_ROOT) not in sys.path:
 #:   is the same day in every zone from UTC-11 to UTC+11; not epoch 0, which reads as "no
 #:   timestamp" to a truthiness check.
 #: - `GIT_ALLOW_PROTOCOL=file`: a clone or fetch reaches only local repositories.
+#: - `HOME`: an empty directory of its own, made like `XDG_CONFIG_HOME`'s. The plugin looks for
+#:   the host's configuration homes under it (`lib.host.config_roots` globs `~/.claude-*`), so a
+#:   test run on a machine whose user has Claude profiles read them, and its result depended on
+#:   that machine. `CLAUDE_CONFIG_DIR`, the host's own override of that search, is removed for the
+#:   same reason; a test about either sets its own.
 #: - The author and committer identity, which the global config used to supply on a developer's
 #:   machine: a test making a commit needs one, and the runner never had one to give. It
 #:   outranks any `user.*` config, so a test needs no `-c user.email=...` of its own.
@@ -87,6 +92,8 @@ ENTROPY_SEED_ENV = "PRAWDUCT_TEST_ONLY_ENTROPY_SEED"
 TEST_ENTROPY_SEED = "prawduct-tests"
 _GIT_XDG_CONFIG_HOME = Path(tempfile.mkdtemp(prefix="prawduct-tests-empty-xdg-config-"))
 atexit.register(shutil.rmtree, _GIT_XDG_CONFIG_HOME, ignore_errors=True)
+_EMPTY_HOME = Path(tempfile.mkdtemp(prefix="prawduct-tests-empty-home-"))
+atexit.register(shutil.rmtree, _EMPTY_HOME, ignore_errors=True)
 try:
     from lib import clock as _clock  # noqa: E402 — needs the plugin root on sys.path, set above
 except ModuleNotFoundError:
@@ -99,6 +106,7 @@ TEST_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_ATTR_NOSYSTEM": "1",
     "XDG_CONFIG_HOME": str(_GIT_XDG_CONFIG_HOME),
+    "HOME": str(_EMPTY_HOME),
     # git discovery stops at the parent of the temp base: a test repository's search for a repository
     # otherwise climbs through directories above temp (a `.git` there is read, and answers),
     # outside the checkout and the test's own temp, which testament cannot vouch for.
@@ -122,6 +130,7 @@ TEST_ENV[ENTROPY_SEED_ENV] = TEST_ENTROPY_SEED
 TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_PLUGIN_BUILD"] = "0123456789ab"
 TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_CODE_IDENTITY"] = "pinned-by-the-suite"
 os.environ.update(TEST_ENV)
+os.environ.pop("CLAUDE_CONFIG_DIR", None)
 
 #: The PATH a scrubbed child gets: the system tools and git, wherever the machine keeps them.
 SCRUBBED_PATH = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
