@@ -27,6 +27,29 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-07 (prawduct CI on the ranch, the design).** "yes", answering whether to build prawduct's CI on the
+ranch as proposed:
+- One ranch check: a pod with a full clone sends the suite to testament's pool and runs the local-only tests
+  (`requires_history`, `requires_local_cache`) beside it, plus the collector's node tests.
+- GitHub Actions is kept only for fork pull requests, which the ranch's sensor drops by design.
+- Its own testament client key, `ci-prawduct`, in its own Secret.
+- A nightly census like `heresay-census`, so the tier-2 grant always has a recent census.
+A delegate builds it as a PR in `the.ranch` and a PR in prawduct. The owner merges both, and creates the key and its
+Secret.
+
+**2026-12-07 (#1323's asks, and CI on the ranch).** Answering five asks:
+1. "yes": flakes seen only on CI's pool reach the advisory without a new egress site. Testament writes a
+   local flake snapshot after each run, as it does for cacheability, and prawduct reads it offline (#1322).
+   This is filed on testament's tracker.
+2. "wait why two ci jobs?": a question, not a ruling. Answered in the session.
+3. "yes": CI's public summary names no runner for a flake.
+4. "yes": `project-preferences.md`'s CI row is updated in #1323 to name the new jobs.
+5. "yes": #1323 merges once the row is updated.
+Plus: "but for ci, we can run it on the ranch rather than githib, following the patterns in ../discodon and
+../ranch.station". Reading: prawduct's CI moves to the ranch's Argo Workflows, as station's and scriob's did
+(the.ranch `apps/ci`). Its design comes back to the owner before it is built: prawduct is public, so fork pull
+requests must not reach the cluster.
+
 **2026-12-07 (flakes and tier 2).** Answering two asks:
 1. "backlog issue per test": a flaky test that no branch touched gets its own backlog item, one per test id,
    filed through `/prawduct:backlog`. The alternatives were a session-start advisory listing the flakes (which
