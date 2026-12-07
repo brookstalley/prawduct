@@ -372,6 +372,16 @@ def _stubbed_children(stubs: "dict[str, Stub]"):
         yield
         return
     real_run = subprocess.run
+    subprocess.run = _stub_run(stubs, real_run)
+    try:
+        yield
+    finally:
+        subprocess.run = real_run
+
+
+def _stub_run(stubs: "dict[str, Stub]", real_run):
+    """A `subprocess.run` that answers each stubbed executable in-process and hands every other
+    call to ``real_run``."""
 
     def run(args, *posargs, **kwargs):
         argv = [os.fsdecode(a) for a in args] if isinstance(args, (list, tuple)) else None
@@ -397,11 +407,7 @@ def _stubbed_children(stubs: "dict[str, Stub]"):
             raise subprocess.CalledProcessError(code, args, result.stdout, result.stderr)
         return result
 
-    subprocess.run = run
-    try:
-        yield
-    finally:
-        subprocess.run = real_run
+    return run
 
 
 def stub_children(monkeypatch, stubs: "dict[str, Stub]") -> None:
@@ -410,10 +416,9 @@ def stub_children(monkeypatch, stubs: "dict[str, Stub]") -> None:
     A context manager entered by a fixture restores `subprocess.run` at the fixture's teardown,
     and ``monkeypatch`` is torn down after the fixtures that use it; a test that patched
     `subprocess.run` over the stub then puts the stub back, and every later test in the process
-    gets it. Installed through ``monkeypatch``, all of them unwind in the order they were made."""
-    with _stubbed_children(stubs):
-        stubbed = subprocess.run
-    monkeypatch.setattr(subprocess, "run", stubbed)
+    gets it. Installed through ``monkeypatch``, all of them unwind in the order they were made;
+    ``tests/test_hook_inproc.py`` refuses a fixture that enters the context manager instead."""
+    monkeypatch.setattr(subprocess, "run", _stub_run(stubs, subprocess.run))
 
 
 #: The `subprocess.run` keywords a Python child twin models, and the stream values it models for

@@ -388,7 +388,23 @@ def test_a_fixtures_stub_unwinds_under_a_tests_own_patch_of_run():
         mp.setattr(subprocess, "run", lambda *a, **k: stubbed(*a, **k))
     finally:
         mp.undo()
-    assert subprocess.run is real
+        # Restored whatever the undo left, so a failure here leaks no stub into later tests.
+        left, subprocess.run = subprocess.run, real
+    assert left is real
+
+
+def test_no_fixture_enters_the_stub_context_manager():
+    """A fixture that enters `_stubbed_children` restores `subprocess.run` before `monkeypatch`
+    does, which is the leak `stub_children` exists to prevent; a hook call (`run_hook`) and the
+    helper itself are the only users of the context manager."""
+    tests = Path(__file__).resolve().parent
+    scanned = [p for p in tests.rglob("*.py") if p.name not in ("_hook_inproc.py", Path(__file__).name)]
+    assert any(p.name == "test_git_hygiene_apply.py" for p in scanned), "the scan reached the fixtures"
+    found = sorted(
+        str(p.relative_to(tests)) for p in scanned
+        if "_stubbed_children(" in p.read_text(encoding="utf-8")
+    )
+    assert found == []
 
 
 class TestPythonChildren:
