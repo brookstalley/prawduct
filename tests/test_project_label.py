@@ -21,6 +21,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 sys.path.insert(0, str(ROOT))
 from lib import gitstate  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 HOOK = ROOT / "bin" / "prawduct-hook"
 
@@ -110,10 +111,9 @@ def test_the_ledger_records_the_label_not_the_mount_path(tmp_path):
         "commit_reviewed": head, "files_reviewed": ["app.py"],
         "findings": [], "summary": "No issues found.",
     }))
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(repo)}
-    r = subprocess.run(
-        [sys.executable, str(HOOK), "ledger-append", "--event", "review.critic", "--trigger", "explicit"],
-        cwd=str(repo), capture_output=True, text=True, timeout=60, env=env,
+    r = run_hook(
+        "ledger-append", "--event", "review.critic", "--trigger", "explicit",
+        cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)},
     )
     assert r.returncode == 0, r.stderr
     lines = (repo / ".prawduct" / ".governance-ledger.jsonl").read_text().splitlines()
@@ -130,11 +130,7 @@ def test_the_briefing_still_reads_the_declared_name_verbatim(tmp_path):
 def test_review_stats_reports_the_label_not_the_mount_path(tmp_path):
     """The report header, the other place the directory name used to leak."""
     repo = _repo(tmp_path / "opt" / "venv", "git@github.com:pacepace/discodon.git")
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(repo)}
-    r = subprocess.run(
-        [sys.executable, str(HOOK), "review-stats", "--json"],
-        cwd=str(repo), capture_output=True, text=True, timeout=60, env=env,
-    )
+    r = run_hook("review-stats", "--json", cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout)["project"] == "discodon"
 

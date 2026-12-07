@@ -23,6 +23,7 @@ sys.path.insert(0, str(_ROOT))
 
 from lib import contribution, evidence  # noqa: E402
 from conftest import suite_now, scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 SCHEMA = contribution.load_schema()
 #: A Wednesday. The week that ended three days ago (W41) has not settled yet;
@@ -325,9 +326,8 @@ def _last_week_stamp():
 
 class TestPreviewCommand:
     def _run(self, repo, *args):
-        return subprocess.run(
-            [sys.executable, str(_ROOT / "bin" / "prawduct-hook"), "contribute", *args],
-            cwd=str(repo), capture_output=True, text=True, timeout=60,
+        return run_hook(
+            "contribute", *args, cwd=repo,
             env=scrubbed_env(
                 repo.parent,
                 CLAUDE_PROJECT_DIR=str(repo),

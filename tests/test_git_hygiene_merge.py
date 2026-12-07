@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from _hook_inproc import _stubbed_children, run_hook
 from lib import git_hygiene as gh
 from lib.git_hygiene import DONE, FAILED, KEPT, REMOVED, SKIPPED
 
@@ -96,7 +97,40 @@ def fake(tmp_path, monkeypatch):
         def calls(self):
             log = d / "calls.log"
             return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
-    return Fake()
+
+    # The script stays on PATH (a `which` finds it) while `gh` calls are answered in-process by
+    # its Python twin, so no test starts the script as a child; TestFakeGhParity holds them equal.
+    with _stubbed_children({"gh": _fake_gh_stub(d)}):
+        yield Fake()
+
+
+def _fake_gh_stub(d: Path):
+    """`FAKE_GH`'s answers as Python: the same key from the same argv, call log and `fail-` files."""
+
+    def gh(argv: list[str], _input):
+        args = argv[1:]
+        with open(d / "calls.log", "a") as f:
+            f.write(json.dumps(args) + "\n")
+
+        def opt(name):
+            return args[args.index(name) + 1].replace("/", "--") if name in args else ""
+
+        if args[:2] == ["pr", "view"]:
+            key = "view-" + args[2]
+        elif args[:2] == ["pr", "edit"]:
+            key = "edit"
+        elif "--base" in args:
+            key = "base-" + opt("--base")
+        else:
+            key = opt("--state") + "-head-" + opt("--head")
+        if (d / ("fail-" + key)).exists():
+            return 1, "", ""
+        if key == "edit":
+            return 0, "", ""
+        path = d / (key + ".json")
+        return 0, (path.read_text() if path.exists() else "[]") + "\n", ""
+
+    return gh
 
 
 @pytest.fixture
@@ -504,10 +538,7 @@ class TestReap:
 
 class TestCommand:
     def _run(self, cwd, *args, home):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
-        env["HOME"] = str(home)
-        return subprocess.run([sys.executable, str(HOOK), "git-tidy", *args], cwd=str(cwd),
-                              capture_output=True, text=True, env=env, timeout=120)
+        return run_hook("git-tidy", *args, cwd=cwd, env={"HOME": str(home)})
 
     def test_after_merge_through_the_command(self, repo, tmp_path, fake):
         sha = feature_pushed(repo, "feat/x")
@@ -672,3 +703,30 @@ class TestEveryFailureBranchKeepsTheWork:
         p = gh.plan(repo, roots=[], offline=False)
         assert any("upstream tracking" in pr for pr in p.problems) and not p.fully_checked
         assert "Nothing to tidy." not in gh.render(p)
+
+
+@pytest.mark.uncacheable("its subject is the fake gh script, run as the child it is")
+class TestFakeGhParity:
+    """`FAKE_GH` is the real-child fake and `_fake_gh_stub` its in-process twin: two copies of
+    one fake, held equal over every branch of the script."""
+
+    ARGVS = [
+        ["pr", "view", "31"], ["pr", "view", "32"], ["pr", "edit", "7", "--base", "main"],
+        ["pr", "list", "--base", "feat/x"],
+        ["pr", "list", "--state", "merged", "--head", "feat/x"], ["pr", "list", "--state", "open"],
+    ]
+
+    def test_the_script_and_its_twin_answer_alike(self, tmp_path, monkeypatch):
+        d = tmp_path / "fakegh"
+        d.mkdir()
+        exe = d / "gh"
+        exe.write_text(FAKE_GH.replace("#!PYTHON", f"#!{sys.executable}"))
+        exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+        monkeypatch.setenv("FAKE_GH_DIR", str(d))
+        (d / "view-31.json").write_text('{"number": 31}')
+        (d / "base-feat--x.json").write_text('[{"number": 4}]')
+        (d / "fail-view-32").write_text("")
+        twin = _fake_gh_stub(d)
+        for argv in self.ARGVS:
+            proc = subprocess.run([str(exe), *argv], capture_output=True, text=True)
+            assert (proc.returncode, proc.stdout, proc.stderr) == twin(["gh", *argv], None), argv

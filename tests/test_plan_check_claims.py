@@ -14,6 +14,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from _hook_inproc import run_hook
 from conftest import scrubbed_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
@@ -54,10 +55,7 @@ def _plan(repo: Path, name: str, frontmatter: str, *, archived: bool = False) ->
 
 
 def _run(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "plan", "check-claims", *args],
-        cwd=str(repo), capture_output=True, text=True, env=_env(repo), timeout=60,
-    )
+    return run_hook("plan", "check-claims", *args, cwd=repo, env=_env(repo))
 
 
 def test_a_claim_on_an_existing_local_branch_resolves(tmp_path):
