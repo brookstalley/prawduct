@@ -16,9 +16,11 @@ Entries are now ordered by `release=` version (`change_log.release_order`, which
 also calls). `change-record --release vX.Y.Z` names a release, reading the archive only, and the PR
 skill passes the one Step 1d cut. Every entry the chosen release holds for a scope is printed with its heading;
 `--json` keeps its shape, with `closes` their union. `plan_backfill.shipped_scopes` had the same
-ordering by date and now stamps an archived plan with the highest release, and withholds a scope
-with untagged work newer than that release's entries. Entries with no readable version rank below
-every versioned one, and only the newest of them answers.
+ordering by date and now stamps an archived plan with the highest release, written with its `v`,
+and withholds a scope with untagged work newer than that release's entries. A `release=` that
+names no version (`unreleased`, `TBD`) counts as untagged there, so it holds the scope back too.
+Both readers rank through one function, `change_log.release_rank`. For change-record, entries
+with no readable version rank below every versioned one, and only the newest of them answers.
 
 ## Consumer note
 On a trunk repo that cuts change fragments, the items a merge closes now come from the release just
