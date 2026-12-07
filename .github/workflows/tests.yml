@@ -15,7 +15,8 @@
 # repository is never run twice. `documentation/running-tests.md` § In CI has both.
 #
 # **No secret, and no `pull_request_target`.** No job here names a secret or the
-# workflow's token, and this workflow never triggers on `pull_request_target`,
+# workflow's token, no checkout leaves that token in `.git/config` for a test to
+# read, and this workflow never triggers on `pull_request_target`,
 # which would run a fork's code with this repository's secrets. The pool's key is
 # not given to GitHub at all. `tests/preferences/test_ci_workflow_conventions.py`
 # pins all of it.
@@ -94,6 +95,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # The checkout keeps no token in `.git/config`, where a fork's tests could read it.
+          persist-credentials: false
           # The suite contains a pin that searches history by content —
           # `test_norm_index_scaffold.py` asks whether a scaffold row was ever
           # actually shipped in the template. A shallow clone answers "never"
@@ -151,6 +154,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - uses: actions/setup-python@v7
@@ -176,6 +180,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: "24"

@@ -223,6 +223,16 @@ class TestGitHubRunsOnlyAForksPullRequestAndHoldsNoSecret:
         # even a read of the repository through it.
         assert not [s for s in _scalars(_load(TESTS_WORKFLOW)) if "github.token" in s]
 
+    def test_no_checkout_leaves_the_token_where_a_test_can_read_it(self):
+        # `actions/checkout` writes the workflow's token into `.git/config` unless told not to,
+        # and every process of the job, a fork's tests included, can read that file.
+        checkouts = [
+            step for job in _load(TESTS_WORKFLOW)["jobs"].values() for step in job.get("steps", [])
+            if str(step.get("uses", "")).startswith("actions/checkout")
+        ]
+        assert len(checkouts) == len(JOBS), "every job checks out the tree once"
+        assert [(step.get("with") or {}).get("persist-credentials") for step in checkouts] == [False] * len(JOBS)
+
     def test_it_triggers_on_pull_requests_only(self):
         # Red if `push` comes back: the self-hosted CI runs every push to a branch here, so a
         # GitHub push run would be a second run of the same commit.

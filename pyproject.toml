@@ -103,7 +103,8 @@ markers = [
 # **This value is for a developer's machine, and CI inherits it whenever pytest
 # runs on a CI machine** (the whole suite when the pool did not run it, the tests
 # the pool leaves out when it did; a pool run takes its parallelism from the
-# pool). An
+# pool). The owner's self-hosted CI gives each step that runs pytest five cores;
+# GitHub's runner, which now runs only a fork's pull request, has four. An
 # earlier comment here argued CI was unaffected "because GitHub's runners have
 # 4 cores, so `auto` was already giving it fewer" — which is the disproof, not
 # the argument: 5 workers on 4 cores is OVERSUBSCRIPTION, on a suite that spawns

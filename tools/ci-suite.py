@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run this repo's pytest suite for CI: on testament's pool when the job can use it, on the CI
-job itself when it cannot. Three stages, which CI runs as three separate jobs:
+job itself when it cannot. Three stages, which CI runs as separate jobs (GitHub's word; on the
+self-hosted CI they are steps, each its own container):
 
     python tools/ci-suite.py pool       the job that holds the pool's key
     python tools/ci-suite.py local      the job that runs the tests the pool never runs
@@ -21,8 +22,8 @@ runs the pool's share on the job only when the pool did not run it; CI skips tha
 pool did. The two shares are each other's complement, so between them the whole suite runs, and
 each runs once.
 
-`pool`, `local` and `fallback` are separate jobs, on separate machines or containers, because the
-key must not be within reach of a test. Keeping it out of pytest's environment is not enough: a
+`pool`, `local` and `fallback` are separate jobs, each with its own machine or container and so
+its own process tree, because the key must not be within reach of a test. Keeping it out of pytest's environment is not enough: a
 process can read its parent's environment (`/proc/<ppid>/environ`), and whatever a test imports
 runs as the same user. So the `pool` stage installs nothing from a package index and runs no test,
 and the two stages that run pytest are never given the key. `pool` tells `fallback` where the
@@ -125,8 +126,9 @@ DOWNLOAD_SECONDS = 120
 # How long the `pool` stage waits on the pool, over both attempts, before leaving its share to
 # the `fallback` stage. The pool's own run of this suite takes about a minute; the rest is room to
 # queue behind other people's work. It is bounded so that a busy pool costs a fallback rather
-# than the job's time limit, which would end it with no verdict at all, and CI's
-# limit for that job is set from this number.
+# than the job's time limit, which would end it with no verdict at all. The self-hosted CI sets its
+# `pool` step's limit above this plus DOWNLOAD_SECONDS and a margin, and its own tests pin that
+# floor from these two numbers, so a change to either here is a change there too.
 POOL_WAIT_SECONDS = 600
 
 # The one word the `pool` stage hands the `fallback` stage: where the pool's share ran. The

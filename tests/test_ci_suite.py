@@ -431,7 +431,8 @@ class TestThePoolJobWhosePoolCannotBeReached:
         assert len(job.waits) == 1
 
     def test_the_allowance_is_ten_minutes(self):
-        # Pinned as a number: `tests.yml`'s limit for the pool job is derived from it.
+        # Pinned as a number: the self-hosted CI's limit for its `pool` step is set above this plus
+        # the download's allowance, and its own tests pin that floor from these numbers.
         assert ci.POOL_WAIT_SECONDS == 600
 
 
