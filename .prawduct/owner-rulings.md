@@ -27,6 +27,11 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-07 (who runs CI on the ranch).** "yes, those pushes should run ci on ranch": branch pushes from
+collaborators with write access to prawduct run CI on the ranch, as the owner's own do. The trust boundary is
+unchanged: their pushes already reached the testament pool through GitHub Actions. Also "yes fix the pin test":
+the.ranch's failing Pin test, which predates the ranch CI work, is fixed in its own PR in `the.ranch`.
+
 **2026-12-07 (prawduct CI on the ranch, the design).** "yes", answering whether to build prawduct's CI on the
 ranch as proposed:
 - One ranch check: a pod with a full clone sends the suite to testament's pool and runs the local-only tests
