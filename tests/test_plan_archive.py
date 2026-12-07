@@ -20,6 +20,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from lib import plan_archive, plan_index  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 _HOOK_PATH = _REPO_ROOT / "bin" / "prawduct-hook"
 
@@ -49,13 +50,7 @@ def _artifacts(project: Path) -> Path:
 
 
 def _run_hook(project: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(_HOOK_PATH), "archive-plan", *args],
-        cwd=str(project),
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    return run_hook("archive-plan", *args, cwd=project)
 
 
 # =============================================================================

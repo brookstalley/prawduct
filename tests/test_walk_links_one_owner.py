@@ -21,7 +21,7 @@ walker is handed; the helper's rule on those is pinned directly at the end.
 from __future__ import annotations
 
 import json
-import random
+import hashlib
 import sys
 from pathlib import Path
 
@@ -186,7 +186,27 @@ _MODES = [VERIFY, VERIFY, CHUNK, CHUNK, CUMULATIVE, FINAL, 7]
 _IDS = [f"rev-{n}" for n in "abcdefghijkl"]
 
 
-def _random_store(rng: random.Random) -> list[dict]:
+class _Stream:
+    """A deterministic stand-in for a seeded ``random.Random``: each draw is the next digest of
+    ``sha256(f"{seed}:{n}")``, so the same seed gives the same stores and no entropy is read."""
+
+    def __init__(self, seed: int):
+        self._seed = seed
+        self._n = 0
+
+    def random(self) -> float:
+        digest = hashlib.sha256(f"{self._seed}:{self._n}".encode()).digest()
+        self._n += 1
+        return int.from_bytes(digest[:8], "big") / 2**64
+
+    def randint(self, low: int, high: int) -> int:
+        return low + int(self.random() * (high - low + 1))
+
+    def choice(self, seq):
+        return seq[int(self.random() * len(seq))]
+
+
+def _random_store(rng: _Stream) -> list[dict]:
     """A small store drawn from few trees and few ids, so cycles, repeated
     ids and several reviews at one tree are common."""
     store = []
@@ -294,7 +314,7 @@ class TestTheWalkersReachWhatTheirOwnLoopsReached:
         assert tally.starts > 0
 
     def test_seeded_random_stores(self, tmp_path, monkeypatch):
-        rng = random.Random(1220)
+        rng = _Stream(1220)
         tally = _Tally()
         diffs = []
         for n in range(600):

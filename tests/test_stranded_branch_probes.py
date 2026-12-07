@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
@@ -283,8 +284,7 @@ class TestPushedArmFires:
         assert unlanded(clone), "positive control: the probe fired"
         assert not gh_log.exists(), "a probe runs at every session start: no gh call"
         # The fake is reachable, so the absence above is the probe's, not the PATH's.
-        subprocess.run(["gh", "pr", "list"], capture_output=True, check=True)
-        assert gh_log.read_text() == "pr list\n"
+        assert shutil.which("gh") == str(gh_log.parent / "gh")
 
     def test_the_branch_checked_out_here_is_not_exempt(self, clone):
         # #843 Decision 3: the cost example was a finished branch its own session

@@ -37,6 +37,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH, scrubbed_env
+from _hook_inproc import run_hook
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 
@@ -747,12 +748,9 @@ class TestSessionBaseTreeMarker:
     session start."""
 
     def _run_clear(self, repo: Path) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "clear", "--session-start"],
-            capture_output=True,
-            text=True,
-            cwd=str(repo),
-            timeout=30,
+        return run_hook(
+            "clear", "--session-start",
+            cwd=repo,
             env=scrubbed_env(
                 repo.parent / "_home",
                 CLAUDE_PROJECT_DIR=str(repo),
