@@ -971,23 +971,9 @@ def _classify_pending(project_dir: Path) -> Report:
 
 
 def _version_key(name: str) -> "tuple | None":
-    """An ordering key for a version-shaped name (``v3.10.0``, ``3.10.0``, a
-    four-part or prerelease form: ``change_log.RELEASE_VALUE_RE`` after
-    ``release_readiness.normalize_version``), else None. A prerelease sorts below
-    its release, and prerelease identifiers compare as SemVer orders them: split
-    on dots, a numeric identifier by number and below any alphanumeric one, and a
-    shorter run below a longer one it begins (``rc.9`` < ``rc.10`` < ``rc.10.1``)."""
-    from . import release_readiness  # noqa: PLC0415 — lazy, as above
-
-    version = release_readiness.normalize_version(name)
-    if not change_log.RELEASE_VALUE_RE.match(version):
-        return None
-    numbers, _, pre = version[1:].partition("-")
-    release = tuple(int(part) for part in numbers.split("."))
-    if not pre:
-        return release, (1,)
-    return release, (0, tuple((0, int(part), "") if part.isdigit() else (1, 0, part)
-                              for part in pre.split(".")))
+    """:func:`change_log.release_order` of a version-shaped name, with or without
+    its ``v`` (``v3.10.0``, ``3.10.0``), else None."""
+    return change_log.release_order(name)
 
 
 #: How many side lines :func:`_released_on_line` follows back before giving up.

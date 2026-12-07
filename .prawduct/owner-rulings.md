@@ -1046,6 +1046,10 @@ merge it, then close #1170 and advance prawduct-live to the merged `develop`.
 
 **2026-11-29 (#1225, merge).** "yes PR and merge and keep 1225 open" — open `fix/1225-testament-cache` into `develop` and merge it; #1225 stays open (items 4 and 5, and testament's next twenty causes). The `evidence.commits_since` replacement of `git log --since` stands.
 
+**2026-11-30.** "let's focus on 1272, 1261, and 1268" — asked where #1272 goes in the queue and whether the
+testament-cache advisory's twenty stay under #1225: these three are the current work, ahead of the native-review
+token-cost measurement that the 2026-11-29 order put first. Nothing was said on the twenty; they stay as they were.
+
 **2026-11-30 (#1261, #1268).** "1 yes agree but can we give the agent info somewhere to make it less likely to need
 the second dispatch? 2 yes" — answering two asks (numbered as first put; a PR ask for #1272 was added later and is
 NOT answered by this):
@@ -1055,6 +1059,14 @@ NOT answered by this):
    so the second dispatch is seldom needed. The 2026-10-27 ruling (#1082: no path credit) stands.
 2. #1268: inference answers `cumulative` whenever every open chunk is built, the tree is clean and the last chunk is
    `cumulative-final`, also when the plan is not short or touches a risk surface. Changes the issue's acceptance.
+
+**2026-12-01 (#1273, #1272, testament-cache).** "yes to all recommendations" — answering three asks:
+1. #1273: the scope record carries the invocation's argv, so `test-evidence record --from-junit` can match a report to
+   a declared `test_commands` entry and take it at its word as the run path does; not only a better refusal. The
+   change lands in `docs/test-report-contract.md` and #1273's design.
+2. #1272: open `fix/1272-change-record-scope` into `develop` as a pull request.
+3. testament-cache: the twenty causes wait for a later session, starting with the first subprocess cause; nothing is
+   declared expected. They stay under #1225.
 
 **2026-12-01 (#1261, part form).** "1 agreed, no" — `(Chunk 05, part 2)` in a commit subject names no chunk,
 amending item 1 of the 2026-11-30 ruling, which listed it among the forms the parser reads. A part says the chunk is

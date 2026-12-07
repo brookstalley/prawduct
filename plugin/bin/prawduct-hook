@@ -11367,8 +11367,8 @@ def cmd_cut_change_log(project_dir: Path, argv: list[str]) -> int:
 def cmd_change_record(project_dir: Path, argv: list[str]) -> int:
     """Name each scope's change record and the backlog items it closes.
 
-    The record is the scope's pending fragment, or its archive entry once a cut
-    moved it. Exit 0 all found, 1 one has none, 2 usage. Owner:
+    The record is the scope's pending fragment, or its archive entries once a cut
+    moved it: the highest release's, or ``--release``'s. Exit 0 all found, 1 one has none, 2 usage. Owner:
     ``lib/change_fragments.py``.
     """
     lib_root = _plugin_root()
@@ -12135,7 +12135,7 @@ _USAGE = (
     "archive-change-log [--apply] [--json]|"
     "cut-change-log --release vX.Y.Z [--scope S]... [--apply]|"
     "migrate-change-log [--default-type TYPE] [--apply]|"
-    "change-record <scope>... [--json]|"
+    "change-record <scope>... [--release vX.Y.Z] [--json]|"
     "repo-disable [--local] [--apply] [--json]}"
     " — any subcommand also takes --project-dir <absolute toplevel>, before a bare --"
 )

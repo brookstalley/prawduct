@@ -41,6 +41,7 @@ from . import change_log as change_log_mod
 from . import consumer_digest
 from . import gates
 from . import plan_index
+from .change_log import normalize_version
 
 _BACKLOG_REL_PATH = ".prawduct/backlog.md"
 _ARTIFACTS_REL_DIR = ".prawduct/artifacts"
@@ -429,16 +430,6 @@ def _issues_blocker_liveness(
         if not data.get("dead"):
             open_blockers.add(blocker)
     return open_blockers, unverifiable
-
-
-def normalize_version(release: str) -> str:
-    """``3.2.0`` and ``v3.2.0`` name the same release; tags carry the ``v``.
-
-    Public because ``release_verification`` needs the identical rule: the two
-    gates sit at opposite ends of the same release and must agree on what the
-    operator's argument means, and a second copy is how they would stop agreeing.
-    """
-    return release if release.startswith("v") else f"v{release}"
 
 
 def _resolve_version(project_dir: Path, release: str | None) -> str | None:
