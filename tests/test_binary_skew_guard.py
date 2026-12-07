@@ -116,6 +116,11 @@ def _install_binary_at(plugin_dir: Path, version: str = "9.9.9") -> Path:
     return binary
 
 
+_REAL_BINARY = pytest.mark.uncacheable(
+    "its subject is which binary file, and which lib tree, a fresh process resolves for itself"
+)
+
+
 def _run(repo: Path, *args: str, binary: Path | None = None,
          plugin_root: str | None = None):
     """Run `binary` (default: this worktree's hook) with cwd inside `repo`.
@@ -141,6 +146,7 @@ def _run(repo: Path, *args: str, binary: Path | None = None,
 
 
 class TestFrameworkCheckoutSkew:
+    @_REAL_BINARY
     def test_data_plane_write_refuses_loudly(self, tmp_path):
         """A governance write from a foreign binary must fail closed."""
         repo = _make_framework_checkout(tmp_path / "fw")
@@ -169,6 +175,7 @@ class TestFrameworkCheckoutSkew:
             "cannot act on is its own dead end"
         )
 
+    @_REAL_BINARY
     def test_refusal_survives_identical_versions(self, tmp_path):
         """The discriminator is identity — equal versions must NOT excuse it.
 
@@ -185,6 +192,7 @@ class TestFrameworkCheckoutSkew:
             "manifests with divergent lib/ is the case that bit"
         )
 
+    @_REAL_BINARY
     def test_env_var_cannot_excuse_a_foreign_binary(self, tmp_path):
         """`$CLAUDE_PLUGIN_ROOT` must not be able to launder identity.
 
@@ -206,6 +214,7 @@ class TestFrameworkCheckoutSkew:
             "the one this repo carries"
         )
 
+    @_REAL_BINARY
     def test_env_var_does_not_condemn_the_binary_but_lib_skew_is_reported(
         self, tmp_path
     ):
@@ -236,6 +245,7 @@ class TestFrameworkCheckoutSkew:
             "fixes, and naming the wrong one sends the reader to the wrong place"
         )
 
+    @_REAL_BINARY
     def test_repo_local_script_and_lib_is_wholly_silent(self, tmp_path):
         """Both halves right: no noise. The guard must not nag correct use."""
         repo = _make_framework_checkout(tmp_path / "fw")
@@ -246,6 +256,7 @@ class TestFrameworkCheckoutSkew:
         assert result.returncode == 0
         assert _SKEW_MARKER not in result.stderr
 
+    @_REAL_BINARY
     def test_advisory_command_notes_but_proceeds(self, tmp_path):
         """Advice fails soft: loud, but not a refusal."""
         repo = _make_framework_checkout(tmp_path / "fw")
@@ -265,6 +276,7 @@ class TestFrameworkCheckoutSkew:
     @pytest.mark.parametrize(
         "op", [("ingest",), ("sync",), ("configure", "--apply")], ids=["ingest", "sync", "configure"]
     )
+    @_REAL_BINARY
     def test_an_evidence_write_refuses_on_a_foreign_binary(self, tmp_path, op):
         """Pinned at the wiring, not the predicate: the guard sees an
         `evidence` op only because `_dispatch` threads the command's argv into
@@ -280,6 +292,7 @@ class TestFrameworkCheckoutSkew:
         assert _SKEW_MARKER in result.stderr
         assert "BLOCKED: refusing `evidence`" in result.stderr
 
+    @_REAL_BINARY
     def test_an_evidence_read_proceeds_on_a_foreign_binary(self, tmp_path):
         """Control for the write case above: the read beside it is noted, not refused."""
         repo = _make_framework_checkout(tmp_path / "fw")
@@ -290,6 +303,7 @@ class TestFrameworkCheckoutSkew:
         assert _SKEW_MARKER in result.stderr
         assert "BLOCKED" not in result.stderr
 
+    @_REAL_BINARY
     def test_repo_local_binary_is_silent(self, tmp_path):
         """No skew, no noise: the guard must not nag the correct invocation."""
         repo = _make_framework_checkout(tmp_path / "fw")
@@ -316,6 +330,7 @@ class TestHarnessInvokedHooksNeverRefuse:
     framework repo's sessions saw as a stop-hook storm.
     """
 
+    @_REAL_BINARY
     def test_session_start_clear_does_not_refuse(self, tmp_path):
         repo = _make_framework_checkout(tmp_path / "fw")
         foreign = _install_binary_at(tmp_path / "installed")
@@ -324,12 +339,14 @@ class TestHarnessInvokedHooksNeverRefuse:
             "refusing SessionStart breaks every framework checkout"
         )
 
+    @_REAL_BINARY
     def test_subagent_stop_does_not_refuse(self, tmp_path):
         repo = _make_framework_checkout(tmp_path / "fw")
         foreign = _install_binary_at(tmp_path / "installed")
         result = _run(repo, "subagent-stop", binary=foreign)
         assert "BLOCKED: refusing `subagent-stop`" not in result.stderr
 
+    @_REAL_BINARY
     def test_stop_does_not_refuse(self, tmp_path):
         """`stop` writes a fact via the abandoned-review self-heal, and is
         still harness-invoked — who invokes it decides whether refusing is
@@ -339,6 +356,7 @@ class TestHarnessInvokedHooksNeverRefuse:
         result = _run(repo, "stop", binary=foreign)
         assert "BLOCKED: refusing `stop`" not in result.stderr
 
+    @_REAL_BINARY
     def test_session_start_reports_the_skew_once_in_hook_words(self, tmp_path):
         """Positive assertion for "neither is silent", on the one hook that speaks.
 
@@ -388,6 +406,7 @@ class TestHarnessInvokedHooksNeverRefuse:
                 )
             assert "unguarded" in note
 
+    @_REAL_BINARY
     def test_lib_skew_under_session_start_gets_the_agent_note(self, tmp_path):
         """A hook runs its own plugin's script AND lib, so a lib-only skew under
         `--session-start` is someone running the repo script by hand. The hook
@@ -408,6 +427,7 @@ class TestHarnessInvokedHooksNeverRefuse:
         assert _SKEW_MARKER in result.stderr and "importing lib/ from" in result.stderr
         assert "Hooks always run the installed plugin" not in result.stderr
 
+    @_REAL_BINARY
     def test_agent_invoked_clear_gets_the_agent_note(self, tmp_path):
         """The carve-out keys on `--session-start`, not on the verb: an agent
         running `clear` itself CAN re-invoke the repo-local binary, so it gets
@@ -419,6 +439,7 @@ class TestHarnessInvokedHooksNeverRefuse:
         assert _SKEW_MARKER not in result.stdout
         assert "$CLAUDE_PLUGIN_ROOT unset" in result.stderr
 
+    @_REAL_BINARY
     def test_stop_and_subagent_stop_are_silent_on_skew(self, tmp_path):
         """The storm itself: every Stop repeated the SessionStart note.
 
@@ -442,6 +463,7 @@ class TestProductRepoUnaffected:
     """Product repos carry no plugin of their own and legitimately run the
     installed binary — if the guard fires there, every governed repo breaks."""
 
+    @_REAL_BINARY
     def test_data_plane_write_is_not_refused(self, tmp_path):
         repo = _make_product_repo(tmp_path / "prod")
         foreign = _install_binary_at(tmp_path / "installed")
@@ -452,6 +474,7 @@ class TestProductRepoUnaffected:
             "binary is CORRECT there and must not be flagged"
         )
 
+    @_REAL_BINARY
     def test_advisory_command_is_silent(self, tmp_path):
         repo = _make_product_repo(tmp_path / "prod")
         foreign = _install_binary_at(tmp_path / "installed")
@@ -465,6 +488,7 @@ class TestProductShippingItsOwnPluginIsNotACheckout:
     prawduct. The checkout test reads the manifest's name, and falls back to
     the presence of prawduct's own binary only when the manifest cannot say."""
 
+    @_REAL_BINARY
     def test_data_plane_write_is_not_refused(self, tmp_path):
         repo = _make_product_with_own_plugin(
             tmp_path / "prod", json.dumps({"name": "other", "version": "1.0.0"})
@@ -477,6 +501,7 @@ class TestProductShippingItsOwnPluginIsNotACheckout:
             "leaves the product unable to record any Critic review"
         )
 
+    @_REAL_BINARY
     def test_unreadable_manifest_beside_prawducts_binary_still_refuses(self, tmp_path):
         """Authority fails closed: a real checkout whose manifest is broken
         mid-edit must keep refusing a foreign binary."""
@@ -488,6 +513,7 @@ class TestProductShippingItsOwnPluginIsNotACheckout:
         assert result.returncode == 1
         assert _SKEW_MARKER in result.stdout + result.stderr
 
+    @_REAL_BINARY
     def test_unreadable_manifest_without_prawducts_binary_is_untouched(self, tmp_path):
         repo = _make_product_with_own_plugin(tmp_path / "prod", "{not json")
         foreign = _install_binary_at(tmp_path / "installed")
@@ -541,6 +567,7 @@ class TestLibSkewRefusesOnTheDataPlane:
     Verification Strategy prescribes, which makes it the half most worth pinning.
     """
 
+    @_REAL_BINARY
     def test_data_plane_refuses_when_lib_comes_from_elsewhere(self, tmp_path):
         repo = _make_framework_checkout(tmp_path / "fw")
         local = _install_binary_at(repo / "plugin")

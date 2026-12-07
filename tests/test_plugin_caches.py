@@ -17,10 +17,11 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+import _hook_inproc
+from _hook_inproc import run_hook
 from conftest import copy_seam_files  # noqa: E402
 
 from lib import plugin_caches
@@ -135,6 +136,7 @@ class TestWhatIsStale:
         assert report["stale_bytes"] == sum(sizes)
 
     @pytest.mark.skipif(shutil.which("du") is None, reason="needs du")
+    @pytest.mark.uncacheable("its subject is agreement with the system `du`, run as the child it is")
     def test_sizes_agree_with_du(self, tmp_path):
         """`du -sk` rounds to KiB; within that, the sizes are the same count."""
         report = _report(_home(tmp_path))
@@ -226,13 +228,7 @@ def _digest(root: Path) -> str:
 
 class TestTheCommand:
     def _run(self, home: Path, *args: str):
-        env = {**os.environ, "HOME": str(home)}
-        env.pop("CLAUDE_CONFIG_DIR", None)
-        env.pop("CLAUDE_PLUGIN_ROOT", None)
-        return subprocess.run(
-            [sys.executable, str(HOOK), "stale-plugin-caches", *args],
-            capture_output=True, text=True, env=env, cwd=str(home),
-        )
+        return run_hook("stale-plugin-caches", *args, cwd=home, env={"HOME": str(home)})
 
     def test_it_reports_and_changes_nothing(self, tmp_path):
         home = _home(tmp_path)
@@ -244,7 +240,9 @@ class TestTheCommand:
         assert {Path(line.split()[-1].strip("'")).name for line in deletes} == {"1.0.0", "0.9.0"}
         assert "close" in result.stdout.lower(), "the running-session warning is missing"
 
-    def test_the_plugin_running_the_command_is_never_offered_for_deletion(self, tmp_path):
+    def test_the_plugin_running_the_command_is_never_offered_for_deletion(
+        self, tmp_path, monkeypatch
+    ):
         """The wiring, not the predicate: a hook executing from inside a cache
         version that no record names must protect its own directory."""
         home = _home(tmp_path)
@@ -253,12 +251,13 @@ class TestTheCommand:
         shutil.copy2(HOOK, running / "bin" / "prawduct-hook")
         # A plugin tree carries the host seam its binary loads from beside it.
         copy_seam_files(running)
-        env = {**os.environ, "HOME": str(home),
-               "CLAUDE_PLUGIN_ROOT": str(HOOK.parent.parent)}  # the real lib/ to import
-        env.pop("CLAUDE_CONFIG_DIR", None)
-        result = subprocess.run(
-            [sys.executable, str(running / "bin" / "prawduct-hook"), "stale-plugin-caches", "--json"],
-            capture_output=True, text=True, env=env, cwd=str(home),
+        # The copy is the binary that runs: its path is the hook's own `__file__`.
+        monkeypatch.setattr(_hook_inproc, "HOOK", running / "bin" / "prawduct-hook")
+        monkeypatch.setattr(_hook_inproc, "_code", None)
+        result = run_hook(
+            "stale-plugin-caches", "--json", cwd=home,
+            env={"HOME": str(home),
+                 "CLAUDE_PLUGIN_ROOT": str(HOOK.parent.parent)},  # the real lib/ to import
         )
         assert result.returncode == 0, result.stderr
         stale = {Path(i["path"]).name for p in json.loads(result.stdout)["profiles"] for i in p["stale"]}

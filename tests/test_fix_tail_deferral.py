@@ -20,12 +20,12 @@ branch's lineage by commit.
 from __future__ import annotations
 
 import subprocess
-import sys
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
+from _hook_inproc import run_hook
 from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now
 from lib import boundary_coverage as bc
 from lib import critic_consolidate, critic_mode, gates, pr_gate
@@ -372,10 +372,7 @@ def _arm_stop(repo: Path) -> None:
 def _run_stop(repo: Path) -> subprocess.CompletedProcess:
     home = repo.parent / "_home"
     env = scrubbed_env(home, CLAUDE_PROJECT_DIR=str(repo), CLAUDE_PLUGIN_ROOT=str(ROOT))
-    return subprocess.run(
-        [sys.executable, str(HOOK), "stop"],
-        capture_output=True, text=True, env=env, cwd=str(repo), timeout=60, input="",
-    )
+    return run_hook("stop", cwd=repo, env=env, input="")
 
 
 class TestTheStopGate:
