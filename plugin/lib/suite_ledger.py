@@ -27,7 +27,6 @@ import hashlib
 import json
 import os
 import re
-import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -346,8 +345,7 @@ def prune_sidecars(project_dir: Path) -> dict:
             )[0] == 0
         if live.get(branch):
             kept |= named
-    # A file's mtime is on the filesystem's clock, so its age is too (`lib/clock.py`).
-    horizon = time.time() - RETENTION_DAYS * 86400
+    horizon = clock.now().timestamp() - RETENTION_DAYS * 86400
     old: list = []
     try:
         for entry in os.scandir(directory):

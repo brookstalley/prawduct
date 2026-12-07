@@ -132,6 +132,14 @@ TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_CODE_IDENTITY"] = "pinned-by-the-suite"
 #: This machine's managed-settings directory belongs to whoever administers it; the suite reads
 #: an empty one of its own (`lib.plugin_activation.PINNED_MANAGED_DIR_ENV`).
 TEST_ENV["PRAWDUCT_TEST_ONLY_MANAGED_SETTINGS_DIR"] = str(_EMPTY_HOME / "managed-settings")
+#: The hostname and the machine scope (boot id, pid namespace), pinned: a stamp the recorder
+#: writes and the liveness check that reads it ask the OS for both (`socket.gethostname`, a
+#: `sysctl` subprocess, `/proc`), so an unpinned test's result moves with the machine and
+#: testament cannot reuse it. The names are `lib.record_progress.PINNED_HOST_ENV` and
+#: `PINNED_MACHINE_ENV`, held to them by `test_pinned_suite_identity.py`. A test whose subject
+#: is the host or machine distinction removes the variable or patches the function.
+TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_HOST"] = "pinned-host.suite.invalid"
+TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_MACHINE"] = "pinned-machine-of-the-suite"
 os.environ.update(TEST_ENV)
 os.environ.pop("CLAUDE_CONFIG_DIR", None)
 

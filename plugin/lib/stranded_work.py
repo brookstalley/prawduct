@@ -234,15 +234,9 @@ def _mtime_signal(path: Path, source: str) -> Signal | None:
 
 
 def _session_start_signal(path: Path) -> Signal | None:
-    """When the ``.session-start`` marker at ``path`` was written, on the filesystem's clock
-    like every other signal here.
-
-    The marker is dated by the plugin's clock (its text, and ``clock.date_file`` sets its
-    mtime to match), the other signals by the filesystem's. Outside the test suite those are
-    one clock and the stamp is the moment. Under a frozen plugin clock the stamp is carried
-    across by the two clocks' present offset, so a session opened a moment ago reads as a
-    moment ago rather than as old as the frozen instant. A marker whose text is not a stamp
-    is dated by its mtime alone."""
+    """When the ``.session-start`` marker at ``path`` was written. The marker's text is a
+    stamp on the plugin's clock, the clock every signal here is aged against; a marker whose
+    text is not a stamp is dated by its mtime alone."""
     try:
         text = path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
@@ -251,8 +245,7 @@ def _session_start_signal(path: Path) -> Signal | None:
         stamped = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     except ValueError:
         return _mtime_signal(path, "session-start")
-    offset = time.time() - clock.now().timestamp()
-    return Signal("session-start", stamped.timestamp() + offset)
+    return Signal("session-start", stamped.timestamp())
 
 
 def _git(cwd: Path, *args: str, strip: bool = True) -> str | None:
@@ -439,8 +432,7 @@ def unlanded_branches(
     )
     if heads is None:
         return [], "could not list local branches"
-    # On the plugin's clock: the commit dates this ages are git's, and the plugin's clock
-    # is the one git's agrees with (the test suite pins the two to one instant).
+    # The plugin's clock, which git's dates agree with (the test suite pins the two to one instant).
     now = clock.now().timestamp() if now is None else now
     candidates: list[tuple[str, str, float]] = []
     for line in heads.splitlines():
@@ -527,7 +519,7 @@ def scan(
     since stranded and unlanded branches reach the session through their
     advisories instead. ``check_prs`` asks ``gh`` about the unlanded ones
     (:func:`check_pull_requests`); only ``worktrees --prs`` passes it."""
-    now = time.time() if now is None else now
+    now = clock.now().timestamp() if now is None else now
     roots = config_roots() if roots is None else roots
     report = Report()
     records = gitstate.worktree_records(project_dir)
@@ -613,6 +605,7 @@ def briefing_line(report: Report) -> str | None:
 
 
 def age_text(seconds: float) -> str:
+    seconds = max(0.0, seconds)  # a file written after the pinned clock's instant is brand new
     if seconds < 3600:
         return f"{int(seconds // 60)}m ago"
     if seconds < 86400:
@@ -631,8 +624,8 @@ def _pull_request_text(row: UnlandedRow) -> str:
 
 
 def render_table(report: Report, now: float, *, commit_now: float | None = None) -> str:
-    """The human table. ``now`` ages the worktrees' signals, which the filesystem dates;
-    ``commit_now`` (default: the plugin's clock) ages the branches' commits, which git dates."""
+    """The human table. ``now`` ages the worktrees' signals; ``commit_now`` (default: the
+    plugin's clock) ages the branches' commits."""
     commit_now = clock.now().timestamp() if commit_now is None else commit_now
     lines = ["WORKTREES (state · last agent activity · uncommitted files · branch · path)"]
     if not report.worktrees_checked:
@@ -687,7 +680,7 @@ def worktrees_cmd(project_dir: Path, argv: list[str]) -> int:
         print(f"worktrees: unknown argument(s) {unknown}; usage: prawduct-hook worktrees [--json] [--prs]",
               file=sys.stderr)
         return 2
-    now = time.time()
+    now = clock.now().timestamp()
     report = scan(project_dir, now=now, count_commits=True, check_prs="--prs" in argv)
     print(to_json(report) if "--json" in argv else render_table(report, now))
     return 0

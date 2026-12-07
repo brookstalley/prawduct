@@ -132,6 +132,8 @@ class TestInventories:
             "PRAWDUCT_TEST_ONLY_PINNED_PLUGIN_BUILD",  # the plugin's build (`lib/evidence.py`), set by conftest
             "PRAWDUCT_TEST_ONLY_PINNED_CODE_IDENTITY",  # the plugin's code identity (`lib/verdict_cache.py`), set by conftest
             "PRAWDUCT_TEST_ONLY_MANAGED_SETTINGS_DIR",  # the machine's managed settings (`lib/plugin_activation.py`), set by conftest
+            "PRAWDUCT_TEST_ONLY_PINNED_HOST",  # the hostname (`lib/record_progress.py`), set by conftest
+            "PRAWDUCT_TEST_ONLY_PINNED_MACHINE",  # the machine scope (`lib/record_progress.py`), set by conftest
         }
         assert names - _hook_inproc.STRIPPED_ENV - passed_through == set()
         assert _hook_inproc.STRIPPED_ENV - names == set(), "stripped names production never reads"

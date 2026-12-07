@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
 from test_plugin_runtime import HOOK, ROOT, _git, _run_in  # noqa: E402
 
 from lib import gates, record_progress  # noqa: E402
-from conftest import scrubbed_env
+from conftest import TEST_NOW_EPOCH, scrubbed_env
 
 _GREEN = (
     '<testsuites><testsuite name="s" time="{time}">'
@@ -373,9 +373,28 @@ class TestTheRecorderProbe:
 
 
 def _ts(seconds_ago: float = 0.0) -> str:
-    return datetime.fromtimestamp(time.time() - seconds_ago, timezone.utc).strftime(
+    return datetime.fromtimestamp(TEST_NOW_EPOCH - seconds_ago, timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
+
+
+class TestAStampIsAgedOnThePluginsClock:
+    """A recorder's stamp is dated by the plugin's clock, so its elapsed time and its bound read
+    from the same clock. A stamp the hook wrote during the run is dated by the wall clock, after
+    the pinned instant: its age is below zero and it reads as just begun."""
+
+    def test_elapsed_is_measured_from_the_suite_clock(self):
+        assert record_progress.progress({"started_at": _ts(300)}, None) == "elapsed 5m00s"
+
+    def test_a_stamp_dated_after_the_pinned_instant_has_elapsed_nothing(self):
+        assert record_progress.progress({"started_at": _AFTER_ANY_PROCESS_STARTED}, None) == "elapsed 0s"
+
+    def test_the_bound_is_measured_from_the_suite_clock(self):
+        bound = record_progress.unverified_bound(None)
+        past, _ = record_progress._past_bound({"started_at": _ts(bound + 60)}, None)
+        inside, _ = record_progress._past_bound({"started_at": _ts(60)}, None)
+        after, _ = record_progress._past_bound({"started_at": _AFTER_ANY_PROCESS_STARTED}, None)
+        assert (past, inside, after) == (True, False, False)
 
 
 def _stamp_record(repo: Path, stamp: dict, *, duration: float = 42.0) -> dict:
@@ -401,9 +420,16 @@ def _foreign(seconds_ago: float) -> dict:
             "started_at": _ts(seconds_ago), "command": "x"}
 
 
+#: A stamp no live process started after. The OS dates a process's start by the real clock, which
+#: the suite's clock is not, so a stamp for a process that is running now must not be dated from
+#: the suite clock (the pid would read as reused by a later process); this one reads as just begun.
+_AFTER_ANY_PROCESS_STARTED = "2999-01-01T00:00:00Z"
+
+
 def _local(pid: "int | None" = None) -> dict:
     return {"pid": pid or os.getpid(), "host": record_progress.this_host(),
-            "machine": record_progress.this_machine(), "started_at": _ts(), "command": "x"}
+            "machine": record_progress.this_machine(), "started_at": _AFTER_ANY_PROCESS_STARTED,
+            "command": "x"}
 
 
 @pytest.fixture(autouse=True)

@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -272,7 +271,7 @@ class TestWorktrees:
         git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
         (wt / "wip.txt").write_text("unsaved thought")
 
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # far past every file the test just wrote
         row = next(w for w in _scan(clone, now=later).worktrees if Path(w.path) == wt.resolve())
 
         assert row.state == IDLE
@@ -282,7 +281,7 @@ class TestWorktrees:
     def test_a_fresh_edit_makes_it_active(self, clone, tmp_path):
         wt = tmp_path / "wt"
         git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
-        old = time.time() - 30 * DAY
+        old = TEST_NOW_EPOCH - 30 * DAY
         for p in [wt / "a.txt", Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "logs" / "HEAD"]:
             os.utime(p, (old, old))
         (wt / "a.txt").write_text("edited now")
@@ -292,9 +291,40 @@ class TestWorktrees:
         assert row.state == ACTIVE
         assert row.last_activity.source == "file-edit"
 
+    @pytest.mark.parametrize("edited_at, expected", [
+        (TEST_NOW_EPOCH - 60, ACTIVE),
+        (TEST_NOW_EPOCH - 3 * DAY, RECENT),
+        (TEST_NOW_EPOCH - 30 * DAY, IDLE),
+        (None, ACTIVE),
+    ], ids=["a-minute-ago", "three-days-ago", "a-month-ago", "just-written"])
+    def test_a_worktrees_age_is_read_from_the_plugins_clock(self, clone, tmp_path, edited_at, expected):
+        """No `now` given: ages are measured from the suite's instant, so a file dated a minute
+        before it is active (the wall clock would call it eleven months old). A file written
+        during the run has an mtime after the pinned instant, an age below zero: it reads active,
+        never unknown or old."""
+        wt = tmp_path / "wt"
+        git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
+        old = TEST_NOW_EPOCH - 30 * DAY
+        reflog = Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "logs" / "HEAD"
+        for p in [reflog, *wt.rglob("*")]:
+            os.utime(p, (old, old), follow_symlinks=False)
+        (wt / "a.txt").write_text("edited")
+        if edited_at is not None:
+            os.utime(wt / "a.txt", (edited_at, edited_at))
+        else:
+            assert (wt / "a.txt").stat().st_mtime > TEST_NOW_EPOCH, "precondition: after the pin"
+
+        row = next(w for w in _scan(clone).worktrees if Path(w.path) == wt.resolve())
+
+        assert row.state == expected
+
+    def test_a_signal_after_now_is_active_never_unknown(self):
+        assert sw.classify(Signal("file-edit", 5000.0), 1000.0) == ACTIVE
+        assert sw.age_text(-4000.0) == "0m ago"
+
     def test_a_session_the_hook_just_opened_makes_it_active(self, clone, tmp_path):
-        """`.session-start` is dated by the plugin's clock, which the suite holds far from the
-        filesystem's; a session the hook opened a moment ago still reads as a moment ago."""
+        """`.session-start` is dated by the plugin's clock, the clock every signal is aged
+        against: a session the hook opened a moment ago reads as a moment ago."""
         from _hook_inproc import PLUGIN_ROOT, run_hook
 
         wt = tmp_path / "wt"
@@ -306,7 +336,7 @@ class TestWorktrees:
         marker = wt / ".prawduct" / ".session-start"
         assert marker.stat().st_mtime == TEST_NOW_EPOCH, "precondition: the marker is on the suite clock"
         # Every other signal is a month old, so the marker alone can make the tree active.
-        old = time.time() - 30 * DAY
+        old = TEST_NOW_EPOCH - 30 * DAY
         reflog = Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "logs" / "HEAD"
         for p in [reflog, wt / ".prawduct", *(p for p in wt.rglob("*") if p != marker)]:
             os.utime(p, (old, old), follow_symlinks=False)
@@ -314,8 +344,10 @@ class TestWorktrees:
         row = next(w for w in _scan(clone).worktrees if Path(w.path) == wt.resolve())
 
         assert (row.state, row.last_activity.source) == (ACTIVE, "session-start")
-        # Control: the same marker read by its mtime alone is as old as the frozen instant.
-        assert sw.classify(sw._mtime_signal(marker, "session-start"), time.time()) == IDLE
+        # Control: the same tree a week later is idle, so the marker's age is what held it active.
+        row = next(w for w in _scan(clone, now=TEST_NOW_EPOCH + 8 * DAY).worktrees
+                   if Path(w.path) == wt.resolve())
+        assert row.state == IDLE
 
     def test_a_fresh_commit_on_a_clean_tree_is_seen_through_the_reflog(self, clone, tmp_path):
         # Clean tree, no transcript, no governed session: the commit is the only
@@ -332,10 +364,10 @@ class TestWorktrees:
     def test_a_transcript_in_any_root_makes_it_active(self, clone, tmp_path):
         wt = tmp_path / "wt"
         git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
-        old = time.time() - 30 * DAY
+        old = TEST_NOW_EPOCH - 30 * DAY
         os.utime(Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "logs" / "HEAD", (old, old))
         root = _root(tmp_path / "home", ".claude-second")
-        _transcript(root, wt.resolve(), "s.jsonl", time.time())
+        _transcript(root, wt.resolve(), "s.jsonl", TEST_NOW_EPOCH)
 
         row = next(w for w in _scan(clone, roots=[root]).worktrees if Path(w.path) == wt.resolve())
 
@@ -374,7 +406,7 @@ class TestWorktrees:
         index = Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "index"
 
         def make_stale():
-            old = time.time() - 5 * DAY
+            old = TEST_NOW_EPOCH - 5 * DAY
             os.utime(index, (old, old))
             os.utime(wt / "a.txt", None)  # tracked file newer than the index
             return index.stat().st_mtime

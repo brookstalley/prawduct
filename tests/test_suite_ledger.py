@@ -21,6 +21,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
 
+from conftest import TEST_NOW_EPOCH  # noqa: E402
 from test_plugin_runtime import _git, _run_in, as_just_run  # noqa: E402
 
 from lib import evidence, suite_ledger  # noqa: E402
@@ -853,9 +854,8 @@ def _age(repo: Path, *names: str) -> None:
     """Date per-test files (every one when none is named) as written long ago, on the
     filesystem's clock, so only a fact can keep them."""
     import os
-    import time
 
-    old = time.time() - 40 * DAY
+    old = TEST_NOW_EPOCH - 40 * DAY
     directory = suite_ledger.sidecar_dir(repo)
     for path in [directory / f"{n}.json.gz" for n in names] or list(directory.iterdir()):
         os.utime(path, (old, old))
@@ -924,6 +924,29 @@ class TestRetention:
         assert {unknown, unreadable} <= left
         assert {f"{in_flight['results']}.json.gz", f"{in_flight['manifest']}.json.gz"} <= left
         assert f"{orphan['results']}.json.gz" not in left
+
+    def test_a_file_is_aged_from_the_plugins_clock(self, tmp_path):
+        """An unnamed file dated a day before the suite's instant is inside the window and kept
+        (the wall clock would call it eleven months old); one dated past the window goes; one
+        written during the run, dated after the pinned instant, is kept."""
+        import os
+
+        repo = _store_repo(tmp_path)
+        day = suite_ledger.write_sidecars(repo, {"t::day": ("p", 0.1, None)}, {})
+        month = suite_ledger.write_sidecars(repo, {"t::month": ("f", 0.1, None)}, {})
+        written = suite_ledger.write_sidecars(repo, {"t::now": ("p", 0.2, None)}, {})
+        directory = suite_ledger.sidecar_dir(repo)
+        for pointer, age in ((day, DAY), (month, (suite_ledger.RETENTION_DAYS + 5) * DAY)):
+            for name in (pointer["results"], pointer["manifest"]):
+                os.utime(directory / f"{name}.json.gz", (TEST_NOW_EPOCH - age, TEST_NOW_EPOCH - age))
+        assert (directory / f"{written['results']}.json.gz").stat().st_mtime > TEST_NOW_EPOCH
+
+        suite_ledger.prune_sidecars(repo)
+
+        left = {p.name for p in directory.iterdir()}
+        assert f"{day['results']}.json.gz" in left
+        assert f"{written['results']}.json.gz" in left
+        assert f"{month['results']}.json.gz" not in left
 
     def test_a_landing_runs_results_keep_the_old_manifest_they_share(self, tmp_path):
         """A run writes its files before its fact, and a manifest it shares is not rewritten, so
