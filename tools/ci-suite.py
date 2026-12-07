@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Run this repo's pytest suite for CI: on testament's pool when the workflow can use it, on
 GitHub's runner when it cannot. Four stages, which the workflow runs as four jobs:
 

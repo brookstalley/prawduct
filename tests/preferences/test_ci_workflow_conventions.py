@@ -281,7 +281,7 @@ class TestThePoolKeyIsHeldByAJobThatRunsNoTest:
 
     def test_the_pool_jobs_time_limit_outlasts_what_the_runner_may_wait(self):
         # Red if the allowance is raised and only its pin is updated. A job killed at its
-        # limit writes no `suite=` output, so the test job falls back to the whole suite with
+        # limit writes no `suite=` output, so the fallback job runs the pool's share with
         # nothing saying why. The margin is for checkout, setup and the install itself.
         runner = _runner()
         limit = _load(TESTS_WORKFLOW)["jobs"]["pool"]["timeout-minutes"] * 60

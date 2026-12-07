@@ -936,7 +936,8 @@ class TestTheEntryPointBuildsItsOwnSeams:
 
         ci.main(["ci-suite.py", stage])
 
-        assert len(self.pytest_calls) == 1
+        share = ci.selected_out(MANIFEST) if stage == "local" else ci.pool_selection(MANIFEST)
+        assert self.pytest_calls == [["-m", share]]
 
     @pytest.mark.parametrize(
         "argv",

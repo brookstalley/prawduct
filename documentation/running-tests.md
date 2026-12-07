@@ -243,8 +243,8 @@ The runner decides by the `verdict` testament's envelope carries, not by its exi
 - **A warning on `pool`, "the pool could not be used"**: the pool could not give a verdict twice
   (`unavailable`: unreachable, no runner, a lost connection or batches), its console did not
   answer or was busy, or the run took longer than the ten minutes the runner gives it. `pool`
-  passes, `pytest-fallback` ran the pool's share, and its result is the verdict. Nothing to fix
-  in the repository.
+  passes, `pytest-fallback` ran the pool's share, and it and `pytest-local` are the verdict.
+  Nothing to fix in the repository.
 - **`pool` failed with "this workflow cannot use the pool"**: an ending that is neither a result
   nor an outage. The error names it. Often it is the key (refused or revoked) or a missing
   variable, but it can be an error the pool reports about the run itself, such as
