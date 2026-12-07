@@ -719,8 +719,12 @@ class TestSeamLoaders:
         # on load; evicting a cached loader makes this tree's loader answer.
         copy_seam_files(tree)
         (tree / "lib" / "host.py").write_text("raise RuntimeError('broken seam')\n")
-        monkeypatch.delitem(sys.modules, "_host_seam", raising=False)
-        monkeypatch.delitem(sys.modules, "prawduct_host", raising=False)
+        # setitem first records whether the process held the name, so teardown removes the copy
+        # this tree's loader caches; delitem alone restores only a name that was there, and a
+        # leaked loader then serves this broken seam to every later hook call in the process.
+        for name in ("_host_seam", "prawduct_host"):
+            monkeypatch.setitem(sys.modules, name, None)
+            monkeypatch.delitem(sys.modules, name)
         loader = importlib.machinery.SourceFileLoader(f"loader_{copy.stem}", str(copy))
         spec = importlib.util.spec_from_loader(f"loader_{copy.stem}", loader)
         module = importlib.util.module_from_spec(spec)

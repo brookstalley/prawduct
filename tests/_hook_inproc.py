@@ -49,6 +49,12 @@ the same:
   and `text` handled as `subprocess.run` handles a child's. Every other `subprocess.run` (a real
   `git`, which testament does vouch for) starts as before. The caller keeps the stub file on
   PATH too, so a `shutil.which` still finds it, and owns a parity check that the two agree.
+- **Python children.** The hook starts Python scripts of its own: the test-evidence recorder runs
+  `bin/test-reference-verify`, and a declared test command such as `python3 runner.py`. Each would
+  be a `python3` child, as opaque to testament as the hook's. So for the call a `subprocess.run`
+  of an interpreter on a script file or on `-c` runs that script in this process instead
+  (:func:`_python_children`), the way the hook runs; `-m` (a real pytest), a call off the main
+  thread, and any stream it does not model still start a real child.
 
 What it cannot give: a timeout (nothing can stop a call in this process), and a different
 interpreter. A test whose subject is the process boundary itself (the entry point parsing on an
@@ -60,9 +66,14 @@ from __future__ import annotations
 
 import io
 import os
+import re
+import runpy
 import subprocess
 import sys
+import sysconfig
 import tempfile
+import threading
+import traceback
 import types
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -267,11 +278,12 @@ def _fresh_process_state():
 
 
 @contextmanager
-def _captured_fds(stdin: str):
+def _captured_fds(stdin: str, *, merge: bool = False):
     """Point fds 1 and 2 (and `sys.stdout`/`sys.stderr`) at temp files and `sys.stdin` at
-    ``stdin``; yield a dict holding their bytes once the call is over."""
+    ``stdin``; yield a dict holding their bytes once the call is over. ``merge`` points both at
+    one file, as `stderr=subprocess.STDOUT` does, and its bytes are all under ``stdout``."""
     out_file = tempfile.TemporaryFile()
-    err_file = tempfile.TemporaryFile()
+    err_file = out_file if merge else tempfile.TemporaryFile()
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.flush()
@@ -309,6 +321,9 @@ def _captured_fds(stdin: str):
         os.close(saved_fds[0])
         os.close(saved_fds[1])
         for key, handle in (("stdout", out_file), ("stderr", err_file)):
+            if merge and key == "stderr":
+                result[key] = b""
+                continue
             handle.seek(0)
             result[key] = handle.read()
             handle.close()
@@ -389,6 +404,164 @@ def _stubbed_children(stubs: "dict[str, Stub]"):
         subprocess.run = real_run
 
 
+#: The `subprocess.run` keywords a Python child twin models, and the stream values it models for
+#: each; a call with any other keyword or value starts a real child instead.
+_TWIN_KEYWORDS = frozenset({
+    "cwd", "env", "input", "capture_output", "stdin", "stdout", "stderr", "text",
+    "universal_newlines", "encoding", "errors", "check", "timeout",
+})
+_TWIN_STREAMS = (None, subprocess.PIPE, subprocess.DEVNULL)
+
+#: The installed Python's own trees. A module a twin imports from anywhere else (the script's
+#: directory, a plugin tree) is forgotten when the twin ends, as a child's imports died with it.
+_INSTALLED = tuple(
+    os.path.realpath(sysconfig.get_path(name))
+    for name in ("stdlib", "platstdlib", "purelib", "platlib")
+)
+
+
+def _python_target(argv: list[str]) -> "tuple[str, str, list[str]] | None":
+    """``("path", script, args)`` or ``("code", source, args)`` when ``argv`` starts a Python
+    interpreter on a script file or on ``-c``; ``None`` for anything else (``-m``, an option before
+    the script, another program)."""
+    if len(argv) < 2:
+        return None
+    name = os.path.basename(argv[0])
+    if argv[0] != sys.executable and not re.fullmatch(r"python(3(\.\d+)?)?", name):
+        return None
+    if argv[1] == "-c" and len(argv) >= 3:
+        return "code", argv[2], argv[3:]
+    if argv[1].startswith("-") or not os.path.isfile(argv[1]):
+        return None
+    return "path", argv[1], argv[2:]
+
+
+@contextmanager
+def _exact_environment(env: "dict[str, str] | None"):
+    """``env`` as the whole environment, as `subprocess.run(env=...)` gives a child; ``None``
+    keeps this process's, which a child inherits."""
+    if env is None:
+        yield
+        return
+    saved = dict(os.environ)
+    os.environ.clear()
+    os.environ.update(env)
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+@contextmanager
+def _script_imports(script_dir: str):
+    """The script's directory first on `sys.path`, as Python puts it for a child, and every
+    first-party module the script imported forgotten afterwards."""
+    before = set(sys.modules)
+    sys.path.insert(0, script_dir)
+    try:
+        yield
+    finally:
+        sys.path.remove(script_dir)
+        for name in set(sys.modules) - before:
+            path = getattr(sys.modules[name], "__file__", None)
+            if path and not os.path.realpath(path).startswith(_INSTALLED):
+                del sys.modules[name]
+
+
+def _run_python_twin(target: tuple[str, str, list[str]], kwargs: dict) -> int:
+    """Run the script in this process as the child would; its streams go to fds 1 and 2."""
+    kind, what, args = target
+    if kind == "path":
+        argv, script_dir = [what, *args], os.path.dirname(os.path.abspath(what))
+    else:
+        argv, script_dir = ["-c", *args], ""
+    with ExitStack() as stack:
+        stack.enter_context(_exact_environment(kwargs.get("env")))
+        stack.enter_context(_cwd(kwargs.get("cwd")))
+        stack.enter_context(_argv(argv))
+        stack.enter_context(_script_imports(script_dir))
+        try:
+            if kind == "path":
+                runpy.run_path(what, run_name="__main__")
+            else:
+                exec(compile(what, "<string>", "exec"), {"__name__": "__main__"})  # noqa: S102
+            return 0
+        except SystemExit as exc:
+            return _exit_code(exc)
+        # A child prints an uncaught exception's traceback and exits 1.
+        except BaseException:  # prawduct:allow prawduct/broad-except -- the interpreter's own top level
+            traceback.print_exc()
+            return 1
+
+
+def _twin_result(args, kwargs: dict, code: int, captured: dict[str, bytes]):
+    """What `subprocess.run` returns for the twin: captured streams decoded as it decodes them,
+    inherited ones written on to this process's fds, as the child's went."""
+    as_text = bool(kwargs.get("text") or kwargs.get("universal_newlines")
+                   or kwargs.get("encoding") or kwargs.get("errors"))
+    encoding = kwargs.get("encoding") or "utf-8"
+    errors = kwargs.get("errors") or "strict"
+    capture = kwargs.get("capture_output")
+    values = {}
+    for stream, fd in (("stdout", 1), ("stderr", 2)):
+        target = kwargs.get(stream)
+        data = captured[stream]
+        if capture or target == subprocess.PIPE:
+            values[stream] = (
+                io.TextIOWrapper(io.BytesIO(data), encoding=encoding, errors=errors).read()
+                if as_text else data
+            )
+        else:
+            values[stream] = None
+            if target is None and data:
+                os.write(fd, data)
+    result = subprocess.CompletedProcess(args, code, values["stdout"], values["stderr"])
+    if kwargs.get("check") and code:
+        raise subprocess.CalledProcessError(code, args, result.stdout, result.stderr)
+    return result
+
+
+@contextmanager
+def _python_children():
+    """For the call, a `subprocess.run` that starts a Python script (the plugin's own entry
+    points, such as `bin/test-reference-verify`, and a `python3 <script>` test command) runs the
+    script in this process instead, as the hook itself runs: argv, cwd and the environment it was
+    given, ``input=`` as stdin, its streams captured or inherited, and its exit status. A call off
+    the main thread, or one using a keyword or stream the twin does not model, starts a real child.
+    What a child gave that this cannot: a timeout, a different interpreter, and modules of its own
+    (the script's first-party imports are forgotten afterwards, but a library module already
+    loaded here is shared)."""
+    real_run = subprocess.run
+
+    def run(args, *posargs, **kwargs):
+        argv = [os.fsdecode(a) for a in args] if isinstance(args, (list, tuple)) else None
+        target = _python_target(argv) if argv else None
+        modelled = (
+            target is not None and not posargs
+            and threading.current_thread() is threading.main_thread()
+            and set(kwargs) <= _TWIN_KEYWORDS
+            and kwargs.get("stdin") in (None, subprocess.DEVNULL)
+            and kwargs.get("stdout") in _TWIN_STREAMS
+            and kwargs.get("stderr") in (*_TWIN_STREAMS, subprocess.STDOUT)
+        )
+        if not modelled:
+            return real_run(args, *posargs, **kwargs)
+        stdin = kwargs.get("input")
+        if isinstance(stdin, bytes):
+            stdin = stdin.decode("utf-8", "surrogateescape")
+        merge = kwargs.get("stderr") == subprocess.STDOUT
+        with _captured_fds(stdin or "", merge=merge) as captured:
+            code = _run_python_twin(target, kwargs)
+        return _twin_result(args, kwargs, code, captured)
+
+    subprocess.run = run
+    try:
+        yield
+    finally:
+        subprocess.run = real_run
+
+
 def run_hook(
     *args: str,
     cwd: Path | str | None = None,
@@ -413,6 +586,7 @@ def run_hook(
         stack.enter_context(_exited_pid())
         stack.enter_context(_fresh_process_state())
         stack.enter_context(_stubbed_children(stubs or {}))
+        stack.enter_context(_python_children())
         captured = stack.enter_context(_captured_fds(input or ""))
         try:
             returncode = _fresh_hook().main()
