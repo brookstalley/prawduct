@@ -1,15 +1,18 @@
-"""`tools/ci-suite.py`: where CI's suite runs, and which of its two jobs can fail.
+"""`tools/ci-suite.py`: where CI's suite runs, and which of its jobs can fail.
 
-The runner has two stages, run as two jobs: `pool`, which holds the key to testament's pool and
-never runs a test, and `tests`, which runs pytest and is never given the key. The table is the
-contract:
+The manifest's one `-m` splits the suite into the pool's share and the local share (the tests it
+selects out). The runner has three stages that the suite's verdict comes from, each its own job:
+`pool`, which holds the key to testament's pool and never runs a test; `local`, which runs the
+local share beside the pool and needs no word from it; and `fallback`, which runs the pool's share
+on GitHub's runner when the pool did not. Neither pytest stage is given the key. The table is the
+contract, and `local` runs the local share in every row:
 
-| The workflow                                        | `pool` job           | `tests` job runs       |
-|-----------------------------------------------------|----------------------|------------------------|
-| has no key (a fork's pull request)                  | passes, says so      | the whole suite        |
-| has a key and the pool answers                      | the pool's result    | what the pool left out |
-| has a key and the pool cannot be reached            | passes, with warning | the whole suite        |
-| has a key and the pool refuses, or settings are off | fails                | the whole suite        |
+| The workflow                                        | `pool` job           | `fallback` job runs |
+|-----------------------------------------------------|----------------------|---------------------|
+| has no key (a fork's pull request)                  | passes, says so      | the pool's share    |
+| has a key and the pool answers                      | the pool's result    | nothing (skipped)   |
+| has a key and the pool cannot be reached            | passes, with warning | the pool's share    |
+| has a key and the pool refuses, or settings are off | fails                | the pool's share    |
 
 The last two rows are the ones a reader would merge, and the difference is the point: an outage
 is nobody's to fix and must not turn CI red, while a refused key means CI has stopped using the
@@ -95,6 +98,37 @@ FAILED_THEN_CUT = (
                            "message": "E   assert 1 == 2", "runner": "a-machine-name"}],
                 "missing": ["tests/test_c.py::test_d"]}},
 )
+# A test that failed and then passed on testament's own retry (`[retry] failed = 1`). The shape is
+# testament 0.95.0's `--json=summary` envelope for a real retried flake: `report.flaky` names it with
+# its first attempt's outcome, runner and text, and the run passed with `passed_flaky`.
+_FLAKE_TEXT = (
+    "[call] def test_flaky(request):\n>       assert len(request.session.items) == 1\n"
+    "E       AssertionError: shares its session with 1 other test(s)\nE       assert 2 == 1\n\n"
+    "tests/test_a.py:7: AssertionError"
+)
+_FLAKE = {
+    "id": "tests/test_a.py::test_flaky", "suite": "default", "first_outcome": "failed",
+    "runner": "a-machine-name", "message": _FLAKE_TEXT, "retry_runner": "another-machine-name",
+}
+FLAKY_PASS = (
+    0,
+    {"exit_code": 0, "verdict": "passed", "verdict_reason": "passed_flaky",
+     "report": {"counts": {"passed": 2, "flaky": 1}, "flaky": [_FLAKE], "missing": [],
+                "retry": {"limit": 1, "retried": 1, "flaky": 1, "still_failed": 0},
+                "items": [{"id": _FLAKE["id"], "outcome": "passed", "runner": "another-machine-name",
+                           "flaky": {k: v for k, v in _FLAKE.items() if k not in ("id", "suite")}}]}},
+)
+# A test red on both attempts beside a flake: the run is red, and still names the flake.
+RED_AFTER_RETRY_BESIDE_A_FLAKE = (
+    1,
+    {"exit_code": 1, "verdict": "failed", "verdict_reason": "tests_failed",
+     "report": {"counts": {"passed": 1, "flaky": 1, "failed": 1}, "flaky": [_FLAKE], "missing": [],
+                "retry": {"limit": 1, "retried": 2, "flaky": 1, "still_failed": 1},
+                "items": [{"id": "tests/test_a.py::test_red", "outcome": "failed",
+                           "runner": "another-machine-name",
+                           "message": "E   AssertionError: red on every attempt",
+                           "retried": {"outcome": "failed", "runner": "another-machine-name"}}]}},
+)
 
 
 def _load():
@@ -168,7 +202,7 @@ class PoolJob(Said):
 
 
 class SuiteJob(Said):
-    """The `tests` stage with pytest as a fake that records what it was asked to run."""
+    """A stage that runs pytest, with pytest as a fake that records what it was asked to run."""
 
     def __init__(self, codes=()):
         super().__init__()
@@ -179,12 +213,23 @@ class SuiteJob(Said):
         self.calls.append(list(args))
         return self.codes.pop(0) if self.codes else 0
 
+
+class LocalJob(SuiteJob):
+    """The `local` stage: it is handed no word from the pool job, because it reads none."""
+
+    def run(self, manifest=MANIFEST):
+        return ci.local_stage(pytest=self._pytest, report=self.report, manifest=manifest)
+
+
+class FallbackJob(SuiteJob):
+    """The `fallback` stage, given the pool job's word."""
+
     def run(self, ran_on, manifest=MANIFEST):
-        return ci.tests_stage(ran_on, pytest=self._pytest, report=self.report, manifest=manifest)
+        return ci.fallback_stage(ran_on, pytest=self._pytest, report=self.report, manifest=manifest)
 
 
 class TestThePoolJobWithNoKey:
-    def test_passes_and_leaves_the_suite_to_the_test_job_without_asking_the_pool(self):
+    def test_passes_and_leaves_its_share_to_the_fallback_job_without_asking_the_pool(self):
         job = PoolJob()
 
         answer = job.run({})
@@ -216,7 +261,7 @@ class TestThePoolJobWhosePoolAnswers:
         assert job.run(dict(FULL)) == (0, ci.ON_POOL)
 
     def test_a_failing_run_fails_the_job_and_is_still_the_pools_run(self):
-        # The test job must run only what the pool left out: the pool did run the suite.
+        # The fallback job must run nothing: the pool did run its share, and its red is the verdict.
         job = PoolJob(pool=[FAILED])
 
         assert job.run(dict(FULL)) == (1, ci.ON_POOL)
@@ -267,6 +312,55 @@ class TestThePoolJobWhosePoolAnswers:
         assert "- `tests/test_a.py::test_b` failed: assert 1 == 2" in job.summary
         assert "tests/test_c.py::test_d" in job.all, "the tests the cut left unrun are named"
 
+    def test_a_run_that_passed_only_on_a_retry_passes_and_is_never_sent_again(self):
+        job = PoolJob(pool=[FLAKY_PASS, PASSED])
+
+        assert job.run(dict(FULL)) == (0, ci.ON_POOL)
+        assert len(job.waits) == 1
+
+    def test_each_flake_is_listed_under_its_own_heading_with_its_first_failure_and_no_runner(self):
+        # A green that needed a retry must not read as a clean one. The runners' names stay out
+        # for the reason failing tests' do: the summary is public.
+        job = PoolJob(pool=[FLAKY_PASS])
+
+        job.run(dict(FULL))
+
+        heading = job.summary.index("#### Passed only on retry (1)")
+        assert job.summary[heading + 1] == (
+            "- `tests/test_a.py::test_flaky` failed first, then passed on its retry: "
+            "AssertionError: shares its session with 1 other test(s)"
+        )
+        assert "a-machine-name" not in job.all and "another-machine-name" not in job.all
+
+    def test_each_flake_is_a_warning_on_the_runs_page_and_never_an_error(self):
+        job = PoolJob(pool=[FLAKY_PASS])
+
+        job.run(dict(FULL))
+
+        assert (
+            "::warning title=tests/test_a.py%3A%3Atest_flaky::flaky: failed first, then passed on "
+            "its retry: AssertionError: shares its session with 1 other test(s)"
+        ) in job.annotations
+        assert not [line for line in job.annotations if line.startswith("::error")]
+
+    def test_a_clean_pass_names_no_flake(self):
+        job = PoolJob(pool=[PASSED])
+
+        job.run(dict(FULL))
+
+        assert "Passed only on retry" not in job.all
+        assert not [line for line in job.annotations if line.startswith("::warning")]
+
+    def test_a_test_red_on_both_attempts_fails_the_job_and_the_flake_beside_it_is_still_named(self):
+        job = PoolJob(pool=[RED_AFTER_RETRY_BESIDE_A_FLAKE])
+
+        code, ran_on = job.run(dict(FULL))
+
+        assert code == 1 and ran_on == ci.ON_POOL and len(job.waits) == 1
+        assert "::error title=tests/test_a.py%3A%3Atest_red::AssertionError: red on every attempt" in job.annotations
+        flaky = job.summary[job.summary.index("#### Passed only on retry (1)") + 1 :]
+        assert [line for line in flaky if "test_flaky" in line] and not [line for line in flaky if "test_red" in line]
+
     def test_tests_the_pool_never_reported_are_named(self):
         answer = (2, {"exit_code": 2, "verdict": "failed", "verdict_reason": "population_mismatch",
                       "error": {"code": "population_mismatch", "retryable": False},
@@ -294,7 +388,7 @@ class TestThePoolJobWhosePoolCannotBeReached:
         assert job.run(dict(FULL)) == (0, ci.ON_POOL)
         assert len(job.waits) == 2
 
-    def test_two_retryable_ends_pass_the_job_and_leave_the_suite_to_the_test_job(self):
+    def test_two_retryable_ends_pass_the_job_and_leave_its_share_to_the_fallback_job(self):
         job = PoolJob(pool=[UNAVAILABLE, UNAVAILABLE])
 
         assert job.run(dict(FULL)) == (0, ci.ON_JOB)
@@ -324,7 +418,7 @@ class TestThePoolJobWhosePoolCannotBeReached:
 
     def test_both_attempts_share_one_allowance(self):
         # The workflow's time limit for this job is set from the allowance. Two full waits
-        # would outlast it and end the job with no answer for the test job to act on.
+        # would outlast it and end the job with no answer for the fallback job to act on.
         job = PoolJob(pool=[UNAVAILABLE, PASSED], takes=450.0)
 
         job.run(dict(FULL))
@@ -343,12 +437,12 @@ class TestThePoolJobWhosePoolCannotBeReached:
 
 
 class TestThePoolJobThePoolRefuses:
-    def test_a_refusal_fails_the_job_and_leaves_the_suite_to_the_test_job(self):
+    def test_a_refusal_fails_the_job_and_leaves_its_share_to_the_fallback_job(self):
         job = PoolJob(pool=[REFUSAL])
 
         code, ran_on = job.run(dict(FULL))
 
-        assert code != 0 and ran_on == ci.ON_JOB, "the tree still gets its verdict, from the test job"
+        assert code != 0 and ran_on == ci.ON_JOB, "the tree still gets its verdict, from the fallback job"
         assert [line for line in job.annotations if line.startswith("::error::")]
         assert "unauthorized" in job.all
 
@@ -423,49 +517,35 @@ class TestThePoolJobThePoolRefuses:
             assert KEY not in job.all
 
 
-class TestTheTestJob:
-    def test_runs_only_what_the_pool_left_out_when_the_pool_ran_the_suite(self):
-        job = SuiteJob()
+class TestTheLocalJob:
+    def test_runs_what_the_pool_leaves_out_whatever_the_pool_does(self):
+        # It reads no word from the pool job: the same run in every row of the table, which is
+        # what lets it start before the pool has answered.
+        job = LocalJob()
 
-        code = job.run(ci.ON_POOL)
+        code = job.run()
 
         assert code == 0
         assert job.calls == [["-m", ci.selected_out(MANIFEST)]]
 
-    @pytest.mark.parametrize("ran_on", [ci.ON_JOB, "", "POOL", "pool ", "yes"])
-    def test_runs_the_whole_suite_on_any_other_word(self, ran_on):
-        # Empty is what a pool job that died before answering leaves behind. Anything that is
-        # not exactly the pool's word costs a full run here, never a suite that ran nowhere.
-        job = SuiteJob()
+    def test_a_failing_test_fails_the_job(self):
+        job = LocalJob(codes=[1])
 
-        code = job.run(ran_on)
-
-        assert code == 0 and job.calls == [[]], "the whole suite, with no selection"
-
-    @pytest.mark.parametrize("ran_on", [ci.ON_POOL, ci.ON_JOB])
-    def test_a_failing_test_fails_the_job(self, ran_on):
-        job = SuiteJob(codes=[1])
-
-        assert job.run(ran_on) == 1
+        assert job.run() == 1
 
     def test_selected_out_tests_that_match_nothing_are_not_a_failure(self):
         # pytest exits 5 when every test is deselected. If the manifest selects out a marker
-        # no test carries, the pool ran everything and there is nothing left to run here.
-        job = SuiteJob(codes=[5])
+        # no test carries, the pool's share is everything and there is nothing left to run here.
+        job = LocalJob(codes=[5])
 
-        assert job.run(ci.ON_POOL) == 0
-
-    def test_a_whole_suite_that_collects_nothing_is_a_failure(self):
-        job = SuiteJob(codes=[5])
-
-        assert job.run(ci.ON_JOB) == 5
+        assert job.run() == 0
 
     def test_a_manifest_that_selects_nothing_out_leaves_nothing_to_run(self, tmp_path):
         manifest = tmp_path / ".testament.toml"
         manifest.write_text('command = ["python", "-m", "pytest"]\n')
-        job = SuiteJob()
+        job = LocalJob()
 
-        code = job.run(ci.ON_POOL, manifest=manifest)
+        code = job.run(manifest=manifest)
 
         assert code == 0 and job.calls == []
 
@@ -473,30 +553,90 @@ class TestTheTestJob:
         # The tests the pool left out would otherwise stop running anywhere, silently.
         manifest = tmp_path / ".testament.toml"
         manifest.write_text('name = "x"\n')
-        job = SuiteJob()
+        job = LocalJob()
 
-        code = job.run(ci.ON_POOL, manifest=manifest)
+        code = job.run(manifest=manifest)
 
         assert code != 0 and job.calls == [[]]
         assert [line for line in job.annotations if line.startswith("::error::")]
 
-    def test_the_summary_says_which_it_ran(self):
-        left_out, whole = SuiteJob(), SuiteJob()
+    def test_the_summary_says_what_it_ran(self):
+        job = LocalJob()
 
-        left_out.run(ci.ON_POOL)
-        whole.run(ci.ON_JOB)
+        job.run()
 
-        assert "selects out" in "\n".join(left_out.summary)
-        assert "whole suite ran here" in "\n".join(whole.summary)
+        assert f"(`{ci.selected_out(MANIFEST)}`) ran here" in "\n".join(job.summary)
 
 
-class TestWhatTheTestJobRunsBesideAPoolRun:
+class TestTheFallbackJob:
+    def test_runs_nothing_when_the_pool_ran_its_share(self):
+        # The workflow skips this job on the pool's word too; this is the same rule again, so a
+        # workflow that stops skipping it costs an empty job, never the pool's share run twice.
+        job = FallbackJob()
+
+        code = job.run(ci.ON_POOL)
+
+        assert code == 0 and job.calls == []
+        assert "The pool ran its share" in "\n".join(job.summary)
+
+    @pytest.mark.parametrize("ran_on", [ci.ON_JOB, "", "POOL", "pool ", "yes"])
+    def test_runs_the_pools_share_on_any_other_word(self, ran_on):
+        # Empty is what a pool job that died before answering leaves behind. Anything that is
+        # not exactly the pool's word costs a run of the pool's share here, never a share that
+        # ran nowhere.
+        job = FallbackJob()
+
+        code = job.run(ran_on)
+
+        assert code == 0 and job.calls == [["-m", ci.pool_selection(MANIFEST)]]
+
+    def test_a_failing_test_fails_the_job(self):
+        job = FallbackJob(codes=[1])
+
+        assert job.run(ci.ON_JOB) == 1
+
+    def test_a_share_that_collects_nothing_is_a_failure(self):
+        # The pool's share is the bulk of the suite; matching no test is a broken selection.
+        job = FallbackJob(codes=[5])
+
+        assert job.run(ci.ON_JOB) == 5
+
+    def test_a_manifest_that_selects_nothing_out_runs_the_whole_suite(self, tmp_path):
+        manifest = tmp_path / ".testament.toml"
+        manifest.write_text('command = ["python", "-m", "pytest"]\n')
+        job = FallbackJob()
+
+        code = job.run(ci.ON_JOB, manifest=manifest)
+
+        assert code == 0 and job.calls == [[]]
+        assert "whole suite ran here" in "\n".join(job.summary)
+
+    def test_a_manifest_it_cannot_read_runs_the_whole_suite_and_fails(self, tmp_path):
+        manifest = tmp_path / ".testament.toml"
+        manifest.write_text('name = "x"\n')
+        job = FallbackJob()
+
+        code = job.run(ci.ON_JOB, manifest=manifest)
+
+        assert code != 0 and job.calls == [[]]
+        assert [line for line in job.annotations if line.startswith("::error::")]
+
+    def test_the_summary_says_what_it_ran(self):
+        job = FallbackJob()
+
+        job.run(ci.ON_JOB)
+
+        assert f"did not run its share (`{ci.pool_selection(MANIFEST)}`)" in "\n".join(job.summary)
+
+
+class TestTheTwoSharesAreTheWholeSuite:
     def test_it_is_the_complement_of_the_manifests_own_selection(self):
         command = tomllib.loads(MANIFEST.read_text())["command"]
         selection = command[command.index("pytest") + 1 :]
         manifest_expression = selection[selection.index("-m") + 1]
 
         assert ci.selected_out(MANIFEST) == f"not ({manifest_expression})"
+        assert ci.pool_selection(MANIFEST) == manifest_expression, "the fallback runs the pool's own share"
 
     def test_pythons_own_dash_m_is_not_the_selection(self, tmp_path):
         # `python -m pytest` carries a `-m` before pytest's; reading that one would select
@@ -516,7 +656,7 @@ class TestWhatTheTestJobRunsBesideAPoolRun:
 
     @pytest.mark.parametrize("body", ["", "[tool.pytest.ini_options]\ntestpaths = \"tests\"\n", "not toml ["])
     def test_test_paths_it_cannot_read_are_a_refusal_not_a_crash(self, tmp_path, body):
-        # A crash at import would stop the tests stage, whose contract is to always run the suite.
+        # A crash at import would stop the pytest stages, whose contract is to always run the suite.
         pyproject = tmp_path / "pyproject.toml"
         pyproject.write_text(body)
 
@@ -558,6 +698,13 @@ class TestWhatTheTestJobRunsBesideAPoolRun:
 
         with pytest.raises(ci.Refused):
             ci.selected_out(manifest)
+
+
+class TestTheManifestRetriesAFailureOnce:
+    def test_testaments_retry_is_on_and_is_one(self):
+        # Red if the retry is dropped (a flake holds the run red again, with nothing to tell it
+        # from a defect) or raised (a test failing twice could pass on a third try and vanish).
+        assert tomllib.loads(MANIFEST.read_text()).get("retry") == {"failed": 1}
 
 
 class TestTheAgentGuideAgrees:
@@ -730,7 +877,7 @@ class TestWhatEachProcessIsGiven:
         assert kwargs["env"]["TESTAMENT_COORDINATOR"] == FULL["TESTAMENT_COORDINATOR"]
         assert kwargs["env"]["TESTAMENT_BRANCH"] == "feature/x"
         assert kwargs["timeout"] == 77.0
-        # testament finds `.testament.toml` from where it starts; the tests stage complements
+        # testament finds `.testament.toml` from where it starts; the local stage complements
         # the repo root's, so the pool run must read that one too.
         assert kwargs["cwd"] == ci.REPO_ROOT
         assert (code, envelope["exit_code"]) == (0, 0)
@@ -847,29 +994,42 @@ class TestTheEntryPointBuildsItsOwnSeams:
         assert self.output.read_text() == "suite=pool\n"
         assert self.pytest_calls == [], "the job that holds the key never runs a test"
 
-    def test_the_tests_stage_reads_the_pool_jobs_word(self, monkeypatch):
+    def test_the_fallback_stage_reads_the_pool_jobs_word(self, monkeypatch):
         monkeypatch.setenv(ci.RAN_ON, ci.ON_POOL)
 
-        code = ci.main(["ci-suite.py", "tests"])
+        code = ci.main(["ci-suite.py", "fallback"])
 
-        assert code == 0
-        assert self.pytest_calls == [["-m", ci.selected_out(MANIFEST)]]
+        assert code == 0 and self.pytest_calls == []
 
-    def test_the_tests_stage_with_no_word_runs_the_whole_suite(self):
-        code = ci.main(["ci-suite.py", "tests"])
+    def test_the_fallback_stage_with_no_word_runs_the_pools_share(self):
+        code = ci.main(["ci-suite.py", "fallback"])
 
-        assert code == 0 and self.pytest_calls == [[]]
+        assert code == 0 and self.pytest_calls == [["-m", ci.pool_selection(MANIFEST)]]
 
-    def test_the_tests_stage_never_asks_the_pool_even_when_handed_a_key(self, monkeypatch):
+    @pytest.mark.parametrize("ran_on", [None, ci.ON_POOL, ci.ON_JOB])
+    def test_the_local_stage_runs_the_same_share_whatever_word_it_is_handed(self, ran_on, monkeypatch):
+        if ran_on is not None:
+            monkeypatch.setenv(ci.RAN_ON, ran_on)
+
+        code = ci.main(["ci-suite.py", "local"])
+
+        assert code == 0 and self.pytest_calls == [["-m", ci.selected_out(MANIFEST)]]
+
+    @pytest.mark.parametrize("stage", ["local", "fallback"])
+    def test_a_pytest_stage_never_asks_the_pool_even_when_handed_a_key(self, stage, monkeypatch):
         for name, value in FULL.items():
             monkeypatch.setenv(name, value)
-        monkeypatch.setattr(ci, "fetch_cli", lambda *a, **k: pytest.fail("the tests stage fetched the CLI"))
+        monkeypatch.setattr(ci, "fetch_cli", lambda *a, **k: pytest.fail(f"the {stage} stage fetched the CLI"))
 
-        ci.main(["ci-suite.py", "tests"])
+        ci.main(["ci-suite.py", stage])
 
-        assert self.pytest_calls == [[]]
+        share = ci.selected_out(MANIFEST) if stage == "local" else ci.pool_selection(MANIFEST)
+        assert self.pytest_calls == [["-m", share]]
 
-    @pytest.mark.parametrize("argv", [["ci-suite.py"], ["ci-suite.py", "both"], ["ci-suite.py", "pool", "tests"]])
+    @pytest.mark.parametrize(
+        "argv",
+        [["ci-suite.py"], ["ci-suite.py", "both"], ["ci-suite.py", "tests"], ["ci-suite.py", "pool", "local"]],
+    )
     def test_anything_else_is_a_usage_error_that_runs_nothing(self, argv, capsys):
         code = ci.main(argv)
 

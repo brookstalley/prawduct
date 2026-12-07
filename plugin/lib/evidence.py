@@ -727,7 +727,9 @@ def append_test_run(project_dir: Path, body: dict) -> dict:
     attempt its ``test-command-run`` facts also name; no gate reads it),
     ``degraded`` when the run reported itself so, and ``failed_tests`` — the evidence record's failing
     ids, under the same cap, omitted when it has none — which
-    :func:`run_failed_tests` reads, with ``failed`` telling whether the cap cut it. With the
+    :func:`run_failed_tests` reads, with ``failed`` telling whether the cap cut it; ``flaky``,
+    the record's flakes under its cap, omitted when there are none, which the flaky-test
+    advisory (``flaky_test_probes``) reads. With the
     `Test caching` switch on, a whole-suite run also carries the runner's cache verdict
     (``cache_judged``, ``uncacheable``, and ``causes_left_out``/``values_dropped`` when
     non-zero; ``caching_switch.cache_verdict``). A restamp records no fact: it measures nothing, and the

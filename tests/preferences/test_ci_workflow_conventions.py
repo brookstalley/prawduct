@@ -19,8 +19,8 @@ removes them.
 
 And what must hold of `tests.yml` now that it holds a key to testament's pool, a key that
 runs code on the pool's machines: no workflow hands that key to a fork's code, the job
-that holds it installs nothing from a package index and runs no test, and the job that
-runs the tests references no secret. The pool runs the suite in an image of its own, so
+that holds it installs nothing from a package index and runs no test, and the jobs that
+run the tests reference no secret. The pool runs the suite in an image of its own, so
 that image's Python is a third copy of the floor and is checked here like the matrix's.
 """
 
@@ -32,6 +32,8 @@ import re
 from pathlib import Path
 
 import sys
+
+import pytest
 
 # Imported plainly, not via `importorskip`. PyYAML is a declared dev dependency,
 # so its absence is a broken environment rather than a reason to skip — and a
@@ -45,12 +47,19 @@ VERIFY_WORKFLOW = WORKFLOWS / "verify-release.yml"
 POOL_IMAGE = REPO_ROOT / "docker" / "testament.Dockerfile"
 POOL_KEY = "${{ secrets.TESTAMENT_KEY }}"
 POOL_STAGE = "python tools/ci-suite.py pool"
-TESTS_STAGE = "python tools/ci-suite.py tests"
+LOCAL_STAGE = "python tools/ci-suite.py local"
+FALLBACK_STAGE = "python tools/ci-suite.py fallback"
+# The two jobs that run pytest, each with its one stage: the tests the pool never runs, beside
+# the pool, and the pool's share when the pool did not run it.
+PYTEST_JOBS = {"pytest-local": LOCAL_STAGE, "pytest-fallback": FALLBACK_STAGE}
 PLAN_STAGE = "python tools/ci-suite.py plan"
 # What each job below the plan job waits on: run unless the plan job said the push run of the same
 # commit already tests this tree. `!cancelled()` is what keeps a plan job that failed, or that was
 # never created (a push, a fork), from skipping the suite along with it.
 NOT_COVERED = "${{ !cancelled() && needs.plan.outputs.skip != 'true' }}"
+# The fallback job's condition: that, and the pool did not run its share. Any word but "pool",
+# an empty one from a pool job that died included, runs it.
+POOL_DID_NOT_RUN = "${{ !cancelled() && needs.plan.outputs.skip != 'true' && needs.pool.outputs.suite != 'pool' }}"
 
 
 @functools.cache
@@ -121,14 +130,15 @@ class TestWorkflowsExist:
 
 
 class TestPythonFloorIsNotASecondHome:
-    def test_matrix_covers_the_declared_floor(self):
+    @pytest.mark.parametrize("job", sorted(PYTEST_JOBS))
+    def test_matrix_covers_the_declared_floor(self, job):
         # Red if `requires-python` is raised (say to 3.11) and the matrix is not,
         # or vice versa. Either way one of the two is lying about what is supported.
         floor = _requires_python_floor()
-        matrix = _load(TESTS_WORKFLOW)["jobs"]["pytest"]["strategy"]["matrix"]["python-version"]
+        matrix = _load(TESTS_WORKFLOW)["jobs"][job]["strategy"]["matrix"]["python-version"]
         versions = [str(v) for v in matrix]
         assert floor in versions, (
-            f"pyproject.toml declares requires-python >= {floor}, but the CI matrix "
+            f"pyproject.toml declares requires-python >= {floor}, but the CI matrix of {job} "
             f"({', '.join(versions)}) never exercises it — the floor would be an "
             "untested claim"
         )
@@ -156,11 +166,12 @@ class TestPythonFloorIsNotASecondHome:
         check = next(line for line in doctor.splitlines() if line.startswith("26. "))
         assert f"{_requires_python_floor()} or newer" in check
 
-    def test_matrix_does_not_test_below_the_declared_floor(self):
+    @pytest.mark.parametrize("job", sorted(PYTEST_JOBS))
+    def test_matrix_does_not_test_below_the_declared_floor(self, job):
         # Red if the matrix keeps an EOL leg after the floor moves up. Testing
         # below what the project supports is wasted CI and a misleading green.
         floor = tuple(int(part) for part in _requires_python_floor().split("."))
-        matrix = _load(TESTS_WORKFLOW)["jobs"]["pytest"]["strategy"]["matrix"]["python-version"]
+        matrix = _load(TESTS_WORKFLOW)["jobs"][job]["strategy"]["matrix"]["python-version"]
         below = [
             str(v) for v in matrix if tuple(int(p) for p in str(v).split(".")) < floor
         ]
@@ -241,23 +252,36 @@ class TestThePoolKeyIsHeldByAJobThatRunsNoTest:
         assert actions == ["actions/checkout", "actions/setup-python"], actions
         assert len(steps) == 3, "a step that neither runs nor uses is not one this test can read"
 
-    def test_the_job_that_runs_the_tests_is_given_no_secret_and_only_the_pool_jobs_word(self):
-        # The test job's one input from the pool job is where the suite ran. Anything
-        # else passed across (a second output, the job's whole context) is a channel the
-        # key could be put on by a later edit. The plan job's answer is the one other thing
+    def test_the_fallback_job_is_given_no_secret_and_only_the_pool_jobs_word(self):
+        # The fallback job's one input from the pool job is where the pool's share ran.
+        # Anything else passed across (a second output, the job's whole context) is a channel
+        # the key could be put on by a later edit. The plan job's answer is the one other thing
         # it reads, and only in its `if`: that job holds no secret.
         doc = _load(TESTS_WORKFLOW)
         assert doc["jobs"]["pool"].get("outputs") == {"suite": "${{ steps.pool.outputs.suite }}"}
-        job = doc["jobs"]["pytest"]
-        stage = [step for step in job["steps"] if step.get("run") == TESTS_STAGE]
-        assert len(stage) == 1, "the pytest job must run the tests stage, once"
+        job = doc["jobs"]["pytest-fallback"]
+        stage = [step for step in job["steps"] if step.get("run") == FALLBACK_STAGE]
+        assert len(stage) == 1, "the fallback job must run the fallback stage, once"
         assert stage[0].get("env") == {_runner().RAN_ON: "${{ needs.pool.outputs.suite }}"}
         crossing = [s for s in _scalars(job) if "needs." in s]
-        assert sorted(crossing) == sorted(["${{ needs.pool.outputs.suite }}", NOT_COVERED]), crossing
+        assert sorted(crossing) == sorted(["${{ needs.pool.outputs.suite }}", POOL_DID_NOT_RUN]), crossing
+        assert not [s for s in _scalars(job) if "secrets" in s]
+
+    def test_the_local_job_reads_nothing_of_the_pool_job_and_holds_no_secret(self):
+        # Red if the local job is made to wait for the pool, or to read its word. Its share does
+        # not depend on the pool's outcome, which is the whole reason it runs beside the pool
+        # instead of after it; a `needs: pool` would put it back in line.
+        job = _load(TESTS_WORKFLOW)["jobs"]["pytest-local"]
+        assert job.get("needs") == "plan", job.get("needs")
+        stage = [step for step in job["steps"] if step.get("run") == LOCAL_STAGE]
+        assert len(stage) == 1, "the local job must run the local stage, once"
+        assert not stage[0].get("env"), "the local stage is handed nothing"
+        assert [s for s in _scalars(job) if "needs." in s] == [NOT_COVERED]
+        assert not [s for s in _scalars(job) if "secrets" in s]
 
     def test_the_pool_jobs_time_limit_outlasts_what_the_runner_may_wait(self):
         # Red if the allowance is raised and only its pin is updated. A job killed at its
-        # limit writes no `suite=` output, so the test job falls back to the whole suite with
+        # limit writes no `suite=` output, so the fallback job runs the pool's share with
         # nothing saying why. The margin is for checkout, setup and the install itself.
         runner = _runner()
         limit = _load(TESTS_WORKFLOW)["jobs"]["pool"]["timeout-minutes"] * 60
@@ -265,14 +289,15 @@ class TestThePoolKeyIsHeldByAJobThatRunsNoTest:
         assert limit >= runner.POOL_WAIT_SECONDS + runner.DOWNLOAD_SECONDS + margin, (
             limit, runner.POOL_WAIT_SECONDS, runner.DOWNLOAD_SECONDS)
 
-    def test_the_test_job_runs_whatever_the_pool_jobs_result(self):
-        # Red if the `if` is dropped. A job that `needs` a failed job is skipped by
-        # default, so a failing pool run would skip the tests the pool leaves out, and a
-        # refused key would leave the tree with no verdict at all: a red run that says
-        # nothing about the code.
-        job = _load(TESTS_WORKFLOW)["jobs"]["pytest"]
+    def test_the_fallback_job_runs_whatever_the_pool_jobs_result_unless_the_pool_ran_its_share(self):
+        # Red if the `if` loses `!cancelled()`: a job that `needs` a failed job is skipped by
+        # default, so a refused key would leave the pool's share with no verdict at all, a red
+        # run that says nothing about the code. Red too if it loses the pool's word: the job
+        # would then rerun the pool's share after a failing pool run, a second answer to a
+        # question the pool already answered.
+        job = _load(TESTS_WORKFLOW)["jobs"]["pytest-fallback"]
         assert job.get("needs") == ["plan", "pool"]
-        assert job.get("if") == NOT_COVERED, job.get("if")
+        assert job.get("if") == POOL_DID_NOT_RUN, job.get("if")
 
     def test_the_jobs_token_is_read_only(self):
         # The pool job runs a CLI it downloaded. What that process can do to this
@@ -286,7 +311,7 @@ class TestThePoolKeyIsHeldByAJobThatRunsNoTest:
 
     def test_the_workflows_own_token_is_in_one_step_of_the_plan_job(self):
         # Red if the token reaches another job or step. It is no pool key, but the pool job
-        # runs a CLI it downloaded and the pytest job runs the tree's tests: neither is given
+        # runs a CLI it downloaded and the pytest jobs run the tree's tests: none is given
         # even a read of the repository's runs.
         doc = _load(TESTS_WORKFLOW)
         holders = [
@@ -308,7 +333,7 @@ class TestThePoolKeyIsHeldByAJobThatRunsNoTest:
             str(step.get("run", "")) for job in _load(TESTS_WORKFLOW)["jobs"].values()
             for step in job.get("steps", [])
         ]
-        assert TESTS_STAGE in runs
+        assert LOCAL_STAGE in runs and FALLBACK_STAGE in runs
         assert not [r for r in runs if "pytest" in r], runs
 
     def test_the_pool_addresses_are_variables_not_text(self):
@@ -435,14 +460,16 @@ class TestAPullRequestThatRepeatsAPushIsSkipped:
         # Red if a job is added or left out: a job without the `if` runs for a pull request
         # that was skipped, and one with `needs: plan` alone is skipped when the plan job
         # fails or is not created (a push, a fork), which would leave those with no run at all.
+        # The fallback job's `if` adds one clause to the same condition, pinned above.
         jobs = _load(TESTS_WORKFLOW)["jobs"]
-        assert set(jobs) == {"plan", "pool", "pytest", "collector"}, (
+        assert set(jobs) == {"plan", "pool", "pytest-local", "pytest-fallback", "collector"}, (
             "a new job must say here whether the plan job's word skips it"
         )
-        for name in ("pool", "pytest", "collector"):
+        expected = {"pytest-fallback": POOL_DID_NOT_RUN}
+        for name in ("pool", "pytest-local", "pytest-fallback", "collector"):
             needs = jobs[name]["needs"]
             assert "plan" in ([needs] if isinstance(needs, str) else needs), name
-            assert jobs[name].get("if") == NOT_COVERED, (name, jobs[name].get("if"))
+            assert jobs[name].get("if") == expected.get(name, NOT_COVERED), (name, jobs[name].get("if"))
 
     def test_only_the_plan_job_decides_a_skip_and_installs_nothing(self):
         # An install here would put a stranger's dependency in the one job that decides

@@ -7273,6 +7273,10 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             # already had — and, on the reviewed tree, checks every failure is
             # accounted for.
             run_fact["failed_tests"] = record["failed_tests"]
+        if record.get("flaky"):
+            # The record's own value and cap. Its reader is the session-start flaky-test
+            # advisory (`flaky_test_probes`), which finds every flake of the lookback here.
+            run_fact["flaky"] = record["flaky"]
         # The runner's cache verdict (wave B), only where the owner turned the
         # switch on: a product that did not sees no new read or field (R3). Read
         # from the report this run already parsed; its reader is the merge

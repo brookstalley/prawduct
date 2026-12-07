@@ -625,7 +625,10 @@ LAST_MEASURED_TOKENS = {
     # clause the relaxed drift check made false. Ceiling lowered with it. Then -1 in its Critic
     # round: the test-and-review paragraph says an edit the suite reads waits for an overlapping
     # record, paid by compressing that paragraph's own clauses.
-    "methodology/building.md": 5817,
+    # +48 on 2026-12-07 (ci-retry, owner ruling "flakes and tier 2"): Test Discipline says a flake
+    # gets a backlog item of its own and a repeat failure is a defect, the split the ruling asks a
+    # builder to make; no clause here restates it elsewhere, so nothing was cut to fund it. Declared.
+    "methodology/building.md": 5865,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -4350,7 +4353,8 @@ class TestBuildingMethodology:
         # RAISED 5688 -> 5715 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 5715 -> 5821 (test-proportionality Chunk 01) — see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 5821 -> 5818 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
-        assert tokens < 5818, f"building.md is ~{tokens} tokens, should be <5818"
+        # RAISED 5818 -> 5866 (ci-retry, 2026-12-07) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 5866, f"building.md is ~{tokens} tokens, should be <5866"
 
 
 # =============================================================================
