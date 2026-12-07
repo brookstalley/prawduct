@@ -27,6 +27,15 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-07 (landing, release and the stage-line sample).** "Yes to all recommendations", answering four asks:
+(1) Open a PR for `feat/stage-line-1309` (#1309) into `develop` through `/prawduct:pr` and merge it.
+(2) The stage line's reliability sample stays at 100 compared turns (`stage_line.SAMPLE_SIZE`, record cap 300);
+this settles the open condition on the review finding R-9 of 2026-12-04.
+(3) Resolve PR #1274's (`fix/1272-change-record-scope`) conflicts with `develop` and merge it; once it and the stage
+line have landed, cut v3.12.0 (a minor release) from `develop`.
+(4) The twenty causes the `testament-cache` advisory lists wait until after v3.12.0 ships, then go through the
+janitor's test check.
+
 **2026-12-04 (#1309, the stage line's shape and measuring reliability).** "yes to all recommendations", answering
 two asks:
 (1) The stage is a visible `Stage: <stages>` line. It counts only as the unquoted non-blank line directly above the
