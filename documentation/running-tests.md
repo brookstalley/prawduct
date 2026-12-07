@@ -197,11 +197,13 @@ suite.
 ## In CI
 
 `.github/workflows/tests.yml` runs the pytest suite through `tools/ci-suite.py`, whose docstring
-is the reference for what follows. It has two stages that run tests, which are two jobs, and a
-small job in front of them that decides whether a pull request needs them at all:
+is the reference for what follows. The `-m` expression in `.testament.toml`'s `command` splits the
+suite in two: the pool's share, and the tests it selects out (they need git history or a clone's
+local state, which a runner has neither of). Three jobs run them, and a small job in front decides
+whether a pull request needs them at all:
 
 - **`plan`** exists only for a pull request from a branch of this repository. It skips the pull
-  request's `pool`, `pytest` and `collector` jobs (they report as skipped) when two things hold:
+  request's other jobs (they report as skipped) when two things hold:
   the merge commit's tree is the tree of the head the event names, which is so when the base was
   merged into the branch before the PR opened; and GitHub lists a `push` run of this workflow for
   that head that is queued, running, or finished green or red, so that run is the verdict. It
@@ -214,11 +216,15 @@ small job in front of them that decides whether a pull request needs them at all
   `plan` itself does not fail the run and the jobs below it run.
 
 - **`pool`** holds the pool's key. It downloads the pool's own CLI build from the pool's console,
-  runs `testament run --no-fallback`, and tells the next job whether the pool ran the suite. It
+  runs `testament run --no-fallback` on the pool's share, and says whether the pool ran it. It
   installs nothing from a package index and runs no test, which is why it may hold the key.
-- **`pytest`** runs after it, whatever its result, and is given no secret. When the pool ran the
-  suite it runs the tests `.testament.toml` selects out; otherwise it runs `python -m pytest`,
-  the whole suite. A pull request from a fork is always the second case: it gets no key.
+- **`pytest-local`** runs the tests `.testament.toml` selects out, beside `pool` rather than after
+  it: what it runs does not depend on the pool, so it starts as soon as `plan` allows. It is given
+  no secret and reads nothing from `pool`.
+- **`pytest-fallback`** waits for `pool` and runs the pool's share on GitHub's runner when the pool
+  did not run it, whatever `pool`'s result; it is skipped when the pool did run it. It is given no
+  secret, and reads only `pool`'s word on where the share ran. A pull request from a fork always
+  runs it: it gets no key.
 
 Each job's summary on GitHub says what it ran.
 
@@ -237,16 +243,17 @@ The runner decides by the `verdict` testament's envelope carries, not by its exi
 - **A warning on `pool`, "the pool could not be used"**: the pool could not give a verdict twice
   (`unavailable`: unreachable, no runner, a lost connection or batches), its console did not
   answer or was busy, or the run took longer than the ten minutes the runner gives it. `pool`
-  passes, `pytest` ran the whole suite, and its result is the verdict. Nothing to fix in the
-  repository.
+  passes, `pytest-fallback` ran the pool's share, and its result is the verdict. Nothing to fix
+  in the repository.
 - **`pool` failed with "this workflow cannot use the pool"**: an ending that is neither a result
   nor an outage. The error names it. Often it is the key (refused or revoked) or a missing
   variable, but it can be an error the pool reports about the run itself, such as
   `population_mismatch` (a requested test never reported), or a manifest selection the runner
-  cannot complement. `pytest` still ran the whole suite, so its result says whether the tree is
-  sound, and `pool` stays red until the cause is fixed. Read the named error before replacing
-  the key.
+  cannot complement. `pytest-fallback` still ran the pool's share, so it and `pytest-local` say
+  whether the tree is sound, and `pool` stays red until the cause is fixed. Read the named error
+  before replacing the key.
 - **`pool` failed with failing tests**: the pool ran the suite and tests failed there, even when
   the run was then cut short. Such a run is never retried, so a failure cannot pass on a second
-  attempt and vanish. `pytest` still ran the tests the pool leaves out.
+  attempt and vanish. `pytest-local` ran the tests the pool leaves out, and `pytest-fallback` is
+  skipped: the pool's red is the verdict.
 - **Failing tests** are named in the summary whichever machine ran them.

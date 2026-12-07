@@ -1,17 +1,25 @@
-#!/usr/bin/env python3
 """Run this repo's pytest suite for CI: on testament's pool when the workflow can use it, on
-GitHub's runner when it cannot. Two stages, which the workflow runs as two jobs, and a third that
-decides whether either is needed:
+GitHub's runner when it cannot. Four stages, which the workflow runs as four jobs:
 
-    python tools/ci-suite.py plan     the job that decides a pull request's run duplicates a push's
-    python tools/ci-suite.py pool     the job that holds the pool's key
-    python tools/ci-suite.py tests    the job that runs pytest
+    python tools/ci-suite.py plan       the job that decides a pull request's run duplicates a push's
+    python tools/ci-suite.py pool       the job that holds the pool's key
+    python tools/ci-suite.py local      the job that runs the tests the pool never runs
+    python tools/ci-suite.py fallback   the job that runs the pool's share when the pool did not
 
-They are separate jobs, on separate machines, because the key must not be within reach of a
-test. Keeping it out of pytest's environment is not enough: a process can read its parent's
-environment (`/proc/<ppid>/environ`), and whatever a test imports runs as the same user. So the
-`pool` stage installs nothing from a package index and runs no test, and the `tests` stage is
-never given the key. The first tells the second where the suite ran, as one word.
+The suite is split in two by the one `-m` expression in `.testament.toml`'s `command`: the tests it
+selects are the pool's share, and the tests it selects out (they read git history or a clone's
+cache, which a pool runner has neither of) are the local share. `local` runs its share whatever
+the pool does, so it starts as soon as `plan` allows, beside the pool rather than after it.
+`fallback` waits for the pool and runs the pool's share on GitHub's runner only when the pool did
+not run it; the workflow skips that job when the pool did. The two shares are each other's
+complement, so between them the whole suite runs, and each runs once.
+
+`pool`, `local` and `fallback` are separate jobs, on separate machines, because the key must not
+be within reach of a test. Keeping it out of pytest's environment is not enough: a process can
+read its parent's environment (`/proc/<ppid>/environ`), and whatever a test imports runs as the
+same user. So the `pool` stage installs nothing from a package index and runs no test, and the
+two stages that run pytest are never given the key. `pool` tells `fallback` where the pool's share
+ran, as one word; `local` needs no word from it.
 
 The `pool` stage reads three settings from the environment:
 
@@ -19,20 +27,24 @@ The `pool` stage reads three settings from the environment:
     TESTAMENT_COORDINATOR  the pool's wire address, which `testament run` submits to
     TESTAMENT_CONSOLE      the pool's console (https), which serves the pool's CLI build
 
-What each stage does, and which of the two jobs can fail:
+What each stage does, and which jobs can fail. `local` runs the local share in every row:
 
-    no key                         `pool` passes and says so; `tests` runs the whole suite.
+    no key                         `pool` passes and says so; `fallback` runs the pool's share.
                                    A pull request from a fork is this case: it has no secrets.
-    a key, and the pool answers    `pool` takes the pool's result for what `.testament.toml`
-                                   selects; `tests` runs what the manifest selects out.
-    a key, and the pool cannot     `pool` passes with a warning; `tests` runs the whole suite.
+    a key, and the pool answers    `pool` takes the pool's result for its share; `fallback` is
+                                   skipped.
+    a key, and the pool cannot     `pool` passes with a warning; `fallback` runs the pool's share.
     be reached                     An outage says nothing about the tree.
-    a key, and the pool refuses    `pool` fails; `tests` runs the whole suite, so the tree
+    a key, and the pool refuses    `pool` fails; `fallback` runs the pool's share, so the tree
     it, or a setting is missing    still gets its verdict. CI has stopped using the pool, and
                                    a red job is the only thing that says so to the person who
                                    can fix it.
 
-Before either runs, `plan` answers one question for a pull request from this repository's own
+A manifest whose selection cannot be read is refused by every stage that reads it: `pool` fails
+before asking the pool, and `local` and `fallback` each run the whole suite and fail, so the tree
+still gets a verdict and nothing says green.
+
+Before the others run, `plan` answers one question for a pull request from this repository's own
 branch: is its checkout, the merge of the base into the head, the very tree the `push` run of that
 head already tests? A branch with an open pull request is pushed and pulled at once, and a head
 that has the base merged in makes both runs one tree. Then the workflow skips every job of the
@@ -102,8 +114,8 @@ PYPROJECT = REPO_ROOT / "pyproject.toml"
 
 def test_paths(pyproject: Path = PYPROJECT) -> list[str]:
     """The suite's own test paths, from the one place pytest reads them. Read when needed, not
-    at import: a `pyproject.toml` this cannot read must refuse the selection (so the tests stage
-    runs the whole suite and fails), never stop the script before either stage starts."""
+    at import: a `pyproject.toml` this cannot read must refuse the selection (so the stages that
+    run pytest run the whole suite and fail), never stop the script before a stage starts."""
     try:
         paths = tomllib.loads(pyproject.read_text())["tool"]["pytest"]["ini_options"]["testpaths"]
     except (OSError, ValueError, KeyError, TypeError) as e:
@@ -122,17 +134,17 @@ WHEEL_SHA256 = "X-Testament-Wheel-SHA256"
 WHEEL_NAME = re.compile(r"testament-[0-9A-Za-z_.!+]+-py3-none-any\.whl")
 DOWNLOAD_SECONDS = 120
 
-# How long the `pool` stage waits on the pool, over both attempts, before leaving the suite to
-# the `tests` stage. The pool's own run of this suite takes about a minute; the rest is room to
+# How long the `pool` stage waits on the pool, over both attempts, before leaving its share to
+# the `fallback` stage. The pool's own run of this suite takes about a minute; the rest is room to
 # queue behind other people's work. It is bounded so that a busy pool costs a fallback rather
 # than the job's time limit, which would end it with no verdict at all, and the workflow's
 # limit for that job is set from this number.
 POOL_WAIT_SECONDS = 600
 
-# The one word the `pool` stage hands the `tests` stage: where the suite ran. The workflow
-# carries it as a job output into this variable. Any other value, an empty one included, is
-# read as "not on the pool", so a `pool` job that died before answering costs a full run on the
-# job and never a suite that ran nowhere.
+# The one word the `pool` stage hands the `fallback` stage: where the pool's share ran. The
+# workflow carries it as a job output into this variable. Any other value, an empty one included,
+# is read as "not on the pool", so a `pool` job that died before answering costs a run of the
+# pool's share on the job and never a share that ran nowhere.
 RAN_ON = "CI_SUITE_RAN_ON"
 ON_POOL, ON_JOB = "pool", "job"
 
@@ -166,7 +178,7 @@ TREE_RESULTS = ("tests_failed", "no_tests")
 NOTHING_COLLECTED = 5
 # The pytest flags a manifest's command may carry beside its one `-m`: they change what is
 # printed, never which tests run. Anything else could narrow the pool's run in a way the
-# tests stage cannot complement, so the tests it dropped would run in neither job.
+# local stage cannot complement, so the tests it dropped would run in no job.
 OUTPUT_ONLY = ("-q", "-qq", "-v", "-vv", "--no-header")
 # Failing tests named in the summary and annotated; the log holds the rest.
 NAMED_FAILURES = 50
@@ -225,17 +237,16 @@ def suite_env(env: Mapping[str, str]) -> dict[str, str]:
 
     This keeps the settings out of what an installer or pytest is handed, so a suite run here
     sees what it saw before CI knew of a pool. It is not what keeps the key from a test: a
-    child can read its parent's environment. The two stages being separate jobs is.
+    child can read its parent's environment. The stages being separate jobs is.
     """
     return {name: value for name, value in env.items() if not name.startswith("TESTAMENT_")}
 
 
-def selected_out(manifest: Path) -> str | None:
-    """The marker expression for the tests the pool does not run, or None when it runs all.
+def pool_selection(manifest: Path) -> str | None:
+    """The marker expression for the pool's share of the suite, or None when it is all of it.
 
-    The manifest's command selects with `-m <expression>`; what is left for the job is that
-    expression negated, so the two runs are the whole suite by construction and the markers
-    are named in one file. A command this cannot read is refused rather than read as "nothing
+    The manifest's command selects with `-m <expression>`, and that expression is the one place
+    the split is written. A command this cannot read is refused rather than read as "nothing
     selected out", which would stop those tests running anywhere without a word.
     """
     data = tomllib.loads(manifest.read_text())
@@ -271,6 +282,13 @@ def selected_out(manifest: Path) -> str | None:
                 "the manifest selects with one `-m <expression>` and nothing else"
             )
         i += 1
+    return expression
+
+
+def selected_out(manifest: Path) -> str | None:
+    """The marker expression for the tests the pool does not run, or None when it runs all:
+    the pool's own expression negated, so the two shares are the whole suite by construction."""
+    expression = pool_selection(manifest)
     return None if expression is None else f"not ({expression})"
 
 
@@ -335,7 +353,7 @@ def pool_run(
     code and envelope.
 
     `--no-fallback`: the client's own fallback would run the suite in this job, which holds
-    the key and has none of the suite's dependencies; the fallback is the `tests` stage.
+    the key and has none of the suite's dependencies; the fallback is the `fallback` stage.
     `--advice never`: its advice is for someone at a desk, about caching and slow tests.
     """
     child = suite_env(env) | {"TESTAMENT_KEY": settings.key, "TESTAMENT_COORDINATOR": settings.coordinator}
@@ -345,7 +363,7 @@ def pool_run(
     envelope_path = work / "envelope.json"
     with envelope_path.open("wb") as stdout:
         try:
-            # From the repo root: testament reads the manifest where it starts, and the tests
+            # From the repo root: testament reads the manifest where it starts, and the local
             # stage complements the repo root's.
             done = run(argv, env=child, stdout=stdout, timeout=wait, cwd=REPO_ROOT, check=False)  # noqa: S603 — list-form argv, no shell (project preference)
         except subprocess.TimeoutExpired as e:
@@ -475,9 +493,9 @@ def pool_stage(
     manifest: Path = MANIFEST,
     clock: Callable[[], float] = time.monotonic,
 ) -> tuple[int, str]:
-    """The job that holds the key: its exit code, and where the suite ran.
+    """The job that holds the key: its exit code, and where the pool's share ran.
 
-    It never runs a test. When the answer is `ON_JOB` the `tests` stage runs the whole suite,
+    It never runs a test. When the answer is `ON_JOB` the `fallback` stage runs the pool's share,
     whatever this job's own result.
     """
     report.summary("### pytest suite: the pool")
@@ -485,52 +503,79 @@ def pool_stage(
     if settings is None and problem is None:
         why = "the workflow has no TESTAMENT_KEY (a pull request from a fork is given no secrets)"
         report.notice(f"the suite is not sent to the pool: {why}")
-        report.summary(f"Not sent to the pool: {why}. The test job runs the whole suite.")
+        report.summary(f"Not sent to the pool: {why}. The fallback job runs the pool's share.")
         return 0, ON_JOB
     try:
         if settings is None:
             raise Refused(problem or "the job's pool settings are unusable")
         # Before the pool is asked: a manifest whose selection cannot be read would leave the
-        # `tests` stage unable to say which tests the pool did not run.
+        # `local` stage unable to say which tests the pool did not run.
         selected_out(manifest)
         code, envelope = _pool_verdict(install(settings), settings, pool, report, clock)
     except Unavailable as e:
-        report.warning(f"the pool could not be used, so the test job runs the whole suite: {e}")
-        report.summary(f"Not run on the pool: {e}. The test job runs the whole suite.")
+        report.warning(f"the pool could not be used, so the fallback job runs the pool's share: {e}")
+        report.summary(f"Not run on the pool: {e}. The fallback job runs the pool's share.")
         return 0, ON_JOB
     except Refused as e:
         report.error(
-            f"this workflow cannot use the pool: {e}. The test job still runs the whole suite, for the "
-            "tree's verdict, and this job fails until the pool takes it again."
+            f"this workflow cannot use the pool: {e}. The fallback job still runs the pool's share, for "
+            "the tree's verdict, and this job fails until the pool takes it again."
         )
-        report.summary(f"Refused by the pool, or misconfigured: {e}. The test job runs the whole suite.")
+        report.summary(f"Refused by the pool, or misconfigured: {e}. The fallback job runs the pool's share.")
         return 1, ON_JOB
     _describe(envelope, report)
     return code, ON_POOL
 
 
-def tests_stage(
-    ran_on: str, *, pytest: Callable[[list[str]], int], report: Report, manifest: Path = MANIFEST
-) -> int:
-    """The job that runs pytest: the whole suite, or what the pool left out. Its exit code."""
-    report.summary("### pytest suite: this job")
-    if ran_on != ON_POOL:
-        report.summary("The pool did not run the suite, so the whole suite ran here.")
-        return pytest([])
+def _unreadable(e: Refused, pytest: Callable[[list[str]], int], report: Report) -> int:
+    """A manifest whose split cannot be read: the whole suite runs here, and the job fails."""
+    report.error(f"{e}. The whole suite runs here, and this job fails until the manifest can be read.")
+    return pytest([]) or 1
+
+
+def local_stage(*, pytest: Callable[[list[str]], int], report: Report, manifest: Path = MANIFEST) -> int:
+    """The job that runs the tests the pool never runs, beside the pool: its exit code.
+
+    It reads no word from the `pool` stage. Its share is the same whatever the pool does, which
+    is what lets it start before the pool has answered.
+    """
+    report.summary("### pytest suite: the tests the pool selects out")
     try:
         rest = selected_out(manifest)
     except Refused as e:
-        report.error(f"{e}. The whole suite runs here, and this job fails until the manifest can be read.")
-        return pytest([]) or 1
+        return _unreadable(e, pytest, report)
     if rest is None:
-        report.summary("The pool ran the whole suite; the manifest selects nothing out for this job.")
+        report.summary("The manifest selects nothing out of the pool's share; nothing runs here.")
         return 0
     code = pytest(["-m", rest])
     if code == NOTHING_COLLECTED:
         report.summary(f"No test matches what the manifest selects out (`{rest}`); nothing ran here.")
         return 0
-    report.summary(f"The pool ran the suite; the tests the manifest selects out (`{rest}`) ran here: exit {code}.")
+    report.summary(f"The tests the manifest selects out (`{rest}`) ran here: exit {code}.")
     return code
+
+
+def fallback_stage(
+    ran_on: str, *, pytest: Callable[[list[str]], int], report: Report, manifest: Path = MANIFEST
+) -> int:
+    """The job that runs the pool's share when the pool did not: its exit code.
+
+    The workflow skips this job when the pool ran its share; the check here is the same rule
+    again, so a workflow that stops skipping it costs a job that runs nothing, never a second run.
+    """
+    report.summary("### pytest suite: the pool's share, when the pool did not run it")
+    if ran_on == ON_POOL:
+        report.summary("The pool ran its share of the suite; nothing runs here.")
+        return 0
+    try:
+        selection = pool_selection(manifest)
+    except Refused as e:
+        return _unreadable(e, pytest, report)
+    if selection is None:
+        report.summary("The pool did not run the suite, and its share is all of it: the whole suite ran here.")
+        return pytest([])
+    report.summary(f"The pool did not run its share (`{selection}`), so it ran here.")
+    return pytest(["-m", selection])
 
 
 def _git(args: list[str]) -> str:
@@ -671,9 +716,11 @@ def main(argv: list[str]) -> int:
         )
         _append(env.get("GITHUB_OUTPUT"), f"suite={ran_on}")
         return code
-    if stage == "tests":
-        return tests_stage(env.get(RAN_ON, ""), pytest=lambda args: run_pytest(args, env), report=report)
-    print("usage: ci-suite.py plan | pool | tests", file=sys.stderr)
+    if stage == "local":
+        return local_stage(pytest=lambda args: run_pytest(args, env), report=report)
+    if stage == "fallback":
+        return fallback_stage(env.get(RAN_ON, ""), pytest=lambda args: run_pytest(args, env), report=report)
+    print("usage: ci-suite.py plan | pool | local | fallback", file=sys.stderr)
     return 2
 
 
