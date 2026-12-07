@@ -27,6 +27,11 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-07 (test-efficiency sweep).** "yes but in a new session after /clear" — answering whether to start
+the janitor's test-efficiency sweep (`janitor/test-efficiency-brief.md`) on the testament cacheability
+causes, mostly tests that run the hook as a subprocess. Start it in the next session, after a `/clear`,
+not in this one. The 2026-12-07 deferral below ("after v3.12.0 ships") is met.
+
 **2026-12-07 (landing, release and the stage-line sample).** "Yes to all recommendations", answering four asks:
 (1) Open a PR for `feat/stage-line-1309` (#1309) into `develop` through `/prawduct:pr` and merge it.
 (2) The stage line's reliability sample stays at 100 compared turns (`stage_line.SAMPLE_SIZE`, record cap 300);
