@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import sys
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -18,7 +17,7 @@ from lib.advisory_store import (
     make_codebase,
     run_all_probes,
 )
-from conftest import scrubbed_env
+from conftest import scrubbed_env, set_suite_clock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HOOK = REPO_ROOT / "plugin" / "bin" / "prawduct-hook"
@@ -178,8 +177,8 @@ class TestSiblings:
         commit(wt, "side.txt")
         git(clone, "merge", "-q", "--no-ff", "-m", "merge side", "feat/side")
         assert probe(clone) == [], "just used: not proposed"
-        real = time.time
-        monkeypatch.setattr(git_hygiene.time, "time", lambda: real() + 8 * DAY)
+        # Past every file just written (their mtimes are real, after the suite clock's instant).
+        set_suite_clock(monkeypatch, 3650 * DAY)
         (c,) = probe(clone)
         assert f"remove-worktree {wt.resolve()}" in c.evidence
 

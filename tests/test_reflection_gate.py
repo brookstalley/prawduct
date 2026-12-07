@@ -1019,6 +1019,7 @@ class TestAFileThisSessionWroteByAnyMeans:
         assert [d["paths"] for d in span["dropped"]] == [["theirs.py"]]
 
     @pytest.mark.skipif(os.name == "nt", reason="st_ctime is creation time on Windows")
+    @pytest.mark.uncacheable("its subject is an inode change time, which only the OS's real clock sets")
     def test_a_rename_counts_by_its_inode_change(self, tmp_path):
         """``mv`` keeps a file's modification time, so a renamed file is read
         by when its inode last changed. The rename runs on the real clock, so

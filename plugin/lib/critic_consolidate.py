@@ -2073,7 +2073,7 @@ def started_age_minutes(prawduct_dir: Path, role: str, review_id: str) -> float 
         mtime = started_path(prawduct_dir, role, review_id).stat().st_mtime
     except OSError:
         return None
-    age_s = datetime.now(timezone.utc).timestamp() - mtime
+    age_s = clock.now().timestamp() - mtime
     return max(age_s, 0.0) / 60.0
 
 
@@ -2182,7 +2182,7 @@ def _archive_leftovers(prawduct_dir: Path, caller: str = "critic-begin") -> Path
                 and _path_component_safe(candidate.strip())):
             name = candidate.strip()
     if name is None:
-        name = "unmanifested-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        name = "unmanifested-" + clock.now().strftime("%Y%m%dT%H%M%SZ")
     dest = archive_dir(prawduct_dir) / name
     try:
         dest.mkdir(parents=True, exist_ok=True)

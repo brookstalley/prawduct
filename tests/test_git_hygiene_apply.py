@@ -11,11 +11,11 @@ import os
 import stat
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
 
+from conftest import TEST_NOW_EPOCH
 from lib import git_hygiene as gh
 from lib.git_hygiene import DELETE_BRANCH, DELETE_REMOTE_BRANCH, KEPT, REMOVE_WORKTREE, REMOVED, SKIPPED
 
@@ -357,7 +357,7 @@ class TestApply:
         git(clone, "worktree", "add", "-q", "-b", "feat/side", str(wt))
         commit(wt, "side.txt")
         merge(clone, "feat/side")
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         p = gh.plan(clone, roots=[], offline=False, now=later)
         _, outcomes = gh.apply(clone, p.fingerprint, roots=[], now=later)
         assert {(o.kind, o.result) for o in outcomes} >= {(REMOVE_WORKTREE, REMOVED), (DELETE_BRANCH, REMOVED)}
@@ -368,7 +368,7 @@ class TestApply:
         git(clone, "worktree", "add", "-q", "-b", "feat/side", str(wt))
         commit(wt, "side.txt")
         merge(clone, "feat/side")
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         approved = gh.plan(clone, roots=[], offline=False, now=later).fingerprint
         real_plan = gh.plan
         monkeypatch.setattr(gh, "plan", lambda *a, **k: (real_plan(*a, **k), (wt / "wip.txt").write_text("w"))[0])
@@ -401,7 +401,7 @@ class TestApply:
 
     def test_a_sibling_with_a_published_submodule_is_removed_forced(self, clone, tmp_path, fake_gh):
         wt = self._sibling_with_submodule(clone, tmp_path)
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         p = gh.plan(clone, roots=[], offline=False, now=later)
         [w] = [a for a in p.actions if a.kind == REMOVE_WORKTREE]
         assert w.command == ("git", "worktree", "remove", "--force", w.target)
@@ -412,13 +412,13 @@ class TestApply:
     def test_a_sibling_whose_submodule_has_an_unpublished_branch_is_not_proposed(self, clone, tmp_path, fake_gh):
         wt = self._sibling_with_submodule(clone, tmp_path)
         self._side_branch_commit(wt / "vendor" / "lib")
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         p = gh.plan(clone, roots=[], offline=False, now=later)
         assert not [a for a in p.actions if a.kind == REMOVE_WORKTREE]
 
     def test_an_unpublished_submodule_commit_after_the_plan_keeps_the_sibling(self, clone, tmp_path, fake_gh, monkeypatch):
         wt = self._sibling_with_submodule(clone, tmp_path)
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         approved = gh.plan(clone, roots=[], offline=False, now=later).fingerprint
         real_plan = gh.plan
         monkeypatch.setattr(gh, "plan", lambda *a, **k: (
