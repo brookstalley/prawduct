@@ -562,14 +562,17 @@ class TestWhatTheTestJobRunsBesideAPoolRun:
 
 class TestTheAgentGuideAgrees:
     """`documentation/running-tests.md` is where AGENTS.md sends every agent. Its envelope legend
-    once said a retryable exit 2 should be run again, which reruns a failed test away."""
+    once said a retryable exit 2 should be run again, which reruns a failed test away. The legend
+    is testament's agent block, so its words are testament's: the assertion holds the rule they
+    state (a failed verdict is a result, never retried), not one release's phrasing of it."""
 
     GUIDE = REPO_ROOT / "documentation" / "running-tests.md"
 
     def test_the_legend_keys_on_verdict_and_never_reruns_a_failure(self):
         text = " ".join(self.GUIDE.read_text().split())
         assert "`verdict` first" in text
-        assert "never rerun it away" in text
+        assert "a `failed` verdict is a result and never retryable" in text
+        assert "rerun it away" in text
         assert "which is **not** a test result" not in text
         assert "when `error.retryable` is true, run again" not in text
 
