@@ -18,7 +18,7 @@ Pick the shape by inspecting the target:
 
 `prawduct-hook init-product` creates the product-owned state for a plugin repo: `.prawduct/` (project-state.yaml with `distribution: plugin`, backlog.md, the `changes/` directory where each change is recorded as its own fragment, artifacts/), the starter rules corpus at `.claude/rules/learnings/core.md`, the thin static governance anchor in `AGENTS.md` with a `CLAUDE.md` that imports it (`@AGENTS.md`), and the committed install reference. It works identically for an empty repo and one with years of existing code (for existing code, discovery later reads it to infer conventions).
 
-1. Confirm the target directory with the user (it should be a git repo), and note whether it is **this session's own working directory** — that decides how onboarding ends (see Finish).
+1. Confirm the target directory with the user (it should be a git repo), and note whether it is **this session's own working directory** — that decides how onboarding ends (see Finish). Throughout onboarding, pose each question in product, business or technical terms they can judge from, without naming the framing; add another angle only where it helps them decide (`/prawduct:methodology principles` § Agent Stance, "Framing a question").
 2. **Settle the backlog backend** — GitHub Issues unless there's a reason not to (*Choosing the backlog backend*, below). It has to be settled *before* the scaffold, because that is the only time `--backlog-repo` is honored.
 3. **Dry-run** the scaffold and present the plan: `prawduct-hook init-product <target> --name "<Product Name>" [--backlog-repo <owner/repo>] --json` (no `--apply`). Surface that it creates only product-owned state + the install reference, and which backlog backend it records. Relay every entry in the result's `warnings` verbatim — one may say the governance anchor cannot be placed (a symlinked `AGENTS.md` or `CLAUDE.md`), with the owner's fix. Note which paths in the result's `edited` list `git -C <target> status --porcelain --ignored -- <those paths>` already lists in any state (modified, staged, untracked or ignored) — they hold the owner's own content, and the commit step needs to know. Name the paths: a bare `status` shows a wholly untracked `.claude/` only as `?? .claude/`, so its `settings.json` reads clean, and without `--ignored` an ignored file is not listed at all.
 4. **Confirm**, then apply with the same flags plus `--apply`. On the Issues backend, provision the labels next (that section's step 2).
@@ -78,6 +78,13 @@ Route on the status, not on the exit code alone — there are four answers, with
 | `inactive` (exit 1) | **Do not report success.** Relay the command's own output — it names the consequence, the exact `claude plugin install` line, and which other paths the plugin *is* installed for. The operator runs it; onboarding is not finished until they do. |
 | `disabled` (exit 1) | **Do not report success.** The plugin is installed, but a settings file's `enabledPlugins` sets it to `false` for the target, so it loads nothing there. Relay the command's own output, which names the file; ask whether that was deliberate before anyone changes it. |
 | `unknown` (exit 3) | The check could not run — a harness-internal file was missing or unreadable. Say that it **was not established**, never that it passed. Tell them to confirm by opening the target and looking for the prawduct session briefing. |
+
+### Mention test caching where testament runs the tests
+
+Where the target has a `.testament.toml`, say in the report that `/prawduct:doctor`, run in the
+target's own session, offers the `Test caching` switch once every suite has no undeclared
+uncacheable tests (its *Test caching* check). Onboard does not offer it: the readiness check reads the
+target's state, which a session opened there reads correctly.
 
 ## Finish: commit, then discovery
 

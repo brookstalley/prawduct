@@ -27,6 +27,243 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-03 (lapsed stopgaps and the #987 re-run).** "Yes to your recommendations" — answering two
+asks:
+1. #987: run the full escape re-run now, including the multi-agent fix-or-evolution classification
+   on the batch's rework edges. Lands in `.prawduct/artifacts/governance-roi-study-2026-10.md`
+   (a dated re-run section) and on #984 and #989.
+2. The four in-transition norms whose 2026-09-01 Stopgaps lapsed on 2026-12-01 (LNG-5W8R: no
+   Python-specific framework code, guides never implement a linter's rules, proportionality ratchets
+   both ways; GOV-2R8K: every fact has one home) are renewed to 2027-03-01 with fresh reasons, and
+   the proportionality norm's stale premise ("the yield query does not exist yet") is corrected.
+   Alongside: the one live harm, `test-reference-verify` reading only Python so `verify-coverage`
+   passes vacuously on a non-Python product, is pulled forward as its own piece of work now; and
+   the GOV-2R8K requirements doc is restored from tag `archive/docs/one-home-per-fact` onto develop
+   (executing the owner's 2026-09-22 decision that was never carried out). Lands in
+   `.prawduct/artifacts/architecture.md` and `nonfunctional-requirements.md` § Direction (the
+   Stopgap lines), on #164 and #342, and in the fix's own plan.
+
+**2026-12-03 (asks: the recommendation visible).** "Let's take one more pass -- this looks great except your
+recommendation is buried in a long paragraph. Can we get it formatted more clearly? Again, judgment not
+templates. [...] How can we make the action, recommendation, and explanation more clear and easier for human eyes
+to parse, without falling back to a templated action/recommendation/explanation boilerplate? It needs to both be
+short visually clear and support more nuanced recommendations. Tough problem! But important". Read as: in a
+`**Needs you:**` block the decision, the recommendation and its reasons must each be findable at a glance, by
+layout rather than by labels, and the layout must hold a recommendation more nuanced than yes/no. Proposed the same day: each ask
+a numbered item whose first line is the decision in bold, with the recommendation leading an indented
+paragraph under it and the reason after it, collapsing to one line when the answer is obvious. The owner: "Looks
+good, but let's lead with "recommend" because otherwise it looks like you're answering yourself and users will
+be confused." Read as: that shape, with the recommendation's line opening on "Recommend" ("Recommend yes, but at
+1 MB", "Recommend not yet"), so it reads as advice and not as the answer given. Landed in: the asks paragraph and
+example of `plugin/methodology/session-hygiene.md`, the digest's closing section, `build-plan-question-framing.md`
+Chunk 03.
+
+**2026-12-03 (question framing, judgment not labels).** "Let's refine the framing a bit more. The [framed] as
+product, say business or technical thing isn't great. Like saying "business" here can't add much value. We need
+this to be more than rote, it needs to have value, and rely on judgment for how to frame the primary response and
+what other frames to offer, and it needs to just use the frames, not label them." Their worked example of a better
+ask: "Move the plugin copy your other repos run up to the new develop? My recommendation: yes, so you experience
+the changes we've made in how consumers record and judges their tests, and how the assistant asks you things.
+It's a quick step and easy to undo by moving it back. I'd update and push prawduct-live and new sessions in repos
+that use it would get the changes." and "(I don't [think] there's even a business frame here, other that
+dogfooding which is implicit)". Read as: the agent frames each question by judgment and uses the frames without
+naming them; no labelling line and no rote offer of the other framings; another angle is brought in only where
+it adds something to the decision, in plain words (in the example, a sentence saying concretely what the agent
+will do); a frame with nothing to add is left out. Supersedes the "ALWAYS acknowledge the framing and offer the
+user more business level or more technical level descriptions" of the 2026-12-02 "question framing" entry and
+the one-line form confirmed by answer 5 of the 2026-12-02 "delegate's forks" entry; the per-domain read of
+expertise, register matching and the skills' copies stand. Landed in: `plugin/docs/principles.md` "Framing a
+question", the clause in the digest and the four skills, `build-plan-question-framing.md` Chunk 02.
+
+**2026-12-03 (question framing, the skills' copies).** "Yes keep it" — answering whether the four skills that
+question the owner (report-bug, doctor, onboard, backlog's migration scrub) carry the framing rule's one-sentence
+clause beside their pointer, or only the pointer the 2026-12-02 answer (2) named. Read as: each keeps the clause
+word for word with its pointer, because onboard runs before any digest is loaded and the backlog skill runs
+forked, where the pointer cannot be followed; one test pins every copy. Extends answer (2) of the 2026-12-02
+"delegate's forks" entry, which named pointers only. Landed in: `build-plan-question-framing.md`'s
+"every fact has one home" disposition.
+
+**2026-12-03 (question framing, where the read is kept, and its PR).** "Yes agreed on all", answering four
+asks, two of which govern this branch: (1) a durable read of the owner's expertise is kept in the assistant's
+memory of the person, never in a repo's files, with `user_expertise` only the starting guess; (2) open the
+question-framing PR into `develop`. Read as: the one line the design marked *Inferred:* is now ruled, and the
+marks come off. Asks (3) and (4) govern `feature/test-proportionality-wave2` and are recorded there. Landed in:
+`plugin/docs/principles.md` "Framing a question" (its last sentence states it as the rule), `question-framing-design.md` "Where a durable read is kept", `build-plan-question-framing.md`, the change record.
+
+**2026-12-03 (wave 2 departures and its PR).** "Yes agreed on all", answering four asks, two of which govern
+this branch: (3) open the wave 2 PR into `develop`, after one more whole-suite record at its final commit; (4)
+accept two departures from the ruled ledger design: the slow-test line names slow tests per changed test file,
+not per changed test (L9), and a deleted branch's per-test result files fall to the 30-day window instead of
+its newest being kept (L8). Read as: both amendment notes under L8 and L9 in `test-evidence-ledger-design.md`
+stand as ruled, and the plan's "reported to the owner" on those two decisions becomes "accepted". Asks (1) and
+(2) govern `feature/question-framing` and are recorded there. Landed in:
+`build-plan-test-ledger.md` "Decisions made mid-build", the design's L8 and L9 notes.
+
+**2026-12-02 (question framing, the delegate's forks).** Answering five asks on `question-framing-design.md`:
+(1) "No, context is important. A simple "proceed: yes/no" doesn't need the same level of framing. I'm trying to
+capture register matching where a question needs to be framed in terms that the user can undertand." (2) "Yes
+agreed." (3) "Yes, acceptable, but it shouldn't be huge. Accept 21 tokens, try to save elsewhere." (4) "Yes keep
+as starting pount, and make it more dynamic and learnign. If the user us constantly asking implicstions of a large
+tcp window size, not a networking expert. If they are asking what size buttons to use, not a UI expert, etc." (5)
+"Yes confirmed". Read as: (1) the rule is register matching — a question is framed in terms the owner can
+understand, and the obligation scales with how much understanding the question needs; a bare proceed yes/no
+needs none, so the design's enumerated carve-out is replaced by that criterion rather than kept as a list; (2)
+the skills that question the owner from their own context (report-bug, doctor, onboard, backlog migration-scrub)
+carry a pointer to the rule; (3) the +21-token digest raise is accepted, and should be offset by savings
+elsewhere; (4) `user_expertise` in `project-state.yaml` stays as a starting point, and the read of the owner's
+expertise is per domain and learned from what they ask: a person repeatedly asking what something in a domain
+implies is not expert in that domain; (5) the rest of the design stands. Supersedes the cosmetic reading of
+"ALWAYS" in the 2026-12-02 "question framing" entry below. Landed in: `feature/question-framing`.
+
+**2026-12-02 (delegate model, one-time).** "Yes this is a one time ask specifically for fable; the repo
+guidance stands for subagents being opus or sonnet" — clarifying the question-framing entry below: its Fable
+subagent is a one-time exception for that dispatch. `delegation.md`'s rule that delegates run on Opus- or
+Sonnet-class models stands, unchanged, for every other dispatch. Landed in: this entry only.
+
+**2026-12-02 (question framing).** "Please launch a subagent to investigate and update prawduct so questions
+can be posed to users as product questions, business questions, or technical questions. Prawduct should take
+best guess at the user's expertise and frame accordingly, but ALWAYS acknowledge the framing and offer the user
+more business level or more technical level descriptions. Use a fable/medium subagent to figure out how to make
+this work within the prawduct context". Read as: a requirement on how prawduct poses questions to owners (three
+framings, a best guess at expertise, the framing always named with an offer of the other levels), with its
+placement in prawduct left to a delegate's proposal, which the owner ratifies at integration. The model and
+effort are the owner's choice, overriding `delegation.md`'s Opus- or Sonnet-class default. Landed in: the
+delegate's branch `feature/question-framing` (requirements marked proposed until ratified).
+
+**2026-12-02 (test proportionality, wave 2 ledger design).** "Agreed on all. I think we need to figure out a
+principled decision between client declaration and passive detection, not today" — answering three asks on
+`.prawduct/artifacts/test-evidence-ledger-design.md`: (1) F1, per-command path scope, is deferred to wave 3
+(#1290); (2) F2: verify-resolutions passes on a green narrow run on the current tree that includes the
+failures it was fixing and every test file the fix changed, with the whole suite owed once at the PR (L6);
+(3) L1–L5 and L7–L9 stand as written, including the 30-day sidecar window and the Critic's slow-test line.
+L6's and L9's "Inferred" marks are now the owner's ruling. Added by the owner: when prawduct should rely on
+what a repo declares versus what it detects passively is a question for its own principled decision, not
+settled here; filed to the backlog. Landed in: the design's status and section 5.
+
+**2026-12-02 (consumer-repo names in public prawduct artifacts).** "Yeah leave as is, none are secret" —
+answering whether to generalise the consumer-repo names and test-regime descriptions in
+`.prawduct/artifacts/test-proportionality-requirements.md` (public repo). They stay as written; the
+owner's repo names are not secret.
+
+**2026-12-02 (test proportionality, wave 1).** "yes to your recommendations, and update prawduct-live and its
+version" — answering two asks: (1) R4 stands as built: a session runs no suite at start; a narrow run that
+fails is rerun on the merge-base to learn whether it predates the work (the plan's "Inferred" mark on R4 is
+now the owner's ruling); (2) push `feature/test-proportionality` and open its PR into `develop`. Added by
+the owner: advance `prawduct-live` to it and move its version. Read as: merge the PR (prawduct-live follows
+`develop`), with develop's dev version moving to `3.11.1-dev.1`: every repo's plugin cache keys on the
+version, and the conservative-versioning norm (`operational-spec.md`) keeps a dev version at the next
+patch unless the owner records a minor. A first reading of `3.12.0-dev` was the agent's, not the owner's,
+and was withdrawn before merge.
+
+**2026-12-02 (test proportionality).** The owner's complaint, verbatim: "pretty much all projects I built
+with prawduct spend far too much time testing -- running huge test suites after small changes, setting up
+staged test regimed for unit, module, integration, and pre-release, whre there's tons of overlap so the same
+tests get run four times in a row, not using testament's caching capabiltiies, etc. [...] Today the critic
+often suggests new tests, but it never suggests removing duplicative tests, deferring a test to a later
+testing stage, combining similar tests, etc. How can we fix this once and for all, for all prawduct
+consumers, for existing repos and for new ones?" Named examples: "../discodon is a good example of this
+problem, but so is ../testament and even prawduct itself". Answering three asks:
+1. Critic blocking on test cost — "Yes, that's a good balance": a duplicate, wrong-level or wrong-stage test,
+   or a new suite-wide cost, is a WARNING at the boundary review (remedy: delete, merge or defer) and an
+   observation inside a chunk review.
+2. Declared, non-overlapping stages — "Yes, but we should not require a ladder. Small projects don't work
+   that way. Detecting when a ladder is appropriate should be our job, but not enforcing it. If a 500k LOC
+   project has 50k tests and no ladder, that's a flag we should fix. If the owner says they want it that
+   way, so be it. If there is a latter, that no-overlap is good." Reading: the framework ships the stage
+   mechanism and a detector that flags a large suite with no ladder; the owner's "keep it as it is" ends
+   the flag; where stages are declared, overlap between them is a defect.
+3. Rerun economics (#1096 ledger composition, #1278 per-command records) — "Yes we should do that as part of
+   this work".
+Landed in: `.prawduct/artifacts/test-proportionality-requirements.md` and the program's backlog items.
+
+**2026-12-02.** "yes PR and merge, get to prawduct-live" — PR `fix/1285-suite-cache-verdict` into
+`develop`, merge it, and advance `prawduct-live` to the merge.
+
+**2026-12-02.** Relayed by the testament session at the owner's request, and filed by the owner as
+brookstalley/prawduct#1285 (`source: owner`): testament keeps its **suite-level** cache-verdict shape
+(`cache.judged`, `uncacheable` as `ID KIND SITE SCOPE`, `cache.unjudged`, `%XX`-encoded tokens, all in
+each `<testsuite>`'s `<properties>`, because xunit2 forbids `<properties>` in a `<testcase>`), and
+prawduct's report contract and reader move to it. Not the owner's words to this session; the issue is
+the record. Lands in `.prawduct/artifacts/build-plan-suite-cache-verdict.md`.
+
+**2026-12-02.** "yes to all" — answering two asks on wave B: PR `feature/test-caching-wave-b` into
+`develop`, merge it, and advance `prawduct-live`; and accept R11's descope (a cause both the static
+detector and the runner report appears as two findings, because the two name a site differently and
+matching them would need a language parser). Lands in `.prawduct/artifacts/build-plan-test-caching-wave-b.md`
+(the R11 [DECISION] is now the owner's).
+
+**2026-12-02.** "yes to all recommendations" — answering three asks on wave B: the build plan
+(`.prawduct/artifacts/build-plan-test-caching-wave-b.md`) is approved and Chunk 01 starts now; until
+brookstalley/testament#1174 lands, Chunks 02 and 03 are built against fixture reports and the
+stdout-capture stopgap is not built; R15's first measurement is prawduct itself and one Python product
+already on the pool, each after the janitor's sweep brings it to zero undeclared causes.
+
+**2026-12-02.** "yes to all" — answering two asks on #1277: PR `fix/1277-narrow-verify` into `develop`, merge
+it, and advance `prawduct-live`; and accept the design change from the triage comment — the builder runs the
+fixed tests with their own runner and `test-evidence record --narrow --from-junit <report>` ingests the report,
+rather than the recorder running a selection, because saved failing ids carry no suite. Lands in
+`.prawduct/artifacts/build-plan-narrow-verify.md` (its "Inferred" mark on that decision is now the owner's).
+
+**2026-12-02.** "yes to all recommendations" — answering four asks: advance `prawduct-live` to the new
+`develop`; merge PR #1280 (`fix/scope-temp-cacheable`); build #1277's fix as proposed in its triage comment
+(https://github.com/brookstalley/prawduct/issues/1277#issuecomment-7351135061) before wave B; and start
+wave B after #1277. #1280 merged at d984625c, `prawduct-live` advanced to it, #1277 lands in
+`.prawduct/artifacts/build-plan-narrow-verify.md`.
+
+**2026-12-02.** "yes PR and merge and confirm" — answering whether to open a PR for wave A
+(`feature/test-caching` into `develop`) and whether to confirm R16 as narrowed (a testing-document
+section offered only when the `Test caching` switch is turned on). Wave A is PR'd and merged; R16 is
+confirmed, replacing the earlier "maybe" hedge. Lands in
+`documentation/issues/1244-1276-test-caching-requirements.md` (R16).
+
+**2026-12-02.** On #1244, as an issue comment
+(https://github.com/brookstalley/prawduct/issues/1244#issuecomment-7347502336): "a cause this check
+finds that the diff introduced and nobody declared **blocks at the merge boundary**, and is an
+observation at mid-build reviews. Tolerance is zero, with no baseline or ratchet." The same comment
+says to read each test's own `cache` note rather than testament's capped `report.cache.top`. Lands in
+`documentation/issues/1244-1276-test-caching-requirements.md` (R8, R9).
+
+**2026-12-02.** "yes to all recommendations. For 4, maybe also a default for the testing.md strategy
+document?" — answering five questions:
+1. The architecture norm "a language with no populated rules is reported as *unchecked*, never
+   silently passed" is amended: such a language is never claimed as passed (the review record answers
+   no count for it, and the janitor's `determinism-scan` lists its files), but a review does not
+   repeat it as an unchecked line. Landed in `.prawduct/artifacts/architecture.md` § Direction, then
+   wave A's Chunk 02.
+2. Per-test uncacheable causes reach the recorder as an optional per-testcase property in the JUnit
+   report, which testament is asked to write (filed on testament's tracker). Capturing
+   `testament run --json` stdout is only a stopgap, if that does not land soon.
+3. When the merge check has no cache data (no run, or a run that fell back to the local machine),
+   it is an observation saying the check did not run, never a pass and never a blocker; the PR body
+   says so.
+4. The authoring reminder is one session-briefing line shown only when the `Test caching` switch is
+   on, and nothing is added to the session digest. *Hedged ("maybe"):* also a default for a product's
+   testing strategy document (the `docs/testing.md` that several products keep), carrying the
+   cacheable-tests step when the switch is on.
+5. `fix/scope-temp-cacheable` gets a PR into `develop`.
+Items 2-4 land in `documentation/issues/1244-1276-test-caching-requirements.md`.
+
+**2026-12-02.** "Yes to all. Let's also make janitor more discoverable when a project uses testament
+and gets those advisories" — answering four recommendations on bringing test caching to products
+without adding noise or work for projects that don't use testament or don't care about caching:
+1. #1244 (the boundary's measured check) and #1276 (the authoring-time cacheable-tests step) are
+   built as one piece of work behind one `project-preferences.md` setting, off by default. It is
+   turned on only once the project's suites have no undeclared uncacheable causes, so onboard and
+   doctor never turn it on with causes outstanding (this departs from #1276's "onboard turns it on
+   where `.testament.toml` exists"). Because an opted-in project starts at zero, every undeclared
+   cause at review time is one the work introduced: the check needs no base cause list, and #1096
+   is no longer its gate. This replaces item 1 of the 2026-11-24 #1243 entry below ("gated on
+   #1096's ledger"). The severity is the owner's ruling on #1244 of the same day: blocking at the
+   merge boundary, an observation at mid-build reviews.
+2. The determinism detector stops reporting "unchecked" for test files in languages it has no
+   rules for.
+3. The test-efficiency brief (posted on #1244) ships as a template the janitor offers only where
+   testament is in use, not as a new skill.
+4. The leftover agent worktrees are removed, and `claude/youthful-galileo-cecmrn` is deleted once
+   its #1244 requirements draft is rewritten on `develop`.
+Plus: the janitor is made discoverable from the testament advisories.
+Lands in the requirements for this work, `documentation/issues/1244-1276-test-caching-requirements.md`.
+
 **2026-11-24.** "Yes, and get to prawduct-live as well" — answering whether to open a PR for
 `feature/test-determinism` (#1243). The PR into `develop` is opened through `/prawduct:pr` and merged,
 and `../prawduct-live` is advanced to the new `origin/develop` (the dogfood track, as on 2026-11-22).
@@ -786,3 +1023,54 @@ token-cost measurement that the 2026-11-29 order put first. Nothing was said on 
 2. #1272: open `fix/1272-change-record-scope` into `develop` as a pull request.
 3. testament-cache: the twenty causes wait for a later session, starting with the first subprocess cause; nothing is
    declared expected. They stay under #1225.
+
+**2026-11-30 (#1261, #1268).** "1 yes agree but can we give the agent info somewhere to make it less likely to need
+the second dispatch? 2 yes" — answering two asks (numbered as first put; a PR ask for #1272 was added later and is
+NOT answered by this):
+1. #1261: a `final` or `cumulative` dispatch that leaves open chunks unnamed stops and asks for `--chunks`; the
+   subject parser reads `(Chunk E2)`, `(Chunk 01, Chunk 02)` and `(Chunk 05, part 2)`; the archive stamp says no
+   review names the chunks rather than that they are not done. Added by the owner: the agent is told beforehand,
+   so the second dispatch is seldom needed. The 2026-10-27 ruling (#1082: no path credit) stands.
+2. #1268: inference answers `cumulative` whenever every open chunk is built, the tree is clean and the last chunk is
+   `cumulative-final`, also when the plan is not short or touches a risk surface. Changes the issue's acceptance.
+
+**2026-12-01 (#1261, part form).** "1 agreed, no" — `(Chunk 05, part 2)` in a commit subject names no chunk,
+amending item 1 of the 2026-11-30 ruling, which listed it among the forms the parser reads. A part says the chunk is
+not finished, and crediting it would let a review of one part certify the whole chunk; the builder names the chunk
+on the commit that completes it. The other forms that ruling lists stand as built.
+
+**2026-12-01 (testament tier-2 cache).** "yes to both" — (1) fix now, on its own branch: the scope record's
+temp file (`tests/conftest.py`'s `write_scope_record`) and the consumer example in
+`plugin/docs/test-report-contract.md` take the ignored temp suffix (`.prawduct.tmp`), because a temp name git does not
+ignore makes testament key no test in that pytest process (tier 2: 0 of ~2.69M prawduct results). (2) advance
+`~/source/prawduct-live` to develop at 414d56ec.
+
+**2026-12-03 (parallelize cheap-to-redo work).** "we're seeing an issue where agents over-serialize operations, so a
+big test + critic round will take 30-60 minutes, and only then will the agent prepare release notes and do other
+housekeeping. As a principle, we should encourage agents to parallelize whenever it's going to be efficient and the
+cost of a failure/rework in one of the parallel threads is not that big of a deal." — a principle to land in
+`plugin/docs/principles.md`; its placement (new numbered principle or an amendment) and the mechanism changes that
+make it hold are proposed to the owner in the same session and recorded here when answered.
+
+**2026-12-03 (parallelize cheap-to-redo work, answers).** "1. yes principle. While at it, scour for any that are
+obsolete or can be combined. I think this principle is something like "maximize parallelism when cost is low" or
+someting. 2. a and b, the risk is acceptable 3. Yes" — (1) a new numbered principle, working name "maximize
+parallelism when cost is low", plus an audit of the roster for principles that are obsolete or can be combined
+(proposed to the owner, not retired unilaterally). (2) Option (b): a review's tree-drift check no longer refuses
+drift confined to non-judgeable paths — every non-code record, build plans included; the owner accepts the risk
+that a builder edits an oracle (plan, spec) mid-review. Judgeable drift still needs `--tree-changed-by-builder`.
+(3) Build it on a feature branch off develop.
+
+**2026-12-03 (principles roster, #1306).** "1. Yes 2. Yes separate, that third rework one has been very valuable
+3. Yes 4. Be careful. Lots of documentation is for future state. Docs need to be clear about the difference but we
+can't ban planning. 5. Agreed" — answering five asks: (1) retire #17 Automatic Reflection into #18 Close the Learning
+Loop; (2) keep #25 Third Rework Is a Deletion Signal and #26 Graceful Cession separate — #25 has been very valuable;
+(3) retire #3 Living Documentation into #13 Coherent Artifacts; (4) #3's "describes what IS, not what SHOULD BE" is
+not to become a ban on future-state documentation: the absorbing text says documentation may describe future state
+(plans, specs, norms) and must make clear which is current and which is target; (5) the drift check keeps
+`.claude/settings.json` and `.prawduct/project-state.yaml` behind `--tree-changed-by-builder` (parallelize-cheap-work).
+Items 1, 3 and 4 land on their own branch for #1306.
+
+**2026-12-03 (land both branches).** "When done pleas push everything to main" then "Hang on I meant develop, not
+main" — when the work is done, land `feat/parallelize-cheap-work` and then `feat/principles-roster-1306` into
+`develop` through `/prawduct:pr` (merge commits); nothing goes to `main`.

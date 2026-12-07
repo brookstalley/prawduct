@@ -515,6 +515,10 @@ The definitions (their one home):
 - **blocking fixed by goal**, and **blocking and warnings fixed per scope**.
   Both kinds of fixed count.
 - **red suite runs**: recorded suite runs with a failure.
+- **command runs** (`command_runs`, schema 6): recorded runs of one declared command
+  (`test-command-run`, narrow reruns left out), and how many had a failure. A full record writes
+  one per command beside its suite run, so this tally overlaps *red suite runs* and is never
+  added to it.
 - **transfer grants**: base-advance transfers that granted, each a review round
   the transfer saved, per recorded session.
 

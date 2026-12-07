@@ -601,6 +601,26 @@ class TestTheWriter:
             "is now trusted rather than checked — not merely report an errno"
         )
 
+    def test_a_write_that_fails_after_the_temp_exists_removes_it(self, tmp_path, capsys):
+        """The temp's name is git-ignored (so testament can key the suite), which
+        also hides a leftover: a failure after `mkstemp` must not leave one.
+
+        Forced at the rename: the record's path is a non-empty DIRECTORY, so
+        `os.replace` raises after the temp was written — the case the cleanup is for.
+        """
+        report = tmp_path / ".prawduct" / ".test-report.xml"
+        blocker = report.with_name(report.name + SCOPE_RECORD_SUFFIX)
+        blocker.mkdir(parents=True)
+        (blocker / "occupant").write_text("x\n")
+
+        written = write_scope_record(_Config(tmp_path, xmlpath=str(report)), FULL, None)
+
+        assert written is None
+        assert "could not write the test-report scope record" in capsys.readouterr().err
+        assert sorted(p.name for p in report.parent.iterdir()) == [blocker.name], (
+            "a failed write left its temp file behind"
+        )
+
     def test_the_record_lands_beside_a_report_in_a_directory_that_does_not_exist_yet(self, tmp_path):
         # pytest creates the report's directory when it writes; the record is
         # written FIRST, at configure time, so it cannot rely on that.

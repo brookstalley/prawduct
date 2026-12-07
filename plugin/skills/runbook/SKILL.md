@@ -120,7 +120,7 @@ verbatim; if nothing triggers it, the title is the symptom as experienced.
    verification steps rather than inventing numbers.
 5. **Prawduct artifacts** — `operational-spec.md`, `observability-strategy.md`,
    `failure-recovery-spec.md`. These state *intent*; the repo states *fact*. Where they disagree the
-   repo wins and the artifact is stale — say so (Principle 3).
+   repo wins on current behaviour and the artifact is stale unless it labels that part as target — say so (Principle 13).
 6. **Tests**, especially integration and smoke tests — they encode real invocation and real
    expected output.
 

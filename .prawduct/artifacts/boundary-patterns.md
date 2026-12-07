@@ -28,7 +28,8 @@
 **Producer:** `plugin/bin/prawduct-hook test-evidence record` (including its
 ingest paths — `--from-junit`, `--from-counts`, `--no-rerun`).
 **Consumers:** `plugin/lib/gates.py` — both evidence readers through the one
-shared prologue (`_load_test_evidence`), plus `validate_evidence`;
+composition (`_suite_composition`: the record parsed by `_parse_test_evidence`, refused by
+`run_refusal`, and weighed as one candidate among the store's runs), plus `validate_evidence`;
 `bin/test-reference-verify` (the F4a coverage half, which writes
 `changes_referenced` / `changes_unjudged` / `coverage_level` into the same
 record); and the Critic protocol and the `/prawduct:pr` flow, which read the `test-status` exit
@@ -40,8 +41,10 @@ A new field therefore has to name its absent-case semantics, not just its type.
 `failed_tests` (added 2026-09-23, #792) holds the failing ids as `classname::name`, in report order
 and capped; its absence means no per-test ids were available (a pass, `--from-counts`, a
 summary-only suite), never that nothing failed — `failed` stays the count of record. Two readers:
-`_load_test_evidence`'s refusal reason, which `test-status` and the PR-gate transfer print, and
-`--no-rerun`, which carries the names forward with the counts.
+`run_refusal`'s reason, which `test-status` and the PR-gate transfer print, and
+`--no-rerun`, which carries the names forward with the counts. `run_timestamp` (added 2026-12-03)
+is written only by a restamp, naming the run whose counts it reused; its absence means the record
+is its own run, ordered by `timestamp`.
 It is deliberately not in the evidence schema: a key that is only printed must not be able to
 make a record invalid, so a malformed value is ignored by its reader rather than refused.
 **Deliberate non-consumer:** `verify_coverage` does *not* refuse a degraded
@@ -50,24 +53,24 @@ tests executed cannot change it. Its docstring names the `executed`-level
 condition that would retire the exemption; if that lands, this entry gains a
 consumer.
 **Sweep rule:** a change to the record's shape is checked against `gates.py`'s
-shared prologue *and* the writer's ingest paths, because a restamp that skips a
+composition *and* the writer's ingest paths, because a restamp that skips a
 field launders it away while running nothing. `degraded` and `failed_tests` both ride a restamp.
 
 ### `test-run` facts on the evidence store — runs indexed by tree
 
 **Producer:** `test-evidence record` (a real run and `--from-junit`; never a restamp or
 `--from-counts`), through `evidence.append_test_run`.
-**Consumers:** `gates._store_run_vouching`, the fallback both evidence readers ask when the
-worktree's own record does not vouch; `evidence list`. Nothing on the coverage data plane:
+**Consumers:** `gates._suite_composition`, the one composition both evidence readers render,
+with the worktree's own record as one candidate; `evidence list`. Nothing on the coverage data plane:
 `coverage_algebra.VERDICT_INPUT_KINDS` is the set it reads, and `evidence.OBSERVATIONAL_KINDS`
 (which `test-run` joins) is kept out of the verdict cache's key.
 **Contract:** body `tree`, `passed`/`failed`/`skipped`, `duration_seconds`, `source`, and `head`
 and `degraded` when present; a run recorded from a scratch worktree (DG2, #1051) also carries
 `narrowed: true` and `ceiling` (the command it ran). A narrowed fact is attribution only:
-`_store_run_vouching` skips it, so it neither vouches (a few files are not the suite) nor
+`_suite_composition` skips it, so it neither vouches (a few files are not the suite) nor
 denies (it cannot overrule a real run on the same tree), and `test-status` lists it by worktree.
-The store is a fallback, asked after the worktree's own record declines;
-among its candidates (that record included) the newest run that met the tree decides it.
+Among the candidates (the worktree's record included) the newest run that met the tree decides
+it, per declared command (`suite_ledger.compose`).
 **Sweep rule:** a kind joining `OBSERVATIONAL_KINDS` is a claim that `coverage_algebra` never
 reads it — `tests/test_test_run_facts.py` derives the read set from the module's own `fact.get("kind")`
 comparisons, so check that test before adding one. `chunk-imported` (#1051) and `chunk-retracted` (#1072) joined on that claim.
