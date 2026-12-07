@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _hook_inproc import run_hook  # noqa: E402
 
 _PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
 _FLOOR_PATH = _PLUGIN / "bin" / "_python_floor.py"
@@ -40,6 +41,18 @@ ENTRY_POINTS = [
 
 #: macOS still ships 3.9 as /usr/bin/python3.
 OLDEST_PARSER = (3, 9)
+
+
+def _standin_run(argv, **_kwargs):
+    """What `subprocess.run` of a stand-in written here gives, without starting it: the
+    stand-ins are `exit N` and `echo X` shell scripts, so their answer is their text.
+    `TestStandinParity` holds this equal to a real child."""
+    text = Path(argv[0]).read_text()  # a missing file raises OSError, as an exec does
+    exit_line = re.search(r"^exit (\d+)$", text, re.M)
+    if exit_line:
+        return subprocess.CompletedProcess(argv, int(exit_line.group(1)), "", "")
+    echo_line = re.search(r"^echo (.+)$", text, re.M)
+    return subprocess.CompletedProcess(argv, 0, echo_line.group(1) + "\n" if echo_line else "", "")
 
 
 def _write_python(path: Path, exit_code: int) -> Path:
@@ -74,6 +87,7 @@ class TestEntryPointsParseOnOldInterpreters:
             ast.parse(newer, feature_version=OLDEST_PARSER)
 
     @pytest.mark.parametrize("path", ENTRY_POINTS + [_FLOOR_PATH], ids=lambda p: p.name)
+    @pytest.mark.uncacheable("its subject is a real older interpreter's own parser")
     def test_a_real_older_interpreter_parses_it(self, path):
         """The exact check `feature_version` approximates: the older interpreter's
         own parser. Runs wherever one exists (macOS's 3.9, a CI image's system
@@ -127,11 +141,11 @@ class TestDiscovery:
         shim = _write_python(tmp_path / "shims" / "python3.14", 1)
         real = _write_python(tmp_path / "brew" / "python3.14", 0)
         environ = {"PATH": os.pathsep.join([str(shim.parent), str(real.parent)])}
-        assert floor.find_interpreter(environ) == str(real)
+        assert floor.find_interpreter(environ, _standin_run) == str(real)
 
     def test_a_newer_named_minor_qualifies(self, tmp_path):
         newer = _write_python(tmp_path / "bin" / "python3.16", 0)
-        assert floor.find_interpreter({"PATH": str(newer.parent)}) == str(newer)
+        assert floor.find_interpreter({"PATH": str(newer.parent)}, _standin_run) == str(newer)
 
     def test_uv_is_asked_when_no_name_qualifies(self, tmp_path):
         found = _write_python(tmp_path / "uvpy" / "python", 0)
@@ -139,11 +153,11 @@ class TestDiscovery:
         uv.parent.mkdir()
         uv.write_text(f"#!/bin/sh\necho {found}\n")
         uv.chmod(0o755)
-        assert floor.find_interpreter({"PATH": str(uv.parent)}) == str(found)
+        assert floor.find_interpreter({"PATH": str(uv.parent)}, _standin_run) == str(found)
 
     def test_nothing_qualifying_is_none(self, tmp_path):
         _write_python(tmp_path / "bin" / "python3.14", 1)
-        assert floor.find_interpreter({"PATH": str(tmp_path / "bin")}) is None
+        assert floor.find_interpreter({"PATH": str(tmp_path / "bin")}, _standin_run) is None
 
 
 def _ensure(entry, argv, environ, version=(3, 9, 6)):
@@ -155,11 +169,30 @@ def _ensure(entry, argv, environ, version=(3, 9, 6)):
         floor.ensure(
             entry, argv=argv, environ=environ, version_info=version,
             executable="/usr/bin/python3", out=out, err=err,
-            execve=lambda *a: calls.append(a),
+            execve=lambda *a: calls.append(a), run=_standin_run,
         )
     except SystemExit as exc:
         code = exc.code
     return code, calls, out.getvalue(), err.getvalue()
+
+
+class TestStandinParity:
+    @pytest.mark.uncacheable("its subject is a real child run of the stand-in scripts")
+    def test_the_twin_answers_as_a_real_child_does(self, tmp_path):
+        ok = _write_python(tmp_path / "ok" / "python3.14", 0)
+        bad = _write_python(tmp_path / "bad" / "python3.14", 1)
+        uv = tmp_path / "bin" / "uv"
+        uv.parent.mkdir()
+        uv.write_text(f"#!/bin/sh\necho {ok}\n")
+        uv.chmod(0o755)
+        for path in (ok, bad, uv):
+            argv = [str(path), "-c", "pass"]
+            real = subprocess.run(argv, capture_output=True, text=True)
+            twin = _standin_run(argv, capture_output=True, text=True)
+            assert (twin.returncode, twin.stdout.strip()) == (real.returncode, real.stdout.strip())
+        assert [(_standin_run([str(p)]).returncode) for p in (ok, bad)] == [0, 1]
+        with pytest.raises(OSError):
+            _standin_run([str(tmp_path / "missing")])
 
 
 class TestEnsure:
@@ -235,6 +268,7 @@ class TestFailureSurfacesWhereTheCallerLooks:
                 "/p/bin/prawduct-hook", argv=["prawduct-hook", "test-status"],
                 environ={"PATH": str(target.parent)}, version_info=(3, 9, 6),
                 executable="/usr/bin/python3", out=out, err=err, execve=_refuses,
+                run=_standin_run,
             )
         assert exc.value.code == 1
         assert err.getvalue().startswith("ERROR:") and str(target) in err.getvalue()
@@ -302,15 +336,14 @@ def _older_python3() -> "str | None":
 class TestThePythonFloorReport:
     """`prawduct-hook python-floor` is what `/prawduct:doctor` relays."""
 
-    def test_a_direct_run_reports_no_reexec(self):
-        hook = str(_PLUGIN / "bin" / "prawduct-hook")
-        env = {k: v for k, v in os.environ.items() if k != floor.REEXEC_ENV}
-        res = subprocess.run([sys.executable, hook, "python-floor"], capture_output=True, text=True, env=env)
+    def test_a_direct_run_reports_no_reexec(self, tmp_path):
+        res = run_hook("python-floor", cwd=tmp_path)
         assert res.returncode == 0, res.stderr
         first, second = res.stdout.splitlines()
         assert first.startswith(f"python: {sys.executable} (") and first.endswith("meets the 3.14 floor")
         assert second == "invoked as: the interpreter above (no re-exec)"
 
+    @pytest.mark.uncacheable("its subject is a run under a real older interpreter")
     def test_a_reexecuted_run_names_where_it_started(self):
         old = _older_python3()
         if old is None or floor.find_interpreter() is None:
@@ -322,6 +355,7 @@ class TestThePythonFloorReport:
         assert "below the floor — re-executed under the interpreter above" in res.stdout.splitlines()[1]
 
 
+@pytest.mark.uncacheable("its subject is a real older interpreter running the hook")
 class TestOnARealOlderInterpreter:
     def test_prawduct_hook_reexecutes_and_answers(self):
         old = _older_python3()

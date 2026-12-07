@@ -38,6 +38,7 @@ if str(ROOT) not in sys.path:
 from lib import advisory_store  # noqa: E402
 from lib import critic_consolidate  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 _loader = importlib.machinery.SourceFileLoader("prawduct_hook_project_dir", str(HOOK))
 _spec = importlib.util.spec_from_loader("prawduct_hook_project_dir", _loader)
@@ -106,10 +107,7 @@ def two_repos(tmp_path):
 
 
 def _run(tmp_path: Path, cwd: Path, pin: Path, *argv: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), *argv], cwd=str(cwd), capture_output=True,
-        text=True, env=_env(tmp_path, pin), timeout=60,
-    )
+    return run_hook(*argv, cwd=cwd, env=_env(tmp_path, pin))
 
 
 def _state(repo: Path, advisory_id: str) -> str:

@@ -27,6 +27,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _TOOL = REPO_ROOT / "tools" / "measure-consumer-overhead.py"
 
@@ -41,6 +43,25 @@ def _load():
 
 
 tool = _load()
+
+
+@pytest.fixture(autouse=True)
+def _suite_clock(monkeypatch):
+    """`build_report` stamps `generated_at` from the wall clock; the tool reads the suite's."""
+    import datetime as real_dt
+    import types
+
+    from conftest import suite_now
+
+    class _Suite(real_dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            instant = suite_now()
+            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+    monkeypatch.setattr(
+        tool, "dt", types.SimpleNamespace(**{**vars(real_dt), "datetime": _Suite}),
+    )
 
 
 def _event(**kw) -> dict:
@@ -167,7 +188,7 @@ def _fixture_repo(root: Path) -> Path:
     (repo / ".prawduct").mkdir(parents=True)
     env = dict(
         os.environ,
-        GIT_AUTHOR_DATE="2026-05-01T00:00:00", GIT_COMMITTER_DATE="2026-05-01T00:00:00",
+        GIT_AUTHOR_DATE="2026-05-01T00:00:00 +0000", GIT_COMMITTER_DATE="2026-05-01T00:00:00 +0000",
     )
 
     def git(*args, when: str | None = None):
@@ -205,9 +226,9 @@ def _fixture_repo(root: Path) -> Path:
     (repo / "app.py").write_text("print(1)\n")
     git("add", "-A"); git("commit", "-qm", "feat: a thing"); git("tag", "v1.0.0")
     (repo / "b.py").write_text("print(2)\n")
-    git("add", "-A", when="2026-05-10T00:00:00")
-    git("commit", "-qm", "feat: two", when="2026-05-10T00:00:00")
-    git("tag", "v1.1.0", when="2026-05-10T00:00:00")
+    git("add", "-A", when="2026-05-10T00:00:00 +0000")
+    git("commit", "-qm", "feat: two", when="2026-05-10T00:00:00 +0000")
+    git("tag", "v1.1.0", when="2026-05-10T00:00:00 +0000")
     return repo
 
 

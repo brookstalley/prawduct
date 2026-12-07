@@ -116,10 +116,9 @@ def _run_begin(repo: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def _run_consolidate(repo: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "critic-consolidate"],
-        cwd=str(repo), capture_output=True, text=True,
-        env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)}, timeout=30,
+    return run_hook(
+        "critic-consolidate",
+        cwd=repo, env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)},
     )
 
 
@@ -447,11 +446,9 @@ class TestNeverRefusesJudgeableWork:
         command = re.search(r"`prawduct-hook (disposition \S+) <fid> --fixed", line)
         fid = re.search(r"Open warnings on \S+: ([^.]+)\.", line)
         assert command and fid, line
-        followed = subprocess.run(
-            [sys.executable, str(HOOK), *command.group(1).split(), fid.group(1).strip(),
-             "--fixed", "docs/notes.md"],
-            cwd=str(repo), capture_output=True, text=True,
-            env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)}, timeout=30,
+        followed = run_hook(
+            *command.group(1).split(), fid.group(1).strip(), "--fixed", "docs/notes.md",
+            cwd=repo, env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)},
         )
         assert followed.returncode == 0, (
             f"the printed route does not record the fix: {followed.stdout!r} {followed.stderr!r}"
@@ -1313,16 +1310,13 @@ class TestDispatchAnchorsToTheWorktree:
         wt_head = _commit_file(wt, "src/b.py", "def b():\n    return 2\n", "feat: b")
         return repo, wt, primary_head, wt_head
 
-    def test_the_two_trees_really_do_disagree(self):
+    def test_the_two_trees_really_do_disagree(self, tmp_path):
         """The control. Without this, every assertion below could pass on a
         setup where both paths lead to the same commit anyway."""
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as td:
-            repo, wt, primary_head, wt_head = self._worktree_repo(Path(td))
-            assert primary_head != wt_head
-            assert _git(repo, "rev-parse", "HEAD").stdout.strip() == primary_head
-            assert _git(wt, "rev-parse", "HEAD").stdout.strip() == wt_head
+        repo, wt, primary_head, wt_head = self._worktree_repo(tmp_path)
+        assert primary_head != wt_head
+        assert _git(repo, "rev-parse", "HEAD").stdout.strip() == primary_head
+        assert _git(wt, "rev-parse", "HEAD").stdout.strip() == wt_head
 
     def test_manifest_records_the_worktree_not_the_primary_checkout(self, tmp_path):
         repo, wt, primary_head, wt_head = self._worktree_repo(tmp_path)

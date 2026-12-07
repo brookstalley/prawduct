@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 from lib import critic_consolidate as cc  # noqa: E402
 from lib import critic_mode, evidence, gates  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 CUMULATIVE = cc.MODE_TOKEN_TO_VERBOSE["cumulative"]
 CHUNK = cc.MODE_TOKEN_TO_VERBOSE["chunk"]
@@ -314,9 +315,8 @@ def _manifest(repo: Path) -> dict:
 
 
 def _abandon(repo: Path) -> None:
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "critic-end"], cwd=str(repo), capture_output=True,
-        text=True, env={**_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)}, timeout=30,
+    proc = run_hook(
+        "critic-end", cwd=repo, env={**_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)},
     )
     assert proc.returncode == 0, proc.stderr
 
@@ -332,9 +332,8 @@ def _consolidate(repo: Path) -> None:
     if not path.is_absolute():
         path = repo / path
     path.write_text(json.dumps(partial))
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "critic-consolidate"], cwd=str(repo), capture_output=True,
-        text=True, env={**_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)}, timeout=60,
+    proc = run_hook(
+        "critic-consolidate", cwd=repo, env={**_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)},
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
 
