@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from _hook_inproc import _stubbed_children
+from _hook_inproc import stub_children
 from conftest import TEST_NOW_EPOCH
 from lib import git_hygiene as gh
 from lib.git_hygiene import DELETE_BRANCH, DELETE_REMOTE_BRANCH, KEPT, REMOVE_WORKTREE, REMOVED, SKIPPED
@@ -88,8 +88,8 @@ def _fake_gh_in_process(argv: list[str], _input) -> "tuple[int, str, str]":
 
 @pytest.fixture
 def fake_gh(tmp_path, monkeypatch):
-    with _stubbed_children({"gh": _fake_gh_in_process}):
-        yield _install_fake_gh(tmp_path, monkeypatch)
+    stub_children(monkeypatch, {"gh": _fake_gh_in_process})
+    return _install_fake_gh(tmp_path, monkeypatch)
 
 
 @pytest.fixture

@@ -404,6 +404,18 @@ def _stubbed_children(stubs: "dict[str, Stub]"):
         subprocess.run = real_run
 
 
+def stub_children(monkeypatch, stubs: "dict[str, Stub]") -> None:
+    """:func:`_stubbed_children` for a fixture, installed through ``monkeypatch``.
+
+    A context manager entered by a fixture restores `subprocess.run` at the fixture's teardown,
+    and ``monkeypatch`` is torn down after the fixtures that use it; a test that patched
+    `subprocess.run` over the stub then puts the stub back, and every later test in the process
+    gets it. Installed through ``monkeypatch``, all of them unwind in the order they were made."""
+    with _stubbed_children(stubs):
+        stubbed = subprocess.run
+    monkeypatch.setattr(subprocess, "run", stubbed)
+
+
 #: The `subprocess.run` keywords a Python child twin models, and the stream values it models for
 #: each; a call with any other keyword or value starts a real child instead.
 _TWIN_KEYWORDS = frozenset({

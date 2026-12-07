@@ -375,6 +375,22 @@ def _probe(tmp_path: Path) -> Path:
     return script
 
 
+def test_a_fixtures_stub_unwinds_under_a_tests_own_patch_of_run():
+    """A fixture's stub, then a test's own `monkeypatch` of `subprocess.run` over it: undone in
+    order, the real `subprocess.run` is back. Entered as a context manager by the fixture, the
+    stub was restored first and the test's patch then put it back for every later test."""
+    real = subprocess.run
+    mp = pytest.MonkeyPatch()
+    try:
+        _hook_inproc.stub_children(mp, {"gh": lambda argv, _input: (0, "stubbed\n", "")})
+        assert subprocess.run(["gh"], capture_output=True, text=True).stdout == "stubbed\n"
+        stubbed = subprocess.run
+        mp.setattr(subprocess, "run", lambda *a, **k: stubbed(*a, **k))
+    finally:
+        mp.undo()
+    assert subprocess.run is real
+
+
 class TestPythonChildren:
     """During a hook call, a Python script child runs in this process as a child would."""
 

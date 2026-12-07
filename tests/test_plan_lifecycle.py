@@ -26,7 +26,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import evidence, plan_lifecycle, plan_status  # noqa: E402
-from _hook_inproc import _stubbed_children  # noqa: E402
+from _hook_inproc import stub_children  # noqa: E402
 
 TS = "2026-10-25T10:00:00Z"
 BRANCH = "feature/unit"
@@ -210,8 +210,7 @@ def fake(monkeypatch):
         return _gh_answer(argv[1:], served, failing)
 
     # Answers a `gh` run in this process, as `run_hook(stubs=...)` does for a hook call.
-    stubbed = _stubbed_children({"gh": gh})
-    stubbed.__enter__()
+    stub_children(monkeypatch, {"gh": gh})
 
     class Fake:
         def serve(self, key, data):
@@ -223,10 +222,7 @@ def fake(monkeypatch):
         def calls(self):
             return list(log)
 
-    try:
-        yield Fake()
-    finally:
-        stubbed.__exit__(None, None, None)
+    return Fake()
 
 
 def serve_merged(fake, branch: str, sha: str, number: int = 12, cross: bool = False) -> None:

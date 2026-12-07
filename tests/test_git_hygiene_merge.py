@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from _hook_inproc import _stubbed_children, run_hook
+from _hook_inproc import run_hook, stub_children
 from lib import git_hygiene as gh
 from lib.git_hygiene import DONE, FAILED, KEPT, REMOVED, SKIPPED
 
@@ -100,8 +100,8 @@ def fake(tmp_path, monkeypatch):
 
     # The script stays on PATH (a `which` finds it) while `gh` calls are answered in-process by
     # its Python twin, so no test starts the script as a child; TestFakeGhParity holds them equal.
-    with _stubbed_children({"gh": _fake_gh_stub(d)}):
-        yield Fake()
+    stub_children(monkeypatch, {"gh": _fake_gh_stub(d)})
+    return Fake()
 
 
 def _fake_gh_stub(d: Path):
