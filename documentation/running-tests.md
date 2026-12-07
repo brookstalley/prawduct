@@ -268,5 +268,7 @@ The runner decides by the `verdict` testament's envelope carries, not by its exi
   testament's retry (`[retry] failed = 1` in `.testament.toml`, one retry, alone, on another
   runner). The run is green and the summary names each such test with its first failure; the
   runner it failed on is in `testament history '<test id>'`. A flake is not fixed by the retry: it
-  gets a backlog item of its own.
+  gets a backlog item of its own, filed by hand through `/prawduct:backlog` (`Flaky test: <id>`)
+  when only CI saw it, because the session-start advisory that asks for one reads only runs this
+  clone recorded.
 - **Failing tests** are named in the summary whichever machine ran them.

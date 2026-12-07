@@ -42,7 +42,7 @@ itself. It reads local files only, once per session start: the saved record's fl
 `flaky` entries `test-run` facts carry over the store's retention, which a whole run's fact now
 carries as a narrowed run's already did. One test is one key (the recorder's `classname::name`); an
 item naming either that or the pytest node id counts as filed, open or closed, so a test is never
-filed twice however often it flips, and a flake back after its fix reopens its item. A test whose
+filed twice however often it flips; a flake back after its fix is its closed item's to reopen. A test whose
 file is gone, or no longer holds it, is skipped; one whose file cannot be known is kept. An id
 that is not one printable line, holds a backtick or is too long is counted and noted, never shown
 (the check the cache verdict uses, `caching_switch.TEST_ID_RE`, which now also refuses a backtick).

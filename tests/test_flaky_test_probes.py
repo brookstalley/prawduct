@@ -203,7 +203,7 @@ class TestAFiledFlakeIsQuiet:
 
     def test_a_shipped_item_clears_it_too(self, repo):
         """Once filed is filed: the flake data outlives the fix by the lookback, so an item
-        shipped for the test still covers it, and a flake that comes back reopens that item.
+        shipped for the test still covers it; a flake that comes back is the closed item's to reopen.
         It used to fire again here, asking for a second item for a test already fixed."""
         recorded(repo, flake("tests.test_net::test_flips"), flake("tests.test_net.TestPool::test_timeout"))
         (repo / ".prawduct" / "backlog.md").write_text(

@@ -24,11 +24,11 @@ item only once a run no branch touched sees it again.
 **One test, one id.** The recorder names a test ``classname::name`` (JUnit's own
 attributes, so every ecosystem reads the same); a pytest report also gives the file,
 so :func:`names` recovers the node id (``tests/test_x.py::TestY::test_z``) the advisory
-shows. An item counts as filed for a test when its title or, for an open item, its
-body names either form, so the item's fixed title (:data:`TITLE_PREFIX` plus the id)
+shows. An item counts as filed for a test when its title or its body names either form
+(a closed issue's body excepted: the cache lists a closed issue by its title), so the item's fixed title (:data:`TITLE_PREFIX` plus the id)
 is one way to name it, never the only one. A closed item counts too: its test was
-filed once, and a flake that comes back after its fix reopens that item rather than
-starting another.
+filed once, so a flake that comes back after its fix raises nothing here: the backlog
+skill says to reopen that item rather than start another.
 
 **Still in the tree.** A flake in a test that has since been deleted or renamed needs
 no item. A test whose file is known is kept only while that file exists, at the
