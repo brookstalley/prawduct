@@ -248,6 +248,9 @@ class _Recorder(BaseHTTPRequestHandler):
     location = None
     reply = b""
 
+    def date_time_string(self, timestamp=None):
+        return "Thu, 01 Jan 2026 12:00:00 GMT"  # the stdlib's own Date header reads the clock
+
     def _record(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
@@ -320,6 +323,7 @@ class TestTransport:
         assert _send(repo) == 1
         assert [p for _, p, *_ in _Recorder.seen] == ["/v1/report", "/v1/report"]
 
+    @pytest.mark.uncacheable("its subject is a connection the OS refuses on a closed loopback port")
     def test_a_refused_connection_never_arrived(self):
         # Bind a port and close it, so nothing is listening there.
         probe = __import__("socket").socket()

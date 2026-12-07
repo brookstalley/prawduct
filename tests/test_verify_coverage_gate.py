@@ -16,8 +16,8 @@ reconciled contract:
   * legacy evidence without the field keeps pre-split behavior (absent ⇒ empty)
 
 The gate shipped (v1.4 F4b) with no direct test module — these are its first.
-Real git repos, real hook subprocess: the gate's job is git + filesystem
-inspection, and mocking either would test nothing useful.
+Real git repos, the real hook run in-process (`tests/_hook_inproc.py`): the gate's job is git
++ filesystem inspection, and mocking either would test nothing useful.
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from _hook_inproc import EXITED_PID, run_hook
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -42,15 +44,7 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def _run_gate(repo: Path) -> subprocess.CompletedProcess:
-    env = os.environ.copy()
-    env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "verify-coverage"],
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=30,
-    )
+    return run_hook("verify-coverage", cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
 
 
 def _write_evidence(repo: Path, **overrides) -> None:
@@ -658,6 +652,12 @@ class TestVoidRecordGetsTheSuiteRemedy:
     answer with `gates.suite_remedy`'s remedy for the state the record is in,
     not "emit F4a fields" and not a coverage verdict over empty lists."""
 
+    @pytest.fixture(autouse=True)
+    def _fixed_hostname(self, monkeypatch):
+        """The stamp and the gate both name this host; a fixed name keeps them equal without
+        either asking the machine."""
+        monkeypatch.setattr("socket.gethostname", lambda: "test-host")
+
     @staticmethod
     def _void(repo: Path, stamp: dict, **overrides) -> None:
         fields = dict(
@@ -676,15 +676,16 @@ class TestVoidRecordGetsTheSuiteRemedy:
     def _dead_stamp() -> dict:
         from lib import record_progress
 
-        child = subprocess.Popen([sys.executable, "-c", "pass"])
-        child.wait()
         return {
-            "pid": child.pid,
+            "pid": EXITED_PID,  # a pid no process can hold
             "host": record_progress.this_host(),
             "started_at": "2026-11-15T10:00:00Z",
             "command": "x",
         }
 
+    @pytest.mark.uncacheable(
+        "its subject is a live recorder process the gate probes through the process table"
+    )
     def test_a_stub_in_progress_says_wait(self, gated_repo: Path):
         from lib import gates, record_progress
 
