@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from _hook_inproc import run_hook as _run_in_process
+
 from conftest import SHAPED_REFLECTION, scrubbed_env
 
 REPO_ROOT = Path(__file__).resolve().parent.parent / "plugin"
@@ -38,11 +40,14 @@ def run_hook(
     git_script: str | None = None,
     gh_script_body: str | None = None,
     env_extra: dict[str, str] | None = None,
+    stubs: dict | None = None,
 ) -> subprocess.CompletedProcess:
     """Run the plugin runtime (bin/prawduct-hook) with controlled mocks for git and gh.
 
     If git_script is provided, it's used as the full git mock script body.
-    Otherwise a basic git mock is generated from git_output.
+    Otherwise a basic git mock is generated from git_output. The runtime runs in-process
+    (`tests/_hook_inproc.py`); ``stubs`` are the Python twins of the mock scripts, which stay
+    on PATH so the hook's executable lookups find them, and answer the hook's calls.
     """
     env = scrubbed_env(
         project_dir,
@@ -80,18 +85,37 @@ def run_hook(
     if env_extra:
         env.update(env_extra)
 
-    return subprocess.run(
-        [sys.executable, str(HOOK_PATH), command],
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=15,
-    )
+    return _run_in_process(command, env=env, stubs=stubs)
 
 
 # =============================================================================
 # Hook: the Stop hook asks nothing of an open PR
 # =============================================================================
+
+
+def _feature_branch_stubs(gh_log: Path | None = None) -> dict:
+    """`_FEATURE_BRANCH_WITH_CODE` (and, with ``gh_log``, `_gh_logging`) as `run_hook` stubs;
+    `test_the_stubs_answer_as_the_scripts_do` holds each pair equal."""
+    def git(argv: list[str], _input):
+        args = argv[1:]
+        first = args[0] if args else ""
+        if first == "rev-parse":
+            return 0, ".git\n", ""
+        if first == "status":
+            return 0, " M src/changed.py", ""
+        if first == "branch" and len(args) > 1 and args[1] == "--show-current":
+            return 0, "feature/test-pr\n", ""
+        return 0, "", ""
+
+    def gh(argv: list[str], _input):
+        if gh_log is not None:
+            with gh_log.open("a", encoding="utf-8") as handle:
+                handle.write(" ".join(argv[1:]) + "\n")
+        if argv[1:3] == ["pr", "list"]:
+            return 0, '[{"number": 42}]\n', ""
+        return 0, "", ""
+
+    return {"git": git, "gh": gh}
 
 
 _FEATURE_BRANCH_WITH_CODE = "\n".join([
@@ -127,6 +151,7 @@ class TestStopAsksNothingOfAPr:
             "stop", tmp_path,
             git_script=_FEATURE_BRANCH_WITH_CODE,
             gh_script_body=self._gh_logging(gh_log),
+            stubs=_feature_branch_stubs(gh_log),
         )
         assert result.returncode == 0, result.stderr
         assert "PR REVIEW" not in result.stderr
@@ -134,6 +159,30 @@ class TestStopAsksNothingOfAPr:
         assert not gh_log.exists(), (
             f"the Stop hook ran gh: {gh_log.read_text() if gh_log.exists() else ''}"
         )
+
+    @pytest.mark.uncacheable("its subject is the shell scripts' answers, which run as children")
+    def test_the_stubs_answer_as_the_scripts_do(self, tmp_path: Path):
+        mock_bin = tmp_path / "_mock_bin"
+        mock_bin.mkdir()
+        (mock_bin / "git").write_text("#!/bin/bash\n" + _FEATURE_BRANCH_WITH_CODE + "\nexit 0\n")
+        script_log, stub_log = tmp_path / "script.log", tmp_path / "stub.log"
+        (mock_bin / "gh").write_text(
+            "#!/bin/bash\n" + self._gh_logging(script_log) + "\nexit 0\n")
+        for name in ("git", "gh"):
+            (mock_bin / name).chmod(0o755)
+        stubs = _feature_branch_stubs(stub_log)
+        argvs = {
+            "git": [["rev-parse", "HEAD"], ["rev-parse", "--show-toplevel"], ["status", "--porcelain"],
+                    ["branch", "--show-current"], ["branch", "-a"], ["log", "-1"], []],
+            "gh": [["pr", "list", "--state", "open"], ["pr", "view"], []],
+        }
+        for name, cases in argvs.items():
+            for args in cases:
+                proc = subprocess.run([str(mock_bin / name), *args], capture_output=True, text=True,
+                                      timeout=30, cwd=tmp_path)
+                assert stubs[name]([name, *args], None) == (
+                    proc.returncode, proc.stdout, proc.stderr), (name, args)
+        assert stub_log.read_text() == script_log.read_text()
 
     def test_the_stop_hook_source_holds_no_pr_probe(self):
         """The behavioural test above sees one fixture; this sees the code. A
@@ -163,7 +212,8 @@ class TestStopAsksNothingOfAPr:
         (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".gates-waived").write_text(json.dumps({"pr": "merge is not happening today"}))
 
-        result = run_hook("stop", tmp_path, git_script=_FEATURE_BRANCH_WITH_CODE)
+        result = run_hook("stop", tmp_path, git_script=_FEATURE_BRANCH_WITH_CODE,
+                          stubs=_feature_branch_stubs())
         assert result.returncode == 0, result.stderr
         assert "Traceback" not in result.stderr
         assert "retired keys (no effect): pr" in result.stderr

@@ -71,6 +71,21 @@ def _run(cwd: Path, *args: str, env_repo: Path | None = None) -> subprocess.Comp
     return run_hook("plan", *args, cwd=cwd, env=_env(env_repo or cwd))
 
 
+_GH_LISTS_A_MERGED_PR = '[{"number": 41, "headRefOid": "abc", "isCrossRepository": false}]'
+
+
+def _fake_gh_stubs(log: Path) -> dict:
+    """The fake `gh` that `_gone_plan_and_fake_gh` writes, as `run_hook`'s ``stubs``: it logs
+    each call's arguments and lists a merged pull request (`test_the_two_gh_fakes_answer_alike`
+    holds the two equal)."""
+    def gh(argv: list[str], _input):
+        with log.open("a", encoding="utf-8") as handle:
+            handle.write(" ".join(argv[1:]) + "\n")
+        return 0, _GH_LISTS_A_MERGED_PR + "\n", ""
+
+    return {"gh": gh}
+
+
 class TestResolve:
     def test_bound_prints_the_plan_and_exits_0(self, tmp_path):
         repo = _repo(tmp_path)
@@ -305,10 +320,8 @@ class TestStatus:
         rel = ".prawduct/artifacts/build-plan-gone.md"
 
         def status(*flags: str) -> dict:
-            proc = subprocess.run(
-                [sys.executable, str(HOOK), "plan", "status", rel, "--json", *flags],
-                cwd=str(repo), capture_output=True, text=True, timeout=60, env=env,
-            )
+            proc = run_hook("plan", "status", rel, "--json", *flags, cwd=repo, env=env,
+                            stubs=_fake_gh_stubs(log))
             assert proc.returncode == 0, proc.stderr
             return json.loads(proc.stdout)["lifecycle"]
 
@@ -326,13 +339,20 @@ class TestStatus:
         }
         assert log.read_text().startswith("pr list --state merged --head feature/gone")
 
+    @pytest.mark.uncacheable("its subject is the shell script's answers, which run as a child")
+    def test_the_two_gh_fakes_answer_alike(self, tmp_path):
+        _repo_, script_log, env = self._gone_plan_and_fake_gh(tmp_path)
+        stub_log = tmp_path / "stub-calls.log"
+        argv = ["pr", "list", "--state", "merged", "--head", "feature/gone"]
+        proc = subprocess.run(["gh", *argv], capture_output=True, text=True, timeout=30, env=env)
+        stub = _fake_gh_stubs(stub_log)["gh"](["gh", *argv], None)
+        assert stub == (proc.returncode, proc.stdout, proc.stderr)
+        assert stub_log.read_text() == script_log.read_text()
+
     def test_the_lifecycle_line_follows_the_summary_in_the_human_output(self, tmp_path):
         repo, _log, env = self._gone_plan_and_fake_gh(tmp_path)
-        proc = subprocess.run(
-            [sys.executable, str(HOOK), "plan", "status",
-             ".prawduct/artifacts/build-plan-gone.md", "--probe-pr"],
-            cwd=str(repo), capture_output=True, text=True, timeout=60, env=env,
-        )
+        proc = run_hook("plan", "status", ".prawduct/artifacts/build-plan-gone.md", "--probe-pr",
+                        cwd=repo, env=env, stubs=_fake_gh_stubs(_log))
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.splitlines()[1] == (
             "lifecycle: merged-unreleased — `feature/gone` is on no local or remote branch, "

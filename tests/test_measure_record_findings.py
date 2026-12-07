@@ -8,11 +8,15 @@ and only a `fixed` resolution makes a finding round-buying.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _TOOL = REPO_ROOT / "tools" / "measure-record-findings.py"
@@ -53,9 +57,23 @@ def _fix(repo: Path, rid: str, fid: str, plugin: str = "3.5.0") -> None:
          {"finding": {"review_id": rid, "fid": fid}, "disposition": "fixed", "verified_by": "v"}, plugin)
 
 
+def _main(*argv: str) -> subprocess.CompletedProcess:
+    """The tool's `main(argv)` in this process, as the `CompletedProcess` a child gave: a
+    `SystemExit` carrying a message is the exit 1 and stderr line the interpreter makes of it."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = tool.main(list(argv))
+        except SystemExit as exit_:
+            code = exit_.code
+            if isinstance(code, str):
+                print(code, file=err)
+                code = 1
+    return subprocess.CompletedProcess(list(argv), code or 0, out.getvalue(), err.getvalue())
+
+
 def _run(root: Path, *extra: str) -> dict:
-    out = subprocess.run([sys.executable, str(_TOOL), "--root", str(root), "--json", *extra],
-                         capture_output=True, text=True, timeout=120)
+    out = _main("--root", str(root), "--json", *extra)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -125,5 +143,18 @@ def test_record_prefixes_are_the_plugins_object():
 
 
 def test_the_fleet_scan_with_nothing_to_read_exits_loudly(tmp_path):
-    out = subprocess.run([sys.executable, str(_TOOL), "--root", str(tmp_path)], capture_output=True, text=True, timeout=60)
+    out = _main("--root", str(tmp_path))
     assert out.returncode != 0 and "no governed repos" in out.stderr
+
+
+@pytest.mark.uncacheable("its subject is the script run as a child: exit status and stdout pipe")
+def test_the_script_runs_as_a_child(tmp_path):
+    repo = _repo(tmp_path)
+    _put(repo, "review", "rev-1", {"mode": CUMULATIVE, "findings": [_finding("R-1", [".prawduct/a.md"])]})
+    out = subprocess.run([sys.executable, str(_TOOL), "--root", str(tmp_path), "--json"],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout)["review_facts"] == 1
+    empty = subprocess.run([sys.executable, str(_TOOL), "--root", str(tmp_path / "none")],
+                           capture_output=True, text=True, timeout=60)
+    assert empty.returncode != 0 and "no governed repos" in empty.stderr

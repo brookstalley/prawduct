@@ -21,12 +21,12 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
-import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from _hook_inproc import EXITED_PID
+from conftest import suite_stamp
 from test_critic_consolidate import (
     MARKER_REL,
     PARTIALS_REL,
@@ -188,9 +188,7 @@ class TestTheRemedyFollowsTheRecordsState:
     def test_an_interrupted_run_is_told_to_run_the_suite(self, tmp_path):
         """The control: same refusal, recorder gone, so the remedy is a run."""
         repo = _repo_owing_a_verify(tmp_path)
-        dead = subprocess.Popen([sys.executable, "-c", "pass"])
-        dead.wait()
-        _in_progress_record(repo, dead.pid)
+        _in_progress_record(repo, EXITED_PID)  # no process holds this pid
         result = _run_begin(repo, "--mode", "verify-resolutions")
         assert result.returncode == STALE_EVIDENCE_EXIT, result.stdout + result.stderr
         assert "test-evidence record" in result.stdout, result.stdout
@@ -239,7 +237,7 @@ class TestProceedsWhereItMust:
         repo = _repo_owing_a_verify(tmp_path)
         _write_test_evidence(repo, failed=2)
         # Live: inside the marker's TTL, so the guard reads a running review.
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = suite_stamp()
         (repo / MARKER_REL).write_text(json.dumps({"started_at": now}))
 
         result = _run_begin(repo, "--mode", "verify-resolutions")
