@@ -185,11 +185,15 @@ class TestTheSuiteRunsOneClock:
 # process's start, a stamp this same read's clock minted). Filesystem ages read `lib.clock`.
 # A stamp that is persisted or returned and then compared with one `lib.clock` wrote reads `lib.clock`.
 LEFT_ON_THE_REAL_CLOCK = {
-    "plugin/lib/critic_marker.py": (1, "a marker without a parseable `started_at` ages by its mtime, which the filesystem dates"),
+    "plugin/lib/critic_marker.py": (1, (
+        "a marker without a parseable `started_at` ages by its mtime; it moves to `lib.clock` like"
+        " every other filesystem age, deferred because an unmerged branch changes this file")),
     "plugin/lib/record_progress.py": (1, (
         "a running recorder's liveness: a pid's start, which the OS dates, aged against the"
         " recorder's own stamp, which `prawduct-hook` writes on the real clock")),
-    "plugin/bin/prawduct-hook": (1, "the recorder's in-progress stamp, which record_progress ages"),
+    "plugin/bin/prawduct-hook": (1, (
+        "the recorder's in-progress stamp, compared with a pid's real start; record_progress ages"
+        " it on `lib.clock`, where a stamp minted during a pinned run reads as just written")),
 }
 _WALL_CLOCK = re.compile(
     r"datetime\.now\(|datetime\.utcnow\(|\bdate\.today\(\)|\b_date\.today\(\)|\btime\.time\(\)"

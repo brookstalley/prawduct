@@ -3,7 +3,7 @@ schema: 1
 type: chore
 scope: test-efficiency
 date: 2026-12-07
-title: Most of prawduct's own tests are now served from testament's cache, and the rest say why
+title: More of prawduct's own tests are served from testament's cache, and more of the rest say why
 ---
 testament reuses a test's result only when the test read nothing but the tree. Much of prawduct's
 suite read more: tests started the hook as a `python3` child, aged files against the wall clock,
@@ -27,7 +27,8 @@ declared `@pytest.mark.uncacheable(why)`.
 ### Chunk 04: one clock for filesystem ages
 Worktree liveness, handoff age, sidecar retention, send-lock and marker ages read
 `lib.clock.now()`; a just-written file reads as fresh under the suite's pin, and a test dates an
-old file from the suite clock. The transcript cache's eviction order is a sequence, not a clock
+old file from the suite clock. The recorder's in-progress stamp is still minted on the real clock
+(below), so under the pin one minted during a run reads as just started. The transcript cache's eviction order is a sequence, not a clock
 read. The hostname and machine scope have test-only pins (`lib.record_progress`), as the build and
 code identity already did. An unmanifested review archive's name carries a token, so two sets
 archived in one second stay apart.
@@ -45,15 +46,36 @@ command beside it.
 
 | | Before | After | Command and field |
 |---|---|---|---|
-| Wall, no cache | 39.1 s | 62.1 s (noise: another project's batches held the pool) | `testament run --json --no-cache` → `timing.client.total_s` |
-| Total test time, no cache | 1110.9 s | 670.3 s | same run → `report.durations.tests.total_s` |
+| Wall, no cache, quiet pool | 39.1 s | 28.6 s | `testament run --json --no-cache` → `timing.client.total_s` |
+| Total test time, no cache | 1110.9 s | 582.6 s | same run → `report.durations.tests.total_s` |
 | Cacheable | 12649 of 14556 (86.9%) | 13913 of 14608 (95.2%) | same run → `report.cacheability[0].counts` |
 | Undeclared uncacheable | 1806 (12.4%) | 464 (3.2%) | same field |
 | Declared uncacheable | 101 | 231 | same field |
-| Served on an unchanged-tree rerun | 11991 (82.4%), 31.2 s | 13144 (90.0%), 22.0 s | `testament run --json` again → `report.cache.fates.served`, `timing.client.total_s` |
+| Served on an unchanged-tree rerun | 11991 (82.4%), 31.2 s | 13152 (90.0%), 21.4 s | `testament run --json` again → `report.cache.fates.served`, `timing.client.total_s` |
 | Causes listed | 267 | 60 | `testament cacheability --project prawduct --suite default --limit 400 --json` → `result.suites[0].causes` |
 | Non-test paths in at least 90% of closures | 102 | 102 | same → `result.tier2.suites[0].top_files`, `results` at least 0.9 of the largest |
 | Boundary record, three commands side by side | | 48.5 s | `time prawduct-hook test-evidence record --parallel` |
+
+A run with another project's batches on the pool took 62.1 s for the same no-cache suite, so wall
+time differences of this size between single runs are within noise; total test time and the
+cacheable and served shares do not depend on pool load.
+
+### What still cannot be cached, by first cause
+From the after no-cache run's `report.items[].cache` (`why` uncacheable, grouped by `at`); a test
+blocked by several causes counts under its first.
+
+| Tests | Cause |
+|---|---|
+| 239 | the recorder's in-progress stamp, minted on the real clock in `bin/prawduct-hook` |
+| 88 | recorder tests whose declared command is `python -m pytest`, a real child the twin does not model |
+| 29 | the stop-gate fixtures' mock git, which sends the hook to this checkout's `.git/index` |
+| 29 | research and measurement scripts under `.prawduct/research/` and `tools/` reading the clock or randomness |
+| 13 | `tests/test_host_seam.py`'s unknown-host tests, a hook child per host value |
+| 9 | an executable the in-process stubs pass through to a real child |
+| 8 | the recorder's pid probe (`ps`) in `record_progress` |
+| 7 | `gh` fakes started as children outside `test_git_hygiene_apply.py` |
+| 5 | `critic_marker`'s mtime fallback, on the real clock |
+| 37 | single tests: git run in this checkout, a loopback socket, test-side clock reads |
 
 ### Findings, not changed here
 For testament:
@@ -85,5 +107,6 @@ For prawduct:
   before fanned-out branches merge waits for the boundary review. Run the verify before merging.
 
 ## Consumer note
-none: prawduct's own tests and runner configuration; the plugin reads three new test-only
-environment names, which nothing outside a test sets, and otherwise behaves as before
+none: prawduct's own tests and runner configuration. The plugin reads three new test-only
+environment names, which nothing outside a test sets, and an unmanifested review archive's name
+now ends in a short token after its timestamp

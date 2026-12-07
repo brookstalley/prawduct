@@ -9,7 +9,7 @@ last_validated: 2026-12-07
 governed_by:
   - artifact: architecture
     dispositions:
-      - "an independent reviewer never mutates the session it reviews → inapplicable because no review mechanism changes"
+      - "an independent reviewer never mutates the session it reviews → conforms: the review code changed (an archive's name, a marker's age) gives a reviewer no new write"
       - "authority fails closed; advice fails soft → conforms: no gate's verdict changes; production reads keep their meaning with an unpinned clock"
       - "local-first, no network, no daemon → conforms"
       - "the plugin writes nothing into a governed repo but its own state → conforms: test code and this repo's own manifest only"
@@ -58,6 +58,8 @@ loses an assertion.
   another branch. It is the largest remaining cause, written up in the change record.
 - An unmanifested review archive's name carries an entropy token: under the pinned clock every
   archive in a run shares one stamp, and the directory is made with `exist_ok`.
+- The residue left undeclared is attributed by cause in the change record rather than declared:
+  each cause there is a fixture or reader to fix, not a read that is the test's subject.
 - The stop-gate fixtures' mock git is written up rather than fixed: given the project directory as
   cwd their gates go quiet, so the fix is the fixtures' own paths, not a cwd.
 
@@ -98,7 +100,8 @@ loses an assertion.
 - **Deliverables:**
   - `plugin/lib/clock.py` docstring, and the filesystem-age readers on `clock.now()`:
     `stranded_work.py`, `git_hygiene.py`, `briefing.py`, `suite_ledger.py`, `contribution.py`,
-    `record_progress.py`, `critic_consolidate.py`, the recorder's stamp in `bin/prawduct-hook`.
+    `record_progress.py`, `critic_consolidate.py`. The recorder's stamp in `bin/prawduct-hook` is
+    deferred (Decisions made mid-build).
   - `plugin/lib/host.py`: the transcript cache's eviction order is a sequence, not a clock read.
   - `tests/test_clock.py`: the left-on-the-real-clock list shrinks to what is left.
   - The tests that dated files from the real clock date them from the suite clock.
