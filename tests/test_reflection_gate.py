@@ -422,7 +422,10 @@ class TestMovesThisSessionDidNotAuthor:
         repo = _repo(tmp_path)
         _their_branch(repo)
         s = _Session(repo)
-        s.git("reflog", "expire", "--expire=all", "--all")
+        # What `git reflog expire --expire=all --all` leaves, without an option that reads the time now.
+        for log in (repo / ".git" / "logs").rglob("*"):
+            if log.is_file():
+                log.write_text("")
         s.git("merge", "-q", "--no-ff", "-m", "merge other", "other")
         assert gates.session_work_span(repo)["changed"] == ["theirs.py"]
 

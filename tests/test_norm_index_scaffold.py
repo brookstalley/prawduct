@@ -19,7 +19,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import sys
 
 from lib import core, norm_index_scaffold as nis
 
@@ -285,6 +284,7 @@ class TestRepair:
 import json
 import subprocess
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -299,10 +299,7 @@ def _run(project_dir: Path, *args: str) -> subprocess.CompletedProcess:
         CLAUDE_PROJECT_DIR=str(project_dir),
         PATH="/usr/bin:/bin:/usr/sbin:/sbin",
     )
-    return subprocess.run(
-        [sys.executable, str(HOOK), "norm-index-scaffold", *args],
-        capture_output=True, text=True, env=env, timeout=30,
-    )
+    return run_hook("norm-index-scaffold", *args, cwd=project_dir, env=env)
 
 
 class TestCommand:

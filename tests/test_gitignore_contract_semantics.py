@@ -15,7 +15,6 @@ onboard-before-``git init`` case), because the two take different paths to the s
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 import sys
@@ -34,6 +33,7 @@ from lib import (  # noqa: E402
     init_product,
 )
 from lib import gitignore_probes as gp  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 from lib.advisory_store import Codebase, ProjectState, clear_registry  # noqa: E402
 from lib.core import (  # noqa: E402
     GITIGNORE_ENTRIES,
@@ -610,12 +610,7 @@ def test_probe_fires_both_when_entries_missing_and_a_rule_hides_managed_files(tm
 
 
 def _hook(repo: Path, *args: str):
-    env = os.environ.copy()
-    env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "update-gitignore", *args],
-        capture_output=True, text=True, env=env, timeout=60,
-    )
+    return run_hook("update-gitignore", *args, cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
 
 
 def test_cli_names_the_rule_and_the_lines_and_does_not_claim_it_updated(world):
@@ -672,11 +667,7 @@ def _follow_the_delete_option(repo: Path, sentence: str, rule: str) -> None:
         encoding="utf-8",
     )
     for op in re.findall(r"`prawduct-hook ([a-z-]+)`", clause):
-        proc = subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), op],
-            capture_output=True, text=True, timeout=60,
-            env={**os.environ, "CLAUDE_PROJECT_DIR": str(repo), "PYTHONDONTWRITEBYTECODE": "1"},
-        )
+        proc = run_hook(op, cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
         assert proc.returncode == 0, proc.stderr
 
 

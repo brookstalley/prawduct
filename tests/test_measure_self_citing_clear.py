@@ -8,14 +8,20 @@ repeats a turn across resumes), or reading a user turn as an assistant one.
 
 from __future__ import annotations
 
+import importlib.util
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _TOOL = REPO_ROOT / "tools" / "measure-self-citing-clear.py"
+
+
+def _load_tool():
+    """The script as a module: its `main` runs here, with the test's HOME and streams."""
+    spec = importlib.util.spec_from_file_location("measure_self_citing_clear", _TOOL)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _turn(kind: str, text: str) -> str:
@@ -26,7 +32,7 @@ def _close(verdict: str, reason: str) -> str:
     return f"Done.\n\n---\n\n`STATE` — x.\n\n`YOUR TURN` — y.\n\n`{verdict}` — {reason}"
 
 
-def test_counts_distinct_safe_closes_and_names_self_citations(tmp_path):
+def test_counts_distinct_safe_closes_and_names_self_citations(tmp_path, monkeypatch, capsys):
     project = tmp_path / ".claude" / "projects" / "-repo"
     project.mkdir(parents=True)
     self_citing = _close("SAFE TO CLEAR", "the questions are in this message.")
@@ -38,10 +44,9 @@ def test_counts_distinct_safe_closes_and_names_self_citations(tmp_path):
         _turn("user", self_citing),
     ]
     (project / "s.jsonl").write_text("\n".join(lines) + "\n")
-    result = subprocess.run(
-        [sys.executable, str(_TOOL)],
-        capture_output=True, text=True, env={**os.environ, "HOME": str(tmp_path)},
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines()[0] == "SAFE TO CLEAR closes: 2; self-citing: 1"
-    assert "'are in this message'" in result.stdout
+    monkeypatch.setenv("HOME", str(tmp_path))
+    code = _load_tool().main([])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert out.splitlines()[0] == "SAFE TO CLEAR closes: 2; self-citing: 1"
+    assert "'are in this message'" in out
