@@ -27,6 +27,24 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-07 (test-efficiency sweep outcome, PR #1314).** Answering six asks:
+1. "yes that's better": filesystem ages read the plugin's one clock (`lib.clock`), as #1314 builds. That
+   closes the "left on the real clock" list in `tests/test_clock.py`. It is what the 2026-11-23 ruling (2)
+   asked for: one seam for production time reads.
+2. "yes merge": #1314 is merged into `develop` once CI is green.
+3. "Yes file": the sweep's six prawduct findings are filed as backlog items. Testament's findings are not
+   filed here.
+4. "yes": CI's pytest job runs beside the pool instead of after it.
+5. "flakes are a problem -- suggest using retry, which will mark flakes, then solving flakes versus
+   repeat-fails differently (but solve both)". Reading: turn on testament's retry (`[retry] failed = 1` /
+   `--retry-failed`), so a failure that passes on its retry is reported `flaky` and does not hold the run red.
+   A failure that fails again stays red and is fixed as a defect. A test marked flaky is also fixed, through
+   its own path (history, runner, load), not left to retry. This changes the old rule that a failed test is
+   never rerun, but only for the single retry testament reports as a flake. The flake still gets fixed.
+6. "Yes please enable, you can do it": turn on testament's tier-2 serving (`cache serve2 --on`) for prawduct.
+   Tried 2026-12-07: refused `gate_not_met`, 203,644 of 1,000,000 results that could have come from cache, 0
+   contradicted. Turning it on means lowering the gate's target. That goes back to the owner.
+
 **2026-12-07 (test-efficiency sweep).** "yes but in a new session after /clear" — answering whether to start
 the janitor's test-efficiency sweep (`janitor/test-efficiency-brief.md`) on the testament cacheability
 causes, mostly tests that run the hook as a subprocess. Start it in the next session, after a `/clear`,
