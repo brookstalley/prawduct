@@ -1,9 +1,9 @@
 ---
 schema: 1
-type: chore
+type: feature
 scope: ci-retry
 date: 2026-12-07
-title: CI runs the tests the pool cannot beside it, and testament retries a failure once and reports the flake
+title: A flaky test gets a backlog item of its own; testament retries a failure once and every reader names the flake; CI runs the pool's left-out tests beside it
 closes: [brookstalley/prawduct#1319]
 ---
 ### CI runs the local-only tests beside the pool (Chunk 1)
@@ -32,5 +32,23 @@ the Surefire shapes the recorder already reads, so `test-evidence record` keeps 
 is never rerun now says what is true: one retry, by testament, reported as a flake, and never a rerun
 to clear a red.
 
+### A flaky test nobody has filed is surfaced, so it gets one backlog item (Chunk 3)
+
+Owner ruling 2026-12-07 ("flakes and tier 2"): "backlog issue per test". A new session-start
+advisory, `unfiled-flaky-tests` (`plugin/lib/flaky_test_probes.py`), names each test seen flaky that
+is still in the tree and that no open backlog item names, and its action files one item per test
+through `/prawduct:backlog`, titled `Flaky test: <id>`. The hook files nothing itself. It reads local
+files only: the recorder's flakes (the saved record, narrowed runs' facts, and each command run's
+retried tests, over the per-test results' retention), and, where the repo runs on testament,
+testament's flakiest list, which `test-evidence record` now refreshes after a run that went to
+testament (`testament tests flakiest --json`, per declared suite). One test seen by both is one key
+(the recorder's `classname::name`); an item naming either that or the pytest node id counts as filed,
+so a test is never filed twice however often it flips, and its item closes when its fix ships. A
+test whose file is gone, or no longer holds it, is skipped; one whose file cannot be known is kept.
+Repeat failures need nothing new: they stay red and are fixed as defects, as `building.md`'s test
+discipline, the `flaky_policy` key and the backlog and PR skills now say.
+
 ## Consumer note
-none: this repository's own CI workflow.
+A test that passes only on a retry now raises a session-start advisory until it has a backlog item
+of its own: say go and one item per flaky test is filed, titled `Flaky test: <id>`. Where your tests
+run on testament, `test-evidence record` also keeps testament's list of flaky tests for it.

@@ -7306,6 +7306,14 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             attempt=attempt,
         ):
             print(f"note: {note}", file=sys.stderr)
+    # testament's flakiest list, which the session-start flaky-test advisory reads offline:
+    # refreshed only after a run that went to testament, which already needed its coordinator.
+    if from_counts is None and not no_rerun and not from_junits:
+        from lib import flaky_test_probes, testament_evidence_probes  # noqa: PLC0415 — lazy keeps top-level cheap
+        if any(isinstance(c, str) and testament_evidence_probes.runs_testament(c, project_dir) for c in ledger_commands):
+            refreshed = flaky_test_probes.refresh_testament(project_dir)
+            if refreshed:
+                print(f"note: {refreshed}", file=sys.stderr)
 
     # A restamp ran nothing, so there is no run for the index to have skewed.
     if not no_rerun:

@@ -46,6 +46,14 @@ differently. What makes an untouched flake get fixed is the owner's open decisio
   attempts as `<failure>` beside `<rerunFailure>`; the envelope lists the first in `report.flaky`
   (also under `--json=summary`), with `verdict_reason` `passed_flaky`, exit 0. The recorder already
   reads both shapes (Surefire's convention), so it needs no change; a test pins testament's shape.
+- The flaky-test advisory reads local files only, as every session-start probe must; testament's
+  flakiest list reaches it through a snapshot the recorder refreshes after a run that went to
+  testament (`plugin/bin/prawduct-hook`, a minimal call into `lib/flaky_test_probes.py`; that file is
+  also changed on `origin/codex-phase1-spike-1038`).
+- The advisory is one per repo, its evidence the sorted unfiled keys, so filing an item for one test
+  takes that test out at the next sync and a dismissal holds until the set changes.
+- Live control, 2026-12-07: `refresh_testament` against prawduct's pool returned the scratch probe's
+  id (3 flips); its file is not in the tree, so the probe raised nothing.
 
 ## Build Chunks
 

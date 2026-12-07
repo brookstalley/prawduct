@@ -98,6 +98,8 @@ File a new item. Accepts flags (`--title=`, `--body=`/`--body-file=`, `--area=`,
 3. On confirm, derive a prefix, generate a non-colliding `[PFX-XXXX]`, build the metadata bar (`source` defaults to the caller; `added` = today; `status: open`), and append the item under `## Open`. **Stamp `stage:`** — as given, else inferred the way `import` infers it (a clearly-scoped bug or cleanup → `ready`; a vague one-liner → `idea`), and left unset when genuinely unclear, which this format already reads as not-ready. An item born stageless is one `pick` will never present as buildable, so the field is decided here or backfilled by hand later.
 4. Return the new ID and a one-line confirmation.
 
+**A flaky test** (the `unfiled-flaky-tests` advisory's action) gets one item per test, titled `Flaky test: <id>` with the id exactly as the advisory shows it: that title is how the advisory knows the test is filed, so an item is never filed twice for one test however often it flips. Its body is the first failure's line and where it was seen (`testament history '<id>'` where the repo uses testament names the runners). It is fixed through its own cause (load, order, a runner, shared state), not by retrying it, and its fix closes the item the way any shipped work does. A test that fails on every attempt is not a flake and gets no such item: it is red, and fixed as a defect.
+
 ### find <query>
 *(Markdown backend. Post-cutover, `adapter-mode.md` routes this to the local cache's full-text index — `cache-query search`.)* Plaintext + tag search across title, metadata, and body of **all** sections (and `backlog-archive.md` if it exists). Return matching `[ID] title — one-line summary`, most-relevant first. Keep it tight (a handful of results).
 
