@@ -34,11 +34,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import clock
-from . import dispositions, evidence, gitstate, suite_ledger
+from . import dispositions, evidence, gitstate, stage_line, suite_ledger
 from .review_dispatch import fact_interval_seconds
 from .timewindow import in_window, is_usable_bound
 
-REPORT_SCHEMA_VERSION = 6  # 3: `stop_observations` per version; 4: the `waived_inherited` outcome; 5: `findings_distinct`; 6: `command_runs`
+REPORT_SCHEMA_VERSION = 7  # 3: `stop_observations` per version; 4: the `waived_inherited` outcome; 5: `findings_distinct`; 6: `command_runs`; 7: `stage_line`
 
 #: Severities whose findings a review is expected to act on.
 _ACTIONABLE = ("blocking", "warning")
@@ -226,6 +226,7 @@ def _new_bucket() -> dict:
         "red_test_runs": 0,
         "command_runs": 0,
         "red_command_runs": 0,
+        "stage_line": [],  # the stage line's per-turn records (lib/stage_line)
     }
 
 
@@ -294,6 +295,11 @@ def aggregate(facts: list[dict], since=None, until=None, bucket=None) -> dict:
                 b["reasons_by_gate"][gate][_reason(body)] += 1
                 if gate in SLIP_WHEN_OBSERVED:
                     b["verdicts_by_gate"][gate][_verdict(gate, body)] += 1
+            elif guard == f"{evidence.STOP_OBSERVED_PREFIX}{stage_line.OBSERVATION_GATE}":
+                # The stage line records every measured turn, agreeing or not:
+                # a measurement, not a check that fired, so it has its own block
+                # and never counts among the firings below.
+                b["stage_line"].append(fact)
             elif isinstance(guard, str) and guard.startswith(evidence.STOP_OBSERVED_PREFIX):
                 # A Stop check that fired and let the Stop through: scored by
                 # the same verdict rules as a block, never counted as one.
@@ -489,6 +495,7 @@ def _finish(b: dict) -> dict:
         ),
         "test_runs": {"total": b["test_runs"], "red": b["red_test_runs"]},
         "command_runs": {"total": b["command_runs"], "red": b["red_command_runs"]},
+        "stage_line": stage_line.summary(b["stage_line"]),
     }
 
 
@@ -533,6 +540,27 @@ def _observed_lines(obs: dict) -> list:
             line += " (" + ", ".join(f"{k} {verdicts[k]}" for k in VERDICTS) + ")"
         label = "observed only" if not lines else ""
         lines.append(f"    {label:<19}{line}")
+    return lines
+
+
+def _stage_line_lines(summary: dict) -> list:
+    """The stage line's measurement, or nothing for a version that recorded none."""
+    if not summary["turns"]:
+        return []
+    reasons, directions = summary["by_reason"], summary["by_direction"]
+    lines = [
+        f"  stage line         {summary['compared']} of {summary['sample_size']} compared turn(s)"
+        f" ({summary['turns']} measured): "
+        + ", ".join(f"{r} {n}" for r, n in reasons.items()),
+        f"    by direction       stated, not observed in {directions['stated_not_observed']} turn(s); "
+        f"observed, not stated in {directions['observed_not_stated']}",
+    ]
+    for stage, counts in summary["by_stage"].items():
+        if counts["stated_not_observed"] or counts["observed_not_stated"]:
+            lines.append(
+                f"    {stage:<19}stated, not observed {counts['stated_not_observed']}; "
+                f"observed, not stated {counts['observed_not_stated']}"
+            )
     return lines
 
 
@@ -612,6 +640,7 @@ def render_human(report: dict) -> str:
             f"    transfer grants    {grants['total']} "
             f"({_fmt(grants['per_session'])} per recorded session), each a review round saved"
         )
+        lines.extend(_stage_line_lines(v["stage_line"]))
     if not report["by_version"]:
         lines.append("no governance history in this clone's evidence store")
     if report.get("schema_ahead"):

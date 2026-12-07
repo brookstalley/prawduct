@@ -2030,7 +2030,16 @@ LAST_MEASURED_TOKENS = {
     # +29 on 2026-12-03 (question-framing Chunk 03 review rev-20261203T141543Z, R-1): the
     # recommendation is laid out only where there is one, and an ask with no choice in it
     # carries none, so the layout never asks for an invented recommendation. A READING.
-    "methodology/session-hygiene.md": 3780,
+    # +374 on 2026-12-04 (#1309, owner rulings that day): a new section, § The stage line —
+    # the shape, values, position rule and switch of the line a repo may ask for above the
+    # close. It is the spec an outside reader (Draupnir) parses against, so it is not cut to
+    # fund it. A DECLARED RAISE on an on-demand guide; the digest carries none of it, because
+    # only a repo with the switch on is told, through its briefing. A READING.
+    # +47 the same day (#1309 Chunk 02): the section's last sentence says the Stop hook
+    # measures the stated stage against what it observes and an advisory reports the
+    # result, so the guide no longer reads "nothing blocks on it" as "nothing reads it".
+    # A READING.
+    "methodology/session-hygiene.md": 4201,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
