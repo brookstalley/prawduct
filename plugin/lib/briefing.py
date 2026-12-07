@@ -37,6 +37,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
@@ -49,6 +50,8 @@ from . import (
     plan_index,
     plan_status,
     stranded_work,
+    caching_switch,
+    stage_line,
     work_unit,
 )
 from .backlog import legacy as backlog
@@ -1289,6 +1292,30 @@ def assemble_session_briefing(
     except Exception:  # prawduct:allow prawduct/broad-except -- briefing must never block session start
         pass
 
+    # Test caching — silent unless the repo runs on testament and its owner
+    # turned the switch on (owner ruling 2026-12-02; lib.caching_switch).
+    try:
+        caching_line = caching_switch.briefing_line(project_dir)
+        if caching_line:
+            lines.append(caching_line)
+    except Exception:  # prawduct:allow prawduct/broad-except -- briefing must never block session start
+        pass
+
+    # Stage line — silent unless the repo's owner turned the switch on (owner
+    # ruling 2026-12-04, #1309; lib.stage_line). Every session source reaches
+    # here, so a resumed or compacted session is told again.
+    try:
+        stage_line_text = stage_line.briefing_line(project_dir)
+        if stage_line_text:
+            lines.append(stage_line_text)
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- briefing must never block session start
+        # This line is what tells the agent to write the stage, so a failure
+        # that silenced it would stop the stage line with no sign anywhere.
+        lines.append(
+            f"NOTE: the stage line switch could not be checked ({type(exc).__name__}: {exc}) — "
+            "if this repo turned it on, write the `Stage:` line above each close anyway"
+        )
+
     # Stats contribution — silent unless the product's owner opted in and a
     # collector is pinned; see contribution.briefing_line.
     try:
@@ -1798,18 +1825,12 @@ def _git_session_commits(project_dir: Path) -> list[str]:
         return []
     try:
         since = session_start_path.read_text().strip()
-        result = subprocess.run(
-            ["git", "log", f"--since={since}", "--oneline", "--no-decorate"],
-            capture_output=True,
-            encoding="utf-8",
-            errors="surrogateescape",
-            cwd=str(project_dir),
-            timeout=10,
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            return result.stdout.strip().splitlines()
-    except Exception:  # prawduct:allow prawduct/broad-except -- commit listing is best-effort
-        pass
+        started = datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (OSError, ValueError):
+        return []  # no readable stamp: nothing bounds the session, so nothing is claimed
+    listed = evidence.commits_since(project_dir, int(started.timestamp()))
+    if listed:
+        return [f"{abbrev} {subject}" for _sha, abbrev, _when, subject in listed]
     return []
 
 

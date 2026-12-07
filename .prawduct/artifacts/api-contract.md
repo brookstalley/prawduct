@@ -174,7 +174,10 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   alias) is gone and is a usage error (exit 1) naming `--chunks`; omitted, the declared set is the code-derived proposal
   (a path proposes a chunk only while every earlier open chunk is proposed — `methodology/planning.md`
   "Chunk state"), except that a `chunk` dispatch whose proposal names more than one chunk is refused
-  before anything is written (exit 8, `chunks-ambiguous`, § Error Model); the manifest and fact record
+  before anything is written (exit 8, `chunks-ambiguous`, § Error Model), and so is a `final`/`cumulative`
+  whose proposal leaves an open chunk unnamed (exit 8, `chunks-unnamed`;
+  `plan_status.ChunkProposal.left_out` owns which, `--force` does not pass it, a release span is not asked);
+  `--chunks proposed` accepts the proposal as it stands and declares nothing; the manifest and fact record
   `chunks_declared` (whether `--chunks` was passed) and `chunks_evidence` (what named each proposed
   chunk); an id the plan
   does not declare is refused before the tree capture as `unknown-chunk` (exit 1); an empty id is a
@@ -257,9 +260,28 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   From a harness scratch worktree, `test-evidence record` is admitted through the ephemeral guard
   into the shared store only: it appends the `test-run` fact with `narrowed: true` and `ceiling`
   (the paths/args run) and writes no per-worktree `.test-evidence.json`; `--no-rerun` and
-  `--from-counts` there exit 2, since neither records a fact. A narrowed fact is attribution only —
-  the freshness fallback neither vouches nor denies by it. `test-status` prints its verdict line
-  first, then one line per scratch worktree's newest narrowed run (at most 10); its exit code is
+  `--from-counts` there exit 2, since neither records a fact. Each `record` that reads one report
+  per declared command also appends one `test-command-run` fact per command (#1289), with its per-test
+  results beside the store. `record --command <n|id>` runs or ingests (one `--from-junit`) that
+  declared command alone, appends its fact and leaves `.test-evidence.json` untouched; until the fact
+  lands, a marker the gates read as that command's newest, refused run stands. `--parallel` runs the
+  declared commands concurrently. `--command` with `--no-rerun`/`--from-counts`, and `--parallel`
+  with an ingest, a restamp, counts or a single `--command`, exit 2. `record --narrow --command <n|id>
+  --from-junit <report>` (#1277; `--command` may be omitted when one command is declared) appends a
+  narrowed `test-command-run` fact (`narrowed: true`, `ran_at`, per-test results) and, for older
+  plugins, a narrowed `test-run` fact with `cleared`, and leaves `.test-evidence.json` untouched;
+  `--narrow` with any other source or `--rerun-failed` exits 2. A narrowed command run is never a
+  base: the suite readers compose it per test onto its command's newest whole run that met the tree
+  (`suite_ledger.compose`), so a failure there denies its command, a same-tree pass after a failure
+  is a flake judged by `flaky_policy`, and with no base it can deny but never vouch. Every suite
+  verdict (`test-status`, the Stop and PR gates, release readiness) comes from that one composition,
+  per declared command, the worktree's record weighed among the store's runs. A fix round reads the
+  narrowed runs too (`gates.fix_round_clearance`): each declared command's narrow runs on this tree,
+  begun after its newest whole run on the branch, green, and rerunning that command's failures,
+  their manifests covering every test file changed since. When it clears, `test-status` prints
+  `narrow-cleared:` after its stale verdict. `test-status` prints its verdict line
+  first, then one line per scratch worktree's newest narrowed run (at most 10; a `--narrow` fact is not
+  listed there); its exit code is
   unchanged. A record attempt that has not landed prints `running:` (its recorder alive) or
   `stale (interrupted):` (gone) ahead of the verdict, both exit 1 (#1178). `test-status --wait
   [--timeout N]` (default 300s, at most 3600) blocks until the record lands or the recorder dies
@@ -922,7 +944,9 @@ files to touch previews first. That framing is descriptive — the binding rule 
     `generated_at`, `sources` (`local`, `local_skipped`, `contributed` — `bundles`, `lines`,
     `refused`, `schema_ahead`) and `by_version`, keyed by plugin `major.minor` like `stats`.
   - `change-record --json` → **no skill consumer today**: an object keyed by the scope argument,
-    each value `null` when the scope has no record, else `{source, path, closes[]}`.
+    each value `null` when the scope has no record, else `{source, path, closes[]}`. A cut scope
+    answers with its highest release's entries (`--release vX.Y.Z` names another): `closes` is the
+    union over them, `path` the newest-dated entry's. Text mode prints each entry on its own line, with its heading.
   - `render-dispositions --json` → the disposition census, for a change-log entry, a PR body, or any
     consumer that would otherwise recount findings by hand. Top-level `schema_version` (the second
     report to carry one), `reviews[]` (each `review_id`, `ts`, `mode`, `scope`, `chunk`, `rows[]`,
@@ -1061,13 +1085,19 @@ Fail-direction is deliberate and per-purpose:
   from **1** because exit 1 on `verify-resolutions` demotes, and a wider mode reviews the same tree
   over the same stale suite; the remedy printed is `gates.suite_remedy`'s (wait for a record attempt
   still running, else run the suite), then the same mode. Absent evidence does not
-  refuse. `--force` dispatches anyway;
+  refuse. A fix round that clears dispatches instead (`gates.fix_round_clearance`, design L6, #1277):
+  each declared command's `record --narrow --command` runs on this tree reran green every test that
+  command's newest whole run on the branch failed, and their manifests cover every test file changed
+  since. The refusal prints what the round still lacks, and offers the narrow route only when every
+  declared command has a whole run on the branch. `--force` dispatches anyway;
   `critic-begin` **8** = `chunk` dispatch refused because, with `--chunks` omitted, its proposal names
   more than one chunk (added 2026-11-23, #1141) — a `chunk` review is one chunk's review, and the
   plan-order rule cannot tell adjacent chunks apart. Refused before the manifest, marker or archive of
   leftovers is written; stdout names each chunk's proposing paths and the two `--chunks` re-runs; one
   `guard-refusal` fact is recorded. Distinct from **1** because the skill's exit-1 row reports and
-  stops, and the remedy here is one re-dispatch naming the chunk built;
+  stops, and the remedy here is one re-dispatch naming the chunk built. Also a `final`/`cumulative`
+  that would leave an open chunk unnamed (added 2026-11-30, #1261), at the same point and with a
+  `--chunks` line per answer; the coordinator reports it, because which chunks are built is the builder's;
   `critic-begin` **9** = `cumulative` dispatch refused because `check-pr-hygiene` would refuse the
   PR for a credential-shaped line the branch adds (added 2026-11-24, `credential-placeholders`) — the
   PR gate's own check over the same span (merge-base…HEAD), so it refuses only what the PR would,

@@ -329,7 +329,7 @@ class _LogOnlyAdvisory(str):
     message, which is where a per-turn status becomes noise."""
 
 
-def _deliver_stop_advisories(advisories: list[str]) -> None:
+def _deliver_stop_advisories(advisories: list[str], *, turn: "tuple[Path, object] | None" = None) -> None:
     """Deliver the Stop gate's non-blocking advisories at an exit-0 Stop — the
     one owner, called at every clean exit of ``cmd_stop`` once
     ``stop_advisories`` is declared. A blocking Stop carries them in its block
@@ -341,7 +341,23 @@ def _deliver_stop_advisories(advisories: list[str]) -> None:
     turn, so none is used — the advisory's remedy reaches the model where the
     gate blocks. The text is mirrored on stderr for the log. A
     :class:`_LogOnlyAdvisory` is mirrored on stderr and goes no further.
+
+    ``turn`` is ``(project_dir, event)`` at a Stop that lets the turn END, and
+    only there: the turn's stage line is measured first
+    (``lib/stage_line.measure``), so a blocked turn — which continues into
+    another Stop — is measured once, at the Stop that ends it, and a failed
+    measurement's NOTE rides this one delivery rather than a second message.
+    The measurement is advice: it changes no exit and no verdict.
     """
+    if turn is not None:
+        project_dir, event = turn
+        try:
+            from lib import stage_line  # noqa: PLC0415 — lazy keeps top-level cheap
+            note = stage_line.measure(project_dir, _gates()._last_message(event))
+        except Exception as exc:  # prawduct:allow prawduct/broad-except -- a measurement must never turn a clean Stop into a crash
+            note = f"NOTE: the stage line was not measured this turn ({type(exc).__name__}: {exc})"
+        if note:
+            advisories = [*advisories, note]
     if not advisories:
         return
     for advisory in advisories:
@@ -1078,6 +1094,7 @@ _SESSION_GITIGNORED_PATHS = (
     ".prawduct/.session-reflected",
     ".prawduct/.session-start",
     ".prawduct/.subagent-briefing.md",
+    ".prawduct/.turn-anchor.json",
     ".prawduct/.gates-waived",
     ".prawduct/.advisories.json",
     ".prawduct/.work-model-index.json",
@@ -1119,6 +1136,10 @@ _SESSION_RESET_DELETES = (
     # The PR description a `/prawduct:pr` flow drafts and removes after
     # `gh pr create`; one that stopped first left it, and it belongs to that flow.
     ".pr-body.md",
+    # The stage line's turn anchor (`lib/stage_line`): it describes the ending
+    # session's last turn, and the boundary writes a fresh one for the new
+    # session after `.session-start` when the switch is on.
+    ".turn-anchor.json",
 )
 
 
@@ -1386,6 +1407,15 @@ def _boundary_close_session(project_dir: Path, prawduct_dir: Path) -> None:
             "which identifies this session, disagrees with the stamp it holds",
             file=sys.stderr,
         )
+    # The stage line's first turn is measured from here, so the anchor is
+    # written after `.session-start`, whose mtime is the session it names.
+    try:
+        from lib import stage_line  # noqa: PLC0415 — lazy keeps top-level cheap
+        anchor_note = stage_line.start_session(project_dir)
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- anchoring is advice; it must never fail session start
+        anchor_note = f"NOTE: the stage line's first turn will not be measured ({type(exc).__name__}: {exc})"
+    if anchor_note:
+        print(anchor_note, file=sys.stderr)
 
 
 def _record_session_start(project_dir: Path) -> None:
@@ -2334,7 +2364,10 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
     exit 8 = a `chunk` dispatch with `--chunks` omitted whose proposal names
     more than one chunk — refused before anything is written, the paths that
     proposed each chunk and the two `--chunks` re-runs on stdout, and one inert
-    `guard-refusal` fact appended;
+    `guard-refusal` fact appended — or a `final`/`cumulative` with `--chunks`
+    omitted whose proposal leaves an open chunk unnamed, refused at the same
+    point with a `--chunks` line per answer (`--chunks proposed`
+    accepts the proposal as it stands), which `--force` does not pass;
     exit 9 = a `cumulative` dispatch on a branch that adds a line
     `check-pr-hygiene` would refuse the PR for as credential-shaped — refused
     before anything is derived, the lines (file, line, shape; never the text) on
@@ -2397,6 +2430,13 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
             chunks.extend(part for part in parts if part not in chunks)
             continue
         opts[flags[arg]] = value
+    if "proposed" in chunks and len(chunks) > 1:
+        print(
+            "critic-begin: --chunks proposed accepts the proposal as it stands, "
+            "so it cannot stand beside an id",
+            file=sys.stderr,
+        )
+        return 1
     if chunks:
         opts["chunks"] = chunks
     if "mode_token" not in opts:
@@ -2578,18 +2618,33 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
             "Then re-dispatch `/prawduct:critic verify-resolutions` "
             "(`prawduct-hook test-status` exits 0 once the evidence is current) — "
             "the same mode, never a demotion.\n"
+            + (
+                f"  Or clear it as a fix round — not yet: {result['fix_round']}.\n"
+                "  A fix round clears once `--narrow` runs on this tree rerun green every test "
+                "the branch's last whole run failed and every test file changed since: run them "
+                "through your runner with a JUnit report, then `prawduct-hook test-evidence "
+                "record --narrow --from-junit <report>` (with `--command <n>` when several "
+                "commands are declared, each rerunning its own failures). The whole suite stays "
+                "owed at the PR.\n"
+                if result.get("fix_round_route") and result.get("fix_round")
+                else f"  No fix round to clear it: {result['fix_round']}.\n"
+                if result.get("fix_round") else ""
+            )
+            +
             "  To review anyway (only if the user asks): "
             "`/prawduct:critic verify-resolutions --force`."
         )
         return 7
-    if result.get("kind") == consolidate.CHUNKS_AMBIGUOUS_KIND:
+    if result.get("kind") in (consolidate.CHUNKS_AMBIGUOUS_KIND, consolidate.CHUNKS_UNNAMED_KIND):
         # Exit 8, not 1: the skill's exit-1 row says "report and stop", and the
         # remedy here is one re-dispatch naming the chunk the builder built.
         # Stdout, because like a 3 or a 7 it is a normal outcome the caller
         # acts on. Nothing was written: no manifest, no marker, no archive.
+        # The notes too: the skill relays stdout, and they say why a chunk the
+        # builder expected is not proposed.
         for note in result.get("notes") or []:
-            print(f"PRAWDUCT NOTE: {note}", file=sys.stderr)
-        print(f"PRAWDUCT: chunk review refused — {result['reason']}")
+            print(f"PRAWDUCT NOTE: {note}")
+        print(f"PRAWDUCT: {opts['mode_token']} review refused — {result['reason']}")
         return 8
     if result["status"] == consolidate.CREDENTIAL_REFUSED:
         # Exit 9, not 1: exit 1 reports and stops, and the remedy here is an
@@ -2691,7 +2746,18 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
     # that produced NO ANSWER, and listing it as run is that same lie by omission.
     counts = lint.get("counts") or {}
     ran = ", ".join(c for c, n in counts.items() if n is not None)
-    skipped = ", ".join(c for c, n in counts.items() if n is None)
+    # A no-answer record-lint can explain without an unchecked line carries its
+    # reason here, so a reviewer is told why rather than left to raise it.
+    because = lint.get("not_run_because") or {}
+    plain = [c for c, n in counts.items() if n is None and c not in because]
+    reasons: dict = {}
+    for c, n in counts.items():
+        if n is None and c in because:
+            reasons.setdefault(because[c], []).append(c)
+    skipped = "; ".join(
+        [", ".join(plain)] * bool(plain)
+        + [f"{', '.join(cs)} ({why})" for why, cs in reasons.items()]
+    )
     subject = lint.get("plan_graded")
     if lint_lines:
         print(
@@ -3249,7 +3315,8 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     that hands the session over (``YOUR TURN`` / ``COMPLETE``) while saying
     ``DO NOT CLEAR`` (``clear-verdict``,
     ``lib/gates.turn_contradicts_its_verdict``) — ``YOUR TURN`` only when no
-    work a clear would kill is observed — a ``SAFE TO CLEAR`` whose reason
+    work a clear would kill is observed, with
+    ``standing_block.clear_verdict_note`` as an advisory when it saw nothing at risk — a ``SAFE TO CLEAR`` whose reason
     is the turn itself (``clear-reason``, ``lib/gates.turn_self_citation``),
     and, under any disposition, a close whose reason points at the turn by
     position (``close-pointer``, ``lib/gates.turn_positional_pointer``).
@@ -3347,6 +3414,15 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             reason=standing_block.handed_over_reason(handed_over),
             observed=handed_over_observed,
         )
+        # The reader of the close is told when the hold protects nothing the
+        # hook can see (owner ruling 2026-11-29). Like every Stop advisory it
+        # reaches the user at exit 0 and rides in the block reason, which the
+        # model reads, when another gate blocks.
+        clear_note = standing_block.clear_verdict_note(
+            handed_over_observed.get(evidence.OBSERVED_WORK_LIVE), event.background_tasks
+        )
+        if clear_note:
+            stop_advisories.append(clear_note)
     # The other way a clear verdict misleads: `SAFE TO CLEAR` whose reason is
     # the turn itself, which is exactly what a clear deletes. Recorded, not
     # blocked, as the pair check above is (#1131): a block cost every such
@@ -4445,7 +4521,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
         for blocker in blockers:
             # First line of each blocker names the gate — enough to show what's pending.
             print(f"  deferred: {blocker.splitlines()[0]}", file=sys.stderr)
-        _deliver_stop_advisories(stop_advisories)
+        _deliver_stop_advisories(stop_advisories, turn=(project_dir, event))
         return 0
 
     # The same deferral, on the turn's own verdict rather than on tracked work,
@@ -4472,7 +4548,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             for blocker in verdict_deferred:
                 print(f"  deferred: {blocker.splitlines()[0]}", file=sys.stderr)
             if not blockers:
-                _deliver_stop_advisories(stop_advisories)
+                _deliver_stop_advisories(stop_advisories, turn=(project_dir, event))
                 return 0
 
     # Report blockers or exit clean. The block reason is assembled whole and
@@ -4503,7 +4579,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
         for f in canary_findings:
             print(f"  {f}", file=sys.stderr)
 
-    _deliver_stop_advisories(stop_advisories)
+    _deliver_stop_advisories(stop_advisories, turn=(project_dir, event))
     return 0
 
 
@@ -4854,9 +4930,10 @@ def _void_test_evidence(evidence_path: Path, attempt: str) -> dict:
     record carrying a non-empty ``degraded`` — so the void is written there,
     and no reader had to learn a new key. Three more edits make it hold:
 
-    * ``timestamp`` is now, so the void is the newest candidate in
-      ``gates._store_run_vouching``'s sort and a green ``test-run`` fact for this
-      tree from another worktree cannot answer over it;
+    * ``timestamp`` is now, and ``run_timestamp`` (a restamp's) is dropped, so the
+      void is the newest candidate in ``gates._suite_composition``'s sort and a
+      green ``test-run`` fact for this tree from another worktree cannot answer
+      over it;
     * ``evidence_tree`` is removed, so the void claims no tree, and a refused run
       with no tree denies there ("cannot tell" counts as met when refused);
     * ``void`` names the attempt. No gate reads it; the restamp does, and refuses
@@ -4931,7 +5008,12 @@ def _void_test_evidence(evidence_path: Path, attempt: str) -> dict:
         prior_degraded = prior.get("degraded")
         if not already_void and isinstance(prior_degraded, str) and prior_degraded.strip():
             degraded += f"; that run was already reported degraded: {prior_degraded.strip()}"
-        voided = {k: v for k, v in prior.items() if k != "evidence_tree"}
+        # `attempt` goes with the tree: it names the run whose per-command facts
+        # speak for it, and the void is not that run. So does `run_timestamp`: the
+        # void is ordered by now, the moment its attempt began.
+        voided = {
+            k: v for k, v in prior.items() if k not in ("evidence_tree", "attempt", "run_timestamp")
+        }
         voided.update(
             timestamp=now, void=void, void_counts_from=counts_from, degraded=degraded
         )
@@ -5396,15 +5478,75 @@ def _capped_flaky(entries: list[dict]) -> list[dict]:
 
 
 def _junit_case_id(case) -> str:
-    """A ``<testcase>``'s id as ``classname::name``, or ``name`` alone when the
-    reporter wrote no classname.
+    """A ``<testcase>``'s id, named by ``lib.suite_ledger.case_id``, the one namer of test
+    ids, so the record's failing ids and the ledger's manifests cannot spell one test two ways."""
+    from lib import suite_ledger  # noqa: PLC0415 — lazy keeps top-level cheap
 
-    Built from junit's own attributes rather than a runner's id (a pytest node
-    id) so the record reads the same for every ecosystem; the fallbacks exist
-    because not every reporter fills both."""
-    name = case.get("name") or "(unnamed)"
-    classname = case.get("classname")
-    return f"{classname}::{name}" if classname else name
+    return suite_ledger.case_id(case)
+
+
+def _append_command_runs(
+    project_dir: Path,
+    commands: list,
+    roots: list,
+    counts: list,
+    *,
+    tree: "str | None",
+    source: str,
+    walls: list,
+    retried_by_root: dict,
+    degraded: "str | None",
+    blocked: "set[str]",
+    attempt: "str | None" = None,
+    extra: "dict | None" = None,
+) -> "list[str]":
+    """Append one ``test-command-run`` fact per declared command whose report is in ``roots``
+    (design L2), and return a note for each that could not be kept whole. ``extra`` joins
+    each body: a ``--narrow`` run's ``narrowed`` and ``ran_at``. Then prunes the per-test files
+    no reader is owed (``suite_ledger.prune_sidecars``), best effort.
+
+    Soft, as the ``test-run`` fact is: a lost one costs a later run, never a wrong verdict,
+    because a gate reads a run it cannot find as one that never vouched."""
+    from lib import evidence as _evidence_mod  # noqa: PLC0415 — lazy keeps top-level cheap
+    from lib import suite_ledger  # noqa: PLC0415
+
+    rc, head_sha, _ = _evidence_mod.run_git(project_dir, "rev-parse", "--verify", "-q", "HEAD")
+    head = head_sha.strip() if rc == 0 and head_sha.strip() else None
+    notes: list[str] = []
+    for index, (command, root) in enumerate(zip(commands, roots)):
+        body, note = suite_ledger.run_body(
+            project_dir,
+            command=command,
+            root=root,
+            counts=counts[index],
+            tree=tree,
+            head=head,
+            source=source,
+            wall_seconds=walls[index] if index < len(walls) else None,
+            retried=retried_by_root.get(index),
+            degraded=degraded,
+            blocked=blocked,
+        )
+        if note:
+            notes.append(note)
+        if attempt:
+            body["attempt"] = attempt
+        body.update(extra or {})
+        appended = suite_ledger.append_run(project_dir, body)
+        if appended.get("status") != "appended":
+            notes.append(
+                f"the run of {body['command']!r} was not recorded "
+                f"({appended.get('reason', 'unknown')})"
+            )
+    # Retention (design L8), once this run's files are named by its facts. Maintenance, never
+    # part of the record: whatever it cannot do is a note.
+    try:
+        pruned = suite_ledger.prune_sidecars(project_dir)
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- best-effort maintenance must never fail a record that landed
+        pruned = {"error": f"{type(exc).__name__}: {exc}"}
+    if pruned.get("error"):
+        notes.append(f"old per-test files were not pruned: {pruned['error']}")
+    return notes
 
 
 def _scratch_worktree_kind(project_dir: Path) -> "str | None":
@@ -5422,7 +5564,7 @@ def _scratch_worktree_kind(project_dir: Path) -> "str | None":
 
 def _record_narrowed_run(
     project_dir: Path,
-    scratch_kind: str,
+    scratch_kind: "str | None",
     record: dict,
     evidence_tree: "str | None",
     *,
@@ -5430,12 +5572,19 @@ def _record_narrowed_run(
     degraded_reason: "str | None",
     run_returncodes: list[int],
     policy_red: bool = False,
+    cleared: "list[str] | None" = None,
+    ran_at: "str | None" = None,
 ) -> int:
-    """DG2: record a scratch worktree's run into the shared store only.
+    """DG2: record a scratch worktree's run into the shared store only — and,
+    with ``scratch_kind`` None, a ``--narrow`` report from any worktree (#1277).
 
     Appends one ``test-run`` fact with ``narrowed: true`` and ``ceiling`` (the
     command run, so the delegate's test paths and args) and writes nothing in
-    this tree. A run whose tree could not be pinned has no fact to give — the
+    this tree. A ``--narrow`` fact also carries ``cleared`` (the failing ids of
+    this worktree's saved record that the report shows passing) and ``ran_at``,
+    which an older plugin reads for the verify pass; this one reads the
+    command's narrowed ``test-command-run`` fact the caller appended
+    (``gates.fix_round_clearance``). A run whose tree could not be pinned has no fact to give — the
     store indexes runs by tree — so it says it recorded nothing rather than
     "recorded". Exit status mirrors the suite, as ``record``'s does.
     """
@@ -5447,14 +5596,20 @@ def _record_narrowed_run(
         if run_returncodes
         else (0 if failed == 0 else 1)
     )
+    where = (
+        f"in this ephemeral {scratch_kind} worktree that fact is the only write"
+        if scratch_kind else "a --narrow report writes nothing else"
+    )
     if not evidence_tree:
         print(
             f"not recorded: {counts} — the tree this run met could not be pinned, so "
-            f"there is no test-run fact to append, and in this ephemeral {scratch_kind} "
-            "worktree that fact is the only write. Re-run once edits stop.",
+            f"there is no test-run fact to append, and {where}. Re-run once edits stop"
+            + ("." if scratch_kind else ", and ingest the report of a run made after your last edit."),
             file=sys.stderr,
         )
-        return suite_rc
+        # The narrow fact is a --narrow record's whole purpose: nothing written
+        # is not a success, whatever the report said.
+        return suite_rc if scratch_kind else (suite_rc or 1)
     from lib import evidence as _evidence_mod  # noqa: PLC0415 — lazy keeps top-level cheap
     run_fact = {
         "tree": evidence_tree,
@@ -5475,24 +5630,87 @@ def _record_narrowed_run(
         # The fact is a scratch worktree's only write, so it is the only place
         # its flakes survive; `test-status` lists them with the delegate's run.
         run_fact["flaky"] = record["flaky"]
+    if cleared is not None:
+        run_fact["cleared"] = cleared
+    if ran_at:
+        # When the narrow run STARTED, not when it was ingested: only a run begun
+        # after the saved record can show that record's failures were fixed.
+        run_fact["ran_at"] = ran_at
     appended = _evidence_mod.append_test_run(project_dir, run_fact)
     if appended.get("status") != "appended":
         print(
             f"not recorded: {counts} — the narrowed test-run fact could not be "
-            f"appended ({appended.get('reason', 'unknown')}), and in this ephemeral "
-            f"{scratch_kind} worktree it is the only write. Report the run's counts "
-            "and ceiling in your final message instead.",
+            f"appended ({appended.get('reason', 'unknown')}), and {where}. "
+            + ("Report the run's counts and ceiling in your final message instead."
+               if scratch_kind else "Run the suite and record it instead."),
             file=sys.stderr,
         )
         return suite_rc if suite_rc else 1
+    if scratch_kind:
+        tail = (
+            f"this ephemeral {scratch_kind} worktree's .test-evidence.json was NOT "
+            "written; the coordinator's `test-status` lists this run by tree, and it "
+            "vouches for no suite."
+        )
+    else:
+        # The gate the next step meets, asked here, so the line names what it will say.
+        fix_round = _gates().fix_round_clearance(project_dir)
+        tail = (
+            ".test-evidence.json was NOT written, so `test-status` and the PR still need "
+            "the whole suite.\n  "
+            + (
+                f"fix round cleared: {fix_round.why}; `/prawduct:critic verify-resolutions` "
+                "may dispatch."
+                if fix_round.cleared
+                else f"fix round not cleared yet: {fix_round.why}."
+            )
+        )
     print(
         f"recorded (narrowed, shared store only): {counts} ({record['timestamp']})\n"
         f"  ceiling: {record['command']}\n"
-        f"  fact {appended.get('id')} — this ephemeral {scratch_kind} worktree's "
-        ".test-evidence.json was NOT written; the coordinator's `test-status` lists "
-        "this run by tree, and it vouches for no suite."
+        f"  fact {appended.get('id')} — {tail}"
     )
     return suite_rc
+
+
+def _narrow_ran_at(reports: list) -> "str | None":
+    """The earliest start of the runs behind ``reports``, as the plugin's UTC
+    stamp, or ``None`` when one cannot be read (the clearance then refuses)."""
+    from datetime import datetime, timezone  # noqa: PLC0415
+    from lib import evidence as _evidence_mod  # noqa: PLC0415
+
+    starts = []
+    for report in reports:
+        ns, _why = _evidence_mod._report_run_start_ns(Path(report))
+        if ns is None:
+            return None
+        starts.append(ns)
+    if not starts:
+        return None
+    return datetime.fromtimestamp(min(starts) / 1e9, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _narrow_cleared(evidence_path: Path, roots: list, not_clean: list) -> "list[str]":
+    """The saved record's failing ids that ``roots`` (the narrow reports) show
+    passing: present as a leaf ``<testcase>`` and not in ``not_clean`` (the
+    report's own failures, and its flakes — a pass on retry is not a fix). A
+    skipped case counts as passing nothing, so it clears nothing."""
+    try:
+        saved = json.loads(evidence_path.read_text())
+    except (OSError, ValueError):
+        return []
+    ids = saved.get("failed_tests") if isinstance(saved, dict) else None
+    if not isinstance(ids, list):
+        return []
+    ran: set = set()
+    for root in roots:
+        for case in root.iter("testcase"):
+            # A leaf only, as the counts read them: a <testcase> wrapping others
+            # (node:test) is a suite, not a test that ran.
+            if case.find("testcase") is None and case.find("skipped") is None:
+                ran.add(_junit_case_id(case))
+    still = set(not_clean)
+    return [i for i in ids if isinstance(i, str) and i in ran and i not in still]
 
 
 def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
@@ -5518,7 +5736,20 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
 
     Usage: ``prawduct-hook test-evidence record [--from-junit <report>]
     [--from-counts passed=N failed=M skipped=K [duration=S]] [--no-rerun]
-    [--degraded "<reason>"] [--rerun-failed[=N]] [-- <extra pytest args>]``
+    [--degraded "<reason>"] [--rerun-failed[=N]] [--command <n|id>] [--parallel]
+    [-- <extra pytest args>]``
+
+    **Each declared command is also recorded on its own** (#1289, design
+    ``.prawduct/artifacts/test-evidence-ledger-design.md``): one ``test-command-run``
+    fact per command whose report the record read, with that command's counts and
+    its per-test results in files beside the evidence store (``lib.suite_ledger``).
+    An ingest pairs its reports with the declared commands in order when there is
+    one per command, and records no command run otherwise. ``--command <n|id>``
+    runs or ingests ONE declared command, named by its 1-based position or its id,
+    and records only its fact: one command's run is not the suite, so the saved
+    record is neither voided nor rewritten and no ``test-run`` fact is written.
+    ``--parallel`` runs the declared commands side by side, each recorded and timed
+    on its own; opt-in, because commands sharing one machine contend.
 
     ``--rerun-failed[=N]`` (#1087) retries a live run's failing tests — only
     those, by pytest node id, up to N times (default 1, at most
@@ -5686,7 +5917,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             "[--from-junit <report>]... "
             "[--from-counts passed=N failed=M skipped=K [duration=S]] "
             "[--no-rerun] [--degraded \"<reason>\"] [--rerun-failed[=N]] "
-            "[-- <pytest args>]",
+            "[--narrow] [--command <n|id>] [--parallel] [-- <pytest args>]",
             file=sys.stderr,
         )
         return 2
@@ -5697,6 +5928,34 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # `record --from-junit r.xml` and `record -- --from-junit r.xml` work.
     # --no-rerun/--restamp: reuse the existing record's counts (no run, no new
     # counts supplied) and refresh the timestamp + F4a half against the tree.
+    # --narrow (#1277): the report is of a selection, run to show a fix holds on
+    # this tree. It becomes one command's narrowed `test-command-run` fact (the
+    # command `--command` names, or the only one declared) — an overlay on that
+    # command's whole run and what a fix round reads — plus the narrowed
+    # `test-run` fact an older plugin reads. It is never a base: the saved
+    # record is untouched, and the PR gate still needs the whole suite.
+    narrow = "--narrow" in rest
+    rest = [t for t in rest if t != "--narrow"]
+    # --parallel: run the declared commands side by side, each still recorded
+    # on its own. Opt-in, because commands sharing this machine contend: a suite
+    # whose workers die under contention reports a plausible green (see
+    # --degraded), and only the repo knows whether its commands share a box.
+    parallel = "--parallel" in rest
+    rest = [t for t in rest if t != "--parallel"]
+    # --command <n|id>: record ONE declared command, by its 1-based position or
+    # its id (`lib.suite_ledger.command_id`), as a `test-command-run` fact alone.
+    # One command's run is not the suite, so the saved record, which every
+    # suite reader still takes for the whole suite, is neither voided nor
+    # rewritten, and no whole `test-run` fact is written. With --narrow it names
+    # the command the narrow report reran.
+    command_selector = None
+    if "--command" in rest:
+        at = rest.index("--command")
+        if at + 1 >= len(rest) or rest[at + 1].startswith("--"):
+            print("error: --command needs a declared command's position or id", file=sys.stderr)
+            return 2
+        command_selector = rest[at + 1]
+        rest = rest[:at] + rest[at + 2:]
     no_rerun = False
     for _flag in ("--no-rerun", "--restamp"):
         if _flag in rest:
@@ -5816,10 +6075,53 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         )
         return 2
 
+    if narrow and (len(from_junits) != 1 or _sources != ["--from-junit"] or rerun_attempts):
+        # The narrow run is the builder's own, through their own runner, and one
+        # command's: its one report is attributed to the command `--command` names,
+        # or to the only one declared.
+        print(
+            "error: --narrow ingests a report of the run you made: run the fixed tests "
+            "through your runner with a JUnit report, then `prawduct-hook test-evidence "
+            "record --narrow --from-junit <report>` (once, one command's report). It runs "
+            "nothing itself, and takes no other evidence source or --rerun-failed.",
+            file=sys.stderr,
+        )
+        return 2
+
     # DG2: from a harness scratch worktree the shared-store fact is the ONLY
     # write (the ephemeral guard admits `record` on that promise), so a source
     # that records no fact would write nothing and still print "recorded".
+    if command_selector is not None and (no_rerun or from_counts is not None):
+        print(
+            "error: --command records one declared command's run with its per-test "
+            "results; --no-rerun/--restamp and --from-counts carry no results.",
+            file=sys.stderr,
+        )
+        return 2
+    if command_selector is not None and from_junits and len(from_junits) != 1:
+        print(
+            "error: --command takes the one report of that command's run: pass "
+            "--from-junit once.",
+            file=sys.stderr,
+        )
+        return 2
+    if parallel and (_sources or command_selector is not None):
+        print(
+            "error: --parallel runs the declared commands side by side; it has "
+            "nothing to run with an ingest, a restamp, counts or a single --command.",
+            file=sys.stderr,
+        )
+        return 2
+
     scratch_kind = _scratch_worktree_kind(project_dir)
+    if scratch_kind is not None and command_selector is not None:
+        print(
+            f"error: --command is not recorded from this ephemeral {scratch_kind} "
+            "worktree: a run here is a delegate's narrowed run, recorded with "
+            "`record` alone.",
+            file=sys.stderr,
+        )
+        return 2
     if scratch_kind is not None and (no_rerun or from_counts is not None):
         source = "--no-rerun/--restamp" if no_rerun else "--from-counts"
         print(
@@ -5872,6 +6174,14 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # single-environment product declares the scalar. Empty = the interpreter
     # fallback below, which is deprecated-by-nudge and false-red-guarded.
     declared_commands = test_commands or ([test_command] if test_command else [])
+    selected_index = None
+    if command_selector is not None:
+        from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+        selected_index, why = _ledger.select_command(declared_commands, command_selector)
+        if selected_index is None:
+            print(f"error: {why}", file=sys.stderr)
+            return 2
     tests_dirs_raw = _read_str_yaml_key(state_path, "tests_dirs")
     tests_dirs = tests_dirs_raw.split() if tests_dirs_raw else []
 
@@ -6000,6 +6310,12 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             print(f"error: {why}.", file=sys.stderr)
             return 2
         rerun_templates = templates
+    if selected_index is not None:
+        # Narrowed only now: the rerun templates are validated, and aligned, against
+        # the whole declaration, as `test_rerun_commands` is written.
+        declared_commands = [declared_commands[selected_index]]
+        if rerun_templates:
+            rerun_templates = [rerun_templates[selected_index]]
 
     # Write-ahead void (#679): every argument and declaration check is behind
     # us, so a refusal from here on is about the run or the report, not the
@@ -6007,8 +6323,18 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # until a new one lands. Usage errors above leave a good record untouched.
     # A restamp and --from-counts run nothing and read no report, so they do
     # not void. A scratch worktree writes no per-worktree record (DG2), so
-    # there is nothing of its own to void.
-    if (will_run or from_junits) and scratch_kind is None:
+    # there is nothing of its own to void. A single `--command` never writes the
+    # record, so it voids its own command instead: a marker the gates read as
+    # that command's newest, refused word until its fact lands.
+    # A narrow run is never a command's newest whole word, so it voids nothing.
+    if selected_index is not None and scratch_kind is None and not narrow:
+        from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+        _ledger.mark_attempt(project_dir, declared_commands[0])
+    if (
+        (will_run or from_junits) and scratch_kind is None and not narrow
+        and selected_index is None
+    ):
         _void_test_evidence(
             evidence_path,
             "--from-junit " + " ".join(from_junits)
@@ -6023,6 +6349,8 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     flaky: list[dict] = []  # tests that passed only after failing (`_flaky_entry`)
     failed_cases: list = []  # (root index, <testcase>) per failing leaf, for --rerun-failed
     run_returncodes: list[int] = []  # one per executed command; empty when nothing ran
+    command_walls: list = []  # each executed command's wall seconds, in declaration order
+    retried_by_root: dict = {}  # report index -> ids `--rerun-failed` passed on a retry
 
     if no_rerun:
         # Restamp: reuse the existing record's counts (no run). The F4a overlay
@@ -6060,11 +6388,15 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # A void record (#679) holds counts from a run a later attempt failed
         # to supersede. Restamping it would put those counts on a fresh
         # timestamp and the current tree, which is the void laundered.
-        prior_void = prior.get("void")
-        if isinstance(prior_void, str) and prior_void.strip():
+        # The same holds for a `--command` attempt that never landed: one
+        # question (`suite_ledger.unfinished_attempt`) answers for both.
+        from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+        unfinished = _ledger.unfinished_attempt(project_dir, prior)
+        if unfinished:
             print(
-                f"error: --no-rerun/--restamp cannot reuse this record: the last "
-                f"{prior_void.strip()}, so its counts are not the latest word on "
+                f"error: --no-rerun/--restamp cannot reuse this record: {unfinished}, "
+                "so its counts are not the latest word on "
                 "this tree. Run the suite, or ingest a report you already have:\n"
                 "    prawduct-hook test-evidence record\n"
                 "    prawduct-hook test-evidence record --from-junit <report.xml>",
@@ -6112,7 +6444,13 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             )
         duration = prior.get("duration_seconds", 0)
         prior_command = prior.get("command", "(unknown)")
-        prior_timestamp = prior.get("timestamp", "(unknown)")
+        # The run whose counts these are, which an earlier restamp may already have carried:
+        # the record is ordered by it (`run_timestamp`), never by this rewrite, so a run
+        # recorded after it (a red narrow rerun) still overlays it, and a fix round still finds
+        # the run in the store. And the attempt that run recorded, whose per-command facts
+        # speak for the same counts.
+        prior_timestamp = _gates()._run_stamp(prior) or "(unknown)"
+        prior_attempt = prior.get("attempt") if isinstance(prior.get("attempt"), str) else None
         # A restamp reuses the prior run's COUNTS, so it inherits whatever those
         # counts failed to cover. Letting the flag drop here would make
         # `--no-rerun` a laundry: one command turning a degraded record into a
@@ -6161,7 +6499,10 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             # ingested at all, not what it contains. Absence proceeds: it is
             # indistinguishable from a repo that has never wired a producer.
             verdict = _report_scope().read_scope_record(junit)
-            if not verdict.ok:
+            # A narrow report is a selection by declaration: its scope record
+            # saying so (`partial`) is the expected case. Every other refusal (an
+            # unreadable or malformed record, one about another report) stands.
+            if not verdict.ok and not (narrow and verdict.cause == _report_scope().CAUSE_NARROWED):
                 print(
                     f"error: refusing to record {from_junit} as suite evidence "
                     f"— {verdict.reason}.\n"
@@ -6209,28 +6550,55 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         _pre = _evidence_mod.capture_tree(project_dir)
         pre_run_tree = _pre.get("tree") if _pre.get("status") == "ok" else None
         pre_run_why = _pre.get("reason") or "unknown reason"
+        # Three phases, so the commands can run side by side (`--parallel`) while
+        # every report is still read, refused and cleaned up in declaration order,
+        # exactly as a serial run reads them. Each command's own wall time is
+        # measured where it runs; a pool's JUnit time is summed test time, not wall.
+        planned = []  # (command, argv, junit, junit_scope), declaration order
         for command in declared_commands or [None]:
             fd, junit_name = tempfile.mkstemp(suffix=".xml", prefix="prawduct-junit-")
             os.close(fd)
             junit = Path(junit_name)
-            # Resolved HERE rather than in the `finally`: a cleanup handler is
-            # the worst place for a first import, because a failure there
-            # replaces whatever error was already travelling.
+            # Resolved HERE rather than in the cleanup: a cleanup handler is the
+            # worst place for a first import, because a failure there replaces
+            # whatever error was already travelling.
             junit_scope = _report_scope().record_path(junit)
+            if command is not None:
+                run_argv = [
+                    tok.replace("{junit_xml}", str(junit))
+                    for tok in shlex.split(command)
+                ]
+            else:
+                run_argv = [
+                    _fallback_pytest_python(), "-m", "pytest", f"--junit-xml={junit}",
+                    "-q", *extra,
+                ]
+            planned.append((command, run_argv, junit, junit_scope))
+
+        def _launch(argv):
+            started = _clock().now()
             try:
-                if command is not None:
-                    run_argv = [
-                        tok.replace("{junit_xml}", str(junit))
-                        for tok in shlex.split(command)
-                    ]
-                else:
-                    run_argv = [
-                        _fallback_pytest_python(), "-m", "pytest", f"--junit-xml={junit}",
-                        "-q", *extra,
-                    ]
-                try:
-                    proc = subprocess.run(run_argv, cwd=str(project_dir))
-                except OSError as exc:
+                proc = subprocess.run(argv, cwd=str(project_dir))
+            except OSError as exc:
+                return None, exc, None
+            return proc.returncode, None, (_clock().now() - started).total_seconds()
+
+        try:
+            if parallel and len(planned) > 1:
+                from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415 — only --parallel needs it
+
+                with ThreadPoolExecutor(max_workers=len(planned)) as pool:
+                    outcomes = list(pool.map(_launch, [argv for _c, argv, _j, _s in planned]))
+            else:
+                outcomes = []
+                for _c, argv, _j, _s in planned:
+                    outcomes.append(_launch(argv))
+                    if outcomes[-1][1] is not None:
+                        break  # a launch failure fails the whole record; run nothing more
+            for (command, run_argv, junit, _scope), (returncode, launch_error, wall) in zip(
+                planned, outcomes
+            ):
+                if launch_error is not None:
                     # Widened from FileNotFoundError to OSError (TST-3E8V): a
                     # *missing* executable raises FileNotFoundError, but a
                     # *non-executable* target raises PermissionError — both are
@@ -6240,12 +6608,13 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                     # partial multi-environment evidence.
                     print(
                         f"error: could not launch test command executable "
-                        f"{run_argv[0]!r} ({exc}) — check "
+                        f"{run_argv[0]!r} ({launch_error}) — check "
                         "test_command/test_commands in project-state.yaml.",
                         file=sys.stderr,
                     )
                     return 2
-                run_returncodes.append(proc.returncode)
+                run_returncodes.append(returncode)
+                command_walls.append(wall)
                 if command is None:
                     # THE FALLBACK PATH IS NOT COVERED BY THE DECLARATION.
                     # Consulting the record on ingest only is warranted by the
@@ -6253,7 +6622,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                     # extra args are refused there. Here there is no
                     # declaration and `extra` is appended verbatim, so
                     # `record -k billing` would run a subset and record it as
-                    # the suite's. Asked before the unlink below, which would
+                    # the suite's. Asked before the cleanup below, which would
                     # otherwise delete the answer unread.
                     verdict = _report_scope().read_scope_record(junit)
                     if not verdict.ok:
@@ -6276,22 +6645,23 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                         file=sys.stderr,
                     )
                     return 2
-            finally:
-                # The scope record rides beside the report by contract, so a
-                # producer-wired repo writes one next to this temp file too;
-                # leaving it behind would litter the temp directory once per
-                # recorded run. Best-effort, like the report's own unlink.
-                #
-                # On the DECLARED path it is deleted unread, and that is the
-                # design, not a verdict thrown away (#848 R-1/R-6): the
-                # declaration defines the suite, so a deliberately narrow
-                # declared command is taken at its word and extra args are
-                # refused above; and completeness there is owned by the
-                # exit-status check below, which refuses a command that
-                # exited nonzero while its own report shows no failure (a run
-                # cut short with failures recorded stays red, never a false
-                # green). Only the undeclared fallback, which no declaration
-                # stands behind, consults the record (above).
+        finally:
+            # The scope record rides beside the report by contract, so a
+            # producer-wired repo writes one next to this temp file too;
+            # leaving it behind would litter the temp directory once per
+            # recorded run. Best-effort, like the report's own unlink.
+            #
+            # On the DECLARED path it is deleted unread, and that is the
+            # design, not a verdict thrown away (#848 R-1/R-6): the
+            # declaration defines the suite, so a deliberately narrow
+            # declared command is taken at its word and extra args are
+            # refused above; and completeness there is owned by the
+            # exit-status check below, which refuses a command that
+            # exited nonzero while its own report shows no failure (a run
+            # cut short with failures recorded stays red, never a false
+            # green). Only the undeclared fallback, which no declaration
+            # stands behind, consults the record (above).
+            for _command, _argv, junit, junit_scope in planned:
                 for leftover in (junit, junit_scope):
                     try:
                         leftover.unlink()
@@ -6390,9 +6760,14 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # any <testcase>, and that dead suite nested inside a populated one.
         total = failures = errors = skipped = 0
         failed_by_root = [0] * len(roots)
+        # Each report's own total and skips, so a declared command's run is
+        # recorded with its own counts (`lib.suite_ledger.run_body`).
+        total_by_root = [0] * len(roots)
+        skipped_by_root = [0] * len(roots)
         try:
             for root_index, s in suites:
                 before = failures + errors
+                before_total, before_skipped = total, skipped
                 leaves = list(s.iter("testcase"))
                 total += len(leaves)
                 # Each leaf is classified ONCE, and the failing ids are
@@ -6435,6 +6810,8 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                     errors += _attr_int(summary, "errors")
                     skipped += _attr_int(summary, "skipped")
                 failed_by_root[root_index] += failures + errors - before
+                total_by_root[root_index] += total - before_total
+                skipped_by_root[root_index] += skipped - before_skipped
         except ValueError as exc:
             print(
                 "error: malformed count attribute on a <testsuite> in the test "
@@ -6499,6 +6876,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                 print(f"note: {note}", file=sys.stderr)
             for root_index, entry in rerun["flaked"]:
                 flaky.append(entry)
+                retried_by_root.setdefault(root_index, set()).add(entry["id"])
                 failed_ids.remove(entry["id"])
                 failed_by_root[root_index] -= 1
                 failed -= 1
@@ -6637,6 +7015,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     # fields, so the file is self-sufficient even if the F4a overlay below is
     # skipped (verifier absent on a broken install). The overlay fills the real
     # coverage half.
+    from lib import entropy as _entropy  # noqa: PLC0415 — lazy keeps top-level cheap
+
+    attempt = (prior_attempt if no_rerun else None) or _entropy.token_hex(8)
     record = {
         "timestamp": _clock().now_iso(),
         "command": (
@@ -6655,6 +7036,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         "skipped": skipped,
         "duration_seconds": round(duration, 2),
         "verifier": "test-reference-verify (F4a overlay pending)",
+        # Names this record attempt on the per-command facts it appends, so a suite
+        # reader lets each command's own fact speak for it (`gates._suite_composition`).
+        "attempt": attempt,
         "coverage_level": "referenced",
         "tests_executed": [],
         "changes_referenced": [],
@@ -6664,6 +7048,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # Omit (never null) when uncaptured, so a record without the field falls
         # through to timestamp-only freshness — the clause is additive.
         record["evidence_tree"] = evidence_tree
+    if no_rerun and prior_timestamp != "(unknown)":
+        # A restamp measured nothing: omitted on a record that ran, whose timestamp is its run's.
+        record["run_timestamp"] = prior_timestamp
     if failed_ids:
         # Omitted (never `[]`) when no failing id was visible: absence means
         # "no per-test ids" — a pass, `--from-counts`, a summary-only suite —
@@ -6681,6 +7068,101 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # than writing a false, so every record written before the field existed
         # keeps exactly the behavior it had.
         record["degraded"] = degraded_reason
+    if from_counts is None and not no_rerun:
+        # One report per command: a run's are in declaration order, and an ingest's
+        # are taken in that order when there is one report per declared command
+        # (the recorder's documented single-run path). Otherwise nothing says which
+        # report is which command's, so no per-command run is recorded.
+        command_counts = [
+            (total_by_root[i] - failed_by_root[i] - skipped_by_root[i],
+             failed_by_root[i], skipped_by_root[i])
+            for i in range(len(roots))
+        ]
+        if live_run:
+            ledger_commands = declared_commands or [None]
+        elif declared_commands and len(from_junits) == len(declared_commands):
+            ledger_commands = declared_commands
+            # Paired by position, which nothing in a report can confirm, so the
+            # pairing is printed: a report given out of order is seen as such.
+            if len(from_junits) > 1:
+                from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+                for position, (report, command) in enumerate(zip(from_junits, declared_commands), 1):
+                    print(
+                        f"note: {report} recorded as command {position} "
+                        f"({_ledger.command_id(command)}): {command}",
+                        file=sys.stderr,
+                    )
+        elif not declared_commands and len(from_junits) == 1:
+            ledger_commands = [None]
+        else:
+            ledger_commands = []
+    if narrow:
+        ran_at = _narrow_ran_at(from_junits)
+        if evidence_tree and ledger_commands:
+            # The command's narrow run, with its per-test results: an overlay on that
+            # command's base and what a fix round reads. Never a base itself.
+            for note in _append_command_runs(
+                project_dir, ledger_commands, roots, command_counts,
+                tree=evidence_tree,
+                source="from-junit",
+                walls=command_walls,
+                retried_by_root=retried_by_root,
+                degraded=degraded_reason,
+                blocked={e["id"] for e in blocked_flakes},
+                extra={"narrowed": True, **({"ran_at": ran_at} if ran_at else {})},
+            ):
+                print(f"note: {note}", file=sys.stderr)
+        elif evidence_tree:
+            print(
+                "note: several test commands are declared and --command named none, so this "
+                "run is no command's and cannot compose or answer a fix round. Record it "
+                "again as `test-evidence record --narrow --command <n|id> --from-junit <report>`.",
+                file=sys.stderr,
+            )
+        # The `test-run` fact an older plugin reads; this plugin reads the command's.
+        return _record_narrowed_run(
+            project_dir, None, record, evidence_tree,
+            source="from-junit",
+            degraded_reason=degraded_reason,
+            run_returncodes=run_returncodes,
+            policy_red=bool(blocked_flakes),
+            cleared=_narrow_cleared(
+                evidence_path, roots,
+                [*failed_ids, *(e["id"] for e in flaky if isinstance(e.get("id"), str))],
+            ),
+            ran_at=ran_at,
+        )
+    if selected_index is not None:
+        notes = _append_command_runs(
+            project_dir, ledger_commands, roots, command_counts,
+            tree=evidence_tree,
+            source="from-junit" if from_junits else "run",
+            walls=command_walls,
+            retried_by_root=retried_by_root,
+            degraded=degraded_reason,
+            blocked={e["id"] for e in blocked_flakes},
+        )
+        for note in notes:
+            print(f"note: {note}", file=sys.stderr)
+        from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+        if not any("was not recorded" in note for note in notes):
+            _ledger.clear_attempts(project_dir, declared_commands)
+
+        command_passed, command_failed, command_skipped = command_counts[0]
+        print(
+            f"recorded command {selected_index + 1} ({_ledger.command_id(declared_commands[0])}): "
+            f"{command_passed} passed, {command_failed} failed, {command_skipped} skipped"
+            + ("" if evidence_tree else " — on no tree (see the warning above), so it vouches for none")
+            + (f"\n  DEGRADED — {degraded_reason}" if degraded_reason else "")
+            + "\n  One command's run is not the suite: the saved record is unchanged."
+        )
+        if blocked_flakes:
+            return 1
+        if run_returncodes:
+            return 0 if all(rc == 0 for rc in run_returncodes) else 1
+        return 0 if command_failed == 0 else 1
     if scratch_kind is not None:
         return _record_narrowed_run(
             project_dir, scratch_kind, record, evidence_tree,
@@ -6692,6 +7174,13 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
 
     # Atomic write — the freshness gate must never observe a half-written file.
     prawduct_dir.mkdir(parents=True, exist_ok=True)
+    # A whole record that RAN covers every command, so no `--command` attempt of
+    # this worktree is its newest word any more. A restamp ran nothing, and has
+    # already refused while one is open (`suite_ledger.unfinished_attempt`).
+    if not no_rerun:
+        from lib import suite_ledger as _ledger  # noqa: PLC0415 — lazy keeps top-level cheap
+
+        _ledger.clear_attempts(project_dir)
     tmp = evidence_path.with_name(evidence_path.name + ".prawduct.tmp")
     tmp.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
     os.replace(tmp, evidence_path)
@@ -6765,6 +7254,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             "skipped": skipped,
             "duration_seconds": record["duration_seconds"],
             "source": "from-junit" if from_junits else "run",
+            # The record attempt its per-command facts also name, so a counter of runs
+            # (`tools/measure-test-runs.py`) reads the suite and its commands as one run.
+            "attempt": attempt,
         }
         # The commit checked out, so a detached second worktree at the same
         # commit — which shares no branch name — can find this run. Omitted on
@@ -6781,6 +7273,17 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             # already had — and, on the reviewed tree, checks every failure is
             # accounted for.
             run_fact["failed_tests"] = record["failed_tests"]
+        # The runner's cache verdict (wave B), only where the owner turned the
+        # switch on: a product that did not sees no new read or field (R3). Read
+        # from the report this run already parsed; its reader is the merge
+        # check, which needs a whole-suite run (this one, never a narrowed fact).
+        from lib import caching_switch  # noqa: PLC0415 — lazy keeps top-level cheap
+        # A degraded run did not cover what its counts imply, so its verdict is
+        # not the suite's either: no verdict is kept, and the check reads no data.
+        if roots and not degraded_reason and caching_switch.is_on(project_dir):
+            verdict = caching_switch.cache_verdict(roots, _junit_case_id)
+            if verdict is not None:
+                run_fact.update(verdict)
         appended = _evidence_mod.append_test_run(project_dir, run_fact)
         if appended.get("status") != "appended":
             print(
@@ -6789,6 +7292,20 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                 "worktrees cannot reuse this run.",
                 file=sys.stderr,
             )
+    # Each declared command's run on its own, with its per-test results (design L2-L3).
+    # Written beside the `test-run` fact above, which every suite reader still reads.
+    if from_counts is None and not no_rerun and ledger_commands:
+        for note in _append_command_runs(
+            project_dir, ledger_commands, roots, command_counts,
+            tree=evidence_tree,
+            source="from-junit" if from_junits else "run",
+            walls=command_walls,
+            retried_by_root=retried_by_root,
+            degraded=degraded_reason,
+            blocked={e["id"] for e in blocked_flakes},
+            attempt=attempt,
+        ):
+            print(f"note: {note}", file=sys.stderr)
 
     # A restamp ran nothing, so there is no run for the index to have skewed.
     if not no_rerun:
@@ -7102,6 +7619,10 @@ def cmd_verify_records(project_dir: Path, argv: list[str]) -> int:
     tallies = ", ".join(
         f"{k}={'did-not-run' if v is None else v}" for k, v in result["counts"].items()
     )
+    because: dict = {}
+    for check, why in (result.get("not_run_because") or {}).items():
+        because.setdefault(why, []).append(check)
+    tallies += "".join(f"; {', '.join(cs)} did not run: {why}" for why, cs in because.items())
     print(
         f"ok: {len(result['records'])} record(s) linted, deliverables of {subject}, "
         f"{total} finding(s) ({tallies})"
@@ -7671,7 +8192,9 @@ _NARROWED_RUNS_SHOWN = 10
 def _narrowed_run_lines(project_dir: Path) -> list[str]:
     """One line per scratch worktree that recorded a narrowed run (DG2): the
     tree, when, the counts and the ceiling — that worktree's NEWEST run, newest
-    worktree first, at most :data:`_NARROWED_RUNS_SHOWN`. Empty when there are
+    worktree first, at most :data:`_NARROWED_RUNS_SHOWN`. A ``--narrow``
+    report's fact, which carries ``cleared``, is not a delegate's run; the
+    ``narrow-cleared:`` line speaks for it. Empty when there are
     none or the store cannot be read (the verdict line above already says what
     the gate thinks; this list is attribution and fails soft)."""
     from lib import evidence  # noqa: PLC0415 — lazy; _gates() seeded sys.path
@@ -7685,6 +8208,8 @@ def _narrowed_run_lines(project_dir: Path) -> list[str]:
         body = fact.get("body")
         if not isinstance(body, dict) or body.get("narrowed") is not True:
             continue
+        if "cleared" in body:
+            continue  # a --narrow report (#1277): `narrow-cleared:` above speaks for it
         actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
         tree = actor.get("worktree") if isinstance(actor.get("worktree"), str) else "(unknown tree)"
         newest[tree] = fact  # store order is append order: the last is newest
@@ -7760,6 +8285,16 @@ def cmd_test_status(project_dir: Path, argv: list[str]) -> int:
         print("test-status: --timeout applies only with --wait", file=sys.stderr)
         return 2
     rc = _gates().test_status(project_dir, wait=wait, timeout=timeout)
+    if rc != 0:
+        # The verdict stands (the suite is still owed); this line is for the
+        # verify pass, whose reviewer would otherwise rate the failures the fix
+        # round's narrow runs showed fixed. The precondition asks the same function.
+        fix_round = _gates().fix_round_clearance(project_dir)
+        if fix_round.cleared:
+            print(
+                f"{_gates().NARROW_CLEARED_LABEL}: {fix_round.why}; a verify-resolutions "
+                "pass may proceed, and the whole suite is still owed before the work lands."
+            )
     for line in _narrowed_run_lines(project_dir):
         print(line)
     return rc
@@ -7982,6 +8517,29 @@ def cmd_determinism_scan(project_dir: Path, argv: list[str]) -> int:
         )
         return 1
     return determinism_lint.scan_cmd(project_dir, argv)
+
+
+def cmd_test_caching(project_dir: Path, argv: list[str]) -> int:
+    """The `Test caching` switch and whether it may be turned on now: exit 0 ready,
+    1 not ready, 3 could not tell or testament not used. Read-only. Thin wrapper:
+    the body lives in ``lib.caching_switch.status_cmd``; doctor and onboard ask it
+    before offering the switch."""
+    refused = _reject_unknown_args("test-caching", argv, set())
+    if refused is not None:
+        return refused
+    lib_root = _plugin_root()
+    if lib_root not in sys.path:
+        sys.path.insert(0, lib_root)
+    try:
+        from lib import caching_switch  # noqa: PLC0415 — lazy keeps top-level cheap + lib-free
+    except ImportError:
+        print(
+            "test-caching unavailable (could not import the plugin lib/ from "
+            "${CLAUDE_PLUGIN_ROOT})",
+            file=sys.stderr,
+        )
+        return 3  # could not tell — 1 means "not ready", which nothing here showed
+    return caching_switch.status_cmd(project_dir, argv)
 
 
 def cmd_review_stats(project_dir: Path, argv: list[str]) -> int:
@@ -8997,6 +9555,9 @@ def _cmd_plan_new(project_dir: Path, argv: list[str]) -> int:
         if result.fragment_path is not None:
             print(f"  change fragment stub: {_plan_rel(project_dir, result.fragment_path)} "
                   "(its narrative, title and consumer note are yours to write)")
+        print("  commit each chunk as `"
+              + _plan_status().CHUNK_SUBJECT_FORM.replace("<scope>", result.scope)
+              + "`: its review is named by that subject")
         if result.created_branch:
             print(f"  created and switched to `{result.branch}`")
     elif result.action == "working":
@@ -10806,8 +11367,8 @@ def cmd_cut_change_log(project_dir: Path, argv: list[str]) -> int:
 def cmd_change_record(project_dir: Path, argv: list[str]) -> int:
     """Name each scope's change record and the backlog items it closes.
 
-    The record is the scope's pending fragment, or its archive entry once a cut
-    moved it. Exit 0 all found, 1 one has none, 2 usage. Owner:
+    The record is the scope's pending fragment, or its archive entries once a cut
+    moved it: the highest release's, or ``--release``'s. Exit 0 all found, 1 one has none, 2 usage. Owner:
     ``lib/change_fragments.py``.
     """
     lib_root = _plugin_root()
@@ -11538,7 +12099,7 @@ _USAGE = (
     "classify-diff-risk [<base>]|"
     "worktrees [--json] [--prs]|"
     "git-tidy [--offline] [--json] [--apply <fingerprint>] [--after-merge <branch> [--pr <n>]] [--reap <worktree>]|"
-    "stale-plugin-caches [--json]|determinism-scan [--json]|"
+    "stale-plugin-caches [--json]|determinism-scan [--json]|test-caching|"
     "cost-of-commit [--json] [<paths>...]|"
     "check-operator-verification|accept-operator-verification <rationale>|"
     "verify-operator-verification <vrf-id>|"
@@ -11574,7 +12135,7 @@ _USAGE = (
     "archive-change-log [--apply] [--json]|"
     "cut-change-log --release vX.Y.Z [--scope S]... [--apply]|"
     "migrate-change-log [--default-type TYPE] [--apply]|"
-    "change-record <scope>... [--json]|"
+    "change-record <scope>... [--release vX.Y.Z] [--json]|"
     "repo-disable [--local] [--apply] [--json]}"
     " — any subcommand also takes --project-dir <absolute toplevel>, before a bare --"
 )
@@ -12057,6 +12618,8 @@ _EPHEMERAL_SAFE_COMMANDS = frozenset({
     "stale-plugin-caches",
     # Read-only: reads HEAD's tree through git and prints a report.
     "determinism-scan",
+    # Read-only: reads the preferences row and testament's snapshots.
+    "test-caching",
 })
 
 # Read-only reports that mutate only under `--apply` — a third shape, neither
@@ -12875,6 +13438,8 @@ def _dispatch() -> int:
         return cmd_stale_plugin_caches(sys.argv[2:])
     elif command == "determinism-scan":
         return cmd_determinism_scan(project_dir, sys.argv[2:])
+    elif command == "test-caching":
+        return cmd_test_caching(project_dir, sys.argv[2:])
     elif command == "classify-diff-risk":
         return cmd_classify_diff_risk(project_dir, sys.argv[2:])
     elif command == "cost-of-commit":

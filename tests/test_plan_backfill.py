@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from lib import plan_archive, plan_backfill, plan_index
 
 DATE = "2026-08-10"
@@ -63,6 +65,59 @@ class TestShippedSetDerivation:
         """The change log is newest-first, so the first entry seen for a scope is
         the most recent — and that is the release worth stamping on the plan."""
         assert plan_backfill.shipped_scopes(CHANGE_LOG)["alpha"] == "v1.2.0"
+
+
+    @pytest.mark.parametrize("flip", [False, True])
+    def test_the_highest_release_is_named_whatever_the_dates_or_order(self, flip: bool) -> None:
+        """An authored date is not the cut order: the later release's entry can
+        carry the earlier date, and the plan must be stamped with that release."""
+        entries = [
+            "## 2026-11-25: first\n<!-- prawduct: scope=auth | release=v1.9.0 -->\n\n",
+            "## 2026-11-20: second\n<!-- prawduct: scope=auth | release=v1.10.0 -->\n\n",
+        ]
+        log = "# Change Log\n\n" + "".join(reversed(entries) if flip else entries)
+        assert plan_backfill.shipped_scopes(log)["auth"] == "v1.10.0"
+
+    @pytest.mark.parametrize("flip", [False, True])
+    def test_work_newer_than_the_highest_release_withholds_it(self, flip: bool) -> None:
+        """An older release's later-dated entry must not stand in for the highest
+        release's: untagged work after the latter may be in flight, and a plan
+        left live one release longer is the cheap mistake."""
+        entries = [
+            "## 2026-11-25: first\n<!-- prawduct: scope=auth | release=v1.9.0 -->\n\n",
+            "## 2026-11-22: untagged work\n<!-- prawduct: scope=auth -->\n\n",
+            "## 2026-11-20: second\n<!-- prawduct: scope=auth | release=v1.10.0 -->\n\n",
+        ]
+        log = "# Change Log\n\n" + "".join(reversed(entries) if flip else entries)
+        assert "auth" not in plan_backfill.shipped_scopes(log)
+
+    def test_the_highest_release_is_dated_by_its_newest_entry(self) -> None:
+        """One release can hold an entry per chunk; untagged work older than the
+        newest of them shipped with it."""
+        log = (
+            "# Change Log\n\n"
+            "## 2026-11-25: chunk 02\n<!-- prawduct: scope=auth | release=v1.10.0 -->\n\n"
+            "## 2026-11-22: untagged\n<!-- prawduct: scope=auth -->\n\n"
+            "## 2026-11-20: chunk 01\n<!-- prawduct: scope=auth | release=v1.10.0 -->\n"
+        )
+        assert plan_backfill.shipped_scopes(log)["auth"] == "v1.10.0"
+
+    def test_a_tag_written_without_its_v_is_the_version_it_names(self) -> None:
+        log = (
+            "# Change Log\n\n"
+            "## 2026-01-01: first\n<!-- prawduct: scope=auth | release=v1.9.0 -->\n\n"
+            "## 2026-05-01: second\n<!-- prawduct: scope=auth | release=1.10.0 -->\n"
+        )
+        # Stamped as the tag is spelled, so `released_in:` matches `v1.10.0`.
+        assert plan_backfill.shipped_scopes(log)["auth"] == "v1.10.0"
+
+    def test_a_release_tag_naming_no_version_holds_the_scope_back(self) -> None:
+        log = (
+            "# Change Log\n\n"
+            "## 2026-06-01: in flight\n<!-- prawduct: scope=auth | release=unreleased -->\n\n"
+            "## 2026-01-01: first\n<!-- prawduct: scope=auth | release=v1.0.0 -->\n"
+        )
+        assert "auth" not in plan_backfill.shipped_scopes(log)
 
 
 class TestSurvey:
@@ -280,7 +335,7 @@ class TestBackfill:
         assert len(blocked) == 1
         # The chunk is NAMED — an operator who cannot see which chunk is unbuilt
         # cannot make the call the block exists to hand them.
-        assert "1 of 1 chunks not done (Chunk 01)" in blocked[0]["reason"]
+        assert "no review certifies 1 of 1 chunks (Chunk 01)" in blocked[0]["reason"]
 
     def test_a_finished_plan_with_a_dropped_chunk_is_swept(self, tmp_path: Path) -> None:
         """The other side of `is_finished`: a chunk the plan DROPPED (frontmatter

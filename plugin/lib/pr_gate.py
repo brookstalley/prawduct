@@ -67,7 +67,12 @@ RESULT_MEANINGS = {
     "chunks-open": "the bound build plan's chunks still open",
     "review-tree-changed": (
         "reviews this branch's coverage rests on that were consolidated over a tree "
-        "that changed after dispatch, on the builder's word — name each in the PR description"
+        "that changed after dispatch, each on the builder's word or as records-only drift "
+        "recorded unattested — name each in the PR description"
+    ),
+    "cache-verdict": (
+        "with `Test caching` on, whether the merge check could read the runner's cache verdict "
+        "for this tree — when it could not, the PR description says the check did not run"
     ),
 }
 
@@ -388,9 +393,13 @@ def _chunks_open(project_dir: Path) -> list[Result]:
 def _review_tree_changed(project_dir: Path) -> list[Result]:
     """Reviews on the composed coverage path consolidated over a changed tree.
 
+    A tree that moved during a review is recorded on its fact two ways:
     ``critic-consolidate --tree-changed-by-builder`` is the builder's word that
-    files changed during a review were theirs. The PR description is where the
-    PR's human reader — the independent reader at this boundary — sees it.
+    the files were theirs, and drift confined to records (non-judgeable paths
+    outside ``critic_consolidate.CONFIG_PATHS_NEEDING_ATTESTATION``) is recorded
+    with nobody's word (``attested: false``) — it may have been a reviewer's.
+    The PR description is where the PR's human reader — the independent reader
+    at this boundary — sees either.
     Scoped to the reviews the coverage gate actually credits, because facts
     carry no branch.
     """
@@ -424,6 +433,26 @@ def _review_tree_changed(project_dir: Path) -> list[Result]:
 # ---------------------------------------------------------------------------
 
 
+def _cache_verdict(project_dir: Path) -> list[Result]:
+    """The test-caching merge check could not check all of this tree, or any of
+    it (owner ruling 2026-12-02: never a blocker, and the PR description says so). Silent with the
+    switch off, and when the check could read a verdict."""
+    from . import cache_verdict_lint, evidence  # noqa: PLC0415
+
+    captured = evidence.capture_tree(project_dir)
+    if captured.get("status") != "ok":
+        return [Result("cache-verdict", INFO, unchecked="this tree could not be captured")]
+    # The captured tree, as the recorder keys a run and the review reads one; at
+    # the PR, with nothing uncommitted, it is the tree the PR carries.
+    why = cache_verdict_lint.could_not_check(project_dir, captured["tree"])
+    if why is None:
+        return []
+    return [Result(
+        "cache-verdict", INFO,
+        unchecked=f"the test-caching merge check could not check all of this tree: {why}",
+    )]
+
+
 def _checks(base: str, merge_base: str):
     """``(group name, severity if it raises, the check)`` in output order. The
     group is what the one-line clean answer says was checked; the severity is
@@ -433,6 +462,7 @@ def _checks(base: str, merge_base: str):
         ("closes", WARNING, lambda d: _closure(d, base, merge_base)),
         ("chunks-open", INFO, _chunks_open),
         ("review-tree-changed", INFO, _review_tree_changed),
+        ("cache-verdict", INFO, _cache_verdict),
     )
 
 

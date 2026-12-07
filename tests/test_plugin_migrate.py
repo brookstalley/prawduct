@@ -1,11 +1,11 @@
 """Tests for the v2.0.0 file-sync → plugin cutover (build-plan Chunk 9).
 
 The cutover engine lives in the plugin's ``lib/migrate_plugin.py`` and is driven
-through ``bin/prawduct-hook migrate-plugin``. These tests invoke it as a
-subprocess (CLAUDE_PLUGIN_ROOT + CLAUDE_PROJECT_DIR), the established plugin-test
-pattern — it exercises the real skill → hook → engine dispatch AND sidesteps the
-``lib`` package-name collision (the framework's ``tools/lib`` and the plugin's
-``lib`` share a name in-process).
+through ``bin/prawduct-hook migrate-plugin``. These tests invoke that entry point
+(CLAUDE_PLUGIN_ROOT + CLAUDE_PROJECT_DIR), the established plugin-test pattern —
+it exercises the real skill → hook → engine dispatch. ``run_migrate`` runs it
+in-process through ``tests/_hook_inproc.py``; the human-output test runs it as a
+``python3`` child.
 
 The load-bearing guarantees under test:
   * REMOVE is registry-derived — only framework files go; the ~20 product skills
@@ -32,8 +32,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
 
-# TestCollapseBlankRuns imports the engine DIRECTLY (in-process), unlike the rest
-# of this file which subprocesses bin/prawduct-hook. The direct import keeps the
+# TestCollapseBlankRuns imports the engine DIRECTLY, unlike the rest of this file,
+# which goes through bin/prawduct-hook's entry point. The direct import keeps the
 # pure-helper unit tests isolated and fast; sys.path + ``from lib import ...``
 # mirrors the established pattern in the sibling lib tests (test_advisory_store.py).
 if str(ROOT) not in sys.path:
@@ -176,7 +176,14 @@ def make_filesync_repo(root: Path) -> Path:
 
 
 def run_migrate(project_dir: Path, *flags: str) -> dict:
-    """Invoke `bin/prawduct-hook migrate-plugin [flags] --json` as Claude would."""
+    """Invoke `bin/prawduct-hook migrate-plugin [flags] --json` as Claude would, in-process
+    (`tests/_hook_inproc.py`): the cutover is what these test, not the process boundary.
+    ``env`` is the overlay the child was given. The child inherited the suite's cwd (this
+    checkout), where the hook's pre-dispatch project-dir probe ran git against the live
+    repository; ``project_dir.parent`` is outside every repo, so the probe answers
+    ``CLAUDE_PROJECT_DIR`` as it did there, without reading state no fixture controls."""
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
     home = project_dir.parent / "_home"
     home.mkdir(exist_ok=True)
     env = scrubbed_env(
@@ -185,10 +192,7 @@ def run_migrate(project_dir: Path, *flags: str) -> dict:
         CLAUDE_PLUGIN_ROOT=str(ROOT),
         PATH="/usr/bin:/bin:/usr/sbin:/sbin",
     )
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "migrate-plugin", *flags, "--json"],
-        capture_output=True, text=True, env=env, timeout=30,
-    )
+    proc = run_hook("migrate-plugin", *flags, "--json", cwd=project_dir.parent, env=env)
     assert proc.returncode in (0, 1), f"migrate failed: {proc.stderr}\n{proc.stdout}"
     result = json.loads(proc.stdout)
     # A refusal is a writer that did not write: exit 1, and only then.

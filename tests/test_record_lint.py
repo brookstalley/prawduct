@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
 
 sys.path.insert(0, str(ROOT))
-from lib import learnings_files, record_lint  # noqa: E402
+from lib import determinism_lint, learnings_files, record_lint  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 
 
@@ -1285,7 +1285,12 @@ class TestUncheckedReporting:
                 "test-scope-init": 0,
                 "test-clock-fake": 0,
                 "test-clock-import": 0,
+                # The test-caching merge check: this fixture has no `Test caching` switch, so
+                # it reads nothing and counts zero rather than "did not run" (off is silent).
+                "test-uncacheable": 0,
             },
+            # Nothing went unrun, so no check needs a reason beside its count.
+            "not_run_because": {},
         }
 
     def test_a_crash_degrades_to_unchecked_never_taking_dispatch_down(self, tmp_path, monkeypatch):
@@ -1496,6 +1501,23 @@ class TestVerifyRecordsCLI:
         assert "chunk-ref-missing=0" not in result.stdout
         # The checks that DID run still report real integers.
         assert "governed-by-gap=0" in result.stdout
+        assert "no chunk in scope" in result.stdout
+
+    def test_the_command_says_why_a_check_with_no_unchecked_line_did_not_run(self, tmp_path):
+        """A test file in a language without rules answers None with no unchecked
+        line; the command's tally carries the reason instead."""
+        repo = _make_repo(tmp_path, name="unruled")
+        _git(repo, "branch", "-M", "main")
+        _git(repo, "checkout", "-q", "-b", "work")
+        (repo / ".prawduct" / "artifacts" / "notes.md").write_text("# Notes\n\nplain\n")
+        (repo / "web").mkdir()
+        (repo / "web" / "cart.test.ts").write_text("test('x', () => {})\n")
+        _commit(repo, "work")
+
+        result = _run_hook(repo, "verify-records")
+        assert result.returncode == 0, result.stderr
+        assert "test-scope-conftest=did-not-run" in result.stdout
+        assert f"did not run: {determinism_lint.UNRULED_NOTE}" in result.stdout, result.stdout
         assert "no chunk in scope" in result.stdout
 
     def test_it_derives_the_same_scope_the_dispatch_would(self, tmp_path):
@@ -2636,3 +2658,22 @@ class TestLateRequirementRecord:
         assert _LR_CHECK in record_lint.CHECKS
         assert record_lint.SEVERITY[_LR_CHECK] == "warning"
         assert _LR_CHECK not in record_lint.INNER_BLOCKING
+
+
+def test_a_mixed_change_reports_python_findings_and_says_why_the_counts_are_none(tmp_path):
+    """A Python finding and a test file no rule reads in one change: the finding stands,
+    every count is None, and the reason given is true of the mixed case too."""
+    repo = _make_repo(tmp_path)
+    base = _tree(repo)
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests" / "conftest.py").write_text("import myapp\n")
+    (repo / "myapp").mkdir(exist_ok=True)
+    (repo / "myapp" / "__init__.py").write_text("")
+    (repo / "web").mkdir(exist_ok=True)
+    (repo / "web" / "cart.test.ts").write_text("test('x', () => {})\n")
+    head = _commit(repo, "mixed")
+    result = _lint(repo, ["tests/conftest.py", "myapp/__init__.py", "web/cart.test.ts"], base, head)
+    assert [f["check"] for f in _checks(result, "test-scope-conftest")] == ["test-scope-conftest"]
+    assert result["counts"]["test-scope-conftest"] is None
+    assert result["not_run_because"]["test-scope-conftest"] == determinism_lint.UNRULED_NOTE
+    assert "only" not in determinism_lint.UNRULED_NOTE

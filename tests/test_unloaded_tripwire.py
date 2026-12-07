@@ -19,11 +19,14 @@ Three layers, each pinned where it can break:
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -301,14 +304,24 @@ def _user(world) -> Path:
 
 def _verdict(world, managed: Path) -> str:
     """The inline verdict run directly, so a test can name the managed-settings
-    directory the shell half hard-codes to the machine's real one."""
-    proc = subprocess.run(
-        [sys.executable, "-c", tw._VERDICT_PY,
-         str(world["config"] / "plugins" / "installed_plugins.json"), str(world["repo"]), str(managed)],
-        capture_output=True, text=True, env=scrubbed_env(world["home"]),
-    )
-    assert proc.returncode == 0, proc.stderr
-    return proc.stdout.strip()
+    directory the shell half hard-codes to the machine's real one.
+
+    Run in this process: the script is a string of Python reading its three arguments and `HOME`,
+    so a fresh interpreter adds nothing but a child no runner can replay. It ends in
+    `sys.exit(0)` after printing its verdict, which is read as the interpreter reads it."""
+    argv = [
+        "-c", str(world["config"] / "plugins" / "installed_plugins.json"), str(world["repo"]), str(managed),
+    ]
+    out = io.StringIO()
+    code = 0
+    with mock.patch.dict(os.environ, {"HOME": str(world["home"])}), \
+            mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out):
+        try:
+            exec(compile(tw._VERDICT_PY, "<verdict>", "exec"), {"__name__": "__main__"})
+        except SystemExit as exc:
+            code = exc.code or 0
+    assert code == 0, f"the verdict script exited {code}"
+    return out.getvalue().strip()
 
 
 def test_a_project_setting_of_false_is_the_disabled_line_naming_the_file(world):

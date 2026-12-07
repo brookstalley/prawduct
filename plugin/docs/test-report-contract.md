@@ -162,7 +162,7 @@ A worked pytest producer, which is what this repo itself runs:
 
 ```python
 # conftest.py
-import json, os, sys, tempfile
+import contextlib, json, os, sys, tempfile
 from pathlib import Path
 
 def _write(config, scope, why):
@@ -174,14 +174,23 @@ def _write(config, scope, why):
     if why:
         record["why"] = why
     target = report.with_name(report.name + ".scope.json")
+    tmp = None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(target.parent))
+        # An ignored name: prawduct's managed .gitignore covers .prawduct/**/*.prawduct.tmp
+        # (a report outside .prawduct/ needs its own ignore line). This runs before any
+        # test, and a result cache that watches the tree treats an unignored write here
+        # as making every test after it uncacheable.
+        fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=target.name + ".",
+                                   suffix=".prawduct.tmp")
         with os.fdopen(fd, "w") as fh:
             fh.write(json.dumps(record, indent=2) + "\n")
         os.chmod(tmp, 0o644)   # mkstemp is 0600; the recorder may run as another user
         os.replace(tmp, target)
     except OSError as exc:
+        if tmp is not None:   # its name is ignored, so a leftover would pile up unseen
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
         # Never raise out of a hook; say so on stderr (see "What a producer owes").
         print(f"NOTE: could not write the test-report scope record ({exc}) — "
               f"{target} will be absent, and an ingest of this report will be "
@@ -274,6 +283,48 @@ anywhere having noticed. Two obligations follow, and they are cheap:
 not part of it. A failed write (read-only directory, full disk) must leave the run alone and say so
 on stderr — absence is the permissive case, so the cost is the guard, never a false green, and an
 advisory that fails *silently* manufactures the confidence it exists to check.
+
+## Cache verdict (optional)
+
+A runner that knows why a test's result cannot be reused can say so in the same report, and a
+product whose owner turned on `project-preferences.md`'s `Test caching` row then has it kept with
+the run. Today prawduct keeps it only where the tests run on testament (a `.testament.toml` at the
+root), the one runner whose readiness the switch can check; the properties themselves name no
+runner (testament writes them from v0.86.0).
+
+Everything sits in each `<testsuite>`'s `<properties>`, because pytest's default `xunit2` JUnit
+family allows no `<properties>` inside a `<testcase>`:
+
+```xml
+<testsuite name="main">
+  <properties>
+    <property name="cache.judged" value="true"/>
+    <property name="uncacheable" value="t.TestA::test_a[p%201] subprocess t.py:_run test"/>
+    <property name="cache.unjudged" value="tests.test_s::test_secret%20one"/>
+  </properties>
+  <testcase classname="t.TestA" name="test_a[p 1]"/>
+</testsuite>
+```
+
+- `cache.judged` = `true`: the runner judged this suite (a marker on a parent suite covers the
+  suites inside it). A suite holding tests without it is unjudged, and the run reads as "no data",
+  which the merge check reports as not checked, never as zero.
+- `uncacheable`: one per cause nobody declared, `ID KIND SITE SCOPE`. `ID` is the test's own
+  `classname::name`; `KIND` and `SCOPE` are plain lowercase words, `SITE` a `path:function` token.
+  Declared causes are left out: declaring is the waiver.
+- `cache.unjudged`: one `ID` per test in a judged suite that nobody judged (a secrets-marker suite's
+  locally run tests). The rest of the suite still counts; the merge check says these were not
+  checked.
+- Encoding: values split on single spaces; in each token, whitespace (ASCII or not), `%`, `#` and
+  characters XML cannot hold are written as their UTF-8 bytes `%XX`, and an empty token is `-`.
+  Decoding each token as percent-encoded UTF-8 round-trips it.
+
+The recorder joins each cause and each unjudged entry to its test by `ID` (one that names no test in
+the report is dropped and counted), groups the causes by their three tokens, and keeps each with its count and first few test
+ids on the whole-suite run's `test-run` fact (`cache_judged`, `uncacheable`, and `unjudged` with its
+first ids). Free text never reaches the store: a value that fails a check is dropped and counted.
+A run is judged only when every suite holding tests is. A narrowed run's report, and a run that
+reports itself degraded, is never kept as the suite's.
 
 ## What this does not do
 

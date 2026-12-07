@@ -24,7 +24,6 @@ if str(_PLUGIN) not in sys.path:
 from lib import change_cut, change_log, change_log_archive, core, release_readiness  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 
-HOOK = _PLUGIN / "bin" / "prawduct-hook"
 DIGEST = "plugin/CHANGELOG.md"
 HEADLINE = "**This release does three things.** And says so in one line."
 HEADLINE_FILE = ".prawduct/release-headline.md"
@@ -109,9 +108,10 @@ def _snapshot(project: Path) -> dict[str, bytes]:
 
 
 def _cut(project: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "cut-change-log", *args],
-        cwd=str(project), capture_output=True, text=True, timeout=60,
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
+    return run_hook(
+        "cut-change-log", *args, cwd=project,
         env=scrubbed_env(project.parent, PATH="/usr/bin:/bin", CLAUDE_PROJECT_DIR=str(project)),
     )
 

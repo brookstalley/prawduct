@@ -466,6 +466,7 @@ def test_a_git_failure_degrades_rather_than_raising(tmp_path, monkeypatch):
 def test_the_identity_is_probed_once_per_process(monkeypatch):
     """The module advertises a 0.01 s warm cost; `_key` runs once per gate call,
     so a git probe per lookup would spend the saving this module exists for."""
+    monkeypatch.delenv(vc.PINNED_CODE_IDENTITY_ENV)  # the suite's pin would answer before the probe
     monkeypatch.setattr(vc, "_CODE_IDENTITY", None)
     calls = []
     monkeypatch.setattr(vc, "probe_code_identity",
@@ -490,6 +491,7 @@ def test_the_identity_participates_in_the_key(monkeypatch):
 def test_an_empty_identity_is_memoised_not_re_probed(monkeypatch):
     """`""` is a legitimate answer (not a checkout). Sentinel-on-falsiness would
     re-probe git on every lookup for exactly the users who get no benefit."""
+    monkeypatch.delenv(vc.PINNED_CODE_IDENTITY_ENV)  # the suite's pin would answer before the probe
     monkeypatch.setattr(vc, "_CODE_IDENTITY", None)
     calls = []
     monkeypatch.setattr(vc, "probe_code_identity", lambda d: calls.append(d) or "")

@@ -186,10 +186,24 @@ worktrees get deleted.
   through `append_stop_observation`, carrying the same `reason` and `observed`
   a block of that check would. `clear-verdict` (#1044), `clear-reason`
   (#1131) and `close-pointer` (owner ruling 2026-11-11, asks come last) are the three such checks; no Stop
-  gate blocks on the close's wording.
+  gate blocks on the close's wording. A `clear-verdict` firing whose `work_live` is `false` also adds one
+  Stop advisory (`standing_block.clear_verdict_note`, owner ruling 2026-11-29): a clear is safe if the
+  forward notes carry the work. It is added only when the host sent its task list and that list is
+  empty or holds only agents. It reaches the user at exit 0 and rides in the block reason when another gate
+  blocks. The fact is unchanged.
   `stats` scores these with the block verdict
   rules and reports them as *observed only*, never as Stops blocked or guard
   refusals.
+- **The stage line's measurement** (#1309, owner ruling 2026-12-04) uses the same
+  sink, `guard` = `stop-observed:stage-line`, but it is a measurement, not a check
+  that fired: in a repo with the `Stage line` switch on, every turn the Stop lets
+  end on a close is recorded, agreeing or not (`lib/stage_line.measure`), until
+  a plugin `major.minor`'s sample is complete: `stage_line.SAMPLE_SIZE` turns that
+  compared a stated stage, or `stage_line.RECORD_CAP` records of any kind. `stats`
+  reports it in its own block and never among the firings. The session boundary
+  anchors the first turn at session start. A turn without a close and a Stop that
+  blocks record nothing; a blocked turn is measured at the Stop that ends it. A
+  git failure records nothing, says so in a NOTE, and starts a fresh span.
 - **A session boundary** (startup or `/clear`) appends one `session-start` fact,
   the denominator for per-session rates.
 
@@ -220,6 +234,7 @@ The Stop checks that record a reason (all observe without blocking):
 | `clear-verdict` | `handed-over-your-turn`, `handed-over-complete`: the disposition paired with `DO NOT CLEAR` | `work_live`: a live Critic review, or harness background tasks in flight while `.handoff-notes.md` is empty. `notes_present`: a non-empty `.handoff-notes.md`. `session_changed`: the session authored a non-metadata change, committed or not (`gates.session_work_span`) |
 | `clear-reason` | `in-this-message`, `message-holds`, `above-below`: the self-citation's form (`standing_block.SELF_CITATION_KINDS`); the phrase itself is not recorded | the same three |
 | `close-pointer` | `points-above`, `points-below`: which way the close's reason points at the turn by position, under any disposition (`standing_block.POSITIONAL_POINTER_KINDS`); the phrase itself is not recorded. A `SAFE TO CLEAR` reason saying "is above" can fire this and `clear-reason` both | the same three |
+| `stage-line` | `agree`, `disagree`: the stated and observed sets compared on the stages the hook can see (planning, building, testing, critic; never `understanding`); `absent`, `malformed`: the stage line's state (`standing_block.stage`) | `observed_<stage>` for each of those four: whether the hook saw the turn do it — planning, a changed path under `.prawduct/artifacts/` or a changed `.md` named for requirements or design; building, any other changed path that is judgeable (`coverage_algebra.is_judgeable_path`); testing, `.test-evidence.json` or `.test-report.xml` written; critic, a Critic review live within its time limit, the findings view written, or `.session-reflected` written. "Changed" and "written" mean since the turn began: the previous Stop that ended one, or session start, read from the per-worktree `.turn-anchor.json`. Commits count when HEAD moved forward from the anchor's, less content that was already dirty at the anchor; a checkout or rebase counts nothing. With a stated or `none` line, also `stated_<stage>` for all five stages and `stated_none` |
 | `other-session-commit` | `idle-and-unwritten`: a commit left out of the session's span as another session's, made while this one ran nothing and touching no file it wrote before the commit (`gates.record_dropped_commits`). One fact per commit per session, deduped on the session's transcript path (never stored: it is hashed into the id) and the sha, so a commit the span keeps leaving out is not re-counted at every Stop and two sessions dropping one commit are two facts; a Stop with no transcript records none | `commit`: the sha. `files`: how many files it touched; their names are not recorded |
 
 ## `prawduct-hook review-stats [--json] [--since <stamp>] [--until <stamp>]`
@@ -503,11 +518,31 @@ The definitions (their one home):
     waived). Undispositioned and waived_inherited findings are left out of the
     rate (the latter is a fact about the base, not an answer to the finding)
     and reported beside it. The denominator is exported as `answered`.
+- **distinct findings** (`findings_distinct`, schema 5): the findings counted
+  under *findings*, with each likely-duplicate group counted once (the grouping
+  the review's findings file shows, `critic_consolidate.likely_duplicate_groups`,
+  recomputed from each review fact). It sits beside the per-finding counts, which
+  keep their meaning so a series stays comparable across versions.
 - **blocking fixed by goal**, and **blocking and warnings fixed per scope**.
   Both kinds of fixed count.
 - **red suite runs**: recorded suite runs with a failure.
+- **command runs** (`command_runs`, schema 6): recorded runs of one declared command
+  (`test-command-run`, narrow reruns left out), and how many had a failure. A full record writes
+  one per command beside its suite run, so this tally overlaps *red suite runs* and is never
+  added to it.
 - **transfer grants**: base-advance transfers that granted, each a review round
   the transfer saved, per recorded session.
+- **stage line** (`stage_line`, schema 7; definitions' one home is
+  `stage_line.summary`): turns measured, turns that compared a stated stage
+  (agree plus disagree) against the sample size, whether the sample is complete,
+  the turns by reason (agree, disagree, absent, malformed), and the two
+  directions kept apart — compared turns with a stage stated that the hook did
+  not see (a model error, or a gap in what the hook can see: a test run outside
+  the recorder, a plan document it does not recognise), and compared turns with
+  a stage the hook saw that the turn did not state (a model miss) — in total
+  (`by_direction`) and per observable stage (`by_stage`). It is the evidence for deciding whether the stage line
+  needs a check (owner ruling 2026-12-04), so it is a measurement, not a benefit,
+  and it is listed here only because it shares this report.
 
 Rates with no denominator print as `-` (`null` in `--json`), never as zero.
 `--json` carries `schema_version`, `project`, `generated_at`, `window`,

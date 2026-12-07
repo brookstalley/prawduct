@@ -201,6 +201,50 @@ class TestFindingOutcome:
 
 
 class TestBenefit:
+    def test_distinct_findings_count_each_duplicate_group_once(self):
+        """#1170, Q3: beside the per-fid counts, never replacing them. R-1 and
+        R-2 are one defect filed under two goals; R-3 is another; R-4 is not a
+        counted severity, so it is in neither count."""
+        same = "The census renders a truncated summary line"
+        facts = [
+            _review("r1", findings=[
+                {**_finding("R-1", "blocking"), "title": same},
+                {**_finding("R-2", "warning", goal="The Design Is Sound"), "title": same},
+                {**_finding("R-3", "warning"), "title": "Exit codes absent from the table"},
+                {**_finding("R-4", "unrated"), "title": same},
+            ]),
+            _review("r2", findings=[_finding("R-1", "note")], head="h2"),
+        ]
+        v = _v(facts)
+        raised = sum(v["findings"][s]["raised"] for s in ("blocking", "warning", "note"))
+        assert raised == 4
+        assert v["findings_distinct"] == 3
+        report = {"project": "p", "window": {"since": None, "until": None},
+                  "by_version": stats.aggregate(facts)}
+        assert "distinct           3 of 4 raised" in stats.render_human(report)
+
+    def test_distinct_groups_as_the_findings_file_does_through_an_uncounted_finding(self):
+        """R-2 is outside the counted severities but links R-1 (by title) and
+        R-3 (by recommendation), which share nothing with each other. The
+        findings file groups all three, so stats counts R-1 and R-3 once."""
+        rec = ("Derive the declared command list through the recorder's own reader "
+               "instead of re-reading project-state with a second parser")
+        facts = [_review("r1", findings=[
+            {**_finding("R-1", "blocking"), "title": "The census renders a truncated summary line",
+             "files": ["a.py"]},
+            {**_finding("R-2", "unrated", goal="The Design Is Sound"),
+             "title": "A clean census renders a truncated summary", "files": ["a.py"],
+             "recommendation": rec},
+            {**_finding("R-3", "warning", goal="Everything Is Coherent"),
+             "title": "Exit codes absent from the contract table", "files": ["a.py"],
+             "recommendation": rec},
+        ])]
+        assert _v(facts)["findings_distinct"] == 1
+
+    def test_distinct_equals_raised_when_nothing_groups(self):
+        facts = [_review("r1", findings=[_finding("R-1", "blocking"), _finding("R-2", "warning")])]
+        assert _v(facts)["findings_distinct"] == 2
+
     def test_findings_by_outcome_and_acted_on_rate(self):
         facts = [
             _review("r1", findings=[_finding("R-1", "blocking"), _finding("R-2", "warning"),
@@ -246,6 +290,23 @@ class TestBenefit:
     def test_red_suite_runs(self):
         facts = [_fact("test-run", {"failed": 0}, fid="t1"), _fact("test-run", {"failed": 2}, fid="t2")]
         assert _v(facts)["test_runs"] == {"total": 2, "red": 1}
+
+    def test_command_runs_are_a_tally_apart_and_a_narrow_rerun_is_none(self):
+        facts = [
+            _fact("test-run", {"failed": 1}, fid="t1"),
+            _fact("test-command-run", {"failed": 0}, fid="c1"),
+            _fact("test-command-run", {"failed": 1}, fid="c2"),
+            _fact("test-command-run", {"failed": 1, "narrowed": True}, fid="c3"),
+        ]
+        version = _v(facts)
+        assert version["command_runs"] == {"total": 2, "red": 1}
+        assert version["test_runs"] == {"total": 1, "red": 1}
+        report = {"project": "p", "window": {"since": None, "until": None},
+                  "by_version": stats.aggregate(facts)}
+        assert "red suite runs 1 of 1, red command runs 1 of 2" in stats.render_human(report)
+        # Control: with no command run recorded the line reads as it always did.
+        quiet = {**report, "by_version": stats.aggregate(facts[:1])}
+        assert "red suite runs 1 of 1\n" in stats.render_human(quiet)
 
 
 class TestCost:

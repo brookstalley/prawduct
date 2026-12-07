@@ -43,6 +43,7 @@ from _hook_inproc import run_hook  # noqa: E402
 from lib import critic_consolidate as cc  # noqa: E402
 from lib import dispositions as _dispositions_mod  # noqa: E402
 from lib import coverage_algebra as ca_mod  # noqa: E402
+from lib import clock as _clock  # noqa: E402
 from lib import coverage  # noqa: E402
 # The anchor predicates the dispatch guard is built on. Imported rather than
 # re-implemented so a test asserting "the OLD guard would have passed" is
@@ -1677,7 +1678,7 @@ class TestIncompleteNoopLiveness:
     roster is still alive (the observed double-review-cost failure)."""
 
     def _fresh_id(self, minutes_ago: float) -> str:
-        ts = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        ts = _clock.now() - timedelta(minutes=minutes_ago)
         return f"rev-{ts.strftime('%Y%m%dT%H%M%SZ')}-deadbeef"
 
     def test_age_parses_synthetic_begin_shaped_id(self):
@@ -2100,11 +2101,11 @@ class TestBatchFixDirective:
                 f"the directive does not name protected path `{path}`"
             )
 
-    def test_both_carriers_say_a_live_review_frees_only_session_files(self):
-        """`.prawduct/` is free of new review, not free while a review runs:
-        consolidation refuses any change outside prawduct's session files until
-        the builder attests it. The directive and `review-cycle.md` both carry
-        that, naming the flag the refusal asks for."""
+    def test_both_carriers_say_a_live_review_frees_what_review_frees(self):
+        """What costs no new review after a review is free while it runs too:
+        consolidation records non-judgeable drift and refuses only judgeable drift
+        until the builder attests it. The directive and `review-cycle.md` both
+        carry that, naming the flag the refusal asks for."""
         flag = cc.TREE_CHANGED_FLAG
         d = cc._BATCH_FIX_DIRECTIVE
         assert f"`{flag}`" in d
@@ -2112,7 +2113,7 @@ class TestBatchFixDirective:
         cycle = (ROOT / "skills" / "critic" / "review-cycle.md").read_text(encoding="utf-8")
         start = cycle.index("**Which writes cost no new review**")
         paragraph = cycle[start: cycle.index("\n\n", start)]
-        assert "While a review runs, write only session files" in paragraph
+        assert "While a review runs, `critic_consolidate.drift_needing_attestation`" in paragraph
         assert f"`{flag}`" in paragraph
 
     def test_the_session_files_a_builder_writes_are_exempt_from_the_tree_check(self):
@@ -3979,7 +3980,7 @@ class TestConsolidateIntegration:
         head = _commit_file(repo, "src/app.py", "x = 1\n", "init")
         _set_marker(repo)
         fresh_id = "rev-{}-cafe0001".format(
-            datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+            _clock.now().strftime("%Y%m%dT%H%M%SZ"))
         _write_manifest(repo, head, id=fresh_id)
         result = _run_consolidate(repo)
         assert result.returncode == 0, f"stderr={result.stderr!r}"
@@ -7517,9 +7518,11 @@ class TestRecordLintInManifest:
         lint = manifest["record_lint"]
         # `chunks_graded` added in the open (#1051): record-lint grades every
         # chunk the review fact names, and lists them; `chunk_graded` stays.
+        # `not_run_because` added in the open: why a null count has no unchecked
+        # line (test files in a language without rules), for the dispatch line.
         assert set(lint) == {
             "records", "chunk_graded", "chunks_graded", "plan_graded", "findings",
-            "unchecked", "counts",
+            "unchecked", "counts", "not_run_because",
         }
         # Every check is present with an explicit tally, so a zero is visibly a
         # zero rather than a key a consumer has to interpret — and a check that
@@ -8181,6 +8184,27 @@ class TestScopeAttribution:
         manifest = self._manifest(repo)
         assert manifest["record_lint"]["counts"]["chunk-ref-missing"] is None
 
+    def test_a_dispatch_says_why_determinism_checks_did_not_run_on_a_language_without_rules(self, tmp_path):
+        """A test file in a language without rules answers no count, and adds no
+        unchecked line. The dispatch line is where a reviewer would otherwise meet
+        five unexplained not-run checks on every change, so it carries the reason."""
+        repo = tmp_path / "r"
+        _init_repo(repo)
+        _commit_file(repo, "web/cart.test.ts", "test('x', () => {})\n", "init")
+        (repo / ".prawduct" / "artifacts").mkdir(parents=True)
+        (repo / ".prawduct" / "project-state.yaml").write_text("project_name: t\n")
+        _commit_file(repo, ".prawduct/keep", "", "seed prawduct")
+        (repo / ".prawduct" / "artifacts" / "notes.md").write_text("# Notes\n\nplain\n")
+        (repo / "web" / "cart.test.ts").write_text("test('y', () => {})\n")
+
+        result = _run_begin(repo, "--mode", "chunk")
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        manifest = self._manifest(repo)
+        assert manifest["record_lint"]["counts"]["test-scope-conftest"] is None
+        assert not any("test-scope" in u for u in manifest["record_lint"]["unchecked"])
+        line = next(l for l in result.stdout.splitlines() if "record-lint" in l and "test-scope-conftest" in l)
+        assert "test-scope-conftest" in line and "(a test file in a language without rules was not read; not a finding)" in line, line
+
     def test_a_branch_no_plan_claims_records_none_through_to_the_ledger(self, tmp_path):
         """The #1049 event shape. A review of a branch no plan claims recorded no
         scope in its manifest, and then the ledger event — written without a
@@ -8636,6 +8660,8 @@ class TestDeterministicCycleEndToEnd:
         # nothing looks duplicated — a reader can distinguish "no duplicates"
         # from "this plugin predates the check" without guessing.
         assert record["likely_duplicate_groups"] == []
+        assert all("same_defect_as" not in f for f in record["findings"])
+        assert "filed by more than one reviewer" not in record["next_action"]
         # With no groups the summary carries no duplicate note and no stray
         # spacing where the clause would have gone.
         assert "distinct" not in first.stdout
@@ -8689,6 +8715,19 @@ class TestDeterministicCycleEndToEnd:
         assert "likely-duplicate group(s): R-1+R-2" in result.stdout
         record = json.loads((repo / FINDINGS_REL).read_text())
         assert record["likely_duplicate_groups"] == [["R-1", "R-2"]]
+        # The carriers that reach the builder when consolidation ran under the
+        # SubagentStop hook and nobody read the stdout above: `next_action`,
+        # and each grouped entry naming the others.
+        clause = cc.duplicate_groups_clause([["R-1", "R-2"]])
+        assert clause.startswith("R-1+R-2 looks like one defect")
+        assert record["next_action"].count(clause) == 1
+        assert f"NEXT-ACTION: {record['next_action']}" in result.stdout
+        assert {f["fid"]: f.get("same_defect_as") for f in record["findings"]} == {
+            "R-1": ["R-2"], "R-2": ["R-1"],
+        }
+        # Advisory and render-time only: the persisted fact is untouched.
+        assert all("same_defect_as" not in f for f in fact["body"]["findings"])
+        assert "likely_duplicate_groups" not in fact["body"]
 
 
 class TestLikelyDuplicateGroups:
@@ -8739,12 +8778,101 @@ class TestLikelyDuplicateGroups:
         ]
         assert cc.likely_duplicate_groups(findings) == []
 
-    def test_disjoint_files_are_never_grouped(self):
+    def test_disjoint_files_group_only_at_the_stricter_title_bar(self):
+        """Renegotiated (#1170): disjoint attributions used to skip the pair
+        outright, which missed one reviewer citing the code file and another
+        its test. They now group, but only at DUPLICATE_DISJOINT_SIMILARITY,
+        stricter than the bar for shared files: a loosely similar title on
+        different files is usually two findings about one subsystem."""
+        same_title = [
+            self._f("R-1", "Nothing Is Broken", "The census renders a truncated line",
+                    ["plugin/lib/census.py"]),
+            self._f("R-2", "The Design Is Sound", "The census renders a truncated line",
+                    ["tests/test_census.py"]),
+        ]
+        assert cc.likely_duplicate_groups(same_title) == [["R-1", "R-2"]]
+        # Title Jaccard exactly 0.4 (census, renders shared of five words):
+        # groups on shared files, not on disjoint ones.
+        loose = [
+            self._f("R-1", "Nothing Is Broken", "The census renders truncated", ["a.py"]),
+            self._f("R-2", "The Design Is Sound", "The census renders malformed summary", ["a.py"]),
+        ]
+        assert cc.likely_duplicate_groups(loose) == [["R-1", "R-2"]]
+        loose[1]["files"] = ["b.py"]
+        assert cc.likely_duplicate_groups(loose) == []
+
+    def test_disjoint_route_needs_the_word_floor(self):
+        """Without it a one-word title would group with its twin on any file."""
         findings = [
-            self._f("R-1", "Nothing Is Broken", "The census renders a truncated line", ["a.py"]),
-            self._f("R-2", "The Design Is Sound", "The census renders a truncated line", ["b.py"]),
+            self._f("R-1", "Nothing Is Broken", "Ordering", ["a.py"]),
+            self._f("R-2", "The Design Is Sound", "Ordering", ["b.py"]),
         ]
         assert cc.likely_duplicate_groups(findings) == []
+
+    _REC = (
+        "Derive the declared command list through the recorder's own reader "
+        "instead of re-reading project-state with a second parser, and pin "
+        "the multi-entry case with a test"
+    )
+
+    def test_recommendation_route_groups_unrelated_titles_on_shared_files(self):
+        """One fix prescribed for the same files is one defect, whatever each
+        goal titled it. Titles here share no significant word."""
+        findings = [
+            dict(self._f("R-1", "Nothing Is Broken", "Partial evidence recorded as whole",
+                         ["a.py", "t.py"]), recommendation=self._REC),
+            dict(self._f("R-2", "The Design Is Sound", "Second home for declared commands",
+                         ["a.py"]), recommendation=self._REC),
+        ]
+        # Overlapping, not identical: the owner's ruling admits both.
+        assert cc.likely_duplicate_groups(findings) == [["R-1", "R-2"]]
+        findings[1]["files"] = ["a.py", "t.py"]
+        assert cc.likely_duplicate_groups(findings) == [["R-1", "R-2"]]
+        # Control: the same recommendation on disjoint files is not evidence.
+        findings[1]["files"] = ["b.py"]
+        assert cc.likely_duplicate_groups(findings) == []
+
+    def test_recommendation_route_needs_the_word_floor(self):
+        findings = [
+            dict(self._f("R-1", "Nothing Is Broken", "Partial evidence recorded as whole",
+                         ["a.py"]), recommendation="Fix it."),
+            dict(self._f("R-2", "The Design Is Sound", "Second home for declared commands",
+                         ["a.py"]), recommendation="Fix it."),
+        ]
+        assert cc.likely_duplicate_groups(findings) == []
+
+    def test_recommendation_route_is_bounded_by_its_bar(self):
+        """Just under the calibrated bar does not group; the bar itself is what
+        the calibration tool found, pinned absolutely."""
+        assert cc.DUPLICATE_RECOMMENDATION_SIMILARITY == 0.285
+        assert cc.DUPLICATE_DISJOINT_SIMILARITY == 0.45
+        words = [f"word{i:02d}" for i in range(40)]
+        # 2 shared of 7 distinct (Jaccard 0.286) vs 2 shared of 8 (0.25).
+        near = " ".join(words[0:2] + words[2:4]), " ".join(words[0:2] + words[4:7])
+        far = " ".join(words[0:2] + words[2:5]), " ".join(words[0:2] + words[5:8])
+        def pair(a, b):
+            return [
+                dict(self._f("R-1", "Nothing Is Broken", "alpha beta gamma", ["a.py"]),
+                     recommendation=a),
+                dict(self._f("R-2", "The Design Is Sound", "delta epsilon zeta", ["a.py"]),
+                     recommendation=b),
+            ]
+        assert cc.likely_duplicate_groups(pair(*near)) == [["R-1", "R-2"]]
+        assert cc.likely_duplicate_groups(pair(*far)) == []
+
+    def test_the_observed_boundary_review_groups_as_two_defects(self):
+        """#1170's regression anchor, the findings verbatim from this repo's
+        evidence store. The old matcher returned [] here: R-1/R-5 sat at title
+        Jaccard 0.38, R-2/R-4 at containment 0.57, and R-5 cites only the code
+        file where R-1 and R-6 cite it and its test. R-3 is a different defect
+        on the same files and stays out."""
+        fixture = json.loads(
+            (Path(__file__).parent / "fixtures" / "duplicate_groups"
+             / "rev-20261113T212159Z-5fd8df43.json").read_text()
+        )
+        groups = cc.likely_duplicate_groups(fixture["findings"])
+        assert groups == [["R-1", "R-5", "R-6"], ["R-2", "R-4"]]
+        assert cc.distinct_finding_count(fixture["findings"], groups) == 3
 
     def test_unrelated_titles_are_never_grouped(self):
         findings = [
@@ -8868,6 +8996,37 @@ class TestLikelyDuplicateGroups:
 
     def test_no_groups_renders_nothing(self):
         assert cc._render_duplicate_groups([], []) == ""
+        assert cc.duplicate_groups_clause([]) == ""
+        assert cc.same_defect_as([]) == {}
+
+    def test_the_clause_names_every_group(self):
+        clause = cc.duplicate_groups_clause([["R-1", "R-5", "R-6"], ["R-2", "R-4"]])
+        assert clause.startswith("R-1+R-5+R-6 and R-2+R-4 each look like one defect")
+        assert cc.DUPLICATE_GROUP_INSTRUCTION in clause
+        three = cc.duplicate_groups_clause([["R-1", "R-2"], ["R-3", "R-4"], ["R-5", "R-6"]])
+        assert three.startswith("R-1+R-2, R-3+R-4 and R-5+R-6 each look")
+
+    def test_next_action_carries_the_clause_on_every_arm(self):
+        """Blocking, clean and carried arms all end on it when groups exist."""
+        groups = [["R-1", "R-2"]]
+        clause = cc.duplicate_groups_clause(groups)
+        blocking = cc.next_action_line("rev-x", 2, 0, 0, groups=groups)
+        clean = cc.next_action_line("rev-x", 0, 0, 1, groups=groups)
+        carried = cc.next_action_line(
+            "rev-x", 0, 0, 0, carried=[{"review_id": "rev-a", "fid": "R-9"}], groups=groups
+        )
+        for line in (blocking, clean, carried):
+            assert line.endswith(clause)
+        assert clause not in cc.next_action_line("rev-x", 2, 0, 0)
+
+    def test_building_md_carries_the_same_instruction(self):
+        """One rule, two carriers: the clause a builder meets in NEXT-ACTION and
+        the "Resolve findings" step of the build cycle."""
+        text = (Path(__file__).resolve().parent.parent / "plugin" / "methodology"
+                / "building.md").read_text()
+        resolve = text.split("**Resolve findings.**", 1)[1].split("\n\n", 1)[0]
+        assert "`same_defect_as`" in resolve
+        assert cc.DUPLICATE_GROUP_INSTRUCTION in resolve
 
     def test_nothing_is_dropped_or_reordered(self):
         """The advisory contract: detection must not mutate the finding list."""
@@ -11439,9 +11598,11 @@ class TestTreeUnchangedDuringReview:
     """A reviewer's `Bash(...)` grants and Write paths are a contract, not a
     fence (`agents/critic-reviewer.md`), so consolidation is where "the review
     changed no product file" gets checked. A tree diff cannot say WHO changed a
-    path — the builder may legitimately prep while a review runs — so a change
-    refuses without destroying the review, and the builder's explicit
-    `--tree-changed-by-builder` consolidates it with the paths on the record."""
+    path — the builder may legitimately prep while a review runs — so a judgeable
+    change refuses without destroying the review, and the builder's explicit
+    `--tree-changed-by-builder` consolidates it with the paths on the record.
+    Drift confined to non-judgeable paths consolidates unattested, recorded on
+    the fact, because that prep costs no review after the review either."""
 
     def _dispatch(self, tmp_path) -> tuple[Path, dict]:
         repo = tmp_path / "r"
@@ -11541,10 +11702,106 @@ class TestTreeUnchangedDuringReview:
         assert fact["body"]["tree_changed_during_review"] == {
             "paths": ["src/other.py"],
             "reason": "drafted the change-log entry",
+            "attested": True,
         }
         record = json.loads((repo / FINDINGS_REL).read_text())
         assert record["tree_changed_during_review"]["paths"] == ["src/other.py"]
         assert "src/other.py" in result.stdout
+
+    def test_records_only_drift_consolidates_unattested_with_the_paths_on_record(self, tmp_path):
+        repo, manifest = self._dispatch(tmp_path)
+        self._review(repo, manifest)
+        (repo / ".prawduct" / "changes").mkdir()
+        (repo / ".prawduct" / "changes" / "demo.md").write_text("notes\n")
+        (repo / ".prawduct" / "artifacts").mkdir()
+        (repo / ".prawduct" / "artifacts" / "build-plan.md").write_text("plan\n")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "release-notes.md").write_text("notes\n")
+
+        result = _run_consolidate(repo)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        changed = _store_facts(repo, "review")[0]["body"]["tree_changed_during_review"]
+        assert sorted(changed["paths"]) == [
+            ".prawduct/artifacts/build-plan.md", ".prawduct/changes/demo.md",
+            "docs/release-notes.md",
+        ]
+        assert changed["attested"] is False
+        assert changed["reason"] == cc.RECORDS_ONLY_REASON
+        assert "(recorded)" in result.stdout
+
+    def test_mixed_drift_refuses_naming_only_the_judgeable_path_as_owed(self, tmp_path):
+        repo, manifest = self._dispatch(tmp_path)
+        self._review(repo, manifest)
+        (repo / "src/other.py").write_text("y = 2\n")
+        (repo / ".prawduct" / "changes").mkdir()
+        (repo / ".prawduct" / "changes" / "demo.md").write_text("notes\n")
+
+        result = _run_consolidate(repo)
+
+        assert result.returncode == 1, result.stdout
+        assert "consolidation: src/other.py (and, needing no attestation," in result.stderr
+        assert ".prawduct/changes/demo.md)" in result.stderr
+        assert _store_facts(repo, "review") == []
+
+    def test_a_judgeable_file_renamed_into_a_free_path_needs_attestation(self, tmp_path):
+        """With git's rename detection on, a move lists only its new path, so a
+        reviewed code file moved under `.prawduct/` would read as records-only."""
+        repo, manifest = self._dispatch(tmp_path)
+        self._review(repo, manifest)
+        (repo / ".prawduct" / "artifacts").mkdir()
+        (repo / "src/other.py").rename(repo / ".prawduct" / "artifacts" / "other.py")
+
+        result = _run_consolidate(repo)
+
+        assert result.returncode == 1, result.stdout
+        assert "consolidation: src/other.py" in result.stderr
+        assert _store_facts(repo, "review") == []
+
+    @pytest.mark.parametrize("path", [".claude/settings.json", ".prawduct/project-state.yaml"])
+    def test_configuration_needs_attestation_though_no_review_is_owed(self, tmp_path, path):
+        """Permissions, hooks and gate switches are not housekeeping: a reviewer
+        re-arming its harness must not pass as records-only drift."""
+        repo, manifest = self._dispatch(tmp_path)
+        self._review(repo, manifest)
+        (repo / path).parent.mkdir(exist_ok=True)
+        (repo / path).write_text("{}\n")
+
+        result = _run_consolidate(repo)
+
+        assert result.returncode == 1, result.stdout
+        assert path in result.stderr
+        assert _store_facts(repo, "review") == []
+
+    def test_an_unplaceable_project_needs_attestation_for_every_path(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(evidence, "run_git", lambda *_a, **_k: (128, "", "not a repo"))
+        paths = [".prawduct/changes/a.md", "docs/x.md"]
+        assert cc.drift_needing_attestation(tmp_path, paths) == paths
+
+    def test_governance_protected_prose_still_needs_attestation(self, tmp_path):
+        """A `.md` is free only outside the protected set: fork-skill prose is
+        behaviour, so the classifier, not the extension, decides."""
+        repo, manifest = self._dispatch(tmp_path)
+        self._review(repo, manifest)
+        (repo / "skills" / "demo").mkdir(parents=True)
+        (repo / "skills" / "demo" / "SKILL.md").write_text("do this\n")
+
+        result = _run_consolidate(repo)
+
+        assert result.returncode == 1, result.stdout
+        assert "skills/demo/SKILL.md" in result.stderr
+
+    def test_a_path_outside_a_nested_project_needs_attestation(self, tmp_path):
+        """Paths arrive repo-root relative; only this project's own records are
+        free, and one outside it fails closed toward attestation."""
+        repo = tmp_path / "r"
+        _init_repo(repo)
+        _commit_file(repo, "proj/src/app.py", "x = 1\n", "init")
+        proj = repo / "proj"
+        needs = cc.drift_needing_attestation(proj, [
+            ".prawduct/changes/a.md", "proj/.prawduct/changes/a.md", "proj/src/app.py",
+        ])
+        assert needs == [".prawduct/changes/a.md", "proj/src/app.py"]
 
     def test_the_override_on_an_unchanged_tree_records_nothing(self, tmp_path):
         repo, manifest = self._dispatch(tmp_path)
@@ -11826,6 +12083,11 @@ def _st8_repo(tmp_path: Path, *, plan: "str | None" = _ST8_PLAN) -> Path:
     return repo
 
 
+#: The plan with 03 dropped: 01 and 02 are every open chunk, so a whole-plan
+#: dispatch proposing both leaves nothing unnamed to ask about (exit 8).
+_ST8_PLAN_TWO = _ST8_PLAN.replace("\n---\n", "\ndropped:\n  - 03: cut\n---\n", 1)
+
+
 def _st8_manifest(repo: Path) -> dict:
     return json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
 
@@ -11872,7 +12134,7 @@ class TestTheReviewNamesItsChunks:
         """A `final` here: a `chunk` dispatch whose proposal names two chunks is
         refused (TestAChunkDispatchProposingTwoChunksIsRefused), and this test
         pins the default naming, which every whole-plan mode shares."""
-        repo = _st8_repo(tmp_path)
+        repo = _st8_repo(tmp_path, plan=_ST8_PLAN_TWO)
         result = _run_begin(repo, "--mode", "final")
         assert result.returncode == 0, result.stderr
         manifest = _st8_manifest(repo)
@@ -11887,7 +12149,9 @@ class TestTheReviewNamesItsChunks:
         names (here 03). A mode sets depth, not reach: the proposal, and so the
         fact, is what the interval built — here the uncommitted work on 01 and 02."""
         repo = _st8_repo(tmp_path)
-        assert cc.begin_review(repo, "final")["status"] == "ok"
+        asked = cc.begin_review(repo, "final")  # 03 is left out, so the dispatch asks
+        assert asked["kind"] == cc.CHUNKS_UNNAMED_KIND and "chunk(s) 03 unnamed" in asked["reason"]
+        assert cc.begin_review(repo, "final", chunks=["01", "02"])["status"] == "ok"
         manifest = _st8_manifest(repo)
         assert manifest["chunks"] == manifest["chunks_proposed"] == ["01", "02"]
 
@@ -12031,10 +12295,11 @@ class TestTheDispatchProposalLeavesOutTheStubAndSaysWhyItNamedFewer:
 
         repo = self._repo(tmp_path)
         _commit_file(repo, "notes.txt", "x\n", "docs(cs): the docs (Chunk 02)")
-        assert cc.begin_review(repo, "cumulative", force=True)["manifest"]["chunks_proposed"] == ["01", "02"]
+        named = cc.begin_review(repo, "cumulative", force=True, chunks=["01", "02"])
+        assert named["manifest"]["chunks_proposed"] == ["01", "02"]
         _abandon(repo)
         monkeypatch.setattr(plan_status, "_walk_branch", lambda *a, **k: "`git log` failed (boom)")
-        result = cc.begin_review(repo, "cumulative", force=True)
+        result = cc.begin_review(repo, "cumulative", force=True, chunks=["01"])
         assert result["status"] == "ok", result
         assert result["manifest"]["chunks_proposed"] == ["01"]  # the diff's answer alone
         assert (
@@ -12050,7 +12315,7 @@ class TestRecordLintGradesTheChunksTheFactNames:
 
     def _repo_touching_one_and_two(self, tmp_path: Path) -> Path:
         # Two adjacent open chunks, so neither is withheld by plan order.
-        return _st8_repo(tmp_path)
+        return _st8_repo(tmp_path, plan=_ST8_PLAN_TWO)
 
     def test_no_declared_chunks_grades_the_whole_proposal(self, tmp_path):
         repo = self._repo_touching_one_and_two(tmp_path)
@@ -12121,7 +12386,8 @@ class TestAChunkDispatchProposingTwoChunksIsRefused:
     also touches 02's path proposes both. With `--chunks` omitted the dispatch
     refuses with exit 8, before the manifest, the marker or the archive of
     leftovers is written, and names both re-runs. Whole-plan modes name several
-    chunks by design and do not refuse."""
+    chunks by design and do not refuse for that; what they ask about is an open
+    chunk left unnamed (`test_chunks_named_at_boundary.py`)."""
 
     def test_the_adjacency_shape_exits_8_and_writes_nothing_but_the_refusal_fact(self, tmp_path):
         repo = _st8_repo(tmp_path)
@@ -12153,7 +12419,7 @@ class TestAChunkDispatchProposingTwoChunksIsRefused:
         assert (body["reason"], body["chunks_proposed"]) == ("chunks-ambiguous", ["01", "02"])
 
     def test_naming_the_chunk_or_a_whole_plan_mode_dispatches(self, tmp_path):
-        repo = _st8_repo(tmp_path)
+        repo = _st8_repo(tmp_path, plan=_ST8_PLAN_TWO)
         leftover = repo / PARTIALS_REL / "reviewer-old.json"
         leftover.parent.mkdir(parents=True, exist_ok=True)
         leftover.write_text("{}\n")
@@ -12285,7 +12551,12 @@ class TestTheFactRecordsHowEachChunkWasNamed:
         (repo / "src/two.py").write_text("two = 0\n")  # 02 stays unbuilt
         _git(repo, "commit", "-qam", "feat(cs): one")
         _commit_file(repo, "notes.txt", "x\n", "docs(cs): three, by its delegate (Chunk 03)")
-        assert cc.begin_review(repo, "cumulative", force=True)["status"] == "ok"
+        # 02 is open before 03, so today's dispatch asks. The fact under test is
+        # one recorded without an answer, as every store from before the ask
+        # holds: the builder's answer is taken off the manifest again.
+        assert cc.begin_review(repo, "cumulative", force=True, chunks=["01", "03"])["status"] == "ok"
+        undeclared = {**_st8_manifest(repo), "chunks_declared": False}
+        (repo / PARTIALS_REL / "manifest.json").write_text(json.dumps(undeclared))
         _write_partial(repo, "reviewer", _st8_manifest(repo)["commit_reviewed"])
         assert _run_consolidate(repo).returncode == 0
         states = plan_status.chunk_states(
@@ -12329,7 +12600,7 @@ class TestTheFactRecordsHowEachChunkWasNamed:
     def test_a_verify_pass_over_a_path_proposal_stays_a_proposal(self, tmp_path):
         """The control: inherited, not invented. A verified review the code
         named passes on `False` and its path evidence."""
-        repo = _st8_repo(tmp_path)
+        repo = _st8_repo(tmp_path, plan=_ST8_PLAN_TWO)
         _git(repo, "commit", "-qam", "feat(cs): one and two")
         assert cc.begin_review(repo, "cumulative", force=True)["status"] == "ok"
         warn = {"name": "Tighten", "goal": "Nothing Is Unintended", "severity": "warning",
@@ -12397,7 +12668,9 @@ class TestPartOneOfAPlanLeavesItsLaterChunksOpen:
             _commit_file(repo, f"src/c{n}.py", "x = 1\n", f"feat(cs): c{n} (Chunk 0{n})")
         _commit_file(repo, "docs/guide.md", "draft\n", "docs(cs): the guide, drafted early")
 
-        result = cc.begin_review(repo, "cumulative", force=True)
+        asked = cc.begin_review(repo, "cumulative", force=True)
+        assert asked["kind"] == cc.CHUNKS_UNNAMED_KIND and "chunk(s) 05, 06 unnamed" in asked["reason"]
+        result = cc.begin_review(repo, "cumulative", force=True, chunks=["01", "02", "03", "04"])
         assert result["status"] == "ok", result
         manifest = _st8_manifest(repo)
         assert manifest["chunks"] == manifest["chunks_proposed"] == ["01", "02", "03", "04"]
@@ -12440,7 +12713,8 @@ class TestAPlanShippedInTwoParts:
         _git(repo, "checkout", "-b", "feat/cs", "--quiet")
         for n in range(1, 5):
             _commit_file(repo, f"src/c{n}.py", "x = 1\n", f"feat(cs): c{n} (Chunk 0{n})")
-        assert cc.begin_review(repo, "cumulative", force=True)["status"] == "ok"
+        # 05 and 06 are part two's: the dispatch asks, and the builder says so.
+        assert cc.begin_review(repo, "cumulative", force=True, chunks=["01", "02", "03", "04"])["status"] == "ok"
         _write_partial(repo, "reviewer", _st8_manifest(repo)["commit_reviewed"])
         assert _run_consolidate(repo).returncode == 0
         return repo

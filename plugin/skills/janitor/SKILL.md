@@ -167,6 +167,8 @@ Categorize each finding on two dimensions:
 
 Present the complete findings to the user, organized by theme, with severity and effort tags. Include a recommended execution plan: what to fix first and why. Group quick fixes into a "quick wins" bundle.
 
+**Where Test Fitness offered the test-efficiency sweep** (a project on testament), present it as its own option, holding the findings it takes. On the owner's yes, fill in and dispatch `${CLAUDE_SKILL_DIR}/test-efficiency-brief.md` as it says, and leave those findings out of Step 5's plan: the lead agent's branch owns them. On a no, they are triaged like any other.
+
 ### Step 5: Plan
 
 After the user approves the scope, write a build plan under `.prawduct/artifacts/` following `/prawduct:methodology planning`.

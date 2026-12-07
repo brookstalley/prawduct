@@ -29,6 +29,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from lib import critic_consolidate as cc  # noqa: E402
+from lib import clock  # noqa: E402
 from lib import critic_marker as cm  # noqa: E402
 
 # Reuse the plugin-runtime harness, which runs the hook in-process with mock git and gh
@@ -114,7 +115,7 @@ class TestCriticMarkerUnit:
         any age. A predicate that unlinked while answering would be a second,
         silent home for that decision, reachable by any caller who only asked."""
         prawduct = _prawduct(tmp_path)
-        old = datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 120)
+        old = clock.now() - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 120)
         marker = _write_marker(prawduct, started_at=_iso(old))
         active, age = cm.review_active(prawduct)
         assert active is False
@@ -122,7 +123,7 @@ class TestCriticMarkerUnit:
 
     def test_boundary_just_inside_ttl_is_active(self, tmp_path):
         prawduct = _prawduct(tmp_path)
-        recent = datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS - 120)
+        recent = clock.now() - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS - 120)
         _write_marker(prawduct, started_at=_iso(recent))
         active, age = cm.review_active(prawduct)
         assert active is True
@@ -196,7 +197,7 @@ class TestClearGuardCLI:
         here, and the case it must no longer touch is asserted beside it.
         """
         prawduct = _prawduct(tmp_path)
-        old = datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 300)
+        old = clock.now() - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 300)
         _write_marker(prawduct, started_at=_iso(old))
         result = run_plugin_hook("clear", tmp_path, "--session-start", git_status=" M src/app.py")
         assert result.returncode == 0, result.stderr
@@ -241,7 +242,7 @@ class TestClearGuardCLI:
 
     def test_stale_marker_does_not_block_bare_clear(self, tmp_path):
         prawduct = _prawduct(tmp_path)
-        old = datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 300)
+        old = clock.now() - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 300)
         _write_marker(prawduct, started_at=_iso(old))
         result = run_plugin_hook("clear", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -460,7 +461,7 @@ class TestConcurrentDispatchGuard:
         partials = prawduct / ".critic-partials"
         partial = self._complete_the_roster(repo)
         # Expire the marker: strictly past the TTL, so review_active() is False.
-        stale = datetime.now(timezone.utc) - timedelta(
+        stale = clock.now() - timedelta(
             seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 60
         )
         (prawduct / cm.MARKER_NAME).write_text(
@@ -642,7 +643,7 @@ class TestConcurrentDispatchGuard:
         repo = self._dispatch(tmp_path)
         prawduct = repo / ".prawduct"
         self._complete_the_roster(repo)
-        stale = datetime.now(timezone.utc) - timedelta(
+        stale = clock.now() - timedelta(
             seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 60
         )
         (prawduct / cm.MARKER_NAME).write_text(
@@ -1207,10 +1208,9 @@ class TestArchiveMessagesNameTheWayBack:
 def _expired(prawduct: Path) -> None:
     """Age the marker strictly past the TTL, in the SAME clock domain the code
     reads. Every actor here — this stamp, `review_active`, and the hook's CLI
-    — runs on the real wall clock; a frozen `now` on one side and a
-    real clock on the other turns a TTL into a test that goes red at
-    stamp+TTL."""
-    old = datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 60)
+    — reads `lib.clock`, which the suite pins; a stamp on a real clock beside a pinned
+    reader (or the reverse) turns a TTL into a test that goes red at stamp+TTL."""
+    old = clock.now() - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 60)
     _write_marker(prawduct, started_at=_iso(old))
 
 
@@ -1476,6 +1476,16 @@ class TestMarkerAndFindingsReaderInventory:
         ("plugin/bin/prawduct-hook", "cmd_stop", "marker_present()"):
             "tests/test_stop_abandoned_critic.py::TestChunk05ConsolidateOrBlock"
             "::test_complete_partials_self_heal",
+        # The stage line's observation (#1309): a review live within its time
+        # limit, or one consolidated this turn, means the turn was in the critic
+        # stage. It only asks — it never clears or consolidates — and nothing
+        # gates on what it reads.
+        ("plugin/lib/stage_line.py", "observed_stages", "review_active()"):
+            "tests/test_stage_line.py::TestReviewFixes"
+            "::test_a_stale_review_marker_is_not_critic",
+        ("plugin/lib/stage_line.py", "observed_stages", "findings_cache_path()"):
+            "tests/test_stage_line.py::TestObservedStages"
+            "::test_critic_from_a_review_or_a_reflection",
         ("plugin/lib/critic_consolidate.py", "begin_review", "review_active()"):
             "tests/test_critic_session_guard.py::TestConcurrentDispatchGuard"
             "::test_refuses_while_a_review_is_live_and_leaves_it_intact",

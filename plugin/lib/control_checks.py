@@ -36,6 +36,7 @@ KNOWN_CHECKS: tuple[str, ...] = (
     "scope-trace",
     "rule-unenforced",
     "read-cost",
+    "test-economy",
 )
 
 # An optional leading file reference — `path.ext`, `path.ext:12` or

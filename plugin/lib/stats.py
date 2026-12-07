@@ -17,7 +17,8 @@ summed as a measurement), empty verify-resolutions rounds, re-reviews of an
 interval or tree already reviewed, Stop-hook blocks, and guard refusals.
 Benefit: findings raised and what became of them, by the rule
 ``render-dispositions`` uses; blocking and warning findings fixed per scope;
-blocking fixed by goal; red recorded suite runs; and base-advance transfer
+blocking fixed by goal; red recorded suite runs, and red runs of one declared
+command apart from them; and base-advance transfer
 grants, which share the guard-refusal sink but are passes, not refusals.
 
 Informational only: no gate reads it.
@@ -33,11 +34,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from . import clock
-from . import dispositions, evidence, gitstate
+from . import dispositions, evidence, gitstate, stage_line, suite_ledger
 from .review_dispatch import fact_interval_seconds
 from .timewindow import in_window, is_usable_bound
 
-REPORT_SCHEMA_VERSION = 4  # 3: `stop_observations` per version; 4: the `waived_inherited` outcome
+REPORT_SCHEMA_VERSION = 7  # 3: `stop_observations` per version; 4: the `waived_inherited` outcome; 5: `findings_distinct`; 6: `command_runs`; 7: `stage_line`
 
 #: Severities whose findings a review is expected to act on.
 _ACTIONABLE = ("blocking", "warning")
@@ -208,6 +209,7 @@ def _new_bucket() -> dict:
         "exact_rereviews": 0,
         "same_head_rereviews": 0,
         "findings": {s: Counter() for s in _SEVERITIES},
+        "findings_distinct": 0,
         "blocking_fixed_by_goal": Counter(),
         "stops": [],  # (stop id, session) per blocking-gate fact
         "blocks_by_gate": Counter(),
@@ -222,6 +224,9 @@ def _new_bucket() -> dict:
         "transfer_grants": [],  # (guard, session)
         "test_runs": 0,
         "red_test_runs": 0,
+        "command_runs": 0,
+        "red_command_runs": 0,
+        "stage_line": [],  # the stage line's per-turn records (lib/stage_line)
     }
 
 
@@ -290,6 +295,11 @@ def aggregate(facts: list[dict], since=None, until=None, bucket=None) -> dict:
                 b["reasons_by_gate"][gate][_reason(body)] += 1
                 if gate in SLIP_WHEN_OBSERVED:
                     b["verdicts_by_gate"][gate][_verdict(gate, body)] += 1
+            elif guard == f"{evidence.STOP_OBSERVED_PREFIX}{stage_line.OBSERVATION_GATE}":
+                # The stage line records every measured turn, agreeing or not:
+                # a measurement, not a check that fired, so it has its own block
+                # and never counts among the firings below.
+                b["stage_line"].append(fact)
             elif isinstance(guard, str) and guard.startswith(evidence.STOP_OBSERVED_PREFIX):
                 # A Stop check that fired and let the Stop through: scored by
                 # the same verdict rules as a block, never counted as one.
@@ -308,6 +318,13 @@ def aggregate(facts: list[dict], since=None, until=None, bucket=None) -> dict:
             failed = body.get("failed")
             if isinstance(failed, int) and failed > 0:
                 b["red_test_runs"] += 1
+        elif kind == suite_ledger.KIND and body.get("narrowed") is not True:
+            # One declared command's run. A full record writes one per command beside its
+            # suite run, so this is a tally of its own, never added to `test_runs`.
+            b["command_runs"] += 1
+            failed = body.get("failed")
+            if isinstance(failed, int) and failed > 0:
+                b["red_command_runs"] += 1
     return {version: _finish(b) for version, b in sorted(buckets.items())}
 
 
@@ -363,6 +380,22 @@ def _add_review(b, fact, body, outcome, verified_by, seen_intervals, seen_heads)
         b["findings"][severity][result] += 1
         if severity == "blocking" and result in _FIXED:
             b["blocking_fixed_by_goal"][str(finding.get("goal") or "unknown")] += 1
+    # Beside the per-fid counts, never instead of them: those feed yield
+    # measures compared across versions, and changing what "raised" means
+    # mid-series would make the trend unreadable. Lazy, because consolidation
+    # is a large module this report otherwise has no need of.
+    #
+    # Grouped over the review's whole finding list, as its findings file groups
+    # it, then counted over the severities counted above: a group is one
+    # distinct finding however many counted members it has.
+    from .critic_consolidate import likely_duplicate_groups  # noqa: PLC0415
+    counted = [f for f in findings if f.get("severity") in b["findings"]]
+    counted_fids = {f.get("fid") for f in counted if isinstance(f.get("fid"), str)}
+    folded = sum(
+        max(len(counted_fids.intersection(group)) - 1, 0)
+        for group in likely_duplicate_groups(findings)
+    )
+    b["findings_distinct"] += len(counted) - folded
 
 
 def _per_session(events: list, sessions: set):
@@ -452,6 +485,7 @@ def _finish(b: dict) -> dict:
             "per_session": _per_session(b["transfer_grants"], sessions),
         },
         "findings": findings,
+        "findings_distinct": b["findings_distinct"],
         "blocking_fixed_by_goal": dict(b["blocking_fixed_by_goal"].most_common()),
         "blocking_fixed_per_scope": _rate(
             sum(b["findings"]["blocking"][o] for o in _FIXED), scopes
@@ -460,6 +494,8 @@ def _finish(b: dict) -> dict:
             sum(b["findings"]["warning"][o] for o in _FIXED), scopes
         ),
         "test_runs": {"total": b["test_runs"], "red": b["red_test_runs"]},
+        "command_runs": {"total": b["command_runs"], "red": b["red_command_runs"]},
+        "stage_line": stage_line.summary(b["stage_line"]),
     }
 
 
@@ -504,6 +540,27 @@ def _observed_lines(obs: dict) -> list:
             line += " (" + ", ".join(f"{k} {verdicts[k]}" for k in VERDICTS) + ")"
         label = "observed only" if not lines else ""
         lines.append(f"    {label:<19}{line}")
+    return lines
+
+
+def _stage_line_lines(summary: dict) -> list:
+    """The stage line's measurement, or nothing for a version that recorded none."""
+    if not summary["turns"]:
+        return []
+    reasons, directions = summary["by_reason"], summary["by_direction"]
+    lines = [
+        f"  stage line         {summary['compared']} of {summary['sample_size']} compared turn(s)"
+        f" ({summary['turns']} measured): "
+        + ", ".join(f"{r} {n}" for r, n in reasons.items()),
+        f"    by direction       stated, not observed in {directions['stated_not_observed']} turn(s); "
+        f"observed, not stated in {directions['observed_not_stated']}",
+    ]
+    for stage, counts in summary["by_stage"].items():
+        if counts["stated_not_observed"] or counts["observed_not_stated"]:
+            lines.append(
+                f"    {stage:<19}stated, not observed {counts['stated_not_observed']}; "
+                f"observed, not stated {counts['observed_not_stated']}"
+            )
     return lines
 
 
@@ -565,15 +622,25 @@ def render_human(report: dict) -> str:
                 f"undispositioned {s['undispositioned']} (acted on {_fmt(s['acted_on_rate'])})"
             )
         lines.append(
+            f"    distinct           {v['findings_distinct']} of "
+            f"{sum(f[s]['raised'] for s in _SEVERITIES)} raised, each "
+            "likely-duplicate group counted once"
+        )
+        lines.append(
             f"    fixed per scope    blocking {_fmt(v['blocking_fixed_per_scope'])}, "
             f"warning {_fmt(v['warnings_fixed_per_scope'])}; "
             f"red suite runs {v['test_runs']['red']} of {v['test_runs']['total']}"
+            + (
+                f", red command runs {v['command_runs']['red']} of {v['command_runs']['total']}"
+                if v["command_runs"]["total"] else ""
+            )
         )
         grants = v["transfer_grants"]
         lines.append(
             f"    transfer grants    {grants['total']} "
             f"({_fmt(grants['per_session'])} per recorded session), each a review round saved"
         )
+        lines.extend(_stage_line_lines(v["stage_line"]))
     if not report["by_version"]:
         lines.append("no governance history in this clone's evidence store")
     if report.get("schema_ahead"):

@@ -50,6 +50,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import core
 from .advisory_store import AdvisoryCandidate, Codebase, ProjectState, register_probe
 from .core import YAML_ABSENT, YAML_DECLARED, read_block_sequence, read_str_yaml_key
 
@@ -58,7 +59,7 @@ PROBE_TYPE = "declared-command-skips-testament"
 PROBE_VERSION = 1
 
 #: testament's manifest, at the root of the repo whose suite it runs.
-MANIFEST = ".testament.toml"
+MANIFEST = core.TESTAMENT_MANIFEST
 
 #: The declared command that records evidence from a testament run.
 WIRED_COMMAND = "testament run --junit-xml {junit_xml}"

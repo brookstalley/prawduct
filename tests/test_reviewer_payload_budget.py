@@ -321,7 +321,23 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # sentences carry the --project-dir consolidate exception (R-1) and coordinator.md step 3 makes it
     # unconditional with a fallback (R-3). Priced against the SUM: a few tokens per review against a
     # complete roster left unmerged in another tree, whose next critic-begin then refuses.
-    "single-pass-inner": 6056,
+    # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # against archived plans whose reviewed work reads unbuilt because no review named it.
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check in both `goals-1-3.md` and `review-protocol.md` (+93 each;
+    # every route reads one), net of cutting "Tests verify behavior, not implementation", which the
+    # well-structured bullet below it already says; the deletion bullet states consolidation in the
+    # words every carrier shares. Priced against the SUM: ~93 tokens per review
+    # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    "single-pass-inner": 6203,
     # RAISED +43 (reviewer-prompt-file-list, 2026-09-22), DECLARED: all of it the
     # `review-protocol.md` template change that sends coordinator reviewers to the
     # manifest for their file sets; see the dispatched-reviewer entry for the price.
@@ -488,7 +504,23 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # sentences carry the --project-dir consolidate exception (R-1) and coordinator.md step 3 makes it
     # unconditional with a fallback (R-3). Priced against the SUM: a few tokens per review against a
     # complete roster left unmerged in another tree, whose next critic-begin then refuses.
-    "single-pass-full": 10445,
+    # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # against archived plans whose reviewed work reads unbuilt because no review named it.
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check in both `goals-1-3.md` and `review-protocol.md` (+93 each;
+    # every route reads one), net of cutting "Tests verify behavior, not implementation", which the
+    # well-structured bullet below it already says; the deletion bullet states consolidation in the
+    # words every carrier shares. Priced against the SUM: ~93 tokens per review
+    # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    "single-pass-full": 10592,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -643,7 +675,30 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # `--project-dir *` form of its bare `verify-coverage` grants (a grant is a literal prefix). Priced
     # against the SUM: a few tokens per review against reviewers whose probes read the launch repo's
     # evidence while they rate another tree's code.
-    "dispatched-reviewer": 9787,
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check in both `goals-1-3.md` and `review-protocol.md` (+93 each;
+    # every route reads one), net of cutting "Tests verify behavior, not implementation", which the
+    # well-structured bullet below it already says; the deletion bullet states consolidation in the
+    # words every carrier shares. Priced against the SUM: ~93 tokens per review
+    # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
+    # +10 on 2026-12-02 (test-ledger Chunk 04, owner ruling "test proportionality, wave 2 ledger
+    # design" L9), DECLARED: critic-reviewer.md's description of the `Signals:` line names the
+    # `· test-economy: …` part code now renders for slow tests in changed test files. The
+    # part itself rides the code-rendered line, so a review whose tests are cheap pays nothing for
+    # it and no protocol carrier grew. Priced against the SUM: ~10 tokens per dispatched review
+    # against a slow test rated blind to its measured cost.
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    # -2 on 2026-12-03 (parallelize-cheap-work, owner ruling "parallelize cheap-to-redo work"):
+    # `agents/critic-reviewer.md` no longer says consolidation refuses the review if anything
+    # else changed (records-only drift now consolidates, recorded); its contract sentence got
+    # shorter, not longer. Ceiling lowered with it.
+    "dispatched-reviewer": 9908,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -782,7 +837,23 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # sentences carry the --project-dir consolidate exception (R-1) and coordinator.md step 3 makes it
     # unconditional with a fallback (R-3). Priced against the SUM: a few tokens per review against a
     # complete roster left unmerged in another tree, whose next critic-begin then refuses.
-    "coordinator-fork": 11162,
+    # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # against archived plans whose reviewed work reads unbuilt because no review named it.
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check in both `goals-1-3.md` and `review-protocol.md` (+93 each;
+    # every route reads one), net of cutting "Tests verify behavior, not implementation", which the
+    # well-structured bullet below it already says; the deletion bullet states consolidation in the
+    # words every carrier shares. Priced against the SUM: ~93 tokens per review
+    # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    "coordinator-fork": 11309,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -854,7 +925,23 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # sentences carry the --project-dir consolidate exception (R-1) and coordinator.md step 3 makes it
     # unconditional with a fallback (R-3). Priced against the SUM: a few tokens per review against a
     # complete roster left unmerged in another tree, whose next critic-begin then refuses.
-    "coordinator-fork-inner": 6773,
+    # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # against archived plans whose reviewed work reads unbuilt because no review named it.
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check in both `goals-1-3.md` and `review-protocol.md` (+93 each;
+    # every route reads one), net of cutting "Tests verify behavior, not implementation", which the
+    # well-structured bullet below it already says; the deletion bullet states consolidation in the
+    # words every carrier shares. Priced against the SUM: ~93 tokens per review
+    # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    "coordinator-fork-inner": 6920,
     # +23 on 2026-11-11 (bounded-cumulative review round), DECLARED: the reviewer contract's pointer and `Span` field. Priced against the SUM: tens of
     # tokens per review against reviewers dropping, or double-rating, the stale prose a bounded delta leaves behind.
     # +50 on 2026-11-11 (review-round-cost Chunk 01, #961), DECLARED: the same agent-definition edit as `dispatched-reviewer`. Priced against
@@ -897,16 +984,43 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # `--project-dir *` form of its bare `verify-coverage` grants (a grant is a literal prefix). Priced
     # against the SUM: a few tokens per review against reviewers whose probes read the launch repo's
     # evidence while they rate another tree's code.
-    "dispatched-reviewer-inner": 5398,
+    # +6 on 2026-12-02 (narrow-verify, #1277, owner ruling 2026-12-02), DECLARED: goals-1-3.md and
+    # review-protocol.md's failing-evidence rule gains "none in `verify-resolutions` after
+    # `narrow-cleared:`", pinned identical in both carriers. Priced against the SUM: a few tokens per
+    # review against a whole-suite rerun per fix round, which a verify pass otherwise forced.
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check in both `goals-1-3.md` and `review-protocol.md` (+93 each;
+    # every route reads one), net of cutting "Tests verify behavior, not implementation", which the
+    # well-structured bullet below it already says; the deletion bullet states consolidation in the
+    # words every carrier shares. Priced against the SUM: ~93 tokens per review
+    # against tests that cost every suite run and cover nothing new, which no reviewer rated before.
+    # +10 on 2026-12-02 (test-ledger Chunk 04, owner ruling "test proportionality, wave 2 ledger
+    # design" L9), DECLARED: critic-reviewer.md's description of the `Signals:` line names the
+    # `· test-economy: …` part code now renders for slow tests in changed test files. The
+    # part itself rides the code-rendered line, so a review whose tests are cheap pays nothing for
+    # it and no protocol carrier grew. Priced against the SUM: ~10 tokens per dispatched review
+    # against a slow test rated blind to its measured cost.
+    # +14 to every route on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03),
+    # DECLARED: the Symbol coverage row in goals-1-3.md and review-protocol.md (every route loads
+    # one) gains "Exit 0 with `unchecked:` → neither a pass nor a finding." verify-coverage now
+    # prints that line when it judged nothing, and the row acted only on exit 1, so a reviewer
+    # could record unread files as covered. Cut to its shortest form first; nothing else in the
+    # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
+    # every product whose language the floor verifier does not read.
+    # -2 on 2026-12-03 (parallelize-cheap-work, owner ruling "parallelize cheap-to-redo work"):
+    # `agents/critic-reviewer.md` no longer says consolidation refuses the review if anything
+    # else changed (records-only drift now consolidates, recorded); its contract sentence got
+    # shorter, not longer. Ceiling lowered with it.
+    "dispatched-reviewer-inner": 5519,
 }
 
 PAYLOAD_CEILINGS = {
-    "single-pass-inner": 6057,
-    "single-pass-full": 10446,
-    "dispatched-reviewer": 9788,
-    "coordinator-fork": 11163,
-    "coordinator-fork-inner": 6774,
-    "dispatched-reviewer-inner": 5399,
+    "single-pass-inner": 6204,
+    "single-pass-full": 10593,
+    "dispatched-reviewer": 9909,
+    "coordinator-fork": 11310,
+    "coordinator-fork-inner": 6921,
+    "dispatched-reviewer-inner": 5520,
 }
 
 

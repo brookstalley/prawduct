@@ -844,6 +844,9 @@ _BUNDLED_GOVERNED_BY: dict[str, tuple[str, str]] = {
     "backlog/cache-reads.md": ("skills/backlog/SKILL.md", "allowed-tools:"),
     "backlog/migration-scrub.md": ("skills/backlog/SKILL.md", "allowed-tools:"),
     "janitor/themes.md": ("skills/janitor/SKILL.md", "allowed-tools:"),
+    # Read by the janitor, which fills it in and dispatches it to a lead agent; the
+    # brief itself instructs no prawduct-hook call.
+    "janitor/test-efficiency-brief.md": ("skills/janitor/SKILL.md", "allowed-tools:"),
 }
 
 #: The Critic's bundled files are swept by `test_critic_skill_metadata.py`, which
@@ -886,8 +889,8 @@ def _bundled_files() -> list[str]:
 
 def test_every_bundled_file_names_its_grant() -> None:
     # Floor 4, from 5: the PR review protocol left with the PR reviewer (#1129),
-    # and nothing replaced it — the PR skill bundles no file now. The four that
-    # remain are the backlog skill's three and the janitor's one.
+    # and nothing replaced it — the PR skill bundles no file now. The floor is the
+    # backlog skill's three and the janitor's themes, which no planned change removes.
     files = _bundled_files()
     assert len(files) >= 4, f"only {len(files)} bundled files found: {files}"
     unmapped = [f for f in files if f not in _BUNDLED_GOVERNED_BY]

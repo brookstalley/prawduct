@@ -188,6 +188,9 @@ GITIGNORE_ENTRIES = [
     ".prawduct/.session-reflected",
     ".prawduct/.session-start",
     ".prawduct/.subagent-briefing.md",
+    # The Stop hook's turn anchor (`lib/stage_line`), rewritten at every Stop
+    # that ends a turn in a repo with the stage line on: per-worktree state.
+    ".prawduct/.turn-anchor.json",
     ".prawduct/.gates-waived",
     ".prawduct/.advisories.json",
     ".prawduct/.work-model-index.json",
@@ -564,6 +567,12 @@ PREF_ROW_NO_FILE = "no-file"
 PREF_ROW_UNREADABLE = "unreadable"
 PREF_ROW_ABSENT = "absent"
 PREF_ROW_PRESENT = "present"
+
+
+#: The manifest testament reads at a repo's root: its presence is what "runs on
+#: testament" means to prawduct. The one home of the name, in this light module so
+#: the switch and both testament probes read it without importing one another.
+TESTAMENT_MANIFEST = ".testament.toml"
 
 
 class PreferenceRow(NamedTuple):
@@ -1152,6 +1161,37 @@ def _committed_in_scope(target: Path) -> list[str]:
     return out
 
 
+def _remove_scratch_tree(root: Path) -> None:
+    """Remove ``root`` and everything under it, naming each path in full.
+
+    ``shutil.rmtree`` opens each subdirectory by its bare name relative to an open parent
+    (``.git``, ``hooks``), and a runner that records which files a test read sees only that bare
+    name, so the scratch repository's own cleanup reads as a ``.git`` outside the tree and the test
+    temp, and no result of a test that reaches it can be reused. Walking by absolute path reads
+    the same directories under names the runner can place. Best effort, as the context manager
+    this replaced was not: a scratch directory that will not go is left for the OS's temp sweep,
+    and the answer it gave stands.
+    """
+    def _gone(remove, path: str) -> None:
+        try:
+            remove(path)
+        except PermissionError:
+            # A read-only directory holds it (as `shutil.rmtree`'s handler finds): open it up, try once more.
+            os.chmod(os.path.dirname(path) or ".", 0o700)
+            remove(path)
+
+    try:
+        for dirpath, dirnames, filenames in os.walk(root, topdown=False):
+            for name in filenames:
+                _gone(os.unlink, os.path.join(dirpath, name))
+            for name in dirnames:
+                child = os.path.join(dirpath, name)
+                _gone(os.unlink if os.path.islink(child) else os.rmdir, child)
+        _gone(os.rmdir, str(root))
+    except OSError:
+        pass
+
+
 def _shared_ignore_matches(
     target: Path, content: str, paths: list[str]
 ) -> dict[str, tuple[str, int, str]] | None:
@@ -1192,19 +1232,22 @@ def _shared_ignore_matches(
         # Only the location is shed; the caller's identity and config isolation
         # still apply to the scratch repo's git.
         env = gitstate.env_without_repo_location()
-        with tempfile.TemporaryDirectory(prefix="prawduct-gitignore-") as scratch:
+        scratch = Path(tempfile.mkdtemp(prefix="prawduct-gitignore-"))
+        try:
             try:
                 subprocess.run(
                     ["git", "init", "-q", "."],
                     cwd=scratch, env=env, check=True, capture_output=True, timeout=10,
                 )
-                (Path(scratch) / ".gitignore").write_text(
+                (scratch / ".gitignore").write_text(
                     content, encoding="utf-8", errors="backslashreplace"
                 )
             except (OSError, subprocess.SubprocessError):
                 return None
-            rules = gitstate.git_ignore_rules(Path(scratch), paths, env=env)
-            tree = Path(scratch)
+            rules = gitstate.git_ignore_rules(scratch, paths, env=env)
+            tree = scratch
+        finally:
+            _remove_scratch_tree(scratch)
         if rules is None:
             return None
     return {

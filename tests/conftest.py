@@ -9,6 +9,7 @@ run in parallel across workers.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import os
 import re
@@ -56,8 +57,8 @@ if str(_PLUGIN_ROOT) not in sys.path:
 #: - `GIT_AUTHOR_DATE`, `GIT_COMMITTER_DATE` and `lib.clock.FROZEN_ENV`: all :data:`TEST_NOW`, so a
 #:   commit and the code that stamps records both read one fixed clock, and the same commit has
 #:   the same SHA on every run. The gates compare the two: the session work span is the HEAD
-#:   reflog walked back to the `.session-start` stamp plus `git log --since=<stamp>`, the handoff
-#:   lists `git log --since=<stamp>`, and a HEAD move after a test run is found at
+#:   reflog walked back to the `.session-start` stamp plus the commits `evidence.commits_since`
+#:   lists from it (cut on each commit's own date), the handoff lists the same, and a HEAD move after a test run is found at
 #:   `HEAD@{<run start>}`; git dates every reflog entry by the committer date. With the two
 #:   clocks equal, a commit made after a session starts is in that session (the walk's bound is
 #:   `moved_at < started_at`, so an equal instant counts as in-session). History that must
@@ -98,6 +99,10 @@ TEST_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_ATTR_NOSYSTEM": "1",
     "XDG_CONFIG_HOME": str(_GIT_XDG_CONFIG_HOME),
+    # git discovery stops at the parent of the temp base: a test repository's search for a repository
+    # otherwise climbs through directories above temp (a `.git` there is read, and answers),
+    # outside the checkout and the test's own temp, which testament cannot vouch for.
+    "GIT_CEILING_DIRECTORIES": str(_GIT_XDG_CONFIG_HOME.resolve().parent.parent),
     "GIT_AUTHOR_DATE": TEST_NOW,
     "GIT_COMMITTER_DATE": TEST_NOW,
     "GIT_ALLOW_PROTOCOL": "file",
@@ -109,6 +114,13 @@ TEST_ENV = {
 if _clock is not None:
     TEST_ENV[_clock.FROZEN_ENV] = TEST_NOW
 TEST_ENV[ENTROPY_SEED_ENV] = TEST_ENTROPY_SEED
+#: The running plugin's build and code identity, pinned: both are read from the checkout the suite
+#: runs in (`git status`, `git rev-parse`), so an unpinned test's result moves with every commit
+#: and testament cannot reuse it. The names are `lib.evidence.PINNED_BUILD_ENV` and
+#: `lib.verdict_cache.PINNED_CODE_IDENTITY_ENV` (a root conftest must not import the app, so
+#: they are spelled here and held to those names by `test_pinned_suite_identity.py`).
+TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_PLUGIN_BUILD"] = "0123456789ab"
+TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_CODE_IDENTITY"] = "pinned-by-the-suite"
 os.environ.update(TEST_ENV)
 
 #: The PATH a scrubbed child gets: the system tools and git, wherever the machine keeps them.
@@ -378,9 +390,18 @@ def write_scope_record(config, scope: str, why: str | None) -> Path | None:
     if why:
         record["why"] = why
     target = report.with_name(report.name + SCOPE_RECORD_SUFFIX)
+    tmp = None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".scope-", suffix=".tmp")
+        # Named with prawduct's temp suffix (spelled out, since this file is copied
+        # into repos with no `plugin/`), which the managed `.gitignore` ignores under
+        # `.prawduct/` — the conventional report's directory; a report kept elsewhere
+        # needs its own ignore line for `*.prawduct.tmp`. This write runs before any
+        # test, and testament treats an in-tree write git does not ignore as making
+        # every later test in the process uncacheable across commits.
+        fd, tmp = tempfile.mkstemp(
+            dir=str(target.parent), prefix=target.name + ".", suffix=".prawduct.tmp"
+        )
         with os.fdopen(fd, "w") as handle:
             handle.write(json.dumps(record, indent=2, sort_keys=True) + "\n")
         # `mkstemp` creates 0600. The report beside this is world-readable, and
@@ -395,6 +416,11 @@ def write_scope_record(config, scope: str, why: str | None) -> Path | None:
         # permissive case, so failing here costs the guard and never produces a
         # false green — but it is said out loud, because an advisory that fails
         # silently manufactures the confidence it was meant to check.
+        if tmp is not None:
+            # The temp's name is ignored, so a leftover would pile up unseen.
+            # Failing to remove it adds nothing to the NOTE below.
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
         print(f"NOTE: could not write the test-report scope record ({exc}) — "
               f"{target} will be absent, and an ingest of this report will be "
               "trusted rather than checked", file=sys.stderr)

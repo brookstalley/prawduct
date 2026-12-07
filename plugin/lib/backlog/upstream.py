@@ -172,12 +172,18 @@ def plugin_build(found_in: str, plugin_root: Path | None = None) -> str | None:
     uncommitted plugin changes, and ``None`` for a plugin root that only sits
     inside some unrelated repository. A released version keeps its bare
     label, because its tag already names the tree.
+
+    With no ``plugin_root`` the answer is the running plugin's build as the evidence store reads it,
+    once per process: a hook lives for one call, and a long-lived importer reports the build it
+    started with.
     """
     if found_in == VERSION_UNKNOWN or "-dev" not in found_in:
         return None
     from .. import evidence  # noqa: PLC0415 — lazy: only a development build asks git
 
-    return evidence.read_plugin_build(Path(plugin_root) if plugin_root is not None else _plugin_root())
+    if plugin_root is None:
+        return evidence.running_plugin_build()  # the running plugin's: process-lifetime, or pinned
+    return evidence.read_plugin_build(Path(plugin_root))
 
 
 def resolve_self_identity(project_dir) -> tuple[str, ...]:

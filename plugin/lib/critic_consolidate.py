@@ -80,7 +80,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-from . import coverage, coverage_algebra, critic_marker, dispositions, entropy, evidence, evidence_notes, gates, gitstate, ledger, model_tier
+from . import clock, coverage, coverage_algebra, critic_marker, dispositions, entropy, evidence, evidence_notes, gates, gitstate, ledger, model_tier, suite_ledger
 from .core import GITIGNORE_ENTRIES, TEMP_SUFFIX, atomic_write_text
 
 PARTIALS_DIRNAME = ".critic-partials"
@@ -371,9 +371,10 @@ _BATCH_FIX_DIRECTIVE = (
     " gate anything; the verify pass is owed only if the fixes touch judgeable"
     " files and no later review the plan owes will carry them. "
     + gates.FIX_ORDER_AFTER_CUMULATIVE +
-    " While a review runs, only prawduct's session files are free to write; any"
-    " other change needs `--tree-changed-by-builder` at its consolidation. Free of new"
-    " review once a review is recorded: everything under `.prawduct/` (change-log,"
+    " While a review runs, write what costs no new review and the drift is recorded"
+    " without asking; a change that does cost one needs `--tree-changed-by-builder`"
+    " at its consolidation. Free of new"
+    " review, during a review and after it: everything under `.prawduct/` (change-log,"
     " backlog, project-state, build plans), `.claude/settings.json`, and `.md`"
     " files outside `skills/`, `methodology/`, `templates/`, `agents/` and a"
     " root `CLAUDE.md` or `AGENTS.md`. Everything else moves the tree: code,"
@@ -912,6 +913,8 @@ def carried_blocking(facts: list[dict], base_tree: "str | None",
     The last three (#847) are read from the recorded finding on both paths —
     the composition lists blockers by id and title, not by what the reviewer
     enumerated — so the roll-call can hand the verifier the member list.
+    ``same_defect_as`` is added by :func:`_mark_carried_groups` where carried
+    blockers of one review look like one defect.
     """
     keys = ("fid", "title", "files")
     scope_keys = ("scope", "closure", "members")
@@ -926,7 +929,7 @@ def carried_blocking(facts: list[dict], base_tree: "str | None",
             finding = recorded.get((c.get("review_id"), c.get("fid"))) or {}
             entry.update({k: finding[k] for k in scope_keys if k in finding})
             out.append(entry)
-        return out
+        return _mark_carried_groups(out, facts)
     reviews = evidence.facts_of_kind({"facts": facts}, "review")
     # The pass as the link rule sees it: its id places it in store order
     # (strictly-before excludes it and anything recorded after it), its base
@@ -946,7 +949,37 @@ def carried_blocking(facts: list[dict], base_tree: "str | None",
         entry = {"review_id": anchor.get("id")}
         entry.update({k: finding.get(k) for k in keys + scope_keys if k in finding})
         out.append(entry)
-    return out
+    return _mark_carried_groups(out, facts)
+
+
+def _mark_carried_groups(carried: list[dict], facts: list[dict]) -> list[dict]:
+    """``carried`` with ``same_defect_as`` on each blocker that
+    :func:`likely_duplicate_groups` groups with another carried blocker of the
+    SAME review, so the roll-call can list one defect under one entry.
+
+    Grouped over the carried blockers' recorded findings ONLY, never the
+    review's whole list: grouping is transitive, so a resolved or non-blocking
+    finding resembling each of two blockers would otherwise link two blockers
+    that resemble nothing of each other, and the roll-call would tell the
+    verifier they are one check. Blockers from different reviews are never
+    grouped — their ids answer to different review facts. Each id keeps its
+    own entry; only the rendering changes."""
+    carried_fids: dict = {}
+    for c in carried:
+        carried_fids.setdefault(c.get("review_id"), set()).add(c.get("fid"))
+    for fact in evidence.facts_of_kind({"facts": facts}, "review"):
+        review_id = fact.get("id")
+        if review_id not in carried_fids:
+            continue
+        owed = [
+            f for f in (fact.get("body") or {}).get("findings") or []
+            if isinstance(f, dict) and f.get("fid") in carried_fids[review_id]
+        ]
+        for group in likely_duplicate_groups(owed):
+            for c in carried:
+                if c.get("review_id") == review_id and c.get("fid") in group:
+                    c["same_defect_as"] = [fid for fid in group if fid != c.get("fid")]
+    return carried
 
 
 def gate_counted_blockers(
@@ -983,8 +1016,7 @@ def uncertified_clause(mode: str, open_chunks: "list[str]") -> str:
     ids = ", ".join(open_chunks)
     return (
         f"This {mode} review named no chunk, and the plan still has open chunk(s) "
-        f"{ids}: neither its proposal nor its interval found work for them (no commit "
-        "subject in it names them). If they are "
+        f"{ids}. If they are "
         f"this branch's work, pass `--chunks {','.join(open_chunks)}` on the next "
         "`/prawduct:critic` dispatch — without it, a review certifies only the chunks "
         "its interval builds."
@@ -1005,11 +1037,14 @@ def next_action_line(
     uncertified: "tuple[str, list[str]] | None" = None,
     waived: "list[str] | None" = None,
     rounds_clause: str = "",
+    groups: "list[list[str]] | None" = None,
 ) -> str:
     """:func:`_next_action_core`'s sentence, ending on :func:`uncertified_clause`
     when ``uncertified`` (the review's mode and the plan's open chunks) says a
     whole-plan review certified nothing. Every arm carries it: a fix round does
-    not change which chunks this review left open.
+    not change which chunks this review left open. ``groups`` (the review's
+    :func:`likely_duplicate_groups`) adds :func:`duplicate_groups_clause` last,
+    on every arm, for the same reason.
 
     ``waived`` names this review's BLOCKING findings consolidate waived as
     inherited from the base tree. They still count in ``blocking`` on the
@@ -1033,6 +1068,8 @@ def next_action_line(
         )
     if uncertified:
         line += " " + uncertified_clause(*uncertified)
+    if groups:
+        line += " " + duplicate_groups_clause(groups)
     return line
 
 
@@ -1314,7 +1351,7 @@ def account_for_prior_blockers_directive(carried: list[dict]) -> str:
     """
     if not carried:
         return ""
-    lines = "\n".join(_roll_call_line(c) for c in carried)
+    lines = "\n".join(_roll_call_lines(carried))
     member_rule = (
         "\nA finding listed with members is recorded `fixed` only when its"
         " resolution's `members` answers every id: `{\"id\": \"m1\","
@@ -1341,9 +1378,49 @@ def account_for_prior_blockers_directive(carried: list[dict]) -> str:
     )
 
 
-def _roll_call_line(carried: dict) -> str:
-    """One finding's line in :func:`account_for_prior_blockers_directive`."""
+def _roll_call_lines(carried: list[dict]) -> list[str]:
+    """The roll-call's lines, a likely-duplicate group under ONE entry.
+
+    The first member of a group leads and names the others; a later member is
+    folded under it, on a sub-line carrying its own id and title, unless it
+    enumerated ``members`` or is a class finding, whose own list the verifier
+    must answer, so it keeps its own entry. The title stays because the
+    grouping is a fuzzy match: the verifier is the one who decides whether the
+    ids really are one defect, and it can only do that reading each. The
+    directive's instruction that each id needs its own ``resolutions`` entry
+    is unchanged: the fold says the ids are probably one check, not one
+    resolution."""
+    lines = []
+    printed: set = set()  # ids already on a line, as a lead or folded into one
+    for c in carried:
+        key = (c.get("review_id"), c.get("fid"))
+        if key in printed:
+            continue
+        printed.add(key)
+        also = [
+            other for other in carried
+            if other.get("review_id") == c.get("review_id")
+            and other.get("fid") in (c.get("same_defect_as") or [])
+            and (other.get("review_id"), other.get("fid")) not in printed
+            and not other.get("members")
+            and other.get("scope") != "class"
+        ]
+        printed.update((o.get("review_id"), o.get("fid")) for o in also)
+        line = _roll_call_line(c, [o.get("fid", "?") for o in also])
+        for other in also:
+            line += f"\n      likely the same defect: {other.get('fid', '?')}"
+            if other.get("title"):
+                line += f" — {other['title']}"
+        lines.append(line)
+    return lines
+
+
+def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
+    """One finding's line in :func:`account_for_prior_blockers_directive`,
+    naming ``also`` (other ids folded under it as likely the same defect)."""
     line = f"  - {carried['review_id']}/{carried.get('fid', '?')}"
+    if also:
+        line += f" (+{', '.join(also)})"
     if carried.get("title"):
         line += f" — {carried['title']}"
     members = carried.get("members") or []
@@ -1477,6 +1554,20 @@ VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
 )
 
 
+#: Rendered after :data:`VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE` only when the
+#: dispatch passed on a fix round (:func:`gates.fix_round_clearance`): the inner
+#: BLOCKING set's "a test failure in the evidence" would otherwise re-raise the
+#: failures the narrow runs showed fixed, spending the round the relief exists to
+#: save. Only in that case, so no other review pays for it; the set itself, a
+#: norm, is unchanged.
+NARROW_CLEARED_DIRECTIVE = (
+    "PRAWDUCT: the tests the branch's last whole run failed, and every test file changed"
+    " since, passed in `--narrow` runs on this tree (`test-status` prints `narrow-cleared:`)."
+    " They are not a test failure in the evidence for this pass; the whole suite still runs"
+    " before the work lands."
+)
+
+
 #: The modes whose reviewer payload is ``skills/critic/goals-1-3.md`` — which is
 #: exactly the set that must be handed a finding-format rule at dispatch,
 #: because the file they read cannot afford to carry one and the file that does
@@ -1587,6 +1678,8 @@ def dispatch_directives(
     directives: list[str] = []
     if is_verify:
         directives.append(VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE)
+        if manifest.get("narrow_cleared"):
+            directives.append(NARROW_CLEARED_DIRECTIVE)
     if verbose_mode in {MODE_TOKEN_TO_VERBOSE[token] for token in GOALS_1_3_MODES}:
         directives.append(FINDING_SCOPE_DIRECTIVE)
     if is_verify:
@@ -1621,7 +1714,7 @@ def mint_review_id() -> str:
     Producer and consumer therefore stay adjacent, with a round-trip test.
     """
     return "rev-{}-{}".format(
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), entropy.token_hex(8)
+        clock.now().strftime("%Y%m%dT%H%M%SZ"), entropy.token_hex(8)
     )
 
 _RESOLUTION_DISPOSITIONS = frozenset({"fixed", "waived"})
@@ -2436,7 +2529,7 @@ def _mark_cache_superseded(prawduct_dir: Path, review_id: str) -> bool:
         # No cache yet (first review in this worktree), or one nothing can
         # parse. Either way there is no record to make honest and nothing to lose.
         return False
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = clock.now_iso()
     prior_id = record.get("fact_id") or "an earlier review"
     marker = {
         "superseded_by": review_id,
@@ -2491,7 +2584,9 @@ def signals_line(manifest: dict) -> str:
     """The one-line signals summary a coordinator hands each reviewer —
     ``Stage: <stage> · Judgeable files: <n> · Type: <chunk type>``, then
     ``· Span: bounded from <review id>``, ``· Span: full`` or
-    ``· Span: release from <anchor commit>`` on a cumulative.
+    ``· Span: release from <anchor commit>`` on a cumulative, and
+    ``· test-economy: slow tests in changed test files, …`` when the manifest names some
+    (``slow_tests``, design L9).
 
     Rendered FROM the manifest, by code, so no coordinator composes it: the
     freeform ``Signals: [summary]`` it replaces was the one substitution in the
@@ -2522,6 +2617,12 @@ def signals_line(manifest: dict) -> str:
         since = manifest.get("files_since_anchor")
         if since:
             line += "; " + since_anchor_rule(manifest.get("release_anchor"), manifest.get("head_commit"), since)
+    # Test-economy evidence, only when the ledger timed a changed test as slow.
+    from . import suite_ledger  # noqa: PLC0415 — lazy; keeps the import graph flat
+
+    slow = suite_ledger.slow_tests_clause(manifest.get("slow_tests"), manifest.get("slow_tests_left_out") or 0)
+    if slow:
+        line += f" · {slow}"
     return line
 
 
@@ -3325,16 +3426,16 @@ def _stale_test_evidence(project_dir: Path) -> "str | None":
     there would put ``verify-resolutions`` — the only command that clears a
     BLOCKING finding — permanently behind ``--force``. "Evidence exists" is
     this worktree's record on disk (a red or degraded one included: those are
-    what this refuses) or a whole-suite ``test-run`` fact anywhere in the
-    clone's store, which the verdict also consults. A narrowed scratch run is
-    not counted: the verdict neither vouches nor denies on one."""
+    what this refuses) or a whole-suite ``test-run`` or a ``test-command-run``
+    fact anywhere in the clone's store, which the verdict also consults. A narrowed run (a scratch
+    worktree's, or a ``--narrow`` report) is not counted: it is never a base, and
+    only :func:`gates.fix_round_clearance` asks a fix round of the latter."""
     record = gitstate.get_prawduct_dir(project_dir) / ".test-evidence.json"
     if not record.exists():
-        runs = evidence.facts_of_kind(evidence.read_facts(project_dir), "test-run")
-        if not any(
-            isinstance(f.get("body"), dict) and f["body"].get("narrowed") is not True
-            for f in runs
-        ):
+        # A run of one declared command (`test-command-run`) is evidence that a
+        # suite exists too: a repo recorded only command by command has a suite.
+        facts = evidence.read_facts(project_dir).get("facts") or []
+        if not any(suite_ledger.run_scope(f)[0] for f in facts):
             return None
     current, reason, _clause = gates.tests_are_current(project_dir)
     return None if current else reason
@@ -3520,6 +3621,18 @@ UNKNOWN_CHUNK_KIND = "unknown-chunk"
 #: written. Exit 8 (`api-contract.md`, Error Model).
 CHUNKS_AMBIGUOUS_KIND = "chunks-ambiguous"
 
+#: A `final` or `cumulative` dispatch with `--chunks` omitted whose proposal
+#: leaves an open chunk unnamed (`plan_status.ChunkProposal.left_out`). Which
+#: open chunks are built is the builder's to say, and an unnamed one stays open
+#: without a word, so the dispatch asks (#1261). Exit 8, beside the kind above.
+CHUNKS_UNNAMED_KIND = "chunks-unnamed"
+
+#: The `--chunks` value accepting the proposal as it stands: nothing is declared,
+#: the review names what it would have named, and only the question is skipped.
+#: It promises nothing about what stays open, because no flag controls that: a
+#: range's subjects certify by span whatever is named (#1082).
+PROPOSED_CHUNKS = "proposed"
+
 #: A `cumulative` dispatch on a branch whose added lines `check-pr-hygiene` would
 #: refuse for a credential shape: the waiver or removal belongs before the PR's
 #: boundary review, not after it. Exit 9 (`api-contract.md`, Error Model).
@@ -3535,7 +3648,8 @@ def _declared_chunks(
     """``(declared, refusal)`` for a dispatch's declared chunk set.
 
     ``declared`` is ``None`` when nothing was declared (the proposal stands in
-    later), ``[]`` when no plan is bound (nothing can be named), else the ids
+    later), :data:`PROPOSED_CHUNKS` alone included, ``[]`` when no plan is bound
+    (nothing can be named), else the ids
     as the plan prints them, deduplicated, in plan order. ``refusal`` is the
     ``unknown-chunk`` error result when an id is not one the plan declares —
     read from :func:`plan_status.chunk_states` over no facts, so the roster
@@ -3545,6 +3659,8 @@ def _declared_chunks(
     if chunks is None:
         return None, None
     wanted = [str(c).strip() for c in chunks if str(c).strip()]
+    if wanted == [PROPOSED_CHUNKS]:
+        return None, None
     if plan_path is None:
         return [], None
     from . import buildplan_refs, plan_status, work_unit  # noqa: PLC0415 — lazy; pulls the plan readers
@@ -3597,6 +3713,7 @@ def _dispatch_proposal(
     verify_anchor: "dict | None" = None,
     base_commit: "str | None" = None,
     head_tree: "str | None" = None,
+    head_commit: "str | None" = None,
 ):
     """The chunk set this dispatch proposes to name, as a
     :class:`plan_status.ChunkProposal` — its notes for the dispatch to print,
@@ -3688,7 +3805,32 @@ def _dispatch_proposal(
         Path(plan_path), store, list(files_changed), mode_token, repo_dir=Path(project_dir),
         since=base_commit if gitstate.is_object_id(base_commit) else None,
         head_tree=head_tree,  # chunk_proposal guards it: a malformed id names fewer
+        head=head_commit,  # the commit this dispatch captured, never a HEAD that moved since
     )
+
+
+def _chunks_unnamed_reason(proposal, mode_token: str, scope: "str | None") -> str:
+    """The `chunks-unnamed` refusal's text: what the review would name, what it
+    would leave open, and a pasteable line per answer. It offers no guess at
+    which open chunks are built: nothing here knows, and a wrong name certifies
+    an unbuilt chunk that is then never reviewed."""
+    from . import plan_status  # noqa: PLC0415 — lazy, as in _dispatch_proposal
+
+    names = f"names chunk(s) {', '.join(proposal.chunks)}" if proposal.chunks else "names no chunk"
+    everything = [*proposal.chunks, *proposal.left_out]
+    lines = [
+        f"this `{mode_token}` review {names} and leaves open chunk(s) "
+        f"{', '.join(proposal.left_out)} unnamed, and a chunk no review names stays open. "
+        "Name the chunks whose work this review covers:",
+        f"    `--chunks {','.join(everything)}` if it covers them all",
+    ]
+    kept = f"chunk(s) {', '.join(proposal.chunks)}" if proposal.chunks else "no chunk"
+    lines.append(f"    `--chunks {PROPOSED_CHUNKS}` to name {kept} and leave the others open")
+    if mode_token == "cumulative":
+        # A `final` reviews work not committed yet, so no subject can name it.
+        form = plan_status.CHUNK_SUBJECT_FORM.replace("<scope>", scope or "<scope>")
+        lines.append(f"  A commit subject reading `{form}` names its chunk without this question.")
+    return "\n".join(lines)
 
 
 def _chunks_ambiguous_reason(proposal) -> str:
@@ -3994,7 +4136,7 @@ def begin_review(
     than a reader might expect — join ``notes``. With nothing declared, the
     declared set IS the proposal — except in ``chunk`` mode when it names more
     than one chunk: that dispatch is refused (``{"status": "error", "kind":
-    "chunks-ambiguous"}``, exit 8) before anything is written, with one
+    "chunks-ambiguous"}``, or ``"chunks-unnamed"`` in a whole-plan mode, exit 8) before anything is written, with one
     ``guard-refusal`` fact recorded. ``chunks_declared`` and
     ``chunks_evidence`` ride the manifest beside the two lists: whether a set
     was declared, and what named each proposed chunk. A declared id the reviewed plan does not declare is refused
@@ -4207,7 +4349,13 @@ def begin_review(
     # review code whose value does not hang on the suite, and are untouched.
     if mode_token == "verify-resolutions" and not force:
         stale = _stale_test_evidence(project_dir)
-        if stale is not None:
+        # A fix round whose narrow runs on this tree reran green what the branch's
+        # last whole run failed and every test file changed since lets the verify
+        # pass through (design L6, owner-ruled F2): the whole suite stays owed at
+        # the PR, where it runs once. The refusal names what the round still lacks.
+        fix_round = gates.fix_round_clearance(project_dir) if stale is not None else None
+        narrow_fact = ", ".join(fix_round.facts) if fix_round is not None and fix_round.cleared else None
+        if stale is not None and narrow_fact is None:
             # What to do about it, and the slug, come from one owner
             # (`gates.suite_remedy`): a run in progress is told to wait, never
             # to start a second suite on top of the first (#1178 R-4).
@@ -4220,7 +4368,11 @@ def begin_review(
                  "branch": gitstate.current_branch(project_dir)},
                 reason=step.state,
             )
-            return {"status": "precondition-failed", "reason": stale, "remedy": step.remedy}
+            return {
+                "status": "precondition-failed", "reason": stale, "remedy": step.remedy,
+                "fix_round": fix_round.why if fix_round is not None else None,
+                "fix_round_route": fix_round is not None and fix_round.route,
+            }
 
     # CREDENTIAL GUARD — `cumulative` only, before anything is derived. It is the
     # review `/prawduct:pr create` composes, and `check-pr-hygiene` refuses the
@@ -5091,7 +5243,7 @@ def begin_review(
     relay_base_tree = bundle_base_tree if span == SPAN_BOUNDED else base_tree
     proposal = _dispatch_proposal(
         project_dir, graded_plan, read_store, relay_files, mode_token, verify_anchor,
-        relay_base_commit, head_tree,
+        relay_base_commit, head_tree, dispatch_commit,
     )
     chunks_proposed, proposal_notes = proposal.chunks, proposal.notes
     notes.extend(proposal_notes)
@@ -5099,6 +5251,7 @@ def begin_review(
     # code's naming, and a verify pass's is the verified review's, whose own
     # answer it carries (`ChunkProposal.declared`).
     chunks_declared = True if declared_chunks is not None else proposal.declared
+    accepts_proposal = chunks is not None and [str(c).strip() for c in chunks] == [PROPOSED_CHUNKS]
     # Refused before the manifest, the marker or the archive of leftovers is
     # written, so a refusal leaves nothing behind. Narrowing to the earliest
     # chunk instead would name the wrong one when the builder works out of
@@ -5113,6 +5266,24 @@ def begin_review(
         return {
             "status": "error", "kind": CHUNKS_AMBIGUOUS_KIND,
             "reason": _chunks_ambiguous_reason(proposal), "notes": notes,
+        }
+    # The whole-plan half of the same rule, refused at the same point. `--force`
+    # does not pass it: that answers "review anyway", not "which chunks". A
+    # release batch review is not asked: it rates merges whose chunks their own
+    # branches' reviews named, and completes none of a live plan's.
+    if mode_token in ("final", "cumulative") and declared_chunks is None and (
+        span != SPAN_RELEASE and proposal.left_out and not accepts_proposal
+    ):
+        _record_guard_refusal(
+            project_dir, "critic-dispatch-chunks-unnamed",
+            {"mode": mode_token, "chunks_proposed": list(chunks_proposed),
+             "chunks_left_out": list(proposal.left_out), "scope": scope,
+             "branch": gitstate.current_branch(project_dir)},
+            reason=CHUNKS_UNNAMED_KIND,
+        )
+        return {
+            "status": "error", "kind": CHUNKS_UNNAMED_KIND,
+            "reason": _chunks_unnamed_reason(proposal, mode_token, scope), "notes": notes,
         }
     if declared_chunks is None:
         declared_chunks = list(chunks_proposed)
@@ -5188,6 +5359,7 @@ def begin_review(
     lint = record_lint.lint_records_safe(
         project_dir, prawduct_dir, relay_files, relay_base_tree, head_tree, chunk, scope,
         chunk_ids=list(declared_chunks),
+        no_chunks=accepts_proposal and not declared_chunks,
     )
 
     # Answers already given about findings in these files, so a fresh review can
@@ -5308,10 +5480,26 @@ def begin_review(
     from . import coverage_algebra  # noqa: PLC0415 — lazy; keeps the import graph flat
 
     manifest["stage"] = stage_of(mode_token)
+    if mode_token == "verify-resolutions" and not force and narrow_fact:
+        # The verify reviewers' directive follows this: the fix round's narrow
+        # runs on this tree reran green what the branch's last whole run failed.
+        manifest["narrow_cleared"] = narrow_fact
     manifest["judgeable_files"] = len(coverage_algebra.judgeable_files(judged))
     manifest["chunk_type"] = _dispatch_chunk_type(prawduct_dir, lint)
-    # Rendered from the three fields above, so the coordinator copies a line
-    # rather than composing one.
+    # Test-economy evidence (design L9): the changed tests the ledger timed as slow.
+    # Present only when there are some, so a review whose tests are cheap pays nothing.
+    from . import suite_ledger  # noqa: PLC0415 — lazy; keeps the import graph flat
+
+    slow = suite_ledger.slow_changed_tests(
+        project_dir, read_store().get("facts") or [], manifest["branch"],
+        [f for f in files_changed if (project_dir / f).is_file()],
+    )
+    if slow:
+        manifest["slow_tests"] = slow[: suite_ledger.SLOW_TESTS_SHOWN]
+        if len(slow) > suite_ledger.SLOW_TESTS_SHOWN:
+            manifest["slow_tests_left_out"] = len(slow) - suite_ledger.SLOW_TESTS_SHOWN
+    # Rendered from the fields above, so the coordinator copies a line rather
+    # than composing one.
     manifest["signals"] = signals_line(manifest)
     # The paired native review (#1130), decided here once so the dispatch fires
     # on code's answer and not on a skill remembering to. A development build's
@@ -5786,7 +5974,9 @@ def validate_manifest(data) -> tuple[bool, str]:
     None on a detached HEAD — PDT-WT9K). Optional and typed: ``stage``
     (``inner``/``boundary`` — the severity rule keys on it), ``judgeable_files``,
     ``chunk_type`` and ``signals`` (the code-rendered reviewer line), absent
-    only on a manifest written before they existed.
+    only on a manifest written before they existed; ``slow_tests`` and
+    ``slow_tests_left_out`` (the test-economy evidence ``signals`` renders),
+    absent when the ledger timed no changed test as slow.
 
     The v2 (model-written) manifest shape carries none of the v3 interval
     fields, so it fails here loudly — a stale cached skill hand-authoring a
@@ -6862,10 +7052,66 @@ DUPLICATE_CONTAINMENT = 0.6
 #: shortest title carries five.
 DUPLICATE_MIN_WORDS = 3
 
+#: Jaccard over significant RECOMMENDATION words above which two findings from
+#: different reviewers whose file sets intersect are one defect, whatever their
+#: titles say. One defect seen from three goals gets three titles worded from
+#: each goal's angle, but the fix each reviewer prescribes, on the same files,
+#: is one fix. Calibrated by `tools/measure-duplicate-calibration.py` over this
+#: repo's recorded reviews (2026-11-29): the route adds 165 pairs across 110
+#: reviews; every pair in [0.285, 0.29) and a sample of 40 at or above 0.29
+#: checked as genuine duplicates, while below the bar non-duplicates appear,
+#: the highest at 0.2848. The margin over that false group is thin, so a
+#: re-calibration that finds a non-duplicate above the bar raises it rather
+#: than excusing the pair. Recommendations carry scaffolding words ("instance",
+#: "why it broke") every finding shares, which is why the bar sits below the
+#: title bar and is not comparable to it.
+DUPLICATE_RECOMMENDATION_SIMILARITY = 0.285
+
+#: Title Jaccard at which two findings whose file sets are DISJOINT are still
+#: one defect: one reviewer cites the code file, another its test or the doc
+#: describing it. Stricter than :data:`DUPLICATE_SIMILARITY`, because disjoint
+#: attributions are weaker evidence than shared ones, and a loosely similar
+#: title on different files is usually two findings about one subsystem.
+#: So #166's standard (the lowest bar at which every checked pair is a real
+#: duplicate) is applied ABOVE a floor of the overlap bar, not from zero: the
+#: corpus alone would allow 0.29, since the handful of pairs from there up all
+#: checked as duplicates, but a handful is too few to justify trusting weaker
+#: evidence more than stronger. 0.45 is the lowest clean value above 0.4.
+#: Calibrated with the same tool (2026-11-29); it adds 3 pairs across 2
+#: reviews.
+DUPLICATE_DISJOINT_SIMILARITY = 0.45
+
 
 def _title_words(title: str) -> frozenset:
     words = re.findall(r"[a-z0-9_]+", (title or "").lower())
     return frozenset(w for w in words if len(w) > 2 and w not in _TITLE_NOISE)
+
+
+def _same_defect(files_a, words_a, rec_a, files_b, words_b, rec_b) -> bool:
+    """Whether two cross-goal findings qualify by one of
+    :func:`likely_duplicate_groups`' routes (that docstring states them)."""
+
+    def overlap(a: frozenset, b: frozenset) -> "tuple[float, float, bool]":
+        if not a or not b:
+            return 0.0, 0.0, False
+        shared = len(a & b)
+        return (
+            shared / len(a | b),
+            shared / min(len(a), len(b)),
+            min(len(a), len(b)) >= DUPLICATE_MIN_WORDS,
+        )
+
+    title_jaccard, containment, title_long = overlap(words_a, words_b)
+    if files_a and files_b and not (files_a & files_b):
+        return title_long and title_jaccard >= DUPLICATE_DISJOINT_SIMILARITY
+    if title_jaccard >= DUPLICATE_SIMILARITY:
+        return True
+    if files_a and files_a == files_b and title_long and containment >= DUPLICATE_CONTAINMENT:
+        return True
+    rec_jaccard, _rec_containment, rec_long = overlap(rec_a, rec_b)
+    return bool(files_a & files_b) and rec_long and (
+        rec_jaccard >= DUPLICATE_RECOMMENDATION_SIMILARITY
+    )
 
 
 def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
@@ -6881,9 +7127,11 @@ def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
     finding is invisible in the output — strictly worse than over-counting. So
     this reports and the builder decides.
 
-    Candidates must come from different goals (hence different reviewers) and
-    have file attributions that are not disjoint. Two ways they then qualify,
-    and the second exists because the first missed the case this was built for:
+    Candidates must come from different goals (hence different reviewers).
+    When both cite files and the sets are disjoint, only a title Jaccard ≥
+    :data:`DUPLICATE_DISJOINT_SIMILARITY` qualifies them. Otherwise any of
+    three routes does, each added because the ones before it missed a real
+    duplicate:
 
     - Jaccard over significant title words ≥ :data:`DUPLICATE_SIMILARITY`.
     - **Identical** file attributions and overlap coefficient ≥
@@ -6892,9 +7140,14 @@ def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
       scores low while sharing every word it has, which is exactly how three
       reviewers describing one defect at three levels of detail reported as no
       group at all.
+    - File sets that intersect and Jaccard over significant recommendation
+      words ≥ :data:`DUPLICATE_RECOMMENDATION_SIMILARITY`: the same fix to the
+      same files, however each goal titled it.
 
-    Grouping is transitive, so one defect found by all three reviewers reports
-    as a single group.
+    The disjoint-files route and the last two routes need the shorter compared
+    text to carry :data:`DUPLICATE_MIN_WORDS` significant words; only the
+    first route has no floor. Grouping is transitive, so
+    one defect found by all three reviewers reports as a single group.
     """
     entries = [
         (
@@ -6902,13 +7155,14 @@ def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
             f.get("goal"),
             frozenset(f.get("files") or []),
             _title_words(evidence.finding_title(f)),
+            _title_words(f.get("recommendation") if isinstance(f.get("recommendation"), str) else ""),
         )
         for f in findings
         if isinstance(f, dict)
         and isinstance(f.get("fid"), str)
         and f["fid"].strip()
     ]
-    parent = {fid: fid for fid, _goal, _files, _words in entries}
+    parent = {entry[0]: entry[0] for entry in entries}
 
     def find(node: str) -> str:
         while parent[node] != node:
@@ -6916,27 +7170,16 @@ def likely_duplicate_groups(findings: list[dict]) -> list[list[str]]:
             node = parent[node]
         return node
 
-    for i, (fid_a, goal_a, files_a, words_a) in enumerate(entries):
-        for fid_b, goal_b, files_b, words_b in entries[i + 1 :]:
+    for i, (fid_a, goal_a, files_a, words_a, rec_a) in enumerate(entries):
+        for fid_b, goal_b, files_b, words_b, rec_b in entries[i + 1 :]:
             if goal_a == goal_b:
                 continue
-            if files_a and files_b and not (files_a & files_b):
-                continue
-            if not words_a or not words_b:
-                continue
-            shared = len(words_a & words_b)
-            jaccard = shared / len(words_a | words_b)
-            containment = shared / min(len(words_a), len(words_b))
-            same_files = bool(files_a) and files_a == files_b
-            long_enough = min(len(words_a), len(words_b)) >= DUPLICATE_MIN_WORDS
-            if jaccard >= DUPLICATE_SIMILARITY or (
-                same_files and long_enough and containment >= DUPLICATE_CONTAINMENT
-            ):
+            if _same_defect(files_a, words_a, rec_a, files_b, words_b, rec_b):
                 root_a, root_b = find(fid_a), find(fid_b)
                 if root_a != root_b:
                     parent[root_a] = root_b
 
-    order = [fid for fid, _goal, _files, _words in entries]
+    order = [entry[0] for entry in entries]
     grouped: dict[str, list[str]] = {}
     for fid in order:
         grouped.setdefault(find(fid), []).append(fid)
@@ -7007,6 +7250,44 @@ def _render_duplicate_groups(findings: list[dict], groups: list[list[str]]) -> s
             + ")"
         )
     return "\n".join(lines)
+
+
+#: What a builder does with a likely-duplicate group. One rule with two
+#: carriers — :func:`duplicate_groups_clause` and `methodology/building.md`
+#: "Resolve findings" — and a test reads both, so they cannot drift apart.
+DUPLICATE_GROUP_INSTRUCTION = (
+    "handle each group once (one fix or one decision); every id still gets its"
+    " own resolution or disposition"
+)
+
+
+def duplicate_groups_clause(groups: "list[list[str]] | None") -> str:
+    """The sentence ``next_action`` gains when findings group, ``""`` when none do.
+
+    ``next_action`` is the one carrier that reaches the builder however the
+    review ran: a reviewing fork relays it, and a hook-run consolidation (the
+    three-reviewer roster, whose stdout nobody reads) leaves it in
+    ``.critic-findings.json``. The stdout rendering of the groups reaches only
+    the inline path, so without this the grouping was invisible exactly where
+    cross-reviewer duplicates arise."""
+    if not groups:
+        return ""
+    named = ["+".join(group) for group in groups]
+    listed = named[0] if len(named) == 1 else ", ".join(named[:-1]) + " and " + named[-1]
+    verb = "looks" if len(named) == 1 else "each look"
+    return (
+        f"{listed} {verb} like one defect filed by more than one reviewer:"
+        f" {DUPLICATE_GROUP_INSTRUCTION}."
+    )
+
+
+def same_defect_as(groups: "list[list[str]]") -> "dict[str, list[str]]":
+    """Each grouped ``fid`` → the other members of its group, in group order."""
+    return {
+        fid: [other for other in group if other != fid]
+        for group in groups
+        for fid in group
+    }
 
 
 def _severity_counts(findings: list[dict]) -> tuple[int, int, int]:
@@ -7568,6 +7849,11 @@ def fact_to_cache_record(
     about this branch's round count rather than something stale."""
     body = fact.get("body") or {}
     waived = dispositions.inherited_waivers(store, fact)
+    # Recomputed from the fact's own findings, so this advisory grouping adds
+    # nothing to the persisted schema and keeps no model in the write path, and
+    # a clone that ingested the review renders the same groups.
+    groups = likely_duplicate_groups(body.get("findings") or [])
+    grouped_with = same_defect_as(groups)
     findings = []
     for f in body.get("findings", []):
         entry = {
@@ -7591,6 +7877,10 @@ def fact_to_cache_record(
         # Additive key; the schema validator checks required fields only and
         # `--json` readers tolerate unknown ones (api-contract § Direction).
         entry["fix_cost"] = finding_fix_cost(f.get("files"))
+        # Additive: a builder reading one entry sees which others are probably
+        # the same defect without cross-referencing `likely_duplicate_groups`.
+        if f.get("fid") in grouped_with:
+            entry["same_defect_as"] = grouped_with[f["fid"]]
         if f.get("fid") in waived:
             # So a verify reviewer reading this as the prior record can tell a
             # waived blocker from an open one. Additive, like `fix_cost`.
@@ -7665,15 +7955,18 @@ def fact_to_cache_record(
             carried=carried, span=span, observations=len(observations),
             cost=cost, rides_next_review=rides_next_review, uncertified=uncertified,
             waived=waived, rounds_clause=rounds_clause,
+            # A waived blocker is owed no fix or round (the sentence says so
+            # first), so a group is named only by the ids still owed something.
+            groups=[
+                kept for kept in ([fid for fid in g if fid not in waived] for g in groups)
+                if len(kept) > 1
+            ],
         ) + _native_clause(prawduct_dir, fact.get("id")),
-        # Recomputed from the fact's own findings, so this advisory grouping
-        # adds nothing to the persisted schema and keeps no model in the write
-        # path. Additive key: `--json` readers tolerate unknown fields.
-        "likely_duplicate_groups": likely_duplicate_groups(
-            body.get("findings") or []
-        ),
+        # Additive key: `--json` readers tolerate unknown fields.
+        "likely_duplicate_groups": groups,
     }
-    # Only when the builder attested a change: the next builder and the PR
+    # Only when the tree moved during the review (attested by the builder, or
+    # records-only and recorded unattested): the next builder and the PR
     # reviewer read this file, and an absent key means the tree was unchanged.
     if body.get(TREE_CHANGED_KEY):
         record[TREE_CHANGED_KEY] = body[TREE_CHANGED_KEY]
@@ -7709,7 +8002,7 @@ def dispatch_age_minutes(review_id: str, *, now: datetime | None = None) -> floa
         )
     except ValueError:
         return None
-    now = now or datetime.now(timezone.utc)
+    now = now or clock.now()
     return max(0.0, (now - dispatched).total_seconds() / 60.0)
 
 
@@ -7917,14 +8210,64 @@ def _already_consolidated_note(prawduct_dir: Path) -> str:
 #: the CLI parses it — one spelling for both.
 TREE_CHANGED_FLAG = "--tree-changed-by-builder"
 
-#: The review-fact body key (and findings-cache key) carrying the attestation.
+#: The review-fact body key (and findings-cache key) recording a tree that moved
+#: during the review: the builder's attestation, or records-only drift
+#: (``attested: false``, :func:`drift_needing_attestation`).
 TREE_CHANGED_KEY = "tree_changed_during_review"
 
 
+#: Non-judgeable paths that still need an attestation when they move under a
+#: review: they configure what the agent may do (permissions, hooks) or what the
+#: gates enforce, so a reviewer's write there is not housekeeping. The owner's
+#: 2026-12-03 ruling freed records a builder edits beside a review (plans,
+#: change log, release notes); it said nothing about a reviewer re-arming its own
+#: harness or switching a gate off.
+CONFIG_PATHS_NEEDING_ATTESTATION = (".claude/settings.json", ".prawduct/project-state.yaml")
+
+#: The reason a review fact carries when the tree moved during the review only
+#: in paths that need no review coverage, so consolidation recorded the drift
+#: without asking the builder to attest it.
+RECORDS_ONLY_REASON = "only non-judgeable paths changed; recorded without attestation"
+
+
 def describe_tree_change(changed: dict) -> str:
-    """One rendering of an attestation, for every surface that shows one."""
+    """One rendering of a tree change during a review, for every surface that shows one."""
     paths = ", ".join(changed.get("paths") or []) or "(tree unverifiable)"
+    if changed.get("attested") is False:
+        return f"{paths} — {RECORDS_ONLY_REASON}"
+    # `attested` absent: a fact written before the key existed, when every
+    # recorded change was the builder's attestation.
     return f"{paths} — builder's reason: {changed.get('reason')}"
+
+
+def drift_needing_attestation(project_dir: Path, paths: "list[str]") -> "list[str]":
+    """The paths in ``paths`` (repo-root relative, as :func:`tree_changed_since_dispatch`
+    returns them) that a builder must attest before a review over them consolidates.
+
+    A path is free when an edit there would need no new review anyway
+    (:func:`coverage_algebra.is_judgeable_path` is False): a change-log entry,
+    release notes, the backlog, a build plan, docs prose. Work that is free right
+    after a review is recorded is free while it runs, so a builder can write it
+    beside a running review instead of waiting for it (owner ruling 2026-12-03,
+    "parallelize cheap-to-redo work"). A build plan is included by that ruling,
+    which accepts that the plan a review judges against can move under it; the
+    drift is still written into the review fact.
+
+    Two non-judgeable paths still need it: :data:`CONFIG_PATHS_NEEDING_ATTESTATION`.
+    Fails closed toward attestation: a path outside this project, or one that
+    cannot be placed because git cannot name the project's prefix, needs it."""
+    rc, prefix, _err = evidence.run_git(project_dir, "rev-parse", "--show-prefix")
+    if rc != 0:
+        return list(paths)
+    needs = []
+    for path in paths:
+        if prefix and not path.startswith(prefix):
+            needs.append(path)
+            continue
+        rel = path[len(prefix):]
+        if coverage_algebra.is_judgeable_path(rel) or rel in CONFIG_PATHS_NEEDING_ATTESTATION:
+            needs.append(path)
+    return needs
 
 
 def tree_changed_since_dispatch(
@@ -7941,8 +8284,9 @@ def tree_changed_since_dispatch(
     writes the marker and the dispatch clock after capturing the tree, and the
     reviewer must write its started marker and partial, so a repo missing the
     ignore entries would otherwise refuse every review over them. Nothing else
-    is exempt, because a diff cannot say who changed a path — that is the
-    builder's call, made with the flag."""
+    is exempt here, because a diff cannot say who changed a path; what the
+    caller then lets through unattested is :func:`drift_needing_attestation`'s
+    answer, and the rest is the builder's call, made with the flag."""
     dispatch_tree = manifest.get("dispatch_tree")
     if not dispatch_tree:
         return "unrecorded", None
@@ -7951,7 +8295,9 @@ def tree_changed_since_dispatch(
         return "unverifiable", f"tree capture failed: {capture.get('reason', 'unknown')}"
     if capture["tree"] == dispatch_tree:
         return "unchanged", []
-    changed = evidence.tree_diff(project_dir, dispatch_tree, capture["tree"])
+    # Rename detection off: the list feeds a relaxation (:func:`drift_needing_attestation`),
+    # so a judgeable file moved to a free path must list its old path too.
+    changed = evidence.tree_diff(project_dir, dispatch_tree, capture["tree"], renames=False)
     if changed is None:
         return "unverifiable", f"could not diff against dispatch tree {dispatch_tree[:12]}"
     # `tree_diff` paths are repo-root relative; the entries are project relative.
@@ -8015,11 +8361,16 @@ def _is_session_file(path: str, prefix: str) -> bool:
     return False
 
 
-def _tree_changed_refusal(review_id: str, state: str, detail: "list[str] | str") -> str:
+def _tree_changed_refusal(
+    project_dir: Path, review_id: str, state: str, detail: "list[str] | str"
+) -> str:
     if state == "changed":
+        needs = drift_needing_attestation(project_dir, detail)  # type: ignore[arg-type]
+        free = [p for p in detail if p not in needs]
         what = (
             "the working tree changed between dispatch and consolidation: "
-            + ", ".join(detail)  # type: ignore[arg-type]
+            + ", ".join(needs)
+            + (f" (and, needing no attestation, {', '.join(free)})" if free else "")
         )
     else:
         what = f"could not confirm the working tree is unchanged since dispatch ({detail})"
@@ -8039,7 +8390,8 @@ def _tree_changed_line(body: dict) -> str:
     changed = body.get(TREE_CHANGED_KEY)
     if not changed:
         return ""
-    return f"\nTree changed during the review (builder-attested): {describe_tree_change(changed)}"
+    how = "recorded" if changed.get("attested") is False else "builder-attested"
+    return f"\nTree changed during the review ({how}): {describe_tree_change(changed)}"
 
 
 #: The ``origin`` of a resolution fact consolidate writes for a BLOCKING
@@ -8716,7 +9068,8 @@ def _consolidate(
       - ``1`` — fail-closed: malformed manifest/partial, a partial reviewed a
         different commit than dispatched, off-protocol resolutions, a
         resolution referencing a finding the store doesn't hold, a working
-        tree that changed since dispatch without ``tree_changed_by_builder``
+        tree that changed since dispatch in a path
+        :func:`drift_needing_attestation` names, without ``tree_changed_by_builder``
         (:func:`tree_changed_since_dispatch`), a store write failure, or a
         ledger failure. Nothing partial is persisted as
         complete; the manifest is left in place so the fix can retry (fact
@@ -8902,14 +9255,23 @@ def _consolidate(
             # the narrowing's own yield could not be measured.
             body["observations_dropped"] = dropped
         tree_state, tree_detail = tree_changed_since_dispatch(project_dir, manifest)
-        if tree_state in ("changed", "unverifiable"):
+        if (
+            tree_state == "changed"
+            and not tree_changed_by_builder
+            and not drift_needing_attestation(project_dir, tree_detail)  # type: ignore[arg-type]
+        ):
+            body[TREE_CHANGED_KEY] = {
+                "paths": tree_detail, "reason": RECORDS_ONLY_REASON, "attested": False,
+            }
+        elif tree_state in ("changed", "unverifiable"):
             if not tree_changed_by_builder:
-                print(_tree_changed_refusal(review_id, tree_state, tree_detail),
+                print(_tree_changed_refusal(project_dir, review_id, tree_state, tree_detail),
                       file=sys.stderr)
                 return 1
             body[TREE_CHANGED_KEY] = {
                 "paths": tree_detail if tree_state == "changed" else [],
                 "reason": tree_changed_by_builder,
+                "attested": True,
             }
             if tree_state == "unverifiable":
                 body[TREE_CHANGED_KEY]["unverifiable"] = tree_detail

@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import work_unit  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 
 
@@ -66,11 +67,8 @@ def _plan(repo: Path, rel: str, frontmatter: str) -> Path:
 
 
 def _run(cwd: Path, *args: str, env_repo: Path | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "plan", *args],
-        cwd=str(cwd), capture_output=True, text=True, timeout=60,
-        env=_env(env_repo or cwd),
-    )
+    """`prawduct-hook plan <args>` from ``cwd``, in-process (`tests/_hook_inproc.py`)."""
+    return run_hook("plan", *args, cwd=cwd, env=_env(env_repo or cwd))
 
 
 class TestResolve:

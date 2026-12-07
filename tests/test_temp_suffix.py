@@ -6,12 +6,21 @@ file, or the writer refuses a review; and it must be ignored, or a write that di
 before the rename leaves it for the next ``git add -A``. One suffix makes that a
 single ignore entry and a single exemption. These tests pin the three halves: the
 writers use the suffix, the contract ignores it, and the tree check exempts it.
+
+The writers include the scope-record producer that pytest runs from
+``pytest_configure`` (``tests/conftest.py``) and the copy of it products take from
+``plugin/docs/test-report-contract.md``. Its temp file is written before any test
+runs, and a test-result cache that watches the tree (testament) treats an
+unignored write there as making every later test in the process unkeyable: a
+``.scope-*.tmp`` name cost this suite all of its cross-commit caching.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 import subprocess
+import textwrap
 from pathlib import Path
 
 from conftest import plugin_python_sources  # noqa: E402
@@ -30,10 +39,31 @@ def _plugin_sources() -> list[Path]:
     return files
 
 
+def _shipped_producers() -> list[tuple[str, str]]:
+    """``(label, source)`` for writers that run outside ``plugin/`` but write under
+    ``.prawduct/``: this repo's ``tests/conftest.py``, and every parseable python
+    fence in ``plugin/docs/``, which products copy verbatim."""
+    out = [("tests/conftest.py", (ROOT / "tests" / "conftest.py").read_text(encoding="utf-8"))]
+    for doc in sorted((ROOT / "plugin" / "docs").glob("*.md")):
+        text = doc.read_text(encoding="utf-8")
+        for i, block in enumerate(re.findall(r"^```python\n(.*?)^```", text, re.S | re.M)):
+            source = textwrap.dedent(block)
+            try:
+                ast.parse(source)
+            except SyntaxError:
+                continue
+            out.append((f"{doc.relative_to(ROOT)}#python{i}", source))
+    return out
+
+
 def _tmp_literals(path: Path) -> list[tuple[int, str]]:
     """String constants in ``path`` that END in ``.tmp`` — a temp name or suffix.
     f-string parts are constants too, so ``f"{p}.{pid}.tmp"`` is seen."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return _tmp_literals_in(path.read_text(encoding="utf-8"))
+
+
+def _tmp_literals_in(source: str) -> list[tuple[int, str]]:
+    tree = ast.parse(source)
     return [
         (node.lineno, node.value)
         for node in ast.walk(tree)
@@ -105,7 +135,11 @@ def _staged_renames(path: Path) -> list[tuple[int, str, str]]:
     in it, directly or through names in the same function EVERY binding of which
     carries it. **What slips it:** a source passed in as a parameter, or built in
     another function; those read as unsuffixed and land in the exemption list."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return _staged_renames_in(path.read_text(encoding="utf-8"), path.name)
+
+
+def _staged_renames_in(source: str, name: str) -> list[tuple[int, str, str]]:
+    tree = ast.parse(source)
     from_os = {
         a.asname or a.name
         for n in ast.walk(tree)
@@ -117,7 +151,7 @@ def _staged_renames(path: Path) -> list[tuple[int, str, str]]:
     for fn in ast.walk(tree):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        if (path.name, fn.name) in _MOVES_NOT_STAGING:
+        if (name, fn.name) in _MOVES_NOT_STAGING:
             continue
         bindings: dict[str, list[ast.AST]] = {}
         for node in ast.walk(fn):
@@ -158,17 +192,49 @@ def _rename_source(node: ast.AST, from_os: set[str]) -> "ast.expr | None":
     return None
 
 
+#: Calls that name a temp file from keyword parts; only ``suffix=`` ends the name.
+_TEMP_NAMERS = ("mkstemp", "NamedTemporaryFile")
+
+
+def _is_temp_namer(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+    return name in _TEMP_NAMERS
+
+
 def _carries_suffix(value: ast.AST, bindings: dict, seen: frozenset) -> bool:
+    """A ``mkstemp``/``NamedTemporaryFile`` call carries the suffix only through its
+    ``suffix=``: the same text in ``prefix=`` or ``dir=`` leaves random characters
+    after it, so the name no longer ends in the suffix the ignore rule matches."""
+    namers = [n for n in ast.walk(value) if _is_temp_namer(n)]
+    for call in namers:
+        for kw in call.keywords:
+            if kw.arg == "suffix" and _carries_suffix(kw.value, bindings, seen):
+                return True
+    inside = {id(x) for call in namers for x in ast.walk(call)}
     for n in ast.walk(value):
+        if id(n) in inside:
+            continue
         if isinstance(n, ast.Name) and n.id in ("TEMP_SUFFIX", "temp_sibling"):
             return True
         if isinstance(n, ast.Attribute) and n.attr in ("TEMP_SUFFIX", "temp_sibling"):
             return True
         if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.endswith(core.TEMP_SUFFIX):
             return True
-    names = [n.id for n in ast.walk(value) if isinstance(n, ast.Name) and n.id in bindings and n.id not in seen]
+    names = [
+        n.id for n in ast.walk(value)
+        if isinstance(n, ast.Name) and id(n) not in inside and n.id in bindings and n.id not in seen
+    ]
+    # A binding to `None` (a pre-bound name a cleanup path tests) is never the file
+    # renamed, so it neither carries nor withholds the suffix.
     return any(
-        all(_carries_suffix(v, bindings, seen | {name}) for v in bindings[name])
+        all(
+            _carries_suffix(v, bindings, seen | {name})
+            for v in bindings[name]
+            if not (isinstance(v, ast.Constant) and v.value is None)
+        )
         for name in names
     )
 
@@ -185,6 +251,41 @@ class TestEveryRenameIntoPlaceStagesASuffixedFile:
             "a file renamed into place must be staged under core.TEMP_SUFFIX "
             "(core.temp_sibling), or a crash leaves it untracked: " + "; ".join(offenders)
         )
+
+    def test_the_shipped_scope_record_producers_stage_under_the_suffix(self):
+        """The producer pytest runs before any test, and the copy products take.
+
+        Both rename their record into place from a temp file under `.prawduct/`.
+        Named outside the ignored suffix, that file is an unignored in-tree write
+        at `pytest_configure`, which a tree-watching result cache charges to every
+        test after it, and which a crash leaves for the next `git add -A`."""
+        producers = _shipped_producers()
+        offenders = [
+            f"{label}:{line} in {fn}(): {src}"
+            for label, source in producers
+            for line, fn, src in _staged_renames_in(source, label)
+        ]
+        offenders += [
+            f"{label}:{line}: {value!r}"
+            for label, source in producers
+            for line, value in _tmp_literals_in(source)
+            if not value.endswith(core.TEMP_SUFFIX)
+        ]
+        assert offenders == [], (
+            "a scope-record producer stages its write outside core.TEMP_SUFFIX: "
+            + "; ".join(offenders)
+        )
+
+    def test_the_producer_sweep_reaches_both_producers(self):
+        """Non-vacuous: each producer's rename is seen, so a producer the sweep
+        cannot find (a renamed fence, a moved conftest) fails here, not silently."""
+        reached = {
+            label.split("#")[0]
+            for label, source in _shipped_producers()
+            for node in ast.walk(ast.parse(source))
+            if _rename_source(node, set()) is not None
+        }
+        assert {"tests/conftest.py", "plugin/docs/test-report-contract.md"} <= reached
 
     def test_the_sweep_reaches_the_renames_it_polices(self):
         """Non-vacuous: the act is seen at every kind of site — the core writer,
@@ -245,6 +346,23 @@ class TestEveryRenameIntoPlaceStagesASuffixedFile:
             "    fd, staged = tempfile.mkstemp(dir=d, suffix=TEMP_SUFFIX)\n"
             "    candidate = Path(staged)\n"
             "    os.replace(candidate, f)\n"
+            "def bad_prefix(d, f):\n"
+            "    fd, staged = tempfile.mkstemp(dir=d, prefix='x' + TEMP_SUFFIX)\n"
+            "    os.replace(staged, f)\n"
+            "def bad_spelled_prefix(d, f):\n"
+            "    fd, staged = tempfile.mkstemp(dir=d, prefix='x.prawduct.tmp')\n"
+            "    os.replace(staged, f)\n"
+            "def good_prebound(d, f):\n"
+            "    staged = None\n"
+            "    fd, staged = tempfile.mkstemp(dir=d, suffix=TEMP_SUFFIX)\n"
+            "    os.replace(staged, f)\n"
+            "def bad_prebound(d, f):\n"
+            "    staged = None\n"
+            "    fd, staged = tempfile.mkstemp(dir=d)\n"
+            "    os.replace(staged, f)\n"
+            "def good_spelled_suffix(d, f):\n"
+            "    fd, staged = tempfile.mkstemp(dir=d, prefix='x.', suffix='.prawduct.tmp')\n"
+            "    os.replace(staged, f)\n"
             "def good_expr(f):\n"
             "    temp_sibling(f).replace(f)\n"
             "def not_a_move(dt):\n"
@@ -254,6 +372,7 @@ class TestEveryRenameIntoPlaceStagesASuffixedFile:
         assert [(fn, src) for _l, fn, src in _staged_renames(planted)] == [
             ("bad", "candidate"), ("bad_method", "tmp"), ("bad_expr", "d / '.x.json.derived'"),
             ("bad_rebound", "tmp"), ("bad_move", "d / 'x'"), ("bad_bare", "d / 'x'"),
+            ("bad_prefix", "staged"), ("bad_spelled_prefix", "staged"), ("bad_prebound", "staged"),
         ]
 
 
@@ -275,6 +394,7 @@ class TestTheContractCoversTheSuffix:
         assert ignored(".prawduct/.critic-findings.json" + core.TEMP_SUFFIX)
         assert ignored(".prawduct/artifacts/build-plan.md" + core.TEMP_SUFFIX)
         assert ignored(".prawduct/.critic-findings.json.derived.k3x9q_ab" + core.TEMP_SUFFIX)
+        assert ignored(".prawduct/.test-report.xml.scope.json.k3x9q_ab" + core.TEMP_SUFFIX)
         assert not ignored("src/scratch.tmp")
         assert not ignored(".prawduct/.critic-findings.json.tmp")
 

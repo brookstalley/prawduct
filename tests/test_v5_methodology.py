@@ -605,7 +605,27 @@ LAST_MEASURED_TOKENS = {
     # principle and its pointer to docs/test-determinism.md. Paid in place: the test-report
     # paragraph drops how the narrowing record is kept, which docs/test-report-contract.md
     # owns and states. A READING; ceiling lowered with it.
-    "methodology/building.md": 5649,
+    # +38 on 2026-11-29 (duplicate-groups, #1170): "Resolve findings" says a likely-duplicate
+    # group is probably one defect, handled once and resolved per id, the instruction
+    # `next_action` carries and a test pins in both. Nothing in that paragraph restates another
+    # file, so it is a declared raise.
+    # +27 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the Critic paragraph says how a
+    # commit subject or `--chunks` names a chunk. No other file a builder reads before committing
+    # said it, and 1261's archives are what that cost, so nothing was cut to fund it.
+    # +106 on 2026-12-02 (test-proportionality Chunk 01, owner ruling "test proportionality"),
+    # DECLARED: Test Discipline says a test earns its cost (one proof per behaviour at the cheapest
+    # level, runs sized to the change, stages never overlap) and defines consolidation, and the
+    # baseline stops buying a suite run. Paid in part in place: the build cycle's three-level list
+    # became a pointer to Test Discipline, the coverage paragraph absorbed the new one's heading,
+    # and the coverage-floor sentence lost what `docs/project-state-keys.md` states. The rest is
+    # the rule itself, which no other file a builder reads says.
+    # -2 on 2026-12-03 (parallelize-cheap-work, owner ruling "parallelize cheap-to-redo work"):
+    # the Critic paragraph frees records while a review runs and says to write them then
+    # (Principle 27); paid in place by dropping the snapshot mechanism's gloss and the plan
+    # clause the relaxed drift check made false. Ceiling lowered with it. Then -1 in its Critic
+    # round: the test-and-review paragraph says an edit the suite reads waits for an overlapping
+    # record, paid by compressing that paragraph's own clauses.
+    "methodology/building.md": 5817,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -824,7 +844,20 @@ LAST_MEASURED_TOKENS = {
     # by cutting what another surface owns: the BLOCKING bullet's restatement of the Stage paragraph,
     # the Observation bullet's oracle-order sentence (Scope says cross-checks.md owns it), its pointer
     # into review-cycle.md (which no reviewer loads). Pinned identical in both carriers. A READING.
-    "skills/critic/review-protocol.md": 4222,
+    # +6 on 2026-12-02 (narrow-verify, #1277), DECLARED: the failing-evidence rule's "none in
+    # `verify-resolutions` after `narrow-cleared:`", pinned identical in both carriers.
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check (a test repeating another's assertion, over-levelled, run
+    # more often than its subject needs, or adding a suite-wide cost → WARNING, remedy delete, merge,
+    # move down or defer), and the deletion bullet states consolidation in the words every carrier
+    # shares (pinned identical in `test_tests_earn_their_cost.py`). Paid in
+    # part in place: "Tests verify behavior, not implementation" went, since the well-structured
+    # bullet says it. Priced in the reviewer payload test against the SUM.
+    # +14 on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03), DECLARED: the
+    # Symbol coverage row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.",
+    # pinned in both carriers by test_verify_coverage_gate.py. Priced in the reviewer payload
+    # test against the SUM.
+    "skills/critic/review-protocol.md": 4335,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -960,7 +993,20 @@ LAST_MEASURED_TOKENS = {
     # norm departures, whose remedy joined the Normative authority Tell) and by dropping the
     # Observation bullet's round-cost clause, which the preamble's pricing of observations states.
     # A READING.
-    "skills/critic/goals-1-3.md": 2649,
+    # +6 on 2026-12-02 (narrow-verify, #1277), DECLARED: the failing-evidence rule's "none in
+    # `verify-resolutions` after `narrow-cleared:`", pinned identical in both carriers.
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check (a test repeating another's assertion, over-levelled, run
+    # more often than its subject needs, or adding a suite-wide cost → WARNING, remedy delete, merge,
+    # move down or defer), and the deletion bullet states consolidation in the words every carrier
+    # shares (pinned identical in `test_tests_earn_their_cost.py`). Paid in
+    # part in place: "Tests verify behavior, not implementation" went, since the well-structured
+    # bullet says it. Priced in the reviewer payload test against the SUM.
+    # +14 on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03), DECLARED: the
+    # Symbol coverage row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.",
+    # pinned in both carriers by test_verify_coverage_gate.py. Priced in the reviewer payload
+    # test against the SUM.
+    "skills/critic/goals-1-3.md": 2762,
     # +9 on 2026-08-13: the PR-gate section gained the base-advance transfer —
     # a computed pass the gate can now print, which a reader who only knows
     # "uncovered means run a cumulative" will otherwise re-review straight
@@ -1229,7 +1275,20 @@ LAST_MEASURED_TOKENS = {
     # 0 on 2026-11-26 (boundary-review-per-release round 6, R-3): the manifest key list names
     # `files_since_anchor`/`release_anchor`. Paid in place by cutting `dispatch_tree`'s gloss (its
     # writer's comment owns it). A READING; ceiling unchanged.
-    "skills/critic/review-cycle.md": 8242,
+    # +10 on 2026-11-30 (chunks-named-at-boundary, #1268), DECLARED: mid-plan excludes a fully built
+    # plan under a `cumulative-final` last chunk, the one condition the sentence did not state.
+    # +1 on 2026-12-02 (test-ledger Chunk 04): the manifest key list names `slow_tests`, the
+    # test-economy evidence the `signals` line renders. A READING; ceiling unchanged.
+    # -9 on 2026-12-03 (parallelize-cheap-work): the prep paragraph overlaps the review instead of
+    # preceding it and the free-write rule follows the relaxed drift check; paid by cutting the
+    # prep paragraph's restatement of "Which writes cost no new review". Ceiling lowered with it.
+    # Then -4 in its Critic round: the manifest paragraph names the drift check instead of
+    # restating the refusal it no longer always makes; the free-write sentence defers to
+    # `drift_needing_attestation` instead of restating its set (-1 net).
+    # -1 on 2026-12-03 (principles-roster, carrying parallelize-cheap-work's last review
+    # observation): the prep paragraph names `drift_needing_attestation` instead of calling every
+    # non-judgeable write free. Ceiling lowered with it.
+    "skills/critic/review-cycle.md": 8238,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -1461,7 +1520,10 @@ LAST_MEASURED_TOKENS = {
     # `--project-dir` consolidate exception (R-1), each citing coordinator.md inside its mode-qualified
     # clause (the fast-path citation guard), and the tree line is led with only when printed.
 
-    "skills/critic/SKILL.md": 3407,
+    # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # against archived plans whose reviewed work reads unbuilt because no review named it.
+    "skills/critic/SKILL.md": 3441,
     # -8 on 2026-09-28 (opus-55-w3), C-24: the dangling S1/S2/S6 ids cut per the Opus 5.5
     # prompt audit's slice C; the ceiling lowered with it.
     "skills/critic/framework-checks.md": 1108,
@@ -1597,7 +1659,10 @@ LAST_MEASURED_TOKENS = {
     # Interrogation mode: Infer, confirm, proceed; Ignoring developer preferences and Domain
     # blindness: Bring expertise / Detect domain-specific concerns) and the feature-level line's
     # restatement of the four responses building.md owns. A READING.
-    "methodology/discovery.md": 5482,
+    # +22 on 2026-12-02 (question-framing): "Ask the fewest questions" points at the framing rule
+    # (`/prawduct:methodology principles` § Agent Stance), and the expertise-profile bullet says
+    # framing starts from it. Pointers, not the rule. A READING.
+    "methodology/discovery.md": 5504,
     # 4301 -> 4791 on 2026-08-21 (Chunk 02): `### Partition: Serial or
     # Delegated`, the plan-time half of the placement bet. The partition prompt
     # where chunk boundaries are drawn (R6), the `partition:` field the decision
@@ -1790,7 +1855,10 @@ LAST_MEASURED_TOKENS = {
     # Plan Shape gains "A plan may ship in parts" (owner ruling 2026-11-22, ruling 3 of "yes to all").
     # Each is a rule a builder meets nowhere else before the gate answers; drafted at +260 and cut to
     # this. A READING.
-    "methodology/planning.md": 5929,
+    # +45 on 2026-11-30 (chunks-named-at-boundary, #1261 and #1268), DECLARED: "Chunk state" gains the
+    # whole-plan refusal, `--chunks proposed` and the bracketed list, and mode inference its built boundary. This
+    # section is their cited home, so nothing here restates another file.
+    "methodology/planning.md": 5974,
     # 4529 -> 4644 on 2026-08-19, and this is the new control's FIRST firing:
     # the assertion went red the moment the file changed without its reading,
     # carrying the number to write. Cause — Critic R-7, the unpriceable-ledger
@@ -1941,7 +2009,37 @@ LAST_MEASURED_TOKENS = {
     # in each handoff, marked inherited, until a session writes its own, which replaces them, so the
     # writer carries forward what still applies, and that "nothing beyond the plan" ends them — the
     # lifetime rule the boundary now enforces. A READING.
-    "methodology/session-hygiene.md": 3602,
+    # +48 on 2026-11-29 (owner ruling that day, clear-verdict-reminder): the delegate paragraph says
+    # the close names the record in its `SAFE TO CLEAR`, the owner's "the agent should say so", and
+    # the Stop-hook paragraph says a firing over nothing at risk adds an advisory that a clear is
+    # safe. A DECLARED RAISE on an on-demand guide; the digest's half of the same rule was paid in place.
+    # +52 on 2026-12-02 (question-framing): the `**Needs you:**` paragraph says that where the
+    # asks take understanding the framing line goes under the last one, and points at
+    # `/prawduct:methodology principles` § Agent Stance; the example block shows the line.
+    # A READING.
+    # -22 on 2026-12-03 (question-framing Chunk 02, owner ruling "judgment not labels"): the
+    # framing line and its pointer sentence became one shorter sentence, the example's line
+    # went, and its second ask gained the reason a reader decides on; the asks paragraph's
+    # framing sentence became a bare pointer at the rule's home (review rev-20261203T134533Z,
+    # a restatement no test pinned). A READING.
+    # +71 on 2026-12-03 (question-framing Chunk 03, owner ruling "asks: the recommendation
+    # visible"): the asks paragraph says how an ask is laid out (decision bold, *Recommend …*
+    # in an indented paragraph under it, one line when plain) and why it opens on *Recommend*;
+    # the example shows both forms. A DECLARED RAISE on an on-demand guide; the digest's half
+    # was paid in place. A READING.
+    # +29 on 2026-12-03 (question-framing Chunk 03 review rev-20261203T141543Z, R-1): the
+    # recommendation is laid out only where there is one, and an ask with no choice in it
+    # carries none, so the layout never asks for an invented recommendation. A READING.
+    # +374 on 2026-12-04 (#1309, owner rulings that day): a new section, § The stage line —
+    # the shape, values, position rule and switch of the line a repo may ask for above the
+    # close. It is the spec an outside reader (Draupnir) parses against, so it is not cut to
+    # fund it. A DECLARED RAISE on an on-demand guide; the digest carries none of it, because
+    # only a repo with the switch on is told, through its briefing. A READING.
+    # +47 the same day (#1309 Chunk 02): the section's last sentence says the Stop hook
+    # measures the stated stage against what it observes and an advisory reports the
+    # result, so the guide no longer reads "nothing blocks on it" as "nothing reads it".
+    # A READING.
+    "methodology/session-hygiene.md": 4201,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
@@ -2540,8 +2638,46 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # 2026-08-19): the principles roster regrouped from six headings into three genera, and
     # three retired principles leave it. A cut, not a relocation: the full text stays where
     # it always lived, in `docs/principles.md`. Digest 9506 -> 9425 characters.
-    "framework": 3053,
-    "product": 2174,
+    # Unchanged at 3053 / 2174 on 2026-11-29 (clear-verdict-reminder, owner ruling that day): the
+    # closing section's persist clause ends "then say so: `SAFE TO CLEAR`" (the owner's "if the
+    # handoff notes are sufficient ... the agent should say so"), and the live-review rule moved
+    # after it, behind "but", so it reads as the exception. Paid in place: "whose reason cites"
+    # became "citing", "would kill" became "kills", and "also" and "that" were cut.
+    # framework 3053 -> 3072, product 2174 -> 2193 on 2026-12-02 (test-proportionality Chunk 01,
+    # owner ruling "test proportionality"): a DECLARED RAISE. The "Tests are contracts" rule
+    # names the cost rule (one proof per behaviour, runs sized to the change) and points at its
+    # one home, building.md Test Discipline, rather than restating it: the digest is the one
+    # surface every onboarded repo re-reads, so the rule's name rides here. Paid in part in
+    # place: "not after" went, since "alongside" already says it. Digest 9432 -> 9548 characters.
+    # framework 3072 -> 3068, product 2193 -> 2189 on 2026-12-02 (question-framing, owner request
+    # and ruling that day: "Accept 21 tokens, try to save elsewhere"). The stance block's "frame
+    # decisions" bar gains the register-matching clause: each question in product, business or
+    # technical terms the reader can judge from, one that takes understanding saying which and
+    # offering the others. Stated in full rather than named, because it fires on every question
+    # and the principles guide is read on demand. Paid in place, and a little over, by cuts of
+    # text another surface states: "each operationalizing a principle" and "with what it
+    # forbids" (§ Agent Stance says both of its own bars), the bare `docs/principles.md` path
+    # beside the skill route (the route that resolves from a product repo is the one kept), and
+    # the report-bug line's account of outbound bytes and approval (the skill's description,
+    # listed in every session, carries it). Digest 9548 -> 9510 characters.
+    # framework 3068 -> 3064, product 2189 -> 2185 on 2026-12-03 (question-framing Chunks 02-03,
+    # owner rulings "judgment not labels" and "asks: the recommendation visible"). The clause
+    # says what goes unnamed ("without naming the framing") and the closing section says how an
+    # ask is laid out (decision bold, *Recommend …* under it). Paid in place by text that
+    # restated a neighbour: "(Principle 23)" (a number that can change, beside a sentence that
+    # reads without it), "explicitly" before "flag why", "never reuse" after "single-use", and
+    # "legitimately" and "never read a stale file" (the running-it-first instruction says it).
+    # framework 3064 -> 3068, product 2185 -> 2189 on 2026-12-03 (parallelize-cheap-work, owner
+    # ruling "parallelize cheap-to-redo work"), DECLARED: the roster names Principle 27, which the
+    # owner ruled a numbered principle; the roster is the only surface naming every principle each
+    # session. Paid in part in place: the delegation rule's examples shrank, since the principle
+    # now states the general case; its pinned bar, "ready to build", stays.
+    # framework 3068 -> 3060, product 2189 -> 2181 on 2026-12-03 (principles-roster, #1306, owner
+    # ruling "principles roster"): the roster drops Living Documentation and Automatic
+    # Reflection, retired into Coherent Artifacts and Close the Learning Loop. A cut; it repays
+    # the declared +4 above and more.
+    "framework": 3060,
+    "product": 2181,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2714,8 +2850,18 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # reading above, one over each.
     # 3065 -> 3054, 2186 -> 2175 on 2026-11-18 (#686): ratcheted with the reading's cut,
     # one over each.
-    "framework": 3054,
-    "product": 2175,
+    # 3054 -> 3073, 2175 -> 2194 on 2026-12-02 (test-proportionality Chunk 01): raised with the
+    # declared raise in the reading above, one over each.
+    # 3073 -> 3069, 2194 -> 2190 on 2026-12-02 (question-framing): ratcheted with the reading's
+    # cut, one over each.
+    # 3069 -> 3065, 2190 -> 2186 on 2026-12-03 (question-framing Chunks 02-03): ratcheted with
+    # the reading's cut, one over each.
+    # 3065 -> 3069, 2186 -> 2190 on 2026-12-03 (parallelize-cheap-work): raised with the declared
+    # raise in the reading above, one over each.
+    # 3069 -> 3061, 2190 -> 2182 on 2026-12-03 (principles-roster, #1306): ratcheted with the
+    # reading's cut, one over each.
+    "framework": 3061,
+    "product": 2182,
 }
 
 
@@ -3714,27 +3860,33 @@ class TestBuildingMethodology:
         (not hand-edits) — workflow wiring, Chunk 09. Guards the routing."""
         assert "/prawduct:backlog" in self.content
 
-    def test_the_baseline_leads_with_the_evidence_check(self):
-        """The baseline stopped prescribing a suite run, and still fails closed.
+    def test_the_baseline_runs_nothing_until_a_failure_asks_whether_it_predates(self):
+        """The baseline buys no suite run, and a failure still finds its origin.
 
-        `test-status` already answers "is this tree green?", so a session that
-        re-ran the declared suite to establish a baseline paid for an answer it
-        had. The NEGATIVE half matches the exact sentence that carried the
-        unconditional run; it is paired with the positive that the fallback and
-        the no-exception rule both survive, because DELETING the fallback
-        satisfies the negative just as well and would leave no baseline at all.
+        `test-status` already answers "is this tree green?". When it is not
+        current, a session used to run the whole declared suite to learn what
+        the boundary run would tell it anyway (owner, 2026-12-02, "test
+        proportionality": suites run far more than changes need). The baseline's
+        one job is to say whether a failure predates the work, and that question
+        only exists once something fails: the narrow run that failed is rerun on
+        the merge-base. Both retired fallbacks are pinned ABSENT; the positive
+        half pins the merge-base check, because deleting the fallback outright
+        satisfies the negatives and leaves no way to learn a failure's origin.
         """
         cycle = self.content.split("## The Build Cycle", 1)[1].split("\n## ", 1)[0]
         assert "*Tests*: Run the full suite." not in cycle, (
             "the baseline prescribes a suite run again — `test-status` current "
             "IS the baseline, and re-running it is the cost this removed"
         )
+        assert "else one run of the declared suite" not in cycle, (
+            "the baseline buys a whole-suite run at session start again"
+        )
         assert "`test-status` current is the baseline" in cycle, (
             "the baseline no longer leads with the check that answers it"
         )
-        assert "one run of the declared suite" in cycle, (
-            "the baseline dropped its fallback — with no run when `test-status` "
-            "is not current, there is no baseline at all"
+        assert re.search(r"narrow run that fails, unless written to fail first, is rerun on the merge-base", cycle), (
+            "the baseline lost its on-demand check — with no suite run and no "
+            "merge-base rerun, nothing says whether a failure predates the work"
         )
         assert 'There is no "pre-existing" exception: every session starts clean.' in self.content, (
             "the no-exception rule went with the suite run; it is the half that "
@@ -4192,7 +4344,13 @@ class TestBuildingMethodology:
         # LOWERED 5659 -> 5657 (delegate-ceiling-whole-tree-guards, 2026-11-22) with the reading — see LAST_MEASURED_TOKENS.
         # LOWERED 5657 -> 5652 (same scope, Critic round on a04758d4) with the reading — see LAST_MEASURED_TOKENS.
         # LOWERED 5652 -> 5650 (test-determinism, 2026-11-24) with the reading — see LAST_MEASURED_TOKENS.
-        assert tokens < 5650, f"building.md is ~{tokens} tokens, should be <5650"
+        # RAISED 5650 -> 5688 (duplicate-groups, #1170, 2026-11-29): "Resolve findings" says a
+        # likely-duplicate group is handled once and resolved per id, the rule `next_action`
+        # carries; no clause there restates another file, so nothing was cut to fund it. Declared.
+        # RAISED 5688 -> 5715 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 5715 -> 5821 (test-proportionality Chunk 01) — see LAST_MEASURED_TOKENS. Declared.
+        # LOWERED 5821 -> 5818 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        assert tokens < 5818, f"building.md is ~{tokens} tokens, should be <5818"
 
 
 # =============================================================================
@@ -6069,7 +6227,10 @@ class TestCriticSkill:
         # RAISED (critic-good-faith-severity, 2026-11-26, owner ruling 2026-11-26): the
         # good-faith cap, a rule that removes review work, net of in-place cuts — see
         # LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 4223, f"review-protocol.md is ~{tokens} tokens, should be <4223"
+        # RAISED 4223 -> 4229 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 4229 -> 4322 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 4322 -> 4336 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 4336, f"review-protocol.md is ~{tokens} tokens, should be <4336"
 
 
 # =============================================================================
@@ -6384,7 +6545,10 @@ class TestCriticGoals13:
         # RAISED 2584 -> 2662 (critic-good-faith-severity, 2026-11-25, owner ruling 2026-11-26): the
         # good-faith cap, a rule that removes review work, net of in-place cuts — see
         # LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 2650, f"goals-1-3.md is ~{tokens} tokens, should be <2650"
+        # RAISED 2650 -> 2656 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 2656 -> 2749 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 2749 -> 2763 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 2763, f"goals-1-3.md is ~{tokens} tokens, should be <2763"
 
     def test_is_self_contained(self):
         """No follow-the-pointer reads at review time — the acceptance criterion
@@ -6661,7 +6825,8 @@ class TestCriticSkillRoutesByMode:
         # LOWERED 3279 -> 3266 (boundary-review-per-release round 6, R-4) with the reading — see LAST_MEASURED_TOKENS.
         # RAISED 3266 -> 3374 (fork-project-dir, #1253): `git -C` and `--project-dir` grants — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 3374 -> 3408 (fork-project-dir Critic round, R-1) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 3408, f"SKILL.md is ~{tokens} tokens, should be <3408"
+        # RAISED 3408 -> 3442 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 3442, f"SKILL.md is ~{tokens} tokens, should be <3442"
 
     def test_step_2_names_both_payloads(self):
         line = next(ln for ln in self.content.split("\n") if ln.startswith("2. "))
@@ -7014,7 +7179,9 @@ class TestReviewCycle:
         # RAISED 8223 -> 8266 (verify-links-review-id, #1220, 2026-11-23) — see LAST_MEASURED_TOKENS.
         # LOWERED 8266 -> 8261 (static-content, #1239, 2026-11-24) — see LAST_MEASURED_TOKENS.
         # LOWERED 8261 -> 8258 (live-review-writes, 2026-11-24) — see LAST_MEASURED_TOKENS.
-        assert tokens < 8258, f"review-cycle.md is ~{tokens} tokens, should be <8258"
+        # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        # LOWERED 8241 -> 8239 (principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        assert tokens < 8239, f"review-cycle.md is ~{tokens} tokens, should be <8239"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to
@@ -7312,13 +7479,14 @@ class TestPrinciplesDoc:
     retired principle keeps its number under § Retired Numbers with a pointer to the
     principle that absorbed it, and no number is reused. Roster history: 24 added
     2026-07-17 (MET-4V8Q); 25 and 26 added 2026-08-13 (owner decision 2026-08-12);
-    12, 19 and 20 retired by owner decision 2026-08-19 (brookstalley/prawduct#686).
+    12, 19 and 20 retired by owner decision 2026-08-19 (brookstalley/prawduct#686);
+    27 added by owner ruling 2026-12-03 ("parallelize cheap-to-redo work"); 3 and 17
+    retired into 13 and 18 by owner ruling 2026-12-03 (brookstalley/prawduct#1306).
     """
 
     PRINCIPLES = [
         (1, "Tests Are Contracts"),
         (2, "Complete Delivery"),
-        (3, "Living Documentation"),
         (4, "Reasoned Decisions"),
         (5, "Honest Confidence"),
         (6, "Requirements Precede Code"),
@@ -7331,7 +7499,6 @@ class TestPrinciplesDoc:
         (14, "Independent Review"),
         (15, "Validate Before Propagating"),
         (16, "Root Cause Discipline"),
-        (17, "Automatic Reflection"),
         (18, "Close the Learning Loop"),
         (21, "Structural Awareness"),
         (22, "Governance Is Structural"),
@@ -7339,6 +7506,7 @@ class TestPrinciplesDoc:
         (24, "Retrieval Over Generation"),
         (25, "Third Rework Is a Deletion Signal"),
         (26, "Graceful Cession"),
+        (27, "Parallelize When Rework Is Cheap"),
     ]
 
     #: number -> (former name, where it went). `None` is the preamble's amendment clause.
@@ -7346,12 +7514,14 @@ class TestPrinciplesDoc:
         12: ("Scope Discipline", 2),
         19: ("Evolving Principles", None),
         20: ("Infer, Confirm, Proceed", 7),
+        3: ("Living Documentation", 13),
+        17: ("Automatic Reflection", 18),
     }
 
     #: The three genera, each a `## ` section holding exactly these numbers.
     GENERA = {
-        "Craft": {1, 2, 3, 4, 5, 13, 15, 16, 24},
-        "Governance and Stance": {6, 7, 11, 14, 17, 18, 22, 23, 25, 26},
+        "Craft": {1, 2, 4, 5, 13, 15, 16, 24},
+        "Governance and Stance": {6, 7, 11, 14, 18, 22, 23, 25, 26, 27},
         "Coverage": {8, 9, 10, 21},
     }
 
@@ -7378,8 +7548,8 @@ class TestPrinciplesDoc:
         and a retired number is never handed to a new principle."""
         headings = self._headings(read_file("docs/principles.md"))
         numbers = [n for n, _ in headings]
-        assert sorted(numbers) == list(range(1, 27)), (
-            f"expected each principle number 1..26 exactly once, found {sorted(numbers)}"
+        assert sorted(numbers) == list(range(1, 28)), (
+            f"expected each principle number 1..27 exactly once, found {sorted(numbers)}"
         )
         live = {n for n, rest in headings if not rest.startswith("Retired: ")}
         assert live == {n for n, _ in self.PRINCIPLES}, (
@@ -7412,6 +7582,15 @@ class TestPrinciplesDoc:
         assert "Do what was asked." in self._section(principles, "### 2. Complete Delivery\n")
         assert "Lead with your reading, not a questionnaire" in self._section(
             principles, "### 7. Bring Expertise\n"
+        )
+        coherent = self._section(principles, "### 13. Coherent Artifacts\n")
+        assert "Documentation that describes the system says what it does now" in coherent
+        assert "update the docs in the same change" in coherent
+        assert "Generated documentation is preferred" in coherent
+        # The owner's 2026-12-03 ruling: future state is allowed, labelled, never banned.
+        assert "current state and target state never share a voice" in coherent
+        assert "reflect at once, while the context is fresh" in self._section(
+            principles, "### 18. Close the Learning Loop\n"
         )
 
     @pytest.mark.parametrize("genus", sorted(GENERA))

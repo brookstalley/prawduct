@@ -78,6 +78,7 @@ from pathlib import Path
 
 from . import (
     buildplan_refs,
+    cache_verdict_lint,
     determinism_lint,
     evidence,
     gitstate,
@@ -103,6 +104,7 @@ CHECKS = (
     "retired-claim-survives",
     "late-requirement-record",
     *determinism_lint.CHECKS,
+    *cache_verdict_lint.CHECKS,
 )
 
 #: Each check's severity at the boundary stage, ``None`` meaning an observation.
@@ -132,6 +134,11 @@ SEVERITY = {
     determinism_lint.INIT_CHECK: "blocking",
     determinism_lint.CLOCK_FAKE_CHECK: "warning",
     determinism_lint.CLOCK_IMPORT_CHECK: "warning",
+    # An undeclared uncacheable cause on the reviewed tree, where the product
+    # turned `Test caching` on at zero: blocking at the boundary, an observation
+    # inside (owner ruling on #1244, 2026-12-02). Its could-not-check entries are
+    # an observation at every stage (`_UNCHECKED_SHAPES`), never one step down.
+    cache_verdict_lint.CHECK: "blocking",
 }
 
 #: The checks whose blocking result stays a finding at the INNER stage too: a
@@ -139,13 +146,17 @@ SEVERITY = {
 #: inner BLOCKING set names. A learnings budget row blocks only at the boundary.
 INNER_BLOCKING = frozenset({"chunk-ref-missing"})
 
-#: The three ``chunk-ref-missing`` ``unchecked`` shapes that do not inherit one
-#: step below the check's severity. A deliverable check that could not run is
+#: The ``unchecked`` shapes that do not inherit one step below the check's
+#: severity: the test-caching check's could-not-check, an observation, and the
+#: three ``chunk-ref-missing`` ones. A deliverable check that could not run is
 #: indistinguishable from one that passed, so it blocks; a plan-less scope the
 #: change-log declares, and a subject half-inferred, are assumptions that no
 #: edit clears, so they are observations.
 _UNCHECKED_SHAPES = (
     ("chunk-ref-missing unchecked", "blocking"),
+    # The test-caching merge check could not read a verdict: an observation at
+    # every stage, because a pool outage must not block a merge (owner, 2026-12-02).
+    (cache_verdict_lint.UNCHECKED_PREFIX, None),
     ("chunk-ref-missing no-subject", None),
     ("chunk-ref-missing graded chunk", None),
 )
@@ -1793,11 +1804,14 @@ def lint_records(
     scope: "str | None" = None,
     *,
     chunk_ids: "list[str] | None" = None,
+    no_chunks: bool = False,
 ) -> dict:
     """Run every check over the record subset of ``paths``.
 
     Returns ``{"records", "chunk_graded", "chunks_graded", "plan_graded",
-    "findings", "unchecked", "counts"}``. Severity is :func:`graded`'s, never this function's.
+    "findings", "unchecked", "counts", "not_run_because"}``. Severity is :func:`graded`'s,
+    never this function's. ``not_run_because`` maps a ``None`` count no unchecked reason
+    explains to why it did not run.
 
     ``chunk_ids`` is the set the review's fact names (``critic_consolidate``'s
     ``chunks``, ST8 #1051): every one of them is graded, so the deliverables
@@ -1805,7 +1819,9 @@ def lint_records(
     ``chunks_graded`` lists each chunk graded; ``chunk_graded`` stays a single
     id (the first) and is ``None`` unless EVERY requested chunk was graded, so
     it and the ``chunk-ref-missing`` count stay null together. Without
-    ``chunk_ids`` the single ``chunk_id`` is graded as before.
+    ``chunk_ids`` the single ``chunk_id`` is graded as before. ``no_chunks``
+    says the builder accepted a proposal naming none: no chunk is graded, never
+    the first open one.
     ``unchecked`` names each check that could not run and why, so an unrun check
     is never mistaken for a clean one; ``chunk_graded`` and ``plan_graded`` name
     whose deliverables were checked, so a zero count is never mistaken for an
@@ -1832,7 +1848,9 @@ def lint_records(
     # Chunk deliverables are checked whether or not a RECORD changed — a
     # code-only diff still has a reviewed chunk whose declared outputs must
     # exist by review time.
-    requested = [c for c in (chunk_ids or []) if c] or [chunk_id]
+    requested = [] if no_chunks else [c for c in (chunk_ids or []) if c] or [chunk_id]
+    if no_chunks:
+        unchecked.append("chunk-ref-missing (the builder accepted a proposal naming no chunk)")
     chunks_graded: list[str] = []
     chunk_graded: "str | None" = None
     plan_graded: "str | None" = None
@@ -1915,6 +1933,20 @@ def lint_records(
     unchecked.extend(scope_gaps)
     no_answer.update(scope_no_answer)
 
+    # Not record-scoped either: the reviewed tree's whole-suite run and the
+    # runner's cache verdict on it, where the product turned `Test caching` on.
+    cache_findings, cache_gaps, cache_no_answer = cache_verdict_lint.check(project_dir, head_tree)
+    findings.extend(cache_findings)
+    unchecked.extend(cache_gaps)
+    no_answer.update(cache_no_answer)
+    # A no-answer with no unchecked reason has one cause: test files in a language
+    # without rules. It is said beside the counts, not as an unchecked line, because
+    # such a product could do nothing about a line on every review.
+    not_run_because = (
+        {check: determinism_lint.UNRULED_NOTE for check in sorted(scope_no_answer)}
+        if scope_no_answer and not scope_gaps else {}
+    )
+
     # Not record-scoped: the rules corpus grows on a commit that changed nothing
     # else, and these read file sizes and glob reachability rather than added
     # lines. Resolved ONCE and shared, so the two arms cannot disagree about
@@ -1939,6 +1971,7 @@ def lint_records(
         "findings": findings,
         "unchecked": unchecked,
         "counts": _count(findings, no_answer),
+        "not_run_because": not_run_because,
     }
 
 
@@ -1952,6 +1985,7 @@ def lint_records_safe(
     scope: "str | None" = None,
     *,
     chunk_ids: "list[str] | None" = None,
+    no_chunks: bool = False,
 ) -> dict:
     """:func:`lint_records`, but a crash degrades to a reported ``unchecked``
     instead of taking the caller down with it.
@@ -1971,6 +2005,7 @@ def lint_records_safe(
         return lint_records(
             project_dir, prawduct_dir, paths, base_tree, head_tree, chunk_id, scope,
             chunk_ids=chunk_ids,
+            no_chunks=no_chunks,
         )
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- advice must never abort review dispatch; reported as unchecked, never swallowed
         return {
@@ -1996,6 +2031,7 @@ def lint_records_safe(
             # Nothing ran, so nothing counted. Zeros here would be the crash
             # reporting itself in the shape of a clean check.
             "counts": _count([], set(CHECKS)),
+            "not_run_because": {},
         }
 
 
@@ -2014,8 +2050,8 @@ def _count(findings: list[dict], no_answer: "set[str] | None" = None) -> dict:
     per unreadable plan while other, readable plans still contribute findings —
     and reporting the partial tally as a bare integer says "this check ran and
     found N", which is the whole confusion ``None`` exists to remove. Nothing is
-    lost: every finding stays in ``findings`` and prints, and the ``unchecked``
-    reason names what was skipped. Only the *tally* withholds, because a count
+    lost: every finding stays in ``findings`` and prints, and an ``unchecked``
+    reason, or ``not_run_because``, says why a check did not run. Only the *tally* withholds, because a count
     over some of the inputs is not a count.
     """
     skipped = no_answer or set()
@@ -2060,8 +2096,9 @@ def _plans_to_check(prawduct_dir: Path, records: list[str]) -> list[str]:
 
 def format_findings(result: dict) -> list[str]:
     """Human-readable lines for the CLI and the manifest's reader. One line per
-    finding, then one per unchecked reason — an unrun check is reported, never
-    silently absent."""
+    finding, then one per unchecked reason. An unrun check is never silently absent:
+    its count is ``None``, and ``critic-begin``'s dispatch line and the ``record-lint``
+    command name it with the reason, from these lines or from ``not_run_because``."""
     out: list[str] = []
     for finding in result.get("findings") or []:
         where = finding["path"]
