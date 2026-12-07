@@ -12,6 +12,8 @@ These enforce the load-bearing invariants of the thin vertical slice:
 """
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -152,18 +154,34 @@ class TestHooksJson:
         ), "SessionStart must run the bundled banner via ${CLAUDE_PLUGIN_ROOT}"
 
 
-class TestBanner:
-    def test_banner_prints_version_from_manifest(self, manifest):
-        # Behavioral: execute banner.py with CLAUDE_PLUGIN_ROOT set to the repo.
-        result = subprocess.run(
-            [sys.executable, str(BANNER)],
-            capture_output=True,
-            text=True,
-            env=_env_without_plugin_root(CLAUDE_PLUGIN_ROOT=str(ROOT)),
-        )
-        assert result.returncode == 0
-        assert manifest["version"] in result.stdout
+def _banner_module():
+    """`hooks/banner.py` loaded by path, so a test can call its `main` in this process."""
+    loader = importlib.machinery.SourceFileLoader("prawduct_banner_manifest_test", str(BANNER))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
 
+
+class TestBanner:
+    @pytest.fixture
+    def banner(self, monkeypatch):
+        """The banner with no project context (it writes no marker) and no provenance probe:
+        which checkout is loaded is not what these tests ask, and the probe would run git in
+        the plugin's own tree."""
+        monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+        monkeypatch.delenv("CLAUDE_PLUGIN_ROOT", raising=False)
+        module = _banner_module()
+        monkeypatch.setattr(module, "checkout_provenance", lambda _root: "")
+        return module
+
+    def test_banner_prints_version_from_manifest(self, manifest, banner, monkeypatch, capsys):
+        # Behavioral: run banner.py's main with CLAUDE_PLUGIN_ROOT set to the repo.
+        monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(ROOT))
+        assert banner.main() == 0
+        assert manifest["version"] in capsys.readouterr().out
+
+    @pytest.mark.uncacheable("its subject is the script run directly, as the host starts it")
     def test_banner_resolves_root_without_env(self):
         # No CLAUDE_PLUGIN_ROOT -> falls back to hooks/ parent (the repo root).
         result = subprocess.run(
@@ -175,15 +193,14 @@ class TestBanner:
         assert result.returncode == 0
         assert "Prawduct v" in result.stdout
 
-    def test_banner_never_breaks_session_start(self, tmp_path):
+    def test_banner_fallback_root_is_the_plugin_tree(self, banner, capsys):
+        assert banner.main() == 0
+        assert "Prawduct v" in capsys.readouterr().out
+
+    def test_banner_never_breaks_session_start(self, tmp_path, banner, monkeypatch):
         # Missing manifest under CLAUDE_PLUGIN_ROOT -> still exit 0.
-        result = subprocess.run(
-            [sys.executable, str(BANNER)],
-            capture_output=True,
-            text=True,
-            env=_env_without_plugin_root(CLAUDE_PLUGIN_ROOT=str(tmp_path)),
-        )
-        assert result.returncode == 0
+        monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
+        assert banner.main() == 0
 
 
 class TestPingSkill:

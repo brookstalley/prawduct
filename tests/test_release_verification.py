@@ -29,9 +29,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 sys.path.insert(0, str(ROOT))
+from _hook_inproc import run_hook  # noqa: E402
 from lib import release_verification as rv  # noqa: E402
 
-HOOK = Path(__file__).resolve().parent.parent / "plugin" / "bin" / "prawduct-hook"
 
 
 def _write(path: Path, content: str) -> None:
@@ -1014,7 +1014,7 @@ class TestCli:
 
     **Pointed at an isolated project dir on purpose.** ``main()`` resolves
     ``get_project_dir()`` and runs the binary-skew check *before* dispatch, so a
-    bare ``subprocess.run`` with no ``cwd`` aims the real hook at this working
+    bare run with no ``cwd`` aims the real hook at this working
     repository — reading, and potentially writing, live ``.prawduct/`` state from
     inside the test suite. Tests are independent or they are not tests.
     """
@@ -1022,14 +1022,8 @@ class TestCli:
     def _run(self, tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
         project = tmp_path / "isolated"
         project.mkdir(exist_ok=True)
-        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
-        return subprocess.run(
-            [sys.executable, str(HOOK), "check-released", *args],
-            capture_output=True,
-            text=True,
-            timeout=20,
-            cwd=str(project),
-            env=env,
+        return run_hook(
+            "check-released", *args, cwd=project, env={"CLAUDE_PROJECT_DIR": str(project)}
         )
 
     def test_no_version_is_usage_error(self, tmp_path):

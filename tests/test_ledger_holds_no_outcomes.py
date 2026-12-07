@@ -30,6 +30,7 @@ if str(_ROOT) not in sys.path:
 
 from lib import core, evidence, evidence_notes, ledger  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 HOOK = _ROOT / "bin" / "prawduct-hook"
 LEDGER_REL = f".prawduct/{ledger.LEDGER_BASENAME}"
@@ -114,14 +115,11 @@ class TestTheNamedCommandExists:
         """The command the descriptions name is a real subcommand: a bad flag
         reaches its own usage line (exit 2), where an unknown command does not."""
         env = scrubbed_env(tmp_path)
-        subprocess.run(["git", "init", "-q", str(tmp_path / "repo")], check=True, env=env)
+        subprocess.run(["git", "init", "-q", str(tmp_path / "repo")], check=True, env=env, cwd=tmp_path)
         repo = tmp_path / "repo"
 
         def run(*args: str) -> subprocess.CompletedProcess:
-            return subprocess.run(
-                [sys.executable, str(HOOK), *args], cwd=repo, env={**env, "CLAUDE_PROJECT_DIR": str(repo)},
-                capture_output=True, text=True,
-            )
+            return run_hook(*args, cwd=repo, env={**env, "CLAUDE_PROJECT_DIR": str(repo)})
 
         known = run(OUTCOME_COMMAND, "--no-such-flag")
         assert known.returncode == 2, known.stderr

@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import change_fragments, evidence, gitstate, plan_status  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 TS = "2026-10-25T10:00:00Z"
 
@@ -1173,10 +1174,9 @@ class TestBuiltReportNamesWhyGitCouldNotAnswer:
     def _cli(self, repo: Path, *args: str) -> subprocess.CompletedProcess:
         home = repo.parent / "_home"
         home.mkdir(exist_ok=True)
-        return subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "plan", "status", *args],
-            cwd=str(repo), capture_output=True, text=True, timeout=30,
-            env={**os.environ, "HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
+        return run_hook(
+            "plan", "status", *args, cwd=repo,
+            env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
         )
 
     def test_a_declared_base_that_resolves_to_no_ref_is_unavailable(self, repo):
@@ -1476,10 +1476,9 @@ class TestAheadOf:
         assert any(ln.startswith("    done ahead of open chunk 01 — if chunk 03") for ln in lines), lines
         home = repo.parent / "_home"
         home.mkdir(exist_ok=True)
-        proc = subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "plan", "status", "--json"],
-            cwd=str(repo), capture_output=True, text=True, timeout=30,
-            env={**os.environ, "HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
+        proc = run_hook(
+            "plan", "status", "--json", cwd=repo,
+            env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
         )
         assert proc.returncode == 0, proc.stdout + proc.stderr
         rows = {r["id"]: r for r in json.loads(proc.stdout)["chunks"]}
@@ -1565,10 +1564,9 @@ class TestOneRenderer:
         # `plan status` (the CLI), each line under its two-space indent.
         home = repo.parent / "_home"
         home.mkdir(exist_ok=True)
-        proc = subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "plan", "status"],
-            cwd=str(repo), capture_output=True, text=True, timeout=30,
-            env={**os.environ, "HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
+        proc = run_hook(
+            "plan", "status", cwd=repo,
+            env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
         )
         assert proc.returncode == 0, proc.stdout + proc.stderr
         # The table follows the summary and the lifecycle line (#1052); the

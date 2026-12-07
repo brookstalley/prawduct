@@ -75,11 +75,10 @@ import os
 import shlex
 import subprocess
 import sys
-import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import evidence, gitstate, stranded_work
+from . import clock, evidence, gitstate, stranded_work
 
 SCHEMA_VERSION = 1
 
@@ -414,7 +413,7 @@ def plan(
     """Every removal this clone's state proves safe. Never raises. Offline it
     never writes; online it refreshes remote-tracking refs first and asks the
     product's own remote which branches open pull requests still use."""
-    now = time.time() if now is None else now
+    now = clock.now().timestamp() if now is None else now
     result = Plan(remote=gitstate.push_remote(project_dir), online=not offline)
     remote = result.remote
 

@@ -79,7 +79,7 @@ class TestThePositiveControl:
         assert event["class_finding"] == "rev-4/R-2" and event["raised_by"] == "rev-5/R-1"
         assert "target.parent.mkdir" in event["members_named"]
 
-    def test_round_four_to_five_reads_in_the_cli(self, tmp_path):
+    def test_round_four_to_five_reads_in_the_cli(self, tmp_path, capsys):
         """The same control through discovery, `read_facts` and the fact-id
         dedupe: two clones holding the same two facts count them once."""
         root = tmp_path / "src"
@@ -94,14 +94,13 @@ class TestThePositiveControl:
                             "actor": {"session": "s", "worktree": str(repo)},
                             "body": {"scope": "test-report-scope", "findings": [finding]}}
                 assert evidence.append_envelope(repo, envelope)["status"] == "appended"
-        out = subprocess.run([sys.executable, str(_TOOL), "--root", str(root), "--json"],
-                             capture_output=True, text=True, timeout=120)
-        assert out.returncode == 0, out.stderr
-        report = json.loads(out.stdout)
+        assert tool.main(["--root", str(root), "--json"]) == 0
+        out = capsys.readouterr()
+        report = json.loads(out.out)
         assert report["clones"] == 2
         assert report["review_facts"] == 2
         assert report["b_identifier"] == 1
-        assert "alpha-xq" not in out.stdout and "bravo-xq" not in out.stdout  # no repo is named
+        assert "alpha-xq" not in out.out and "bravo-xq" not in out.out  # no repo is named
 
 
 class TestWhatIsNotCounted:

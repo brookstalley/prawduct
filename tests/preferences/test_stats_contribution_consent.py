@@ -26,6 +26,7 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from lib import contribution  # noqa: E402
+from conftest import TEST_NOW_EPOCH  # noqa: E402
 from test_contribution import NOW, _repo_with_store, _reviews  # noqa: E402
 
 #: A second closed week, so a send has two windows to order.
@@ -248,6 +249,9 @@ class _Recorder(BaseHTTPRequestHandler):
     location = None
     reply = b""
 
+    def date_time_string(self, timestamp=None):
+        return "Thu, 01 Jan 2026 12:00:00 GMT"  # the stdlib's own Date header reads the clock
+
     def _record(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
@@ -320,6 +324,7 @@ class TestTransport:
         assert _send(repo) == 1
         assert [p for _, p, *_ in _Recorder.seen] == ["/v1/report", "/v1/report"]
 
+    @pytest.mark.uncacheable("its subject is a connection the OS refuses on a closed loopback port")
     def test_a_refused_connection_never_arrived(self):
         # Bind a port and close it, so nothing is listening there.
         probe = __import__("socket").socket()
@@ -422,10 +427,25 @@ class TestSendLock:
         lock = contribution.sent_record_path(repo).with_name(contribution.SEND_LOCK_BASENAME)
         lock.parent.mkdir(parents=True, exist_ok=True)
         lock.write_text("")
-        old = lock.stat().st_mtime - contribution.STALE_LOCK_SECONDS - 1
+        old = TEST_NOW_EPOCH - contribution.STALE_LOCK_SECONDS - 1  # on the suite's clock
         os.utime(lock, (old, old))
         assert _send(repo) == 0
         assert len(seam) == 2 and not lock.exists()
+
+    def test_a_lock_is_aged_from_the_plugins_clock(self, tmp_path, seam, capsys):
+        """A lock dated a minute inside its life on the suite's clock is live (the wall clock
+        would call it eleven months old and take it over)."""
+        import os
+
+        repo = _repo(tmp_path, "- **Stats contribution**: always")
+        lock = contribution.sent_record_path(repo).with_name(contribution.SEND_LOCK_BASENAME)
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("")
+        young = TEST_NOW_EPOCH - contribution.STALE_LOCK_SECONDS + 60
+        os.utime(lock, (young, young))
+        assert _send(repo) == 1
+        assert seam == [] and "another session on this clone is sending" in capsys.readouterr().err
+        assert lock.exists()
 
     def test_a_window_sent_by_another_session_since_the_preview_is_skipped(self, tmp_path, seam, monkeypatch):
         repo = _repo(tmp_path, "- **Stats contribution**: always")

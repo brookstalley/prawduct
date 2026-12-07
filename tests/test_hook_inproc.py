@@ -10,10 +10,12 @@ under: its argv, environment, cwd, pid and library state.
 from __future__ import annotations
 
 import ast
+import json
 import os
 import re
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -129,6 +131,9 @@ class TestInventories:
             "PRAWDUCT_TEST_ONLY_ENTROPY_SEED",  # the suite's id tokens (`lib/entropy.py`), set by conftest
             "PRAWDUCT_TEST_ONLY_PINNED_PLUGIN_BUILD",  # the plugin's build (`lib/evidence.py`), set by conftest
             "PRAWDUCT_TEST_ONLY_PINNED_CODE_IDENTITY",  # the plugin's code identity (`lib/verdict_cache.py`), set by conftest
+            "PRAWDUCT_TEST_ONLY_MANAGED_SETTINGS_DIR",  # the machine's managed settings (`lib/plugin_activation.py`), set by conftest
+            "PRAWDUCT_TEST_ONLY_PINNED_HOST",  # the hostname (`lib/record_progress.py`), set by conftest
+            "PRAWDUCT_TEST_ONLY_PINNED_MACHINE",  # the machine scope (`lib/record_progress.py`), set by conftest
         }
         assert names - _hook_inproc.STRIPPED_ENV - passed_through == set()
         assert _hook_inproc.STRIPPED_ENV - names == set(), "stripped names production never reads"
@@ -347,6 +352,207 @@ class TestStubbedExecutables:
         asked.clear()
         run_hook("resolve-base", cwd=tmp_path, stubs={"gh": git})
         assert asked == [], "control: a stub answers only the executable it is named for"
+
+
+#: A script that reports what it ran under: its pid, argv, cwd, one environment variable and its
+#: stdin on stdout, a line on stderr, and the exit status its first argument names.
+_PROBE_SCRIPT = """\
+import json, os, sys
+print(json.dumps({"pid": os.getpid(), "argv": sys.argv[1:], "cwd": os.getcwd(),
+                  "var": os.environ.get("TWIN_PROBE"), "stdin": sys.stdin.read(),
+                  "main": __name__, "path0": sys.path[0]}))
+print("probe-err", file=sys.stderr)
+if sys.argv[1:2] == ["raise"]:
+    raise ValueError("probe-raised")
+sys.exit(int(sys.argv[1]) if sys.argv[1:] and sys.argv[1].isdigit() else 0)
+"""
+
+
+def _probe(tmp_path: Path) -> Path:
+    script = tmp_path / "scripts" / "probe.py"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(_PROBE_SCRIPT)
+    return script
+
+
+def test_a_fixtures_stub_unwinds_under_a_tests_own_patch_of_run():
+    """A fixture's stub, then a test's own `monkeypatch` of `subprocess.run` over it: undone in
+    order, the real `subprocess.run` is back. Entered as a context manager by the fixture, the
+    stub was restored first and the test's patch then put it back for every later test."""
+    real = subprocess.run
+    mp = pytest.MonkeyPatch()
+    try:
+        _hook_inproc.stub_children(mp, {"gh": lambda argv, _input: (0, "stubbed\n", "")})
+        assert subprocess.run(["gh"], capture_output=True, text=True).stdout == "stubbed\n"
+        stubbed = subprocess.run
+        mp.setattr(subprocess, "run", lambda *a, **k: stubbed(*a, **k))
+    finally:
+        mp.undo()
+        # Restored whatever the undo left, so a failure here leaks no stub into later tests.
+        left, subprocess.run = subprocess.run, real
+    assert left is real
+
+
+def test_no_fixture_enters_the_stub_context_manager():
+    """A fixture that enters `_stubbed_children` restores `subprocess.run` before `monkeypatch`
+    does, which is the leak `stub_children` exists to prevent; a hook call (`run_hook`) and the
+    helper itself are the only users of the context manager."""
+    tests = Path(__file__).resolve().parent
+    scanned = [p for p in tests.rglob("*.py") if p.name not in ("_hook_inproc.py", Path(__file__).name)]
+    assert any(p.name == "test_git_hygiene_apply.py" for p in scanned), "the scan reached the fixtures"
+    found = sorted(
+        str(p.relative_to(tests)) for p in scanned
+        if "_stubbed_children(" in p.read_text(encoding="utf-8")
+    )
+    assert found == []
+
+
+class TestPythonChildren:
+    """During a hook call, a Python script child runs in this process as a child would."""
+
+    def _run(self, *argv, **kwargs):
+        with _hook_inproc._python_children():
+            return subprocess.run([sys.executable, *map(str, argv)], **kwargs)
+
+    def test_a_script_runs_here_with_a_childs_argv_cwd_env_stdin_and_status(self, tmp_path):
+        script = _probe(tmp_path)
+        work = tmp_path / "work"
+        work.mkdir()
+        before = (list(sys.argv), os.getcwd(), list(sys.path))
+        proc = self._run(script, "3", "b", cwd=work, env={"TWIN_PROBE": "given", "PATH": "/bin"},
+                         input="in-bytes", capture_output=True, text=True)
+        seen = json.loads(proc.stdout)
+        assert seen["pid"] == os.getpid(), "the script ran in this process"
+        assert (seen["argv"], seen["cwd"], seen["var"], seen["stdin"]) == (
+            ["3", "b"], str(work.resolve()), "given", "in-bytes")
+        assert (seen["main"], seen["path0"]) == ("__main__", str(script.parent))
+        assert (proc.returncode, proc.stderr) == (3, "probe-err\n")
+        assert (list(sys.argv), os.getcwd(), list(sys.path)) == before, "all restored"
+        assert "TWIN_PROBE" not in os.environ, "the given environment was the call's only"
+
+    def test_c_code_runs_here_too(self):
+        proc = self._run("-c", "import os, sys; print(os.getpid(), sys.argv[1:])", "x",
+                         capture_output=True, text=True)
+        assert proc.stdout == f"{os.getpid()} ['x']\n"
+
+    def test_an_uncaught_exception_is_a_traceback_and_exit_1(self, tmp_path):
+        proc = self._run(_probe(tmp_path), "raise", capture_output=True, text=True)
+        assert json.loads(proc.stdout)["pid"] == os.getpid(), "precondition: it ran here"
+        assert proc.returncode == 1
+        assert proc.stderr.splitlines()[-1] == "ValueError: probe-raised"
+        assert "Traceback (most recent call last)" in proc.stderr
+
+    def test_streams_merge_drop_or_reach_the_descriptor_and_check_raises(self, tmp_path):
+        script = _probe(tmp_path)
+        with _hook_inproc._captured_fds("") as captured:
+            merged = self._run(script, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            inherited = self._run(script, "0")
+            dropped = self._run(script, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with pytest.raises(subprocess.CalledProcessError) as raised:
+                self._run(script, "4", capture_output=True, check=True)
+        assert merged.stdout.endswith(b"probe-err\n") and merged.stderr is None
+        assert (inherited.stdout, dropped.stdout, raised.value.returncode) == (None, None, 4)
+        assert captured["stdout"].count(b'"pid"') == 1, "only the inherited run reached fd 1"
+        assert captured["stderr"] == b"probe-err\n"
+
+    def test_its_own_modules_are_forgotten_afterwards(self, tmp_path):
+        script = _probe(tmp_path)
+        (script.parent / "twin_helper_mod.py").write_text("VALUE = 1\n")
+        script.write_text("import twin_helper_mod\n" + _PROBE_SCRIPT)
+        proc = self._run(script, capture_output=True)
+        assert json.loads(proc.stdout)["pid"] == os.getpid(), "precondition: it ran here"
+        assert "twin_helper_mod" not in sys.modules
+
+    def test_a_relative_script_is_the_calls_cwds(self, tmp_path):
+        """A child resolves `python3 runner.py` against its own cwd, as the recorder runs a
+        declared command from the project directory."""
+        script = _probe(tmp_path)
+        proc = self._run("probe.py", "0", cwd=script.parent, capture_output=True, text=True)
+        seen = json.loads(proc.stdout)
+        assert (seen["pid"], seen["path0"]) == (os.getpid(), str(script.parent))
+
+    def test_what_the_script_does_to_the_path_and_environment_is_undone(self, tmp_path):
+        script = tmp_path / "meddle.py"
+        script.write_text(
+            "import os, sys\n"
+            "sys.path.pop(0)\n"
+            "sys.path.append('/twin-added')\n"
+            "os.environ['TWIN_SET'] = '1'\n"
+            "os.environ.pop('GIT_AUTHOR_DATE')\n"
+            "print(os.getpid())\n"
+        )
+        path, env = list(sys.path), dict(os.environ)
+        proc = self._run(script, capture_output=True, text=True)
+        assert (proc.returncode, proc.stdout) == (0, f"{os.getpid()}\n"), proc.stderr
+        assert list(sys.path) == path and dict(os.environ) == env
+
+    @pytest.mark.uncacheable(
+        "its subject is the fallback to a real python3 child: -m, a file target, a worker thread"
+    )
+    def test_m_a_worker_thread_and_an_unmodelled_stream_start_a_real_child(self, tmp_path):
+        script = _probe(tmp_path)
+        code = "import os; print(os.getpid())"
+        real = self._run("-m", "this", capture_output=True, text=True)
+        assert real.stdout.startswith("The Zen of Python"), "control: -m still runs"
+        with open(tmp_path / "out", "w+") as handle:
+            self._run("-c", code, stdout=handle)
+            handle.seek(0)
+            assert int(handle.read()) != os.getpid(), "a file target starts a real child"
+        pids = []
+        worker = threading.Thread(target=lambda: pids.append(
+            self._run(script, capture_output=True, text=True).stdout))
+        worker.start()
+        worker.join()
+        assert json.loads(pids[0])["pid"] != os.getpid(), "off the main thread, a real child"
+
+
+def test_run_hook_runs_the_recorders_test_command_in_this_process(tmp_path):
+    """End to end: `test-evidence record` runs the declared `python3 runner.py` command, and
+    under `run_hook` that runner is this process, not a child."""
+    repo = tmp_path / "repo"
+    (repo / ".prawduct").mkdir(parents=True)
+    pid_file = tmp_path / "runner-pid"
+    (repo / "runner.py").write_text(
+        "import os, sys\n"
+        f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+        "open(sys.argv[1], 'w').write('<testsuites><testsuite name=\"t\" tests=\"1\" "
+        "failures=\"0\" errors=\"0\" skipped=\"0\"><testcase name=\"a\"/></testsuite>"
+        "</testsuites>')\n"
+    )
+    (repo / ".prawduct" / "project-state.yaml").write_text(
+        f"test_command: {sys.executable} runner.py {{junit_xml}}\n"
+    )
+    for cmd in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-q", "-m", "c1")):
+        subprocess.run(["git", *cmd], cwd=repo, capture_output=True, check=True)
+    home = tmp_path / "home"
+    home.mkdir()
+    proc = run_hook("test-evidence", "record", cwd=repo,
+                    env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert pid_file.read_text() == str(os.getpid()), "the declared command ran in this process"
+
+
+@pytest.mark.uncacheable(
+    "its subject is the process boundary: a real python3 child of a script, compared with the "
+    "in-process twin"
+)
+@pytest.mark.parametrize("args", [("0",), ("5", "x"), ("raise",)], ids=["ok", "status", "raises"])
+def test_a_real_python_child_and_the_twin_answer_alike(tmp_path, args):
+    script = _probe(tmp_path)
+    kwargs = {"cwd": tmp_path, "input": "fed", "capture_output": True, "text": True,
+              "env": {"TWIN_PROBE": "v", "PATH": os.environ["PATH"]}}
+    child = subprocess.run([sys.executable, str(script), *args], **kwargs)
+    with _hook_inproc._python_children():
+        twin = subprocess.run([sys.executable, str(script), *args], **kwargs)
+
+    def comparable(proc):
+        seen = json.loads(proc.stdout.splitlines()[0])
+        del seen["pid"]
+        # A traceback names the frames that ran it, which differ by design; its last line does not.
+        return proc.returncode, seen, proc.stderr.splitlines()[0], proc.stderr.splitlines()[-1]
+
+    assert comparable(twin) == comparable(child)
+    assert json.loads(child.stdout.splitlines()[0])["pid"] != os.getpid(), "precondition: a child"
 
 
 @pytest.mark.uncacheable(

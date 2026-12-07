@@ -34,7 +34,7 @@ from pathlib import Path
 import pytest
 
 from _hook_inproc import run_hook
-from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now, suite_stamp
+from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH, scrubbed_env, suite_now, suite_stamp
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -3887,8 +3887,6 @@ class TestStaticContentDoesNotWithholdAnIngestedRun:
     stamp. A declared static file is not one the suite reads."""
 
     def _repo(self, tmp_path: Path, state: str) -> "tuple[Path, Path]":
-        import time  # noqa: PLC0415
-
         repo = tmp_path / "repo"
         (repo / ".prawduct").mkdir(parents=True)
         (repo / ".prawduct" / "project-state.yaml").write_text(state)
@@ -3897,7 +3895,7 @@ class TestStaticContentDoesNotWithholdAnIngestedRun:
         _git(repo, "init", "-b", "main")
         _git(repo, "add", "-A")
         _git(repo, "commit", "-m", "c1")
-        committed = time.time()
+        committed = TEST_NOW_EPOCH  # the commit above is dated on the suite clock
         # A run that started well after the commit and every file above.
         report = repo / "junit.xml"
         report.write_text('<testsuite name="s" tests="1" time="10"><testcase name="t"/></testsuite>\n')

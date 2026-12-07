@@ -398,6 +398,7 @@ def test_managed_settings_outrank_the_project_and_drop_ins_outrank_the_base(worl
     assert _verdict(world, managed) == "disabled:" + str(managed / "managed-settings.json")
 
 
+@pytest.mark.uncacheable("its subject is a fresh interpreter started under the C locale")
 def test_settings_are_read_as_utf8_whatever_the_locale(world, tmp_path):
     """The lib reads settings as UTF-8; under an ASCII locale the inline copy
     must too, or a non-ASCII file is skipped and the two disagree."""

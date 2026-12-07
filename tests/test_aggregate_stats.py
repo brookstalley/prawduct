@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
+from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -24,7 +25,8 @@ _ROOT = Path(__file__).resolve().parent.parent / "plugin"
 sys.path.insert(0, str(_ROOT))
 
 from lib import aggregate, contribution, evidence  # noqa: E402
-from conftest import scrubbed_env, suite_now  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
+from conftest import TEST_NOW_EPOCH, suite_now  # noqa: E402
 
 SCHEMA = contribution.load_schema()
 #: A Wednesday; ISO 2026-W40 and every week before it have settled.
@@ -364,10 +366,9 @@ def test_the_hook_dispatches_the_command(tmp_path):
     """The wiring, end to end: the hook runs the lib body on a real store."""
     stamp = (suite_now() - timedelta(weeks=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
     repo = _repo(tmp_path, "a", _reviews(5, ts=stamp))
-    result = subprocess.run(
-        [sys.executable, str(_ROOT / "bin" / "prawduct-hook"), "aggregate-stats", str(repo), "--json"],
-        cwd=str(tmp_path), capture_output=True, text=True, timeout=60,
-        env=scrubbed_env(tmp_path, CLAUDE_PLUGIN_ROOT=str(_ROOT)),
+    result = run_hook(
+        "aggregate-stats", str(repo), "--json", cwd=tmp_path,
+        env={"HOME": str(tmp_path), "CLAUDE_PLUGIN_ROOT": str(_ROOT)},
     )
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
@@ -408,6 +409,10 @@ class _Collector(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def date_time_string(self, timestamp=None):
+        # The stock `Date` header reads the wall clock; the suite has one clock.
+        return formatdate(TEST_NOW_EPOCH, usegmt=True)
 
     def log_message(self, *args):
         pass

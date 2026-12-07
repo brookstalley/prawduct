@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import json
 import shlex
+import os
 import sys
 from pathlib import Path
 
@@ -88,9 +89,18 @@ MANAGED_SETTINGS_DIR_BY_PLATFORM = {
 MANAGED_SETTINGS_DIR_DEFAULT = "/etc/claude-code"
 
 
+#: A test suite's stand-in for this machine's managed-settings directory, read
+#: only when no platform is named. The real one belongs to whoever administers
+#: the machine, so a test that read it would answer differently on each. The
+#: name is unmistakably a fixture; nothing a consumer sets carries it.
+PINNED_MANAGED_DIR_ENV = "PRAWDUCT_TEST_ONLY_MANAGED_SETTINGS_DIR"
+
+
 def managed_settings_dirs(platform: str | None = None) -> tuple[str, ...]:
     """The managed-settings directory Claude Code reads on this OS, as a
     one-element tuple: it reads that OS's directory and no other."""
+    if platform is None and os.environ.get(PINNED_MANAGED_DIR_ENV):
+        return (os.environ[PINNED_MANAGED_DIR_ENV],)
     key = sys.platform if platform is None else platform
     return (MANAGED_SETTINGS_DIR_BY_PLATFORM.get(key, MANAGED_SETTINGS_DIR_DEFAULT),)
 

@@ -63,6 +63,8 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
+from . import clock
+
 RUNNING = "running"
 GONE = "gone"
 ELSEWHERE = "elsewhere"
@@ -94,17 +96,32 @@ _START_SLACK_SECONDS = 2
 _TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
+#: The suite pins the hostname and the machine scope through these, so a test's result does not
+#: move with the machine it runs on (testament will not reuse a result that read the host).
+#: Test-only by name, like ``lib.clock.FROZEN_ENV``: nothing a consumer's shell sets for another
+#: reason carries it. A test whose subject is the host or machine distinction removes the variable.
+PINNED_HOST_ENV = "PRAWDUCT_TEST_ONLY_PINNED_HOST"
+PINNED_MACHINE_ENV = "PRAWDUCT_TEST_ONLY_PINNED_MACHINE"
+
+
 def this_host() -> str:
     """The hostname: shown to the reader, and the identity only for a stamp
     that carries no ``machine``."""
-    return socket.gethostname()
+    pinned = os.environ.get(PINNED_HOST_ENV)
+    return pinned if pinned is not None else socket.gethostname()
 
 
 @functools.cache
 def this_machine() -> "str | None":
     """The scope a pid is meaningful in — this boot, and on Linux this pid
     namespace — or ``None`` when the platform does not say. Stable across
-    hostname changes, unlike :func:`this_host`, and different in a container."""
+    hostname changes, unlike :func:`this_host`, and different in a container.
+    :data:`PINNED_MACHINE_ENV` stands in for the probe (an empty pin is "the platform does not
+    say"). The answer is memoised, pin included, so a test whose subject is the probe
+    patches this function rather than the variable."""
+    pinned = os.environ.get(PINNED_MACHINE_ENV)
+    if pinned is not None:
+        return pinned or None
     if sys.platform.startswith("linux"):
         try:
             with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as handle:
@@ -180,10 +197,10 @@ def _parse_ts(value: object) -> "datetime | None":
 
 def _etime_seconds(text: str) -> "int | None":
     """``ps``'s ``etime``, ``[[dd-]hh:]mm:ss``, in seconds; None if malformed."""
-    days_text, _, clock = text.strip().rpartition("-")
+    days_text, _, hms = text.strip().rpartition("-")
     try:
         days = int(days_text) if days_text else 0
-        parts = [int(p) for p in clock.split(":")]
+        parts = [int(p) for p in hms.split(":")]
     except ValueError:
         return None
     if len(parts) == 2:
@@ -215,7 +232,7 @@ def _past_bound(in_progress: dict, previous_seconds: object) -> "tuple[bool, str
     started = _parse_ts(in_progress.get("started_at"))
     if started is None:
         return True, "and when it started cannot be read"
-    age = datetime.now(timezone.utc).timestamp() - started.timestamp()
+    age = clock.now().timestamp() - started.timestamp()
     if age > bound:
         return True, f"and it started more than {_duration(bound)} ago, the most it is waited for"
     deadline = datetime.fromtimestamp(started.timestamp() + bound, timezone.utc)
@@ -308,7 +325,7 @@ def progress(in_progress: object, previous_seconds: object) -> str:
     started = _parse_ts(in_progress.get("started_at") if isinstance(in_progress, dict) else None)
     if started is None:
         return "elapsed unknown"
-    elapsed = max(0.0, datetime.now(timezone.utc).timestamp() - started.timestamp())
+    elapsed = max(0.0, clock.now().timestamp() - started.timestamp())
     line = f"elapsed {_duration(elapsed)}"
     if (
         isinstance(previous_seconds, (int, float))

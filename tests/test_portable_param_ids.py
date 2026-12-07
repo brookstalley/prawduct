@@ -43,6 +43,7 @@ def test_an_ordinary_value_keeps_pytests_own_id(value):
     assert portable_param_id(value, "seed") is None
 
 
+@pytest.mark.uncacheable("its subject is a real pytest collection, run as a child")
 def test_the_hook_reaches_collection(tmp_path: Path):
     """The hook is wired, not only defined: a file collected with this conftest's
     hook reports the hashed id, and an ordinary value its usual one."""

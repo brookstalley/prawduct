@@ -746,17 +746,17 @@ class TestAppendLearningEvent:
         SESSION — the same rule surviving into a second session's base tree is
         not written twice, but a corpus arriving fresh in two repos is."""
         import os
-        import time
 
+        from conftest import TEST_NOW_EPOCH
         from lib import ledger
 
         repo = self._repo(tmp_path)
         marker = repo / ".prawduct" / ".session-start"
-        os.utime(marker, (time.time() - 7200, time.time() - 7200))
+        os.utime(marker, (TEST_NOW_EPOCH - 7200, TEST_NOW_EPOCH - 7200))
         assert ledger.append_learning_event(
             repo, "learning.written", file="a.md", unit_hash="h1",
         ) is True
-        os.utime(marker, None)  # a new session boundary
+        os.utime(marker, (TEST_NOW_EPOCH, TEST_NOW_EPOCH))  # a new session boundary
         assert ledger.append_learning_event(
             repo, "learning.written", file="a.md", unit_hash="h1",
         ) is True

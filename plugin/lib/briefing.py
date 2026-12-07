@@ -36,13 +36,13 @@ import json
 import re
 import subprocess
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
 from . import (
     buildplan_refs,
+    clock,
     evidence,
     gates,
     gitstate,
@@ -818,7 +818,7 @@ def _handoff_age(handoff_path: Path) -> str | None:
     reason to say less, never a reason to withhold the pointer.
     """
     try:
-        seconds = time.time() - handoff_path.stat().st_mtime
+        seconds = clock.now().timestamp() - handoff_path.stat().st_mtime
     except OSError:
         return None
     return _humanize_age(max(0, int(seconds)))

@@ -74,8 +74,7 @@ def briefing_line(project_dir: Path) -> "str | None":
 #: start of the current turn — written by the session boundary, so the first
 #: turn is measured from session start, and rewritten at every Stop that ends a
 #: turn. Its own mtime is that moment, compared with other files' mtimes, all
-#: dated by the filesystem's clock, so no wall-clock read is mixed in
-#: (``lib/clock``: ages against an mtime use the real clock). A file of its own
+#: dated by the filesystem's clock, so no clock read is mixed in. A file of its own
 #: rather than a field in an existing session file, because none is rewritten
 #: at each turn end: ``.session-activity.json`` is a transcript-read cache keyed
 #: per transcript, and ``.session-start``'s mtime IS the session's identity.

@@ -122,6 +122,7 @@ class TestJanitorOffer:
 
 
 
+@pytest.mark.uncacheable("its subject is a fresh interpreter's imports")
 def test_importing_the_module_does_not_load_the_network_stack():
     """The briefing imports this module for every product at session start, so
     a product at the default must not pay for urllib and TLS there."""

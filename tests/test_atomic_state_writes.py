@@ -36,6 +36,7 @@ from pathlib import Path
 import pytest
 
 from lib import advisory_store, briefing, core, critic_marker, operator_verification
+from _hook_inproc import run_hook
 from conftest import scrubbed_env
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
@@ -62,6 +63,7 @@ class TestAtomicWriteText:
         core.atomic_write_text(target, "x")
         assert list(tmp_path.iterdir()) == [target]
 
+    @pytest.mark.uncacheable("its subject is a fresh interpreter under a forced C locale")
     def test_writes_utf8_under_a_non_utf8_locale(self, tmp_path):
         """The shared writer must not write at the locale encoding.
 
@@ -245,10 +247,53 @@ def _run_clear(project_dir: Path) -> subprocess.CompletedProcess:
         CLAUDE_PLUGIN_ROOT=str(ROOT),
         PATH=f"{mock_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
     )
-    return subprocess.run(
-        [sys.executable, str(HOOK), "clear", "--session-start"],
-        capture_output=True, text=True, env=env, timeout=20,
+    return run_hook(
+        "clear", "--session-start", cwd=project_dir.parent, env=env, stubs=_mock_stubs(),
     )
+
+
+def _mock_stubs() -> dict:
+    """`_write_mock_git`'s script as the in-process runner's ``stubs``: the same answer for
+    every argv (`TestMockGitParity` holds the two equal)."""
+    def git(argv: list[str], _input):
+        args = argv[1:]
+        first = args[0] if args else ""
+        second = args[1] if len(args) > 1 else ""
+        if first == "rev-parse" and second == "HEAD":
+            return 0, "deadbeefdeadbeef\n", ""
+        if first == "rev-parse":
+            return 0, ".git\n", ""
+        if first == "status":
+            return 0, "\n", ""
+        if first == "branch" and second == "--show-current":
+            return 0, "main\n", ""
+        if first == "ls-files":
+            return 1, "", ""
+        return 0, "", ""
+
+    return {"git": git}
+
+
+@pytest.mark.uncacheable("its subject is the shell-script mock git, run as the child it is")
+class TestMockGitParity:
+    """The two copies of one fake (the script the PATH carries and `_mock_stubs`) agree."""
+
+    _ARGVS = [
+        ["rev-parse", "HEAD"], ["rev-parse", "--show-toplevel"], ["status", "--porcelain"],
+        ["branch", "--show-current"], ["branch", "-a"], ["ls-files"], ["symbolic-ref", "HEAD"],
+        ["worktree", "list"], ["log", "-1"], [],
+    ]
+
+    def test_the_two_fakes_answer_every_argv_alike(self, tmp_path):
+        mock_bin = tmp_path / "_mock_bin"
+        _write_mock_git(mock_bin)
+        for args in self._ARGVS:
+            proc = subprocess.run(
+                [str(mock_bin / "git"), *args], capture_output=True, text=True, cwd=tmp_path,
+            )
+            assert _mock_stubs()["git"](["git", *args], None) == (
+                proc.returncode, proc.stdout, proc.stderr,
+            ), args
 
 
 class TestClearSurvivesReadOnlyPrawduct:

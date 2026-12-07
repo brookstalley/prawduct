@@ -40,17 +40,15 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 sys.path.insert(0, str(ROOT))
 from lib import determinism_lint, learnings_files, record_lint  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 def _run_hook(repo: Path, *args: str) -> subprocess.CompletedProcess:
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(repo),
-        capture_output=True,
-        text=True,
-        timeout=30,
+    return run_hook(
+        *args,
+        cwd=repo,
         env=scrubbed_env(
             home,
             CLAUDE_PROJECT_DIR=str(repo),

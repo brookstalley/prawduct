@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SHAPED_REFLECTION
+from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH
 
 from lib import briefing, gates, gitstate, work_unit
 
@@ -1288,7 +1288,7 @@ class TestAssembleSessionBriefingSections:
         git(repo, "add", "b.txt")
         git(repo, "commit", "-q", "-m", "b")
         git(repo, "switch", "-q", "main")
-        old = time.time() - 30 * 86400
+        old = TEST_NOW_EPOCH - 30 * 86400
         for p in wt.rglob("*"):
             os.utime(p, (old, old), follow_symlinks=False)
         gitdir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=str(wt),
@@ -1454,11 +1454,21 @@ class TestAssembleSessionBriefingSections:
         pr = self._state(tmp_path, "")
         handoff = pr / ".session-handoff.md"
         handoff.write_text("prior")
-        old = time.time() - 3 * 86400
+        old = TEST_NOW_EPOCH - 3 * 86400
         os.utime(handoff, (old, old))
         for continuation in (False, True):
             out = briefing.assemble_session_briefing(tmp_path, [], continuation=continuation)
             assert "(3d old)" in out, continuation
+
+    def test_a_handoff_written_during_the_run_reads_as_just_now(self, tmp_path):
+        """Its mtime is after the suite clock's instant, so its age is below zero: fresh, not
+        unknown and not old."""
+        pr = self._state(tmp_path, "")
+        handoff = pr / ".session-handoff.md"
+        handoff.write_text("prior")
+        assert handoff.stat().st_mtime > TEST_NOW_EPOCH, "precondition: after the pin"
+        pointer = briefing._handoff_pointer(handoff, continuation=False)
+        assert "just now" in pointer and "age unknown" not in pointer and "d old" not in pointer
 
     def test_handoff_pointer_survives_an_unreadable_mtime(self, tmp_path):
         # An unreadable stat is a reason to say LESS, never a reason to withhold

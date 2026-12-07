@@ -24,6 +24,7 @@ import importlib.util
 import subprocess
 import sys
 from pathlib import Path
+from _hook_inproc import run_hook
 from conftest import scrubbed_env
 
 _ROOT = Path(__file__).resolve().parent.parent / "plugin"
@@ -227,15 +228,9 @@ class TestCriticBeginRendersABranchlessSiblingWorktree:
         (work / ".prawduct").mkdir()
         (work / "code.py").write_text("x = 2\n")  # chunk mode reviews a live diff
 
-        proc = subprocess.run(
-            [
-                sys.executable, str(_ROOT / "bin" / "prawduct-hook"),
-                "critic-begin", "--mode", "chunk", "--chosen-by", "test",
-            ],
-            cwd=str(work),
-            capture_output=True,
-            text=True,
-            timeout=60,
+        proc = run_hook(
+            "critic-begin", "--mode", "chunk", "--chosen-by", "test",
+            cwd=work,
             env=scrubbed_env(
                 tmp_path / "_home",
                 CLAUDE_PROJECT_DIR=str(work),

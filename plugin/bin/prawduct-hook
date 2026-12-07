@@ -652,7 +652,7 @@ def _is_usable_review_id(review_id: str) -> bool:
     site: both surfaces that interpolate an id have to make the same call, and a
     notice that renders `critic-restore (id unavailable — …)` hands an operator
     a line that cannot run while the two handles that DO work — bare
-    `critic-restore`, which lists the archive, and the `unmanifested-<ts>` name
+    `critic-restore`, which lists the archive, and the `unmanifested-<ts>-<token>` name
     the next dispatch prints — go unmentioned. The partials then age out of the
     archive ring unread, which is the harm the preservation clause exists to
     prevent.
@@ -4962,8 +4962,8 @@ def _void_test_evidence(evidence_path: Path, attempt: str) -> dict:
     """
     # Two clocks, one per comparison. The record's `timestamp` is sorted against the store's
     # test-run facts and `.session-start`, which the plugin's clock stamps. The in-progress
-    # stamp is the running recorder's start, which `record_progress` ages against the wall
-    # clock and the OS's own process start time.
+    # stamp is the running recorder's start, on the real clock: `record_progress` compares it
+    # with the OS's own process start, and ages it on the plugin's clock like a file's mtime.
     now = _clock().now_iso()
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     void = f"record attempt at {now} ({attempt}) did not complete"

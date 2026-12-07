@@ -1118,6 +1118,29 @@ class TestExcusedGapVerdict:
                     assert step["files"] == table[(step["src"], step["dst"])], key_fn
 
 
+class _Stream:
+    """The few draws the generator needs, from a SHA-256 stream keyed by the seed: the same
+    cases on every run and machine, and no draw from the entropy the runner watches."""
+
+    def __init__(self, seed: int):
+        self._seed, self._n = seed, 0
+
+    def random(self) -> float:
+        digest = hashlib.sha256(f"{self._seed}:{self._n}".encode()).digest()
+        self._n += 1
+        return int.from_bytes(digest[:8], "big") / 2**64
+
+    def randint(self, lo: int, hi: int) -> int:
+        return lo + int(self.random() * (hi - lo + 1))
+
+    def choice(self, seq):
+        return seq[self.randint(0, len(seq) - 1)]
+
+    def sample(self, population, k: int) -> list:
+        pool = list(population)
+        return [pool.pop(self.randint(0, len(pool) - 1)) for _ in range(k)]
+
+
 def _random_evidence_case(rng):
     """One generated evidence graph over trees that differ in judgeable and
     doc-only content, so both review edges and free edges occur. Returns
@@ -1152,11 +1175,9 @@ class TestOneEvidenceGraph:
     SEEDS = range(300)
 
     def test_reach_closure_is_exactly_what_find_path_reaches(self):
-        import random
-
         checked = 0
         for seed in self.SEEDS:
-            rng = random.Random(seed)
+            rng = _Stream(seed)
             facts, contents, nodes = _random_evidence_case(rng)
             if len(nodes) < 2:
                 continue
@@ -1175,11 +1196,9 @@ class TestOneEvidenceGraph:
         assert checked > 1000  # the generator really produced graphs to compare
 
     def test_every_non_gap_step_of_an_excused_path_is_an_evidence_edge(self):
-        import random
-
         composed = 0
         for seed in self.SEEDS:
-            rng = random.Random(seed)
+            rng = _Stream(seed)
             facts, contents, nodes = _random_evidence_case(rng)
             if len(nodes) < 2:
                 continue

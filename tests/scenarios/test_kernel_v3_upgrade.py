@@ -56,10 +56,10 @@ _REPO_ROOT = Path(__file__).resolve().parents[2] / "plugin"
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from _hook_inproc import run_hook  # noqa: E402
 from conftest import SHAPED_REFLECTION, scrubbed_env, set_suite_clock, suite_now  # noqa: E402
 from lib.evidence import SCHEMA_VERSION  # noqa: E402
 from kernel_v3_harness import (  # noqa: E402
-    HOOK,
     _commit_all,
     _gate,
     _git,
@@ -89,16 +89,13 @@ def _session_start(repo: Path) -> None:
 
 
 def _stop(repo: Path) -> subprocess.CompletedProcess:
-    """The Stop-hook gate. PATH is trimmed to the system dirs so the PR
+    """The Stop-hook gate, in this process. PATH is trimmed to the system dirs so the PR
     gate's ``gh`` probe can never leave the sandbox (hermetic, fast)."""
-    return subprocess.run(
-        [sys.executable, str(HOOK), "stop"],
-        cwd=str(repo),
-        capture_output=True,
-        text=True,
-        timeout=30,
-        input="{}",
-        env=scrubbed_env(repo.parent / "_home", CLAUDE_PROJECT_DIR=str(repo), PATH="/usr/bin:/bin"),
+    home = repo.parent / "_home"
+    home.mkdir(parents=True, exist_ok=True)
+    return run_hook(
+        "stop", cwd=repo, input="{}",
+        env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo), "PATH": "/usr/bin:/bin"},
     )
 
 

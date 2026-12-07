@@ -14,14 +14,20 @@ These enforce the load-bearing invariants of the guidance layer (design §4):
 """
 from __future__ import annotations
 
+import contextlib
+import importlib.util
+import io
 import json
 import re
 import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
+
+from _hook_inproc import STRIPPED_ENV
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -147,18 +153,25 @@ def _run_digest(
     is deterministic regardless of the ambient environment. Pass a project_dir
     without a .prawduct/ to exercise the non-Prawduct-repo silence path.
 
-    HOME is kept outside any repo and PYTHONDONTWRITEBYTECODE=1 so the run leaves
-    no caches behind (learnings: HOME=repo leaks the pyc cache into the tree).
+    PYTHONDONTWRITEBYTECODE=1 keeps the run from leaving caches behind.
     """
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["CLAUDE_PROJECT_DIR"] = str(project_dir if project_dir is not None else REPO_ROOT)
+    env = {"PYTHONDONTWRITEBYTECODE": "1",
+           "CLAUDE_PROJECT_DIR": str(project_dir if project_dir is not None else REPO_ROOT)}
     if plugin_root is not None:
         env["CLAUDE_PLUGIN_ROOT"] = str(plugin_root)
-    return subprocess.run(
-        [sys.executable, str(DIGEST_HOOK)],
-        capture_output=True, text=True, env=env, timeout=20,
-    )
+    # In this process, as a fresh child would run it: the entry point's own module is loaded
+    # anew, and the host's and CI's ambient variables (`STRIPPED_ENV`) are absent for the call.
+    spec = importlib.util.spec_from_file_location("digest_hook", DIGEST_HOOK)
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    out, err = io.StringIO(), io.StringIO()
+    with mock.patch.dict(os.environ), contextlib.redirect_stdout(out), \
+            contextlib.redirect_stderr(err):
+        for name in STRIPPED_ENV:
+            os.environ.pop(name, None)
+        os.environ.update(env)
+        code = hook.main()
+    return subprocess.CompletedProcess([str(DIGEST_HOOK)], code, out.getvalue(), err.getvalue())
 
 
 class TestDigestSource:
@@ -365,6 +378,15 @@ class TestDigestHook:
         result = _run_digest(tmp_path)
         assert result.returncode == 0
         assert snapshot() == before, "digest hook wrote to the plugin tree — must be read-only"
+
+    @pytest.mark.uncacheable("the entry point as a real python3 child: exit 0 and the JSON on a stdout pipe")
+    def test_the_entry_point_runs_as_a_child(self, tmp_path):
+        env = {k: v for k, v in os.environ.items() if k not in STRIPPED_ENV}
+        env["CLAUDE_PROJECT_DIR"] = str(REPO_ROOT)
+        result = subprocess.run([sys.executable, str(DIGEST_HOOK)], capture_output=True, text=True,
+                                env=env, cwd=tmp_path, timeout=30)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["hookSpecificOutput"]["hookEventName"] == "SessionStart"
 
     def test_hook_has_python_shebang(self):
         assert DIGEST_HOOK.read_text(encoding="utf-8").startswith("#!/usr/bin/env python3")

@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _hook_inproc import run_hook  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -34,11 +35,8 @@ INDEX_RELPATH = ".prawduct/.work-model-index.json"
 
 
 def _run(command: str, project_dir: Path, stdin: str = "") -> subprocess.CompletedProcess:
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project_dir), "CLAUDE_PLUGIN_ROOT": str(ROOT)}
-    return subprocess.run(
-        [sys.executable, str(HOOK), command],
-        input=stdin, capture_output=True, text=True, env=env,
-    )
+    env = {"CLAUDE_PROJECT_DIR": str(project_dir), "CLAUDE_PLUGIN_ROOT": str(ROOT)}
+    return run_hook(command, input=stdin, cwd=project_dir, env=env)
 
 
 @pytest.fixture

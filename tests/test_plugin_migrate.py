@@ -40,6 +40,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import migrate_plugin as _migrate_plugin  # noqa: E402 — sys.path mutated above
+from _hook_inproc import run_hook  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 
 
@@ -1146,15 +1147,10 @@ def test_human_output_names_the_recorded_base_branch(tmp_path: Path):
     repo = gitify(make_filesync_repo(tmp_path / "myproduct"), "develop")
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "migrate-plugin", "--apply"],
-        capture_output=True, text=True, timeout=30,
-        env=scrubbed_env(
-            home,
-            CLAUDE_PROJECT_DIR=str(repo),
-            CLAUDE_PLUGIN_ROOT=str(ROOT),
-            PATH="/usr/bin:/bin:/usr/sbin:/sbin",
-        ),
+    proc = run_hook(
+        "migrate-plugin", "--apply", cwd=repo,
+        env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT),
+             "PYTHONDONTWRITEBYTECODE": "1"},
     )
     assert proc.returncode == 0, proc.stderr
     assert "base_branch: develop" in proc.stdout

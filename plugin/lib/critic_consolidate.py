@@ -2073,7 +2073,7 @@ def started_age_minutes(prawduct_dir: Path, role: str, review_id: str) -> float 
         mtime = started_path(prawduct_dir, role, review_id).stat().st_mtime
     except OSError:
         return None
-    age_s = datetime.now(timezone.utc).timestamp() - mtime
+    age_s = clock.now().timestamp() - mtime
     return max(age_s, 0.0) / 60.0
 
 
@@ -2182,7 +2182,11 @@ def _archive_leftovers(prawduct_dir: Path, caller: str = "critic-begin") -> Path
                 and _path_component_safe(candidate.strip())):
             name = candidate.strip()
     if name is None:
-        name = "unmanifested-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        # The token keeps two sets archived in one second apart: the directory is made with
+        # `exist_ok`, so a shared name would pour the second set into the first.
+        name = "unmanifested-{}-{}".format(
+            clock.now().strftime("%Y%m%dT%H%M%SZ"), entropy.token_hex(8)
+        )
     dest = archive_dir(prawduct_dir) / name
     try:
         dest.mkdir(parents=True, exist_ok=True)
@@ -2216,7 +2220,7 @@ def archived_reviews(prawduct_dir: Path) -> tuple[list[str], str]:
     """The archived sets :func:`restore_review` can bring back, newest first.
 
     The names :func:`_archive_leftovers` wrote: a review id when the archived
-    manifest was readable, ``unmanifested-<stamp>`` when it was not. The list is
+    manifest was readable, ``unmanifested-<stamp>-<token>`` when it was not. The list is
     the WHOLE truth about what is restorable — :data:`_ARCHIVE_KEEP` bounds it,
     so a caller that names an older review is not being told "not found" about a
     review that still exists somewhere. The not-found refusal and the bare
@@ -6316,7 +6320,7 @@ def manifest_condition(prawduct_dir: Path) -> tuple[str, str, dict | None]:
     (2026-08-22, #676): a stale-schema manifest with no marker does NOT block
     dispatch — ``begin_review`` sees ``"unreadable"``, which is neither
     ``active`` nor ``"complete"``, archives the leftovers under a recoverable
-    ``unmanifested-<ts>`` name and proceeds. What the source report experienced
+    ``unmanifested-<ts>-<token>`` name and proceeds. What the source report experienced
     as a wedge was the MARKER, which expires on its own TTL and which
     ``critic-end`` clears.
     """

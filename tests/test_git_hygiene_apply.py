@@ -1,21 +1,26 @@
 """Tests for git-tidy's online legs and `--apply` (lib/git_hygiene.py).
 
-`gh` is a fake on PATH that records its argv and serves canned JSON, so the real
-subprocess seam is exercised; the remote is a bare repo on disk.
+`gh` is a fake that records its argv and serves canned JSON. It answers in this process: the
+fake script runs as `subprocess.run(["gh", ...])` is called, so a test's result depends on nothing
+outside it. One test runs the same fake as a real child on PATH, so the subprocess seam itself is
+still exercised; the remote is a bare repo on disk.
 """
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import stat
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
 
+from _hook_inproc import stub_children
+from conftest import TEST_NOW_EPOCH
 from lib import git_hygiene as gh
 from lib.git_hygiene import DELETE_BRANCH, DELETE_REMOTE_BRANCH, KEPT, REMOVE_WORKTREE, REMOVED, SKIPPED
 
@@ -67,8 +72,33 @@ def merge(repo: Path, name: str, into: str = "main") -> None:
     git(repo, "merge", "-q", "--no-ff", "-m", f"merge {name}", name)
 
 
+def _fake_gh_in_process(argv: list[str], _input) -> "tuple[int, str, str]":
+    """FAKE_GH itself, run here as a child would run it: its argv, its stdout, its exit."""
+    out, saved = io.StringIO(), sys.argv
+    sys.argv, code = argv, 0
+    try:
+        with contextlib.redirect_stdout(out):
+            exec(compile(FAKE_GH, "gh", "exec"), {"__name__": "__main__"})  # noqa: S102
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv = saved
+    return code, out.getvalue(), ""
+
+
 @pytest.fixture
 def fake_gh(tmp_path, monkeypatch):
+    stub_children(monkeypatch, {"gh": _fake_gh_in_process})
+    return _install_fake_gh(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def fake_gh_child(tmp_path, monkeypatch):
+    """The same fake, started as a real child from PATH."""
+    return _install_fake_gh(tmp_path, monkeypatch)
+
+
+def _install_fake_gh(tmp_path, monkeypatch):
     d = tmp_path / "fakegh"
     (d / "bin").mkdir(parents=True)
     exe = d / "bin" / "gh"
@@ -137,6 +167,14 @@ class TestOnlinePlan:
         offline = gh.plan(clone, roots=[], offline=True)
         assert "origin/feat/gone-upstream" in targets(offline, DELETE_REMOTE_BRANCH), "control"
         assert "origin/feat/gone-upstream" not in targets(online(clone), DELETE_REMOTE_BRANCH)
+
+    @pytest.mark.uncacheable("its subject is the gh subprocess seam: the fake runs as a real child")
+    def test_the_fake_answers_as_a_real_child_on_path(self, clone, fake_gh_child):
+        pushed_merged(clone, "feat/a")
+        p = online(clone)
+        [remote] = [a for a in p.actions if a.kind == DELETE_REMOTE_BRANCH]
+        assert remote.unchecked is None and p.fully_checked
+        assert ["pr", "list", "--state", "open"] == fake_gh_child.calls()[0][:4]
 
     def test_with_no_open_requests_remote_deletions_are_checked(self, clone, fake_gh):
         pushed_merged(clone, "feat/a")
@@ -357,7 +395,7 @@ class TestApply:
         git(clone, "worktree", "add", "-q", "-b", "feat/side", str(wt))
         commit(wt, "side.txt")
         merge(clone, "feat/side")
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         p = gh.plan(clone, roots=[], offline=False, now=later)
         _, outcomes = gh.apply(clone, p.fingerprint, roots=[], now=later)
         assert {(o.kind, o.result) for o in outcomes} >= {(REMOVE_WORKTREE, REMOVED), (DELETE_BRANCH, REMOVED)}
@@ -368,7 +406,7 @@ class TestApply:
         git(clone, "worktree", "add", "-q", "-b", "feat/side", str(wt))
         commit(wt, "side.txt")
         merge(clone, "feat/side")
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         approved = gh.plan(clone, roots=[], offline=False, now=later).fingerprint
         real_plan = gh.plan
         monkeypatch.setattr(gh, "plan", lambda *a, **k: (real_plan(*a, **k), (wt / "wip.txt").write_text("w"))[0])
@@ -401,7 +439,7 @@ class TestApply:
 
     def test_a_sibling_with_a_published_submodule_is_removed_forced(self, clone, tmp_path, fake_gh):
         wt = self._sibling_with_submodule(clone, tmp_path)
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         p = gh.plan(clone, roots=[], offline=False, now=later)
         [w] = [a for a in p.actions if a.kind == REMOVE_WORKTREE]
         assert w.command == ("git", "worktree", "remove", "--force", w.target)
@@ -412,13 +450,13 @@ class TestApply:
     def test_a_sibling_whose_submodule_has_an_unpublished_branch_is_not_proposed(self, clone, tmp_path, fake_gh):
         wt = self._sibling_with_submodule(clone, tmp_path)
         self._side_branch_commit(wt / "vendor" / "lib")
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         p = gh.plan(clone, roots=[], offline=False, now=later)
         assert not [a for a in p.actions if a.kind == REMOVE_WORKTREE]
 
     def test_an_unpublished_submodule_commit_after_the_plan_keeps_the_sibling(self, clone, tmp_path, fake_gh, monkeypatch):
         wt = self._sibling_with_submodule(clone, tmp_path)
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         approved = gh.plan(clone, roots=[], offline=False, now=later).fingerprint
         real_plan = gh.plan
         monkeypatch.setattr(gh, "plan", lambda *a, **k: (

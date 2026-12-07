@@ -25,6 +25,8 @@ if str(ROOT) not in sys.path:
 
 from lib import contribution, core, ledger, native_review  # noqa: E402
 from lib import critic_consolidate as cc  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 DEV = "3.8.2-dev.1"
 RELEASED = "3.8.2"
@@ -36,8 +38,11 @@ FORBIDDEN = ("--fix", "--comment", "--post", "max", "ultra")
 
 
 def _git(repo: Path, *args: str) -> str:
+    home = repo.parent / "_home"
+    home.mkdir(exist_ok=True)
     return subprocess.run(
         ["git", *args], cwd=str(repo), capture_output=True, text=True, check=True, timeout=10,
+        env=scrubbed_env(home),
     ).stdout.strip()
 
 
@@ -559,10 +564,7 @@ class TestLedgerKind:
         assert cc.consolidate(branch_repo, trigger="explicit") == 0
 
         def stats() -> dict:
-            out = subprocess.run(
-                [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "review-stats", "--json"],
-                cwd=str(branch_repo), capture_output=True, text=True, timeout=60,
-            )
+            out = run_hook("review-stats", "--json", cwd=branch_repo)
             assert out.returncode == 0, out.stderr
             return json.loads(out.stdout)
 
@@ -580,10 +582,7 @@ class TestLedgerKind:
         assert after["native_review"]["runs"] == 1
         assert after["native_review"]["findings"] == 3
         assert after["native_review"]["countable_runs"] == 1
-        human = subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "review-stats"],
-            cwd=str(branch_repo), capture_output=True, text=True, timeout=60,
-        ).stdout
+        human = run_hook("review-stats", cwd=branch_repo).stdout
         # Renegotiated with the inner sample: one line per stage, since pooled
         # inner and boundary runs give a median that describes neither.
         assert "native review, boundary (paired, #1130; in no total here): 1 run(s)" in human, human
@@ -995,16 +994,21 @@ class TestTreePins:
             ref = f"{native_review.PIN_PREFIX}/{result['id']}/{name}"
             assert _git(branch_repo, "rev-parse", ref) == native[f"{name}_tree"]
 
+    @staticmethod
+    def _collect(repo: Path) -> None:
+        """Keep what is reachable and drop the rest, as `git gc --prune=now` does. `gc` and
+        `prune` read the clock for their expiry; `repack -a -d` leaves only reachable objects."""
+        _git(repo, "repack", "-a", "-d", "--quiet")
+
     def test_a_pinned_tree_survives_gc_and_an_unpinned_one_does_not(self, branch_repo, monkeypatch):
         result, native = self._recorded(branch_repo, monkeypatch)
         head = native["head_tree"]
-        _git(branch_repo, "gc", "--quiet", "--prune=now")
+        self._collect(branch_repo)
         assert self._kind(branch_repo, head) == "tree", "the pin must keep the reviewed tree"
         # The control: drop the pins and the same tree goes, which is the risk.
         for name in ("base", "head"):
             _git(branch_repo, "update-ref", "-d", f"{native_review.PIN_PREFIX}/{result['id']}/{name}")
-        _git(branch_repo, "reflog", "expire", "--expire=now", "--all")
-        _git(branch_repo, "gc", "--quiet", "--prune=now")
+        self._collect(branch_repo)
         assert self._kind(branch_repo, head) != "tree", "without the pin nothing references the tree"
 
     def test_a_record_already_made_still_pins(self, branch_repo, monkeypatch):

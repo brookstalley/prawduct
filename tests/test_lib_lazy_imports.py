@@ -89,6 +89,7 @@ def _clean_import_probe(import_stmt: str, probe_modules: tuple[str, ...]) -> set
 class TestLazyIsolation:
     """Importing a leaf submodule must not eager-load the heavy ones."""
 
+    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
     def test_leaf_submodule_does_not_drag_in_heavy(self):
         dragged = _clean_import_probe("import lib.core", HEAVY_SUBMODULES)
         assert dragged == set(), (
@@ -96,6 +97,7 @@ class TestLazyIsolation:
             "lib/__init__.py must not eager-import them (PEP-562 __getattr__)"
         )
 
+    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
     def test_package_import_alone_is_light(self):
         # `import lib` (the package, no submodule) must also stay light — the
         # eager re-export blocks are what this chunk removed.
@@ -105,6 +107,7 @@ class TestLazyIsolation:
             "not eager-import heavy submodules"
         )
 
+    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
     def test_the_probe_can_fail(self):
         """The positive control, without which every assertion above is vacuous.
 
@@ -136,6 +139,7 @@ class TestLazyIsolation:
         """
         assert POSITIVE_CONTROL in HEAVY_SUBMODULES
 
+    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
     def test_plan_index_does_not_drag_in_heavy(self):
         """`plan_index` is imported at MODULE scope by `buildplan_refs`.
 
@@ -153,6 +157,7 @@ class TestLazyIsolation:
             "it is on the session hot path at module scope and must stay light"
         )
 
+    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
     def test_ledger_does_not_drag_in_heavy(self):
         """`ledger` reaches `plan_index.parse_build_plan_frontmatter_scope` for
         its scope fallback. A module-scope import there would pull that module
@@ -164,6 +169,7 @@ class TestLazyIsolation:
             "import them inside the function that needs them"
         )
 
+    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
     def test_telemetry_does_not_drag_in_heavy(self):
         """`telemetry` module-scope-imports `ledger`, so it inherits whatever
         `ledger` eager-loads. Probed separately because the inheritance is the
@@ -175,6 +181,7 @@ class TestLazyIsolation:
         )
 
     @pytest.mark.parametrize("module", ["buildplan_refs", "briefing", "gates"])
+    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
     def test_the_hot_path_does_not_drag_in_heavy(self, module: str):
         """The SessionStart/Stop path, probed at all three of its modules.
 
@@ -212,6 +219,7 @@ class TestLazyIsolation:
         ]
         assert reached == [], f"core.py imports buildplan_refs at line(s) {reached}"
 
+    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
     def test_accessing_one_flat_name_loads_only_its_owner(self):
         # Touching a core-owned name must not import advisory_store/critic_mode/etc.
         dragged = _clean_import_probe(

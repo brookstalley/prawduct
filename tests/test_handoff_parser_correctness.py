@@ -45,6 +45,14 @@ from lib import (  # noqa: E402
     briefing, buildplan_refs, critic_mode, evidence, gates, plan_index, plan_status, work_unit,
 )
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _temp_home(tmp_path_factory, monkeypatch):
+    """The briefing lists the host's configuration homes: a temp home, not the developer's."""
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
 
 
 # ---------------------------------------------------------------------------
@@ -163,13 +171,9 @@ class TestSingleReadingCurrentChunk:
         have gone green against the pre-fix code too.
         """
         repo = _live_repo(tmp_path)
-        proc = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "bin" / "prawduct-hook"), "verify-chunk-refs"],
-            cwd=str(repo),
-            capture_output=True,
-            text=True,
+        proc = run_hook(
+            "verify-chunk-refs", cwd=repo,
             env={**_git_env(repo), "CLAUDE_PROJECT_DIR": str(repo)},
-            timeout=30,
         )
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "ok: chunk 04" in proc.stdout, proc.stdout + proc.stderr
@@ -1035,18 +1039,9 @@ class TestNonUtf8PlanDegrades:
         internal stack trace may cross it."""
         _init_repo(tmp_path)
         self._write_undecodable_plan(tmp_path)
-        proc = subprocess.run(
-            [
-                sys.executable,
-                str(REPO_ROOT / "bin" / "prawduct-hook"),
-                "verify-chunk-refs",
-                "01",
-            ],
-            cwd=str(tmp_path),
-            capture_output=True,
-            text=True,
+        proc = run_hook(
+            "verify-chunk-refs", "01", cwd=tmp_path,
             env={**_git_env(tmp_path), "CLAUDE_PROJECT_DIR": str(tmp_path)},
-            timeout=30,
         )
         assert proc.returncode == 1, proc.stdout + proc.stderr
         assert "cannot-verify" in proc.stderr, proc.stdout + proc.stderr

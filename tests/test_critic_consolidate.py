@@ -32,7 +32,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from conftest import plugin_python_sources  # noqa: E402
+from conftest import TEST_NOW_EPOCH, plugin_python_sources  # noqa: E402
 
 import pytest
 
@@ -1825,12 +1825,20 @@ class TestIncompleteNoopLiveness:
         import os
         prawduct = tmp_path / ".prawduct"
         cc.partials_dir(prawduct).mkdir(parents=True)
-        now = datetime.now(timezone.utc).timestamp()
+        now = TEST_NOW_EPOCH
         for role, minutes in roles_minutes.items():
             marker = cc.started_path(prawduct, role, review_id)
             marker.write_text(role)
             os.utime(marker, (now - minutes * 60, now - minutes * 60))
         return prawduct
+
+    def test_a_started_markers_age_is_read_from_the_plugins_clock(self, tmp_path):
+        """A marker dated on the suite's clock reads its own age; one written during the run has
+        an mtime after the pinned instant and reads zero minutes, never unknown or old."""
+        prawduct = self._prawduct_with_started(tmp_path, {"design": 7.0})
+        assert cc.started_age_minutes(prawduct, "design", FAKE_REVIEW_ID) == pytest.approx(7.0)
+        cc.started_path(prawduct, "ux", FAKE_REVIEW_ID).write_text("ux")
+        assert cc.started_age_minutes(prawduct, "ux", FAKE_REVIEW_ID) == 0.0
 
     def test_started_marker_annotates_the_missing_role(self, tmp_path):
         rid = self._fresh_id(4)
@@ -3499,6 +3507,19 @@ class TestManifestConditionIsTotal:
         archived = cc._archive_leftovers(pd)
         assert archived is not None and archived.name.startswith("unmanifested-")
         assert (archived / "correctness.rev-x.json").is_file()
+
+    def test_two_unmanifested_sets_archived_in_one_second_stay_apart(self, tmp_path):
+        """The clock the name is stamped from is pinned in this suite, as two archives in one
+        real second would share a stamp; each set still gets its own directory."""
+        pd = tmp_path / ".prawduct"
+        made = []
+        for role in ("correctness", "design"):
+            (pd / ".critic-partials").mkdir(parents=True, exist_ok=True)
+            (pd / ".critic-partials" / f"{role}.rev-x.json").write_text("{}")
+            made.append(cc._archive_leftovers(pd))
+        assert made[0] is not None and made[1] is not None and made[0] != made[1]
+        assert [sorted(p.name for p in d.iterdir()) for d in made] == [
+            ["correctness.rev-x.json"], ["design.rev-x.json"]]
 
     def test_a_stale_schema_record_still_lends_the_refusal_its_id(self, tmp_path):
         """The reason the refusal reads the classifier's RECORD and not just a
@@ -6321,7 +6342,7 @@ class TestBeginArchivesLeftovers:
         import os
         repo = self._repo_with_leftovers(tmp_path, "rev-20260802T190415Z-0e2cd074")
         adir = repo / self.ARCHIVE_REL
-        now = datetime.now(timezone.utc).timestamp()
+        now = TEST_NOW_EPOCH
         for i in range(3):
             old = adir / f"rev-old-{i}"
             old.mkdir(parents=True)

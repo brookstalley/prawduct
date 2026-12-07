@@ -27,7 +27,6 @@ these by a stale registration that the next plugin update replaces on its own.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import sys
@@ -39,6 +38,7 @@ _TESTS_DIR = str(Path(__file__).resolve().parent)
 if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
 
+from _hook_inproc import run_hook  # noqa: E402
 from fixtures.hook_env import isolated_hook_run  # noqa: E402
 
 _ROOT = Path(__file__).resolve().parent.parent / "plugin"
@@ -89,6 +89,13 @@ RETIRED_HOOK_SUBCOMMANDS = tuple(
 )
 
 
+@pytest.fixture(autouse=True)
+def _outside_any_checkout(tmp_path, monkeypatch):
+    """A run with no `project_dir` has no project of its own: resolving one from the
+    process's cwd would run git in this checkout, so the cwd is an empty scratch directory."""
+    monkeypatch.chdir(tmp_path)
+
+
 def _run(
     command: str,
     *args: str,
@@ -115,17 +122,8 @@ def _run(
     if project_dir is not None:
         kwargs = isolated_hook_run(project_dir, plugin_root=plugin_root)
     else:
-        env = dict(os.environ)
-        env["CLAUDE_PLUGIN_ROOT"] = str(plugin_root or _ROOT)
-        kwargs = {"env": env}
-    return subprocess.run(
-        [sys.executable, str(_HOOK), command, *args],
-        input=stdin,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        **kwargs,
-    )
+        kwargs = {"env": {"CLAUDE_PLUGIN_ROOT": str(plugin_root or _ROOT)}}
+    return run_hook(command, *args, input=stdin, **kwargs)
 
 
 @pytest.mark.parametrize("command", RETIRED_HOOK_SUBCOMMANDS)
@@ -246,9 +244,7 @@ class TestUsageAdvertisesTheRetiredCommands:
     def test_listed_as_deprecated_and_inert(self) -> None:
         """Same shape as the announcing inert verbs, so `prawduct-hook` with no
         args tells a reader these exist and do nothing."""
-        usage = subprocess.run(
-            [sys.executable, str(_HOOK)], capture_output=True, text=True, timeout=30
-        ).stderr
+        usage = run_hook().stderr
         for command in RETIRED_HOOK_SUBCOMMANDS:
             assert f"{command} [deprecated, inert]" in usage
 

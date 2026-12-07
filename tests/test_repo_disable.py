@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from lib.repo_toggle import PLUGIN_ID, set_repo_disabled  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 PROJECT_FILE = ".claude/settings.json"
 LOCAL_FILE = ".claude/settings.local.json"
@@ -150,10 +151,7 @@ def _run(project_dir: Path, *args: str) -> subprocess.CompletedProcess:
         CLAUDE_PLUGIN_ROOT=str(ROOT),
         PATH=os.environ.get("PATH", "/usr/bin:/bin"),
     )
-    return subprocess.run(
-        [sys.executable, str(HOOK), "repo-disable", *args],
-        capture_output=True, text=True, env=env, timeout=20,
-    )
+    return run_hook("repo-disable", *args, cwd=project_dir, env=env)
 
 
 class TestRepoDisableCli:

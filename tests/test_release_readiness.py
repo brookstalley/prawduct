@@ -695,15 +695,9 @@ class TestCliWiring:
     named."""
 
     def _run(self, project: Path, *args: str):
-        import subprocess
+        from _hook_inproc import run_hook  # noqa: PLC0415
 
-        return subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "check-releasability", *args],
-            cwd=str(project),
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        return run_hook("check-releasability", *args, cwd=project)
 
     def _project(self, tmp_path: Path) -> Path:
         # VERSION deliberately DIFFERS from the --release value the tests pass.
