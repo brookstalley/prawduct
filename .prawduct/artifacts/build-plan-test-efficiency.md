@@ -15,6 +15,7 @@ governed_by:
       - "the plugin writes nothing into a governed repo but its own state → conforms: test code and this repo's own manifest only"
       - "never specific to Python → conforms: findings for consumers are written up, not shipped"
       - "prawduct guides and reviews; it never implements → conforms"
+      - "goals and verification bind; prescribed method is advice → conforms: each chunk's Done when binds; its named files are a starting guess"
       - "every fact has one home → conforms: the in-process runner stays `tests/_hook_inproc.py`, the clock stays `lib/clock.py`"
 partition: "chunk 01, 04 and 05 are the lead's; chunks 02 and 03 fan out to six worktree-isolated delegates by disjoint test files (groups A-F below); the lead owns tests/conftest.py, tests/_hook_inproc.py, tests/test_hook_inproc.py, .testament.toml, plugin/ and the test files coupled to the clock chunk"
 ---

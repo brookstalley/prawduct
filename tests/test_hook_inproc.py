@@ -428,6 +428,32 @@ class TestPythonChildren:
         assert json.loads(proc.stdout)["pid"] == os.getpid(), "precondition: it ran here"
         assert "twin_helper_mod" not in sys.modules
 
+    def test_a_relative_script_is_the_calls_cwds(self, tmp_path):
+        """A child resolves `python3 runner.py` against its own cwd, as the recorder runs a
+        declared command from the project directory."""
+        script = _probe(tmp_path)
+        proc = self._run("probe.py", "0", cwd=script.parent, capture_output=True, text=True)
+        seen = json.loads(proc.stdout)
+        assert (seen["pid"], seen["path0"]) == (os.getpid(), str(script.parent))
+
+    def test_what_the_script_does_to_the_path_and_environment_is_undone(self, tmp_path):
+        script = tmp_path / "meddle.py"
+        script.write_text(
+            "import os, sys\n"
+            "sys.path.pop(0)\n"
+            "sys.path.append('/twin-added')\n"
+            "os.environ['TWIN_SET'] = '1'\n"
+            "os.environ.pop('GIT_AUTHOR_DATE')\n"
+            "print(os.getpid())\n"
+        )
+        path, env = list(sys.path), dict(os.environ)
+        proc = self._run(script, capture_output=True, text=True)
+        assert (proc.returncode, proc.stdout) == (0, f"{os.getpid()}\n"), proc.stderr
+        assert list(sys.path) == path and dict(os.environ) == env
+
+    @pytest.mark.uncacheable(
+        "its subject is the fallback to a real python3 child: -m, a file target, a worker thread"
+    )
     def test_m_a_worker_thread_and_an_unmodelled_stream_start_a_real_child(self, tmp_path):
         script = _probe(tmp_path)
         code = "import os; print(os.getpid())"
@@ -443,6 +469,32 @@ class TestPythonChildren:
         worker.start()
         worker.join()
         assert json.loads(pids[0])["pid"] != os.getpid(), "off the main thread, a real child"
+
+
+def test_run_hook_runs_the_recorders_test_command_in_this_process(tmp_path):
+    """End to end: `test-evidence record` runs the declared `python3 runner.py` command, and
+    under `run_hook` that runner is this process, not a child."""
+    repo = tmp_path / "repo"
+    (repo / ".prawduct").mkdir(parents=True)
+    pid_file = tmp_path / "runner-pid"
+    (repo / "runner.py").write_text(
+        "import os, sys\n"
+        f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+        "open(sys.argv[1], 'w').write('<testsuites><testsuite name=\"t\" tests=\"1\" "
+        "failures=\"0\" errors=\"0\" skipped=\"0\"><testcase name=\"a\"/></testsuite>"
+        "</testsuites>')\n"
+    )
+    (repo / ".prawduct" / "project-state.yaml").write_text(
+        f"test_command: {sys.executable} runner.py {{junit_xml}}\n"
+    )
+    for cmd in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-q", "-m", "c1")):
+        subprocess.run(["git", *cmd], cwd=repo, capture_output=True, check=True)
+    home = tmp_path / "home"
+    home.mkdir()
+    proc = run_hook("test-evidence", "record", cwd=repo,
+                    env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert pid_file.read_text() == str(os.getpid()), "the declared command ran in this process"
 
 
 @pytest.mark.uncacheable(

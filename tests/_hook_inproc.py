@@ -420,32 +420,35 @@ _INSTALLED = tuple(
 )
 
 
-def _python_target(argv: list[str]) -> "tuple[str, str, list[str]] | None":
-    """``("path", script, args)`` or ``("code", source, args)`` when ``argv`` starts a Python
-    interpreter on a script file or on ``-c``; ``None`` for anything else (``-m``, an option before
-    the script, another program)."""
+def _python_target(argv: list[str], cwd) -> "tuple[str, str, str, list[str]] | None":
+    """``("path", script, resolved, args)`` or ``("code", source, "", args)`` when ``argv``
+    starts a Python interpreter on a script file or on ``-c``; ``None`` for anything else (``-m``,
+    an option before the script, another program). A relative script path is the child's, so it
+    resolves against the call's ``cwd``."""
     if len(argv) < 2:
         return None
     name = os.path.basename(argv[0])
     if argv[0] != sys.executable and not re.fullmatch(r"python(3(\.\d+)?)?", name):
         return None
     if argv[1] == "-c" and len(argv) >= 3:
-        return "code", argv[2], argv[3:]
-    if argv[1].startswith("-") or not os.path.isfile(argv[1]):
+        return "code", argv[2], "", argv[3:]
+    if argv[1].startswith("-"):
         return None
-    return "path", argv[1], argv[2:]
+    resolved = os.path.abspath(os.path.join(os.fsdecode(cwd) if cwd else os.getcwd(), argv[1]))
+    if not os.path.isfile(resolved):
+        return None
+    return "path", argv[1], resolved, argv[2:]
 
 
 @contextmanager
 def _exact_environment(env: "dict[str, str] | None"):
     """``env`` as the whole environment, as `subprocess.run(env=...)` gives a child; ``None``
-    keeps this process's, which a child inherits."""
-    if env is None:
-        yield
-        return
+    keeps this process's, which a child inherits. Either way what the script changes in it is
+    undone after, as a child's changes died with it."""
     saved = dict(os.environ)
-    os.environ.clear()
-    os.environ.update(env)
+    if env is not None:
+        os.environ.clear()
+        os.environ.update(env)
     try:
         yield
     finally:
@@ -456,13 +459,15 @@ def _exact_environment(env: "dict[str, str] | None"):
 @contextmanager
 def _script_imports(script_dir: str):
     """The script's directory first on `sys.path`, as Python puts it for a child, and every
-    first-party module the script imported forgotten afterwards."""
+    first-party module the script imported forgotten afterwards; whatever it did to `sys.path`
+    is undone."""
     before = set(sys.modules)
+    saved_path = list(sys.path)
     sys.path.insert(0, script_dir)
     try:
         yield
     finally:
-        sys.path.remove(script_dir)
+        sys.path[:] = saved_path
         for name in set(sys.modules) - before:
             path = getattr(sys.modules[name], "__file__", None)
             if path and not os.path.realpath(path).startswith(_INSTALLED):
@@ -471,9 +476,9 @@ def _script_imports(script_dir: str):
 
 def _run_python_twin(target: tuple[str, str, list[str]], kwargs: dict) -> int:
     """Run the script in this process as the child would; its streams go to fds 1 and 2."""
-    kind, what, args = target
+    kind, what, resolved, args = target
     if kind == "path":
-        argv, script_dir = [what, *args], os.path.dirname(os.path.abspath(what))
+        argv, script_dir = [what, *args], os.path.dirname(resolved)
     else:
         argv, script_dir = ["-c", *args], ""
     with ExitStack() as stack:
@@ -481,16 +486,20 @@ def _run_python_twin(target: tuple[str, str, list[str]], kwargs: dict) -> int:
         stack.enter_context(_cwd(kwargs.get("cwd")))
         stack.enter_context(_argv(argv))
         stack.enter_context(_script_imports(script_dir))
+        # A child is a new process: the module state the hook holds is fresh for it, and the
+        # hook's own comes back after.
+        stack.enter_context(_fresh_process_state())
         try:
             if kind == "path":
-                runpy.run_path(what, run_name="__main__")
+                runpy.run_path(resolved, run_name="__main__")
             else:
                 exec(compile(what, "<string>", "exec"), {"__name__": "__main__"})  # noqa: S102
             return 0
         except SystemExit as exc:
             return _exit_code(exc)
-        # A child prints an uncaught exception's traceback and exits 1.
-        except BaseException:  # prawduct:allow prawduct/broad-except -- the interpreter's own top level
+        # A child prints an uncaught exception's traceback and exits 1. An interrupt is not the
+        # script's to swallow: it reached the parent too, so it propagates.
+        except Exception:  # prawduct:allow prawduct/broad-except -- the interpreter's own top level
             traceback.print_exc()
             return 1
 
@@ -536,7 +545,7 @@ def _python_children():
 
     def run(args, *posargs, **kwargs):
         argv = [os.fsdecode(a) for a in args] if isinstance(args, (list, tuple)) else None
-        target = _python_target(argv) if argv else None
+        target = _python_target(argv, kwargs.get("cwd")) if argv else None
         modelled = (
             target is not None and not posargs
             and threading.current_thread() is threading.main_thread()
