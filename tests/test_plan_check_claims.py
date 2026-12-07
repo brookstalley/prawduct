@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 from _hook_inproc import run_hook
 from conftest import scrubbed_env  # noqa: E402

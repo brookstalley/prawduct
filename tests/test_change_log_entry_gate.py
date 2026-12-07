@@ -20,7 +20,6 @@ name-only diffs behave as in production.
 from __future__ import annotations
 
 import re
-import sys
 import subprocess
 from pathlib import Path
 

@@ -27,10 +27,8 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import inspect
-import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest

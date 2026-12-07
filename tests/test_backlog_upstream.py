@@ -35,6 +35,7 @@ if str(_REPO_ROOT) not in sys.path:
 from lib import core  # noqa: E402
 from lib.backlog import cli, encode, upstream  # noqa: E402
 from tests.fakes.fake_github import FakeGitHub  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 # A pinned report, and the exact bytes it renders to. `found_in` is passed
 # explicitly so the fixture does not move when the plugin version does.
@@ -381,11 +382,8 @@ class TestTheIntakeIsListedFresh:
         assert "untriaged-upstream-reports" in opening
         assert f"`{heading}`" in opening, heading
 
-    def test_both_named_ops_are_ones_the_cli_accepts(self):
-        result = subprocess.run(
-            [sys.executable, str(self.SKILL.parents[2] / "bin" / "prawduct-hook"), "backlog", "--help"],
-            capture_output=True, text=True, timeout=60,
-        )
+    def test_both_named_ops_are_ones_the_cli_accepts(self, tmp_path):
+        result = run_hook("backlog", "--help", cwd=tmp_path)
         ops = {line.split()[0] for line in result.stdout.splitlines() if line.startswith("  ") and line.split()}
         assert {"sync", "cache-query"} <= ops, sorted(ops)
 
