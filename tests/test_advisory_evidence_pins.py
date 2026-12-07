@@ -62,7 +62,9 @@ PINS: dict[tuple[str, str], tuple[int, tuple[str, ...]]] = {
 #: data by nature, as `stranded-branch` already did — a new candidate, not a literal moved.
 #: 23 since #1309: `stage-line-sample-complete` names the plugin version it measured,
 #: because each version's sample is a new question — a new candidate, not a literal moved.
-DYNAMIC_EVIDENCE_CANDIDATES = 23
+#: 24 since the flaky-test advisory: `unfiled-flaky-tests` names each unfiled test's id, live
+#: data by nature, so filing one test's item changes the set — a new candidate, not a literal moved.
+DYNAMIC_EVIDENCE_CANDIDATES = 24
 
 
 def _digest(lines: list[str]) -> str:

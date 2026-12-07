@@ -56,7 +56,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
-from . import clock, evidence, gitstate, suite_ledger
+from . import clock, core, evidence, gitstate, suite_ledger
 from .advisory_store import AdvisoryCandidate, Codebase, CouldNotLook, ProjectState, register_probe
 from .backlog.legacy import parse_backlog
 from .backlog_probes import _backlog_path, _read_text, post_cutover
@@ -219,7 +219,10 @@ def refresh_testament(root: Path, run=subprocess.run) -> "str | None":
             "--since", f"{LOOKBACK_DAYS}d", "--limit", str(TESTAMENT_LIMIT), "--json",
         ]
         try:
-            done = run(argv, cwd=root, capture_output=True, text=True, timeout=TESTAMENT_SECONDS, check=False)  # noqa: S603 — list-form argv, no shell (project preference)
+            done = run(  # noqa: S603 — list-form argv, no shell (project preference)
+                argv, cwd=root, capture_output=True, encoding="utf-8", errors="replace",
+                timeout=TESTAMENT_SECONDS, check=False,
+            )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return f"testament's flakiest list was not refreshed ({type(exc).__name__})"
         try:
@@ -233,7 +236,7 @@ def refresh_testament(root: Path, run=subprocess.run) -> "str | None":
     snapshot = {"v": _SNAPSHOT_V, "project": project, "at": clock.now().isoformat(), "suites": found}
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
+        tmp = core.temp_sibling(path)
         tmp.write_text(json.dumps(snapshot, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(path)
     except OSError as exc:

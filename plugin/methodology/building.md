@@ -179,7 +179,7 @@ Tests are the most important artifact you produce: contracts that define correct
 
 **Test coverage is proportionate, and tests earn their cost.** Every product needs at least: happy path, error handling for likely failures, and edge cases for anything involving money, data, or safety. Prove each behaviour once, at the cheapest level that observes it — unit for logic, integration for a crossing, end-to-end for a core flow's wiring. A duplicate, an over-levelled test or a suite-wide fixture costs every run and covers nothing: delete, merge, move it down, or defer it to a later stage. Size each run to what the change can break; declared stages never overlap.
 
-**A flake is work; a repeat failure is a defect.** A test that passes only on a retry is flaky: the run stays green, and the test gets a backlog item of its own (the `unfiled-flaky-tests` advisory asks until it has one), fixed through its cause, never retried away. A test that fails on every attempt is red, and fixed before the work lands.
+**A flake is work; a repeat failure is a defect.** A test passing only on a retry gets its own backlog item, fixed at its cause; one failing every attempt is red, fixed before the work lands.
 
 **Multi-hop behavior needs multi-hop tests.** When tested behavior depends on a subsequent invocation (accumulators, coordinators, cursors, stateful retries), exercise at least one step beyond the immediate post-state.
 
