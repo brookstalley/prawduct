@@ -1600,3 +1600,18 @@ class TestNamedByBuilderHasOneAnswer:
             st = plan_status.ChunkState("done", route=kind)
             assert st.named_by_builder is (kind in plan_status.BUILDER_ROUTES)
         assert not plan_status.ChunkState("open").named_by_builder
+
+
+def test_deliverables_cited_by_location_name_their_files():
+    """A Deliverables bullet citing code by line or by name is a deliverable of
+    the FILE, so a diff touching that file touches the chunk. Control: a
+    colon-bearing token that cites no file is kept whole, never cut to `org/image`."""
+    content = (
+        "### Chunk 01: x\n\n"
+        "- **Deliverables:** `pkg/mod.py:helper`, `lib/foo.py:12`, `lib/rules.py::rule42`,"
+        " `org/image:latest`\n"
+        "- **Tests:** `tests/test_mod.py`\n"
+    )
+    assert plan_status.deliverable_paths(content, "01") == [
+        "pkg/mod.py", "lib/foo.py", "lib/rules.py", "org/image:latest",
+    ]

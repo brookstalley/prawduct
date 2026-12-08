@@ -256,7 +256,8 @@ _SUITE_TOTAL_RE = re.compile(
 _FRONTMATTER_FENCE = "---"
 _GOVERNED_BY_RE = re.compile(r"^governed_by:\s*$")
 _TOP_LEVEL_KEY_RE = re.compile(r"^[A-Za-z_][\w-]*:")
-_ARTIFACT_ENTRY_RE = re.compile(r"^(\s*)-\s+artifact:\s*(\S+)\s*$")
+#: ``- artifact: <value>``; quotes around the value are allowed, as YAML does.
+_ARTIFACT_ENTRY_RE = re.compile(r"""^(\s*)-\s+artifact:\s*["']?([^\s"']+)["']?\s*$""")
 #: A bare-path entry, ``- .prawduct/artifacts/x.md`` — a scalar item, so it
 #: can carry no ``dispositions:``. Quotes around the path are allowed.
 _BARE_PATH_ENTRY_RE = re.compile(r"""^(\s*)-\s+["']?([^\s:"']+)["']?\s*$""")
@@ -798,26 +799,41 @@ def _artifact_filename(name: str) -> str:
     return name if name.endswith(".md") else f"{name}.md"
 
 
+def _repo_file(project_dir: Path, path: Path) -> "Path | None":
+    """``path`` when it is a file inside the repo, else ``None``.
+
+    A ``governed_by:`` value is plan text, and one that climbs out of the repo
+    (``../other/x.md``, an absolute path) names nothing this lint may open: its
+    norm count would land in a finding about a file the repo does not hold.
+    """
+    try:
+        path.resolve().relative_to(project_dir.resolve())
+    except (OSError, ValueError):
+        return None
+    return path if path.is_file() else None
+
+
 def _resolve_artifact(project_dir: Path, prawduct_dir: Path, name: str) -> "Path | None":
     """Locate the artifact a ``governed_by:`` entry names, or ``None``.
 
-    ``.prawduct/artifacts/<name>.md`` is the canonical home and is tried first,
-    after a value naming its own file (below). It is not the only one: this repo keeps several governing artifacts under
+    A value that is a path to its own file (``docs/example.md``: it has a ``/``
+    and ends in ``.md``) is the file at that path from the repo root. Otherwise
+    ``.prawduct/artifacts/<name>.md`` is the canonical home and is tried first
+    (a value already ending in ``.md`` never gets a second extension). It is not
+    the only one: this repo keeps several governing artifacts under
     ``documentation/``, and a product may put them anywhere it likes. Rather
     than hardcode a second directory — which would be a guess about layout, the
     thing ``buildplan_refs._ref_root`` is explicit about never doing — fall back
     to asking git for a tracked file with that basename. One extra call, only on
     the non-canonical path, and it is layout- and language-neutral.
-
-    A value that already carries ``.md`` names its file: a file at that path
-    from the repo root is the one it means (``docs/example.md``), and otherwise
-    it is looked for as above, never with a second extension.
     """
     filename = _artifact_filename(name)
-    if filename == name and (project_dir / name).is_file():
-        return project_dir / name
-    canonical = prawduct_dir / "artifacts" / filename
-    if canonical.is_file():
+    if filename == name and "/" in name:
+        as_written = _repo_file(project_dir, project_dir / name)
+        if as_written is not None:
+            return as_written
+    canonical = _repo_file(project_dir, prawduct_dir / "artifacts" / filename)
+    if canonical is not None:
         return canonical
     rc, out, _err = evidence.run_git(
         project_dir, "ls-files", "--", filename, f"*/{filename}",
@@ -971,8 +987,7 @@ def _check_governed_by(
             )
             continue
         if entry.get("path"):
-            candidate = project_dir / artifact
-            resolved = candidate if candidate.is_file() else None
+            resolved = _repo_file(project_dir, project_dir / artifact)
         else:
             resolved = _resolve_artifact(project_dir, prawduct_dir, artifact)
         artifact_text = _read_text(resolved) if resolved is not None else None

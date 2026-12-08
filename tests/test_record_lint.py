@@ -1044,6 +1044,53 @@ class TestGovernedByGap:
         found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
         assert len(found) == 1 and "carries 3" in found[0]["detail"]
 
+    def test_a_name_with_its_extension_still_prefers_the_canonical_home(self, tmp_path):
+        """`data-model.md` is an artifact NAME with its extension, not a path: a
+        repo-root stub of the same name must not shadow the canonical artifact."""
+        repo = _make_repo(tmp_path, name="canonfirst")
+        (repo / "security-model.md").write_text("# A stub\n\nNo norms here.\n")
+        (repo / ".prawduct" / "artifacts" / "security-model.md").write_text(THREE_NORM_ARTIFACT)
+        base = _commit(repo, "seed")
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            _plan(1, artifact="security-model.md")
+        )
+        head = _commit(repo, "add plan")
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1 and "carries 3" in found[0]["detail"]
+
+    @pytest.mark.parametrize("quote", ['"', "'"])
+    def test_a_quoted_value_reads_as_its_file(self, tmp_path, quote):
+        repo = _make_repo(tmp_path, name="quoted")
+        (repo / "documentation").mkdir()
+        (repo / "documentation" / "service-contract.md").write_text(THREE_NORM_ARTIFACT)
+        base = _commit(repo, "seed")
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            _plan(1, artifact=f"{quote}documentation/service-contract.md{quote}")
+        )
+        head = _commit(repo, "add plan")
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1 and "carries 3" in found[0]["detail"]
+
+    @pytest.mark.parametrize("form", ["artifact", "bare"])
+    def test_a_path_outside_the_repo_is_not_read(self, tmp_path, form):
+        """Plan text must not open a file the repo does not hold. Control: the
+        outside file is real and full of norms, so reading it would grade it."""
+        (tmp_path / "outside.md").write_text(THREE_NORM_ARTIFACT)
+        repo = _make_repo(tmp_path, name="contained")
+        base = _tree(repo)
+        plan = _plan(1, artifact="../outside.md")
+        if form == "bare":
+            plan = plan.replace("  - artifact: ../outside.md\n    dispositions:\n", "  - ../outside.md\n")
+            plan = "\n".join(l for l in plan.splitlines() if "norm 0" not in l) + "\n"
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(plan)
+        head = _commit(repo, "add plan")
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1, found
+        assert "no readable ../outside.md exists" in found[0]["detail"]
+
     def test_a_missing_file_named_with_its_extension_is_named_once(self, tmp_path):
         """Control for #1330: a cited file that is absent still fires, and the
         message names the file the plan wrote, not one with `.md` doubled."""
