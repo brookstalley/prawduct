@@ -1,11 +1,12 @@
 """Post-sync advisory probes for the backlog feature (requirements §8.2).
 
-Seven probes registered against the shared advisory infrastructure
+The probes :func:`register` lists, against the shared advisory infrastructure
 (:mod:`lib.advisory_store`). Each is a pure ``ProbeFn(state, codebase)`` that
 reads the consumer's own ``.prawduct/`` and returns at most one
 :class:`~lib.advisory_store.AdvisoryCandidate`. They never write — resolution is
-a *fact* the consumer records in ``project-state.yaml`` (the answer store), which
-resolves the advisory for everyone on next sync.
+a *fact* the consumer records, in ``project-state.yaml`` (the answer store) or,
+for ``backlog-tracker-definitions``, the definitions file existing, which once
+committed resolves the advisory for everyone on next sync.
 
 ``legacy-backlog-format`` is the primary one — the nudge a repo hits right after
 adopting a new prawduct version with an unmigrated backlog (``/prawduct:backlog
@@ -115,6 +116,13 @@ def probe_external_backlog(state: ProjectState, codebase: Codebase):
     summary = f"External backlog file(s) not yet imported: {', '.join(found)}"
     if backlog_selector.backend(state) == backlog_selector.EXTERNAL:
         tracker = backlog_selector.external_tracker(state) or "the external tracker"
+        # How the items will be filed depends on whether the product has written its
+        # tracker definitions; promising them when they do not exist yet would be
+        # approval for something the agent cannot do.
+        if backlog_selector.definitions_exist(codebase.root):
+            how = "the way this product's tracker definitions say"
+        else:
+            how = "by judgment, since this product has not written its tracker definitions yet"
         return [
             AdvisoryCandidate(
                 type="external-backlog-detected",
@@ -122,9 +130,9 @@ def probe_external_backlog(state: ProjectState, codebase: Codebase):
                 trigger_summary=summary,
                 owner_action=(
                     f"Say go and I will file the items in these files in {tracker} through "
-                    "its connector, then remove or record each file. Tell me instead if one "
-                    "of them is deliberately kept separate: I will leave it alone, though the "
-                    "reminder stays until it is filed or removed."
+                    f"its connector, {how}, then remove or record each file. Tell me instead "
+                    "if one of them is deliberately kept separate: I will leave it alone, "
+                    "though the reminder stays until it is filed or removed."
                 ),
                 # The tracker's connector is the agent's tool, not a command to run.
                 recommended_action="",
@@ -458,6 +466,43 @@ def probe_backend_declaration(state: ProjectState, codebase: Codebase):
     ]
 
 
+def probe_tracker_definitions(state: ProjectState, codebase: Codebase):
+    """Fire when the backlog lives in an external tracker and the product has
+    not yet written how that tracker carries prawduct's items
+    (``backlog_selector.DEFINITIONS_PATH``).
+
+    prawduct does not know the tracker and does not specify how to use it; the
+    product's agent writes the definitions from the questions in the plugin's
+    ``docs/backlog-tracker-definitions.md`` and the owner confirms them. Until
+    they exist every agent works the tracker by its own judgment, so two agents
+    can file the same item as two different tickets. ``info``: nothing breaks
+    meanwhile, and wave 1's behaviour holds. Resolves when the file exists — an
+    uncommitted draft included, for this clone; other clones see it resolve once
+    it is committed. The draft is the agent's to show the owner before it is
+    committed (the page's "Writing the definitions")."""
+    if backlog_selector.backend(state) != backlog_selector.EXTERNAL:
+        return []
+    if backlog_selector.definitions_exist(codebase.root):
+        return []
+    tracker = backlog_selector.external_tracker(state) or "the external tracker"
+    path = backlog_selector.DEFINITIONS_PATH
+    return [
+        AdvisoryCandidate(
+            type="backlog-tracker-definitions",
+            evidence=(f"backlog_backend is external and {path} does not exist",),
+            trigger_summary=f"no definitions of how {tracker} carries the backlog ({path})",
+            owner_action=(
+                f"Say go and I will draft how this product works its backlog in {tracker} "
+                "(which of its types, fields, states and searches carry each thing prawduct "
+                "tracks) for you to confirm or correct. Once it is committed, every agent "
+                "files, picks and closes items the same way."
+            ),
+            recommended_action="/prawduct:backlog define",
+            priority="info",
+        )
+    ]
+
+
 def register() -> None:
     """Register the backlog probes. Idempotent (register_probe overwrites).
 
@@ -492,3 +537,4 @@ def register() -> None:
     register_probe(FEATURE, "backlog-overdue-grooming", PROBE_VERSION, probe_overdue_grooming)
     register_probe(FEATURE, "backlog-archive-deferred", PROBE_VERSION, probe_archive_deferred)
     register_probe(FEATURE, "backlog-backend-declaration", PROBE_VERSION, probe_backend_declaration)
+    register_probe(FEATURE, "backlog-tracker-definitions", PROBE_VERSION, probe_tracker_definitions)

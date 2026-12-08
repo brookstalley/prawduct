@@ -605,7 +605,11 @@ facts auto-resolve a teammate's advisory on next sync.
     advisories that read either store go quiet (a stray `TODO.md` is offered to the tracker
     instead of imported), the session briefing names the tracker instead of a count, and the
     adapter refuses its ops (`external-backend`) except `file-upstream`, which reports bugs to
-    prawduct's own tracker. Name the tracker with `backlog_external_tracker`.
+    prawduct's own tracker. Name the tracker with `backlog_external_tracker`. How the tracker
+    carries prawduct's items is the product's own, written by its agent to
+    `.prawduct/backlog-tracker.md` from the questions in `docs/backlog-tracker-definitions.md`
+    (`/prawduct:backlog define`); until it exists, the `backlog-tracker-definitions` advisory
+    (`info`) says so.
 
   The value is read case-insensitively. Any other value is read as `external` — prawduct then uses
   neither of its own backlogs, so a typo cannot mean GitHub writes the owner asked to stop — and

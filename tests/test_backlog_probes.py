@@ -417,6 +417,7 @@ class TestRegistration:
             "backlog:backlog-overdue-grooming",
             "backlog:backlog-archive-deferred",
             "backlog:backlog-backend-declaration",
+            "backlog:backlog-tracker-definitions",
         }
 
     def test_run_all_probes_stamps_feature_and_version(self, tmp_path):

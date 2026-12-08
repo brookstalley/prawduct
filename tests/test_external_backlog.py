@@ -18,6 +18,7 @@ import pytest
 
 from fakes.fake_github import FakeGitHub  # noqa: E402
 from lib import backlog_probes as bp
+from lib import backlog_selector
 from lib import briefing, flaky_test_probes, norm_probes, probe_families, release_readiness
 from lib.advisory_store import Codebase, ProjectState, _REGISTRY, run_all_probes
 from lib.backlog import cache, cli, upstream
@@ -62,10 +63,17 @@ def _roster(root: Path, state_text: str, monkeypatch, *, backlog_md: bool = True
 
     The whole registry, not the backlog family: a reader of the backlog in any
     family (norm lifecycle, upstream intake, flaky tests) must meet the fixture,
-    and a hand list of which families read the backlog is how one gets missed."""
+    and a hand list of which families read the backlog is how one gets missed.
+
+    Every product here has written its tracker definitions (#1328), so the one
+    advisory an external product legitimately raises — that they are missing —
+    stays out of the comparison with a product that has no backlog;
+    ``test_tracker_definitions.py`` pins that advisory. The file is written on
+    every backend, which also shows it changes nothing off an external one."""
     prawduct = root / ".prawduct"
     prawduct.mkdir(parents=True, exist_ok=True)
     (prawduct / "project-state.yaml").write_text(state_text, encoding="utf-8")
+    (root / backlog_selector.DEFINITIONS_PATH).write_text("# tracker definitions\n", encoding="utf-8")
     if backlog_md:
         # One open item whose `revisit:` clock has run out: revisit-due fires on it
         # wherever the file is the live backlog, and must not read it anywhere else.
