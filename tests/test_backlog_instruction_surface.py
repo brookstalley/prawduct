@@ -1092,7 +1092,7 @@ def test_the_issues_close_says_how_to_establish_the_merge_it_waits_for():
     router = (_BACKLOG_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
     # The bullet names `backlog_backend` too since #1327: a leftover repo under an
     # external tracker does not make the Issues backend live.
-    marker = "Issues backend (`backlog_service_repo` is set, and `backlog_backend` is not `external`) — at the merge"
+    marker = "Issues backend (`backlog_service_repo` is set, and `backlog_backend` is unset, `markdown` or `issues`) — at the merge"
     assert marker in router, (
         "the Issues-backend timing bullet has moved or been reworded; this guard "
         "pins guidance to that bullet and can no longer find it"

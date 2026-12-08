@@ -24,10 +24,14 @@ adapter refuses every op with `external-backend` (exit 2) before touching GitHub
 `file-upstream`, which reports bugs to prawduct's own tracker. Release blockers read as unverifiable,
 never closed; the retired-claims check reports itself unchecked on the backlog; flaky-test and
 norm-citation probes read neither store. A stray `TODO.md` is offered to the tracker instead of
-`/prawduct:backlog import`. A new info advisory, `backlog-backend-declaration`, names a declaration
-that cannot be honoured: an unknown value, `external` with no tracker, or `issues` with no repo.
+`/prawduct:backlog import`. A new advisory, `backlog-backend-declaration`, names a declaration that
+cannot be honoured: `external` with no tracker or `issues` with no repo (`info`), or a value
+prawduct does not know (`warn`). The value is read case-insensitively, and an unknown one is read as
+`external`, so a typo with a leftover repo cannot send work to GitHub. The selector and the probes
+read `project-state.yaml` through one parse (`core.parse_top_level_scalars`), so a key set twice
+reads the same at every door.
 Norm-lifecycle signals (`revisit-due` and the two citation probes) do not fire for items kept in the
-tracker; reading it from the hook needs a credential path, the third wave of #1327's sequence.
+tracker; reading it from the hook needs a credential path, which #1329 (wave 3) tracks.
 
 ### `closes:` and the close at merge (Chunk 3)
 

@@ -131,21 +131,31 @@ def test_an_external_declaration_with_no_tracker_is_reported(tmp_path, monkeypat
 # --- the session briefing -----------------------------------------------------
 
 class _Popen:
+    """Records each process the briefing starts (its cache warm is a `backlog sync`,
+    a network call), and starts none."""
+
+    started: list = []
+
     def __init__(self, *args, **kwargs):
-        pass
+        _Popen.started.append(args[0] if args else kwargs.get("args"))
 
 
-def test_the_briefing_names_the_tracker_and_no_count(tmp_path):
+def test_the_briefing_names_the_tracker_and_no_count(tmp_path, monkeypatch):
+    monkeypatch.setattr(_Popen, "started", [])
     prawduct = _product(tmp_path, EXTERNAL_STATE)
     line = briefing._backlog_pending_line(prawduct, tmp_path, popen=_Popen)
     assert line is not None and line.startswith("Backlog: lives in Jira;")
     assert "pending" not in line and REPO not in line
+    # The point of the branch: no GitHub sync starts for a backlog that is elsewhere.
+    assert _Popen.started == []
 
 
-def test_the_briefing_control_reads_the_issues_snapshot(tmp_path):
+def test_the_briefing_control_reads_the_issues_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setattr(_Popen, "started", [])
     prawduct = _product(tmp_path, ISSUES_STATE)
     line = briefing._backlog_pending_line(prawduct, tmp_path, popen=_Popen)
     assert line is not None and REPO in line
+    assert _Popen.started, "the control must start the cache warm the external case must not"
 
 
 # --- the adapter CLI ----------------------------------------------------------
@@ -163,6 +173,15 @@ def test_every_backlog_op_is_refused_without_touching_github(tmp_path, capsys):
         assert code == 2, argv
         assert env["error"]["code"] == "external-backend"
         assert "Jira" in env["error"]["message"]
+    assert fake.calls == []
+
+
+def test_a_mistyped_op_is_answered_as_unknown_not_external(tmp_path, capsys):
+    _product(tmp_path, EXTERNAL_STATE)
+    fake = FakeGitHub(user={"login": "agent-a", "id": 1})
+    code, env = _run(tmp_path, ["lsit", "--repo", REPO], fake, capsys)
+    assert env["error"]["code"] != "external-backend"
+    assert "lsit" in env["error"]["message"]
     assert fake.calls == []
 
 

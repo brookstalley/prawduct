@@ -15,7 +15,7 @@ import pytest
 
 from conftest import plugin_python_sources  # noqa: E402
 from lib import backlog_selector as sel
-from lib.advisory_store import ProjectState
+from lib.advisory_store import ProjectState, load_project_state
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = REPO_ROOT / "plugin"
@@ -35,9 +35,15 @@ CASES = [
     # The selector picks: external wins over a repo left from an earlier cutover.
     ({"backlog_backend": "external", "backlog_service_repo": "acme/backlog"}, sel.EXTERNAL, None, False),
     ({"backlog_backend": "issues", "backlog_service_repo": "acme/backlog"}, sel.ISSUES, "acme/backlog", False),
-    # Undeliverable declarations fall back to the inference (problems() names them).
+    # `issues` with no repo falls back to the markdown file (problems() names it).
     ({"backlog_backend": "issues"}, sel.MARKDOWN, None, False),
-    ({"backlog_backend": "jira", "backlog_service_repo": "acme/backlog"}, sel.ISSUES, "acme/backlog", False),
+    # A value the plugin does not know reads as external, never as GitHub: whoever
+    # wrote `jira` meant the backlog is elsewhere (problems() names it). Before the
+    # cumulative review it fell back to Issues, which is the mixed-tickets path.
+    ({"backlog_backend": "jira", "backlog_service_repo": "acme/backlog"}, sel.EXTERNAL, None, False),
+    # The declaration is case-folded.
+    ({"backlog_backend": "External", "backlog_service_repo": "acme/backlog"}, sel.EXTERNAL, None, False),
+    ({"backlog_backend": "Markdown"}, sel.MARKDOWN, None, True),
 ]
 
 
@@ -63,6 +69,40 @@ def test_file_front_door_agrees(tmp_path, data, backend, repo, _permanent):
     assert sel.issues_repo_at(path) == repo
 
 
+#: State files the two old parsers read differently: a key set twice (the scalar
+#: reader kept the first, the probes' loader the last), and `none` (a repo name to
+#: one, unset to the other). The cumulative review's case: `markdown` declared
+#: early, `external` appended later, a repo left from a cutover.
+DISAGREEING_FILES = [
+    "backlog_backend: markdown\nbacklog_service_repo: acme/b\nbacklog_backend: external\n",
+    "backlog_backend: external\nbacklog_service_repo: acme/b\nbacklog_backend: issues\n",
+    "backlog_service_repo: none\n",
+    "backlog_service_repo: acme/a\nbacklog_service_repo: acme/b\n",
+    "backlog_service_repo: 'acme/b'  # quoted, commented\n",
+]
+
+
+@pytest.mark.parametrize("text", DISAGREEING_FILES)
+def test_both_front_doors_read_one_file_the_same_way(tmp_path, text):
+    """The probes and the PR gate read ProjectState; the CLI, the briefing and the
+    hook's guard read the file. One file, one answer, at every door."""
+    (tmp_path / ".prawduct").mkdir()
+    path = tmp_path / ".prawduct" / "project-state.yaml"
+    path.write_text(text, encoding="utf-8")
+    state = load_project_state(tmp_path)
+    assert sel.backend_at(path) == sel.backend(state)
+    assert sel.issues_repo_at(path) == sel.issues_repo(state)
+    assert sel.external_tracker_at(path) == sel.external_tracker(state)
+
+
+def test_the_reviewed_case_reads_external_at_both_doors(tmp_path):
+    """The specimen itself, by value: agreement on the wrong answer would also pass
+    the test above."""
+    path = tmp_path / "project-state.yaml"
+    path.write_text(DISAGREEING_FILES[0], encoding="utf-8")
+    assert sel.backend_at(path) == sel.EXTERNAL
+
+
 def test_external_tracker_and_item_link():
     state = ProjectState({"backlog_backend": "external", "backlog_external_tracker": "Jira",
                           "backlog_external_item_url": "https://x.atlassian.net/browse/{key}"})
@@ -85,6 +125,9 @@ def test_external_tracker_at(tmp_path):
         ({"backlog_backend": "external"}, "backlog_external_tracker"),
         ({"backlog_backend": "issues"}, "backlog_service_repo"),
         ({"backlog_backend": "jira"}, "not a backend"),
+        # A link template with nowhere to put the key builds no link.
+        ({"backlog_backend": "external", "backlog_external_tracker": "Jira",
+          "backlog_external_item_url": "https://x/browse/"}, "backlog_external_item_url"),
     ],
 )
 def test_problems_name_what_is_missing(data, needle):
@@ -95,7 +138,10 @@ def test_problems_name_what_is_missing(data, needle):
 @pytest.mark.parametrize(
     "data",
     [{}, {"backlog_backend": "markdown"}, {"backlog_backend": "external", "backlog_external_tracker": "Jira"},
-     {"backlog_backend": "issues", "backlog_service_repo": "a/b"}],
+     {"backlog_backend": "issues", "backlog_service_repo": "a/b"},
+     # Control for the template case: `{key}` present.
+     {"backlog_backend": "external", "backlog_external_tracker": "Jira",
+      "backlog_external_item_url": "https://x/browse/{key}"}],
 )
 def test_no_problems_for_a_complete_declaration(data):
     assert sel.problems(ProjectState(data)) == []
@@ -171,7 +217,9 @@ def test_a_read_planted_in_a_scanned_file_is_found(tmp_path):
     planted.write_text('def f(state):\n    return state.get("backlog_service_repo")\n', encoding="utf-8")
     clean = tmp_path / "clean.py"
     clean.write_text("def f(state):\n    return backlog_selector.backend(state)\n", encoding="utf-8")
-    found = _scan([*plugin_python_sources(), planted, clean])
+    # Only the two files: the real tree is the test above's subject, and scanning
+    # it here proved nothing this test claims.
+    found = _scan([planted, clean])
     assert found.get(planted.as_posix()) == 1
     assert clean.as_posix() not in found
 

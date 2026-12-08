@@ -412,12 +412,34 @@ def probe_backend_declaration(state: ProjectState, codebase: Codebase):
     as written (``backlog_selector.problems``): ``external`` naming no tracker,
     ``issues`` naming no repo, or a value this plugin does not know.
 
-    Each of those still gets a working answer from the selector, so nothing
-    breaks; what is lost is what the owner meant, and only the owner can say
-    what that was. Resolves when the declaration is completed or removed."""
+    Each of those still gets an answer from the selector; what is lost is what
+    the owner meant, and only the owner can say what that was. An unknown value
+    is a ``warn``: the selector reads it as ``external``, which switches off
+    every prawduct backlog reader, the migration nudge included — so a typo
+    must reach the owner in full rather than as an info line (#197's TM1: a
+    typo must never silence the backlog by accident). Resolves when the
+    declaration is completed or removed."""
     found = backlog_selector.problems(state)
     if not found:
         return []
+    if backlog_selector.declared_unknown(state):
+        return [
+            AdvisoryCandidate(
+                type="backlog-backend-declaration",
+                evidence=tuple(found),
+                trigger_summary="; ".join(found),
+                owner_action=(
+                    "Say which backlog this product uses, and I will correct the "
+                    "declaration in .prawduct/project-state.yaml: `external` with the "
+                    "tracker's name, `issues` with the owner/repo, `markdown`, or remove "
+                    "the line to keep today's choice. Until then prawduct reads and "
+                    "writes neither of its own backlogs."
+                ),
+                # Owner-only: which backlog the product uses is theirs to say.
+                recommended_action="",
+                priority="warn",
+            )
+        ]
     return [
         AdvisoryCandidate(
             type="backlog-backend-declaration",

@@ -69,23 +69,30 @@ chunk-close filing, dedup and the close at merge are the agent's to do through t
   `backlog_service_repo` set → `issues`, otherwise `markdown`. `backlog_backend: markdown` keeps its
   #197 meaning (it resolves `backlog-service-migration-required` and nothing else), and #197's
   precedence for the one contradictory pair already possible, `markdown` with a repo set, stands:
-  that pair answers `issues`, and doctor names the stale declaration.
+  that pair answers `issues`. (Planned: doctor names the stale declaration. Not built: chunk 2's
+  decision below leaves the pair unflagged, since flagging it changes what existing products see.)
 - Must stay possible: wave 2's `jira` backend plugs in as a fourth answer, with its own
   configuration, without re-routing the readers.
+  (Revised by the cumulative-review fixes, 2026-12-08: the selector's answer is now always one of
+  three, and any value but `markdown`/`issues` reads as `external`. So wave 2 keeps readers
+  unrouted by staying under `external` — a tracker kind and mapping as settings of the external
+  backend, which every reader already handles — rather than as a fourth answer, which would need
+  every `== EXTERNAL` reader revisited. #1328 should start from this.)
 
 **Constraints.**
 - No network from session start (local-first); the external mode adds no egress at all.
 - A product with no `backlog_backend`, or with `backlog_backend: markdown`, behaves byte-identically
   to today (#197's roster test stays green; chunk 1 is a refactor).
 
-**Inferred (mine, for the owner's veto; offered 2026-12-08, not answered):**
+**Inferred (mine, for the owner's veto; offered 2026-12-08, not answered; built as stated and
+standing unless the owner vetoes — asked again when the branch is ready for its PR):**
 - **Configuration of `external` is two flat scalars**, parameters of that backend rather than
-  selectors, read the way the briefing's hot path reads state (`read_str_yaml_key`):
+  selectors, read through the selector like the other keys:
   `backlog_external_tracker` (required, the name shown to people and agents, e.g. `Jira`) and
   `backlog_external_item_url` (optional, a URL template with `{key}`, for links). No key pattern:
   `ids.is_pfx` already accepts `ABC-123`, so the change-fragment grammar needs no change.
-- **`external` with `backlog_service_repo` still set answers `external`**; the repo is history, and
-  doctor says it is unused. The selector is explicit, so no precedence rule is involved.
+- **`external` with `backlog_service_repo` still set answers `external`**; the repo is history.
+  (Planned: doctor says it is unused. Not built, for the same reason as the stale `markdown` pair.) The selector is explicit, so no precedence rule is involved.
 - **No status map in wave 1.** The Merge Flow tells the agent to move each owed key to its done
   state through the connector; the map belongs to wave 2's mapping.
 - **The adapter CLI refuses every backlog op** while `external` is declared, with a stable code
@@ -117,7 +124,8 @@ that is not.
   `backlog_selector.markdown_is_live`, choose-shaped readers ask `backend` / `issues_repo`. The
   ownership guard counts the selector's exported key names too, not only the literal keys.
 - Chunk 2: a declaration that cannot be honoured (`external` with no tracker, `issues` with no repo,
-  an unknown value) is reported by one advisory, `backlog-backend-declaration` (owner-only, `info`),
+  an unknown value) is reported by one advisory, `backlog-backend-declaration` (owner-only, `info`;
+  `warn` for an unknown value since the cumulative review — see the fix-round decision below),
   instead of a doctor check: the advisory reaches every session, and the selector owns the rule.
   The stale `markdown`-beside-a-repo pair stays unflagged, because flagging it would change what
   existing products see (the owner's no-impact goal). The selector still answers `external` when
@@ -145,6 +153,15 @@ that is not.
   says "routes by backend" at the original token cost; the external case is the backlog skill's.
   GV8 (norm signals survive cutover) is recorded as not met under external, beneath the
   requirement, until wave 3 gives the hook a reader for the tracker.
+- Cumulative-review fixes: the selector's file readers parse through `core.parse_top_level_scalars`,
+  the parse `load_project_state` now calls, so both doors agree on a repeated key and on `none`
+  (R-1). The declared value is case-folded, and a value the plugin does not know reads as
+  `external` (R-6): with a leftover repo, falling back to Issues would be the mixed-tickets path.
+  That retires #197's migration nudge for a typo, so TM1's "a typo is never silent" is kept by the
+  declaration advisory rising to `warn` for an unknown value; its test was renegotiated in the
+  open. The ephemeral-worktree guard admits backlog ops under `external`, as it did with a leftover
+  repo before this branch: the adapter refuses all but `file-upstream`, which cannot strand.
+  The GV8 gap is tracked by #1329 (wave 3).
 
 **Level:** Medium-high. The consumer sweep below was done by grep on 2026-12-08; chunk 1 re-derives
 it by query, and the per-reader dispositions in chunk 2 are where a missed reader would hide. What

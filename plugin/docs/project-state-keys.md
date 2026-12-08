@@ -607,8 +607,10 @@ facts auto-resolve a teammate's advisory on next sync.
     adapter refuses its ops (`external-backend`) except `file-upstream`, which reports bugs to
     prawduct's own tracker. Name the tracker with `backlog_external_tracker`.
 
-  Any other value, `external` with no tracker named, or `issues` with no repo raises the
-  `backlog-backend-declaration` advisory (info), which names what is missing.
+  The value is read case-insensitively. Any other value is read as `external` — prawduct then uses
+  neither of its own backlogs, so a typo cannot mean GitHub writes the owner asked to stop — and
+  raises the `backlog-backend-declaration` advisory at `warn`. `external` with no tracker named, or
+  `issues` with no repo, raises it at `info`. Either way it names what is wrong.
 - **`backlog_external_tracker`** — under `backlog_backend: external`, the tracker's name as the
   owner says it (`Jira`, `Linear`); the briefing, the PR gate and `/prawduct:backlog` say it.
   Ignored on the other backends.

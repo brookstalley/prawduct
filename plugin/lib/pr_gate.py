@@ -243,7 +243,7 @@ def _closure_external(state, ids: list[str]) -> list[Result]:
             owed.append(f"Close {item_id} in {tracker}" + (f" — {url}" if url else ""))
         else:
             not_tracker.append(
-                f"{item_id} [a GitHub issue id; this product's backlog lives in {tracker}]"
+                f"{item_id} [not a {tracker} key; this product's backlog lives there, not on GitHub]"
             )
     results = []
     if not_tracker:

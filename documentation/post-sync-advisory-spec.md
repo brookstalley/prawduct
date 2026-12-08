@@ -533,7 +533,7 @@ These are the probes the two features expect this infrastructure to support. The
 | `external-backlog-detected` | A `TODO.md`, `BACKLOG.md`, `ROADMAP.md`, or `IDEAS.md` detected at repo root or `.github/` | `/backlog import <path>` |
 | `legacy-section-schema` | `## Active — next up` / `## Queue` headings present in `.prawduct/backlog.md` (older section schema) | `/backlog migrate --sections` |
 | `backlog-overdue-grooming` | No `/backlog` command run in >90 days AND backlog has >20 open items | `/backlog list` |
-| `backlog-backend-declaration` | `backlog_backend` declares what cannot be honoured: an unknown value, `external` with no `backlog_external_tracker`, or `issues` with no `backlog_service_repo` (`info`; the evidence names which) | — (owner action only: name the tracker or repo, or correct the value) |
+| `backlog-backend-declaration` | `backlog_backend` declares what cannot be honoured: an unknown value, `external` with no `backlog_external_tracker`, or `issues` with no `backlog_service_repo` (`warn` for an unknown value, which the selector reads as `external`; `info` otherwise; the evidence names which) | — (owner action only: name the tracker or repo, or correct the value) |
 
 See `documentation/backlog-system-requirements.md` §8.2 for resolution conditions and threshold rationale.
 

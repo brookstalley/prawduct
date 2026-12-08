@@ -68,7 +68,9 @@ PINS: dict[tuple[str, str], tuple[int, tuple[str, ...]]] = {
 #: ``backlog_selector.problems`` — a new candidate, not a literal moved.
 #: 26 since #1327 too: `external-backlog-detected` gained a second construction site, the copy
 #: for a backlog in an external tracker, with the same live evidence (the files found).
-DYNAMIC_EVIDENCE_CANDIDATES = 26
+#: 27: `backlog-backend-declaration` gained a second site, the `warn` copy for an unknown
+#: value, with the same live evidence (the selector's problems).
+DYNAMIC_EVIDENCE_CANDIDATES = 27
 
 
 def _digest(lines: list[str]) -> str:

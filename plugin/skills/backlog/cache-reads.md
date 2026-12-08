@@ -13,7 +13,7 @@ The skills that query the local backlog cache — the janitor's Backlog Health
 Read the top-level `backlog_backend` and `backlog_service_repo` scalars from
 `.prawduct/project-state.yaml`.
 
-- **`backlog_backend: external`** — the backlog lives in another tracker, which prawduct cannot
+- **`backlog_backend` set to anything but `markdown` or `issues`** (normally `external`; an unknown value is read the same way) — the backlog lives in another tracker, which prawduct cannot
   read. There is nothing to query: neither the cache (`cache-query` refuses) nor
   `.prawduct/backlog.md` is live. Say that backlog context is unavailable and name the tracker
   (`backlog_external_tracker`); do not substitute either store.

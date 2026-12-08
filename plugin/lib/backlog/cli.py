@@ -472,7 +472,9 @@ def run(project_dir, argv: list[str], *, transport=None) -> int:
     # A product whose backlog lives in an external tracker gets no backlog from
     # this adapter: every op on the product's own backlog would read or write a
     # GitHub tracker that is not live, which is how mixed tickets happen.
-    if op not in _EXTERNAL_BACKEND_OPS:
+    # An op that does not exist is answered as one first: a typo should hear "no
+    # such op", not a reason that would hold only for a real one.
+    if op in _ALL_OPS and op not in _EXTERNAL_BACKEND_OPS:
         refusal = _external_backend_refusal(project_dir)
         if refusal is not None:
             return _emit(refusal, json_mode=json_mode)

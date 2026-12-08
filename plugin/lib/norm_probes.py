@@ -1243,6 +1243,12 @@ def probe_dead_why(state: ProjectState, codebase: Codebase):
     including through aliases, so a norm citing a pre-migration ``PFX`` id still
     resolves to the issue that carries it.
 
+    **Under an external tracker** (``backlog_backend: external``) neither store is
+    live and the tracker cannot be read, so the citation scan returns nothing and
+    this probe stays quiet, whatever ``backlog_service_repo`` still says. The
+    owner-facing record of that gap is GV8's note in
+    ``documentation/backlog-service-requirements.md``.
+
     *Expected yield*, named because re-adding a control is adding one: norm
     rationale that rests on finished work, at a rate of a handful per repo per
     quarter. If it fires on nothing over a year of real use it should be retired,
@@ -1325,6 +1331,12 @@ def probe_stalled_transition(state: ProjectState, codebase: Codebase):
     ``updated_at``, which is always present, moves on any edit, and cannot be
     forgotten. That trades a stored field nobody had a write path for against an
     observed one, which is the same trade the staleness nag made.
+
+    **Under an external tracker** (``backlog_backend: external``) neither store is
+    live and the tracker cannot be read, so the citation scan returns nothing and
+    this probe stays quiet, whatever ``backlog_service_repo`` still says. The
+    owner-facing record of that gap is GV8's note in
+    ``documentation/backlog-service-requirements.md``.
 
     **Two arms, one advisory** (the shape ``norm-registry-unratified`` uses, and
     for the same reason — arm-independent evidence keeps the advisory id stable

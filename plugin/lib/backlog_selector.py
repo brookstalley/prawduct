@@ -27,15 +27,18 @@ answer is inferred exactly as it was before the setting picked anything:
 
 A declaration that cannot be honoured (``external`` with no tracker named,
 ``issues`` with no repo, a value this plugin does not know) is reported by
-:func:`problems`, and the answer falls back to the inference above, except
-that ``external`` stays ``external``: a product that said its backlog is
-elsewhere must not have prawduct write to GitHub because a name is missing.
+:func:`problems`. ``issues`` with no repo falls back to the markdown file; an
+unknown value, like ``external`` with no name, reads as ``external``: a product
+that said its backlog is elsewhere must not have prawduct write to GitHub
+because a name is missing or misspelled.
 
-Two front doors, one decision. :func:`backend` and :func:`issues_repo` take the
-advisory probes' ``ProjectState`` (anything with ``.get``); the ``*_at``
-variants read the file directly with ``core.read_str_yaml_key``, for callers on
-a hot path or outside the probe framework. Each front door parses the file the
-way its callers always have; both feed :func:`_decide`.
+Two front doors, one parse, one decision. :func:`backend` and :func:`issues_repo`
+take the advisory probes' ``ProjectState`` (anything with ``.get``); the
+``*_at`` variants read the file for callers on a hot path or outside the probe
+framework, through ``core.parse_top_level_scalars`` — the parse behind
+``ProjectState`` too — so a repeated key or a ``none`` reads the same at both
+doors. The answer is always one of the three: a declared value this plugin does
+not know reads as ``external``.
 
 ``tests/test_backlog_selector.py`` fails when a module outside this one reads
 either key by name, so a new reader cannot route around the owner.
@@ -74,8 +77,19 @@ def _text(value: object) -> str | None:
     return text or None
 
 
+def _declared(value: object) -> str | None:
+    """The declared backend, case folded: ``External`` is ``external``."""
+    text = _text(value)
+    return text.lower() if text else None
+
+
 def _decide(service_repo: object, declared: object) -> str:
-    if _text(declared) == EXTERNAL:
+    """The answer is always one of the three. A declared value this plugin does
+    not know (``jira``, a typo) is :data:`EXTERNAL`: whoever wrote it said the
+    backlog is somewhere other than the default, so prawduct writes to neither
+    of its own stores, and :func:`problems` says what was not understood."""
+    named = _declared(declared)
+    if named is not None and named not in (MARKDOWN, ISSUES):
         return EXTERNAL
     return ISSUES if service_repo else MARKDOWN
 
@@ -108,7 +122,7 @@ def issues_repo(state: _State) -> str | None:
 def markdown_declared_permanent(state: _State) -> bool:
     """Whether ``backlog_backend: markdown`` declares the markdown backlog
     permanent. Says nothing about which backend is live."""
-    return _text(state.get(BACKEND_KEY)) == MARKDOWN
+    return _declared(state.get(BACKEND_KEY)) == MARKDOWN
 
 
 def external_tracker(state: _State) -> str | None:
@@ -130,21 +144,36 @@ def external_item_url(state: _State, key: str) -> str | None:
     return template.replace("{key}", key)
 
 
+def declared_unknown(state: _State) -> bool:
+    """Whether ``backlog_backend`` holds a value this plugin does not know — read
+    as :data:`EXTERNAL`, so prawduct uses neither of its own backlogs until the
+    owner corrects it."""
+    named = _declared(state.get(BACKEND_KEY))
+    return named is not None and named not in _DECLARABLE
+
+
 def problems(state: _State) -> list[str]:
     """Why the declared backend cannot be honoured as written, one sentence
     each; empty when it can (or when nothing is declared)."""
-    declared = _text(state.get(BACKEND_KEY))
+    declared = _declared(state.get(BACKEND_KEY))
     if declared is None:
         return []
     if declared not in _DECLARABLE:
         return [
-            f"`{BACKEND_KEY}: {declared}` is not a backend this plugin knows "
-            f"({', '.join(_DECLARABLE)}), so the backlog is chosen as if it were unset"
+            f"`{BACKEND_KEY}: {_text(state.get(BACKEND_KEY))}` is not a backend this plugin "
+            f"knows ({', '.join(_DECLARABLE)}), so it is read as `external`: prawduct uses "
+            "neither of its own backlogs until it is corrected"
         ]
     if declared == EXTERNAL and _text(state.get(TRACKER_KEY)) is None:
         return [
             f"`{BACKEND_KEY}: external` names no tracker: set `{TRACKER_KEY}` "
             "(e.g. `Jira`) so prawduct can say where the backlog lives"
+        ]
+    template = _text(state.get(ITEM_URL_KEY))
+    if declared == EXTERNAL and template and "{key}" not in template:
+        return [
+            f"`{ITEM_URL_KEY}` has no `{{key}}` where an item's key goes, so no link is "
+            "built from it"
         ]
     if declared == ISSUES and not state.get(SERVICE_REPO_KEY):
         return [
@@ -154,34 +183,45 @@ def problems(state: _State) -> list[str]:
     return []
 
 
+def _state_at(state_path: Path) -> dict:
+    """``project-state.yaml``'s top-level scalars, parsed exactly as the probes'
+    ``load_project_state`` parses them (``core.parse_top_level_scalars``): a key
+    set twice keeps its last value, ``none`` is unset. Empty when unreadable."""
+    from .core import parse_top_level_scalars  # noqa: PLC0415 — lazy, like the hook's own imports
+
+    try:
+        text = state_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    return parse_top_level_scalars(text)
+
+
+def backend_at(state_path: Path) -> str:
+    """:func:`backend`, read from ``project-state.yaml`` at ``state_path``."""
+    return backend(_state_at(state_path))
+
+
+def issues_repo_at(state_path: Path) -> str | None:
+    """:func:`issues_repo`, read from ``project-state.yaml`` at ``state_path``."""
+    return issues_repo(_state_at(state_path))
+
+
+def external_tracker_at(state_path: Path) -> str | None:
+    """:func:`external_tracker`, read from ``project-state.yaml`` at ``state_path``."""
+    return external_tracker(_state_at(state_path))
+
+
 def _read(state_path: Path, key: str) -> str | None:
     from .core import read_str_yaml_key  # noqa: PLC0415 — lazy, like the hook's own imports
 
     return read_str_yaml_key(state_path, key)
 
 
-def backend_at(state_path: Path) -> str:
-    """:func:`backend`, read from ``project-state.yaml`` at ``state_path``."""
-    return _decide(_read(state_path, SERVICE_REPO_KEY), _read(state_path, BACKEND_KEY))
-
-
-def issues_repo_at(state_path: Path) -> str | None:
-    """:func:`issues_repo`, read from ``project-state.yaml`` at ``state_path``."""
-    repo = _read(state_path, SERVICE_REPO_KEY)
-    return repo if _decide(repo, _read(state_path, BACKEND_KEY)) == ISSUES else None
-
-
-def external_tracker_at(state_path: Path) -> str | None:
-    """:func:`external_tracker`, read from ``project-state.yaml`` at ``state_path``."""
-    if backend_at(state_path) != EXTERNAL:
-        return None
-    return _text(_read(state_path, TRACKER_KEY))
-
-
 def configured_repo_at(state_path: Path) -> str | None:
     """``backlog_service_repo`` as written, whichever backend is live.
 
-    Never for choosing a store. Two callers need the key as written: upstream
+    Never for choosing a store, so it reads the key through the plain scalar
+    reader rather than the parse :func:`backend_at` uses. Two callers need the key as written: upstream
     filing's no-self-file check, which needs every repo the product answers to
     (a declared Issues repo is one of them), and onboarding's writer, which
     must not record the key twice."""
