@@ -70,7 +70,10 @@ PINS: dict[tuple[str, str], tuple[int, tuple[str, ...]]] = {
 #: for a backlog in an external tracker, with the same live evidence (the files found).
 #: 27: `backlog-backend-declaration` gained a second site, the `warn` copy for an unknown
 #: value, with the same live evidence (the selector's problems).
-DYNAMIC_EVIDENCE_CANDIDATES = 27
+#: 28 since #1328: `backlog-tracker-definitions` names the definitions path from
+#: ``backlog_selector.DEFINITIONS_PATH``, the one module allowed to spell it — a new
+#: candidate, not a literal moved.
+DYNAMIC_EVIDENCE_CANDIDATES = 28
 
 
 def _digest(lines: list[str]) -> str:

@@ -1522,7 +1522,9 @@ def _backlog_pending_line(
     **External tracker** (``backlog_backend: external``): say where the backlog
     lives and show no count. prawduct cannot read that tracker, and a count read
     from either of its own stores would be a number about a backlog that is not
-    live — the false "0 pending" this line exists not to print.
+    live — the false "0 pending" this line exists not to print. The line ends on
+    where to look next — the product's tracker definitions, or that they are not
+    written yet — in the selector's wording, which the adapter's refusal shares.
 
     The pending count carries an ``(N untriaged)`` qualifier by exception — see
     :func:`_untriaged_qualifier`.
@@ -1534,8 +1536,8 @@ def _backlog_pending_line(
         tracker = backlog_selector.external_tracker_at(state_path)
         where = tracker or "an external tracker (`backlog_external_tracker` unset)"
         return (
-            f"Backlog: lives in {where}; prawduct shows no counts for it "
-            "(/prawduct:backlog says how to work with it)"
+            f"Backlog: lives in {where}; prawduct shows no counts for it; "
+            f"{backlog_selector.definitions_pointer(project_dir)}"
         )
     scope = backlog_selector.issues_repo_at(state_path)
     if scope:

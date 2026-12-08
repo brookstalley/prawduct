@@ -1507,3 +1507,36 @@ the live binding proves R2 does.
 >
 > **It gates nothing:** `operator_verification_required` is `false` in this repo. #950 stays open
 > until it is verified.
+
+## VRF-024 — Chunk 2 (tracker-definitions, #1328) — a product on Jira writes and works by its own definitions
+
+**Status:** pending
+**Added:** 2026-12-08 (`build-plan-tracker-definitions.md` § Chunk 2)
+
+> === 2026-12-08 — DRAIN DISPOSITION: LIVE-ONLY, IN THE PRODUCT ON JIRA ===
+>
+> **The static half is already a test.** The advisory's firing and resolution, both message
+> states and `details.definitions` are `tests/test_tracker_definitions.py`, red-verified by
+> mutation; whether the questions lead an agent to usable definitions was tried on a made-up tracker
+> by a fresh agent (the change fragment records it).
+>
+> **What it turns on:** whether a real agent, with a real Jira and the Atlassian connector, writes
+> definitions the team recognises and files tickets that look like theirs.
+>
+> **Whose harness answers it:** a session in the governed product whose backlog lives in Jira, with
+> its Atlassian connector, on a plugin at or past this change. prawduct's own repo has no tracker
+> to try it on.
+>
+> **It gates nothing:** `operator_verification_required` is `false` in this repo.
+
+**Steps.**
+1. Session start shows `backlog-tracker-definitions` and the backlog line ends "it has no
+   definitions yet".
+2. `/prawduct:backlog define`: the agent drafts `.prawduct/backlog-tracker.md` from the repo and
+   from Jira through the connector, and the owner gets one confirm-or-correct list. Note any
+   question the agent could not answer from the page.
+3. After it is committed, the advisory is gone and the backlog line ends "work it as
+   .prawduct/backlog-tracker.md defines".
+4. File one item (a Critic-style finding), pick, and close one `closes:` key at a merge, each through
+   `/prawduct:backlog` and the connector. The tickets look like the team's hand-written ones, and a
+   second agent session filing a similar item produces the same shape.

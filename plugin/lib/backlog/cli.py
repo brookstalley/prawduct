@@ -427,12 +427,18 @@ def _external_backend_refusal(project_dir) -> dict | None:
         return None
     tracker = backlog_selector.external_tracker_at(state_path)
     where = tracker or "an external tracker (`backlog_external_tracker` is unset)"
+    root = Path(project_dir)
+    defined = backlog_selector.definitions_exist(root)
     return core.error(
         "external-backend",
         f"this product's backlog lives in {where}, not in a tracker this adapter "
-        "reads or writes; file, update and close items there with its connector",
+        "reads or writes; file, update and close items there with its connector, and "
+        f"{backlog_selector.definitions_pointer(root)}",
         retryable=False,
-        details={"tracker": tracker},
+        details={
+            "tracker": tracker,
+            "definitions": backlog_selector.DEFINITIONS_PATH if defined else None,
+        },
     )
 
 

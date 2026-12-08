@@ -87,6 +87,18 @@ instruction surface points at them.
 *guides and reviews; never implements*: it is why there is no mapping in code.
 
 **Decisions made mid-build:**
+- Chunk 1: the skill gains a `define` op (the advisory's agent action) that returns the page's
+  questions; on the markdown and Issues backends it says it does not apply. The trial's gaps were
+  folded into the page, not into the skill, so the page stays the one home.
+- Chunk 2: the two-state wording ("work it as … defines" / "no definitions yet … define asks the
+  questions") is one selector function both the refusal and the briefing print, so they cannot
+  disagree about which state the product is in (hook-surface rule: derive a two-state message from
+  the state, one owner). The path guard is its own test rather than an extension of wave 1's key
+  guard, because that guard counts uses of the selector's exported names, and the refusal's
+  `details.definitions` legitimately uses one.
+- Chunk 2: wave 1's whole-registry test now gives every fixture product a definitions file, so an
+  external product still equals the no-backlog baseline; the missing-definitions advisory is pinned
+  in `tests/test_tracker_definitions.py` instead. Renegotiated in the test's docstring.
 
 **Level:** Medium-high. The mechanism is small and wave 1 built every seam it touches. What is
 uncertain is whether the questions, as written, lead an agent to definitions it can act on

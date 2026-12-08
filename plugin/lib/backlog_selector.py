@@ -64,6 +64,14 @@ ITEM_URL_KEY = "backlog_external_item_url"
 
 _DECLARABLE = (MARKDOWN, ISSUES, EXTERNAL)
 
+#: Where a product on an external tracker writes how that tracker carries
+#: prawduct's backlog items, relative to the project root. The file is the
+#: product's own: its agent writes it from the questions in the plugin's
+#: ``docs/backlog-tracker-definitions.md`` and the owner confirms it; prawduct
+#: only checks that it exists and points agents at it. Spelled only here
+#: (``tests/test_tracker_definitions.py``).
+DEFINITIONS_PATH = ".prawduct/backlog-tracker.md"
+
 
 class _State(Protocol):
     def get(self, key: str, default=None): ...
@@ -209,6 +217,25 @@ def issues_repo_at(state_path: Path) -> str | None:
 def external_tracker_at(state_path: Path) -> str | None:
     """:func:`external_tracker`, read from ``project-state.yaml`` at ``state_path``."""
     return external_tracker(_state_at(state_path))
+
+
+def definitions_exist(project_root: Path) -> bool:
+    """Whether the product has written its tracker definitions
+    (:data:`DEFINITIONS_PATH`) under ``project_root``."""
+    return (Path(project_root) / DEFINITIONS_PATH).is_file()
+
+
+def definitions_pointer(project_root: Path) -> str:
+    """Where an agent working an external tracker looks next, derived from
+    whether the definitions exist: follow them, or write them first. The one
+    wording the adapter's refusal and the session briefing both print, so the
+    two never disagree about which state the product is in."""
+    if definitions_exist(project_root):
+        return f"work it as {DEFINITIONS_PATH} defines"
+    return (
+        f"it has no definitions yet ({DEFINITIONS_PATH}): "
+        "/prawduct:backlog define asks the questions"
+    )
 
 
 def _read(state_path: Path, key: str) -> str | None:

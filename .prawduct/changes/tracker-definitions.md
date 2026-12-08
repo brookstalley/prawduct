@@ -29,6 +29,18 @@ agent's claim from a person's; how two agents choose the same value for an open 
 area; what a new item needs that prawduct does not model; and a `closes:` key that is already closed
 (not reopened; a dropped one is reported to the owner).
 
+### The nudge, the pointers, and the close at merge (Chunk 2)
+
+Under an external tracker with no `.prawduct/backlog-tracker.md`, a new `info` advisory,
+`backlog-tracker-definitions`, asks the owner to confirm the agent's draft (`/prawduct:backlog
+define`); committing the file resolves it. The adapter's `external-backend` refusal and the session
+briefing's backlog line end on the same two-state pointer: work the tracker as the definitions say,
+or they are not written yet. The refusal also carries `details.definitions`. `/prawduct:pr` closes a
+`closes:` key at merge the way the definitions say an item reaches shipped, never reopens a key
+that is already closed, and tells the owner when the change claims to close dropped work.
+`backlog_selector` is the only module that spells the definitions path. An operator check in the
+product on Jira is queued (VRF-024).
+
 ## Consumer note
 
 A product with `backlog_backend: external` should run `/prawduct:backlog define` and commit the
