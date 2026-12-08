@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -130,9 +129,15 @@ class TestWhatIsStale:
         assert "1.0.0" not in _stale(_report(home, running=running))
 
     def test_sizes_are_reported_per_directory_and_in_total(self, tmp_path):
+        """Each stale directory has its own size, and the total is their sum.
+
+        No floor on the size: how many blocks a 5000-byte file occupies is the
+        filesystem's answer (a compressing one, or ZFS before its write group
+        commits, allocates far fewer), and `test_sizes_agree_with_du` pins the
+        magnitude against `du`, which counts the same way."""
         report = _report(_home(tmp_path))
         sizes = [i["bytes"] for p in report["profiles"] for i in p["stale"]]
-        assert all(size >= 5000 for size in sizes)
+        assert len(sizes) >= 2 and all(size > 0 for size in sizes)
         assert report["stale_bytes"] == sum(sizes)
 
     @pytest.mark.skipif(shutil.which("du") is None, reason="needs du")
@@ -192,7 +197,7 @@ class TestWhatCannotBeGraded:
         box = next(p for p in _report(home)["profiles"] if "box" in p["config_roots"][0])
         assert box["manifest"] == "ok"
 
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads unreadable directories")
+    @pytest.mark.non_root
     def test_a_cache_it_cannot_list_is_reported_not_dropped(self, tmp_path):
         home = _home(tmp_path)
         cache = home / ".claude-box-devcontainer" / "plugins" / "cache"

@@ -271,8 +271,9 @@ def pytest_make_parametrize_id(config, val, argname):
 def pytest_collection_modifyitems(config, items):
     """Skip `non_root` tests under root, then auto-assign xdist_group marks by test directory.
 
-    `@pytest.mark.non_root` marks a test whose fixture removes its own access (`chmod(0o000)`):
-    root walks through the mode, so the refusal the test asserts never happens (#860).
+    `@pytest.mark.non_root` marks a test whose fixture removes its own access (`0o000`, a
+    read-only `0o500` directory): root walks through the mode, so the refusal the test asserts
+    never happens (#860). Which tests need it is observed as they run (`_observed_chmod`).
 
     Auto-assign xdist_group marks by test directory.
 
@@ -469,6 +470,83 @@ def venv_warning(prefix: str, executable: str, repo: Path, env: dict[str, str]) 
     )
 
 
+# --- #860: a test that removes its own access must say so -----------------------
+#
+# Root walks through any mode, so a test asserting that an unreadable or
+# read-only fixture refuses passes only for an ordinary user. Such a test carries
+# `@pytest.mark.non_root`, which the hook above skips under root. Which tests
+# need it is OBSERVED, not parsed: a scan of the source misses every route but
+# the ones it was written for (a fixture, a helper calling a helper, a mode held
+# in a variable), and the ranch runners run the suite as root.
+
+#: The drops made by test code during the current test (setup, call, teardown).
+_ACCESS_DROPS: "list[str]" = []
+_TESTS_DIR = str(Path(__file__).resolve().parent)
+_STDLIB_DIR = os.path.dirname(os.__file__)
+_real_chmod = os.chmod
+
+
+def drops_owner_access(path, mode: int) -> bool:
+    """Would ``mode`` take the owner's own access away from ``path``?
+
+    A directory needs read, write and search to be listed, changed and entered;
+    a file needs read and write. Asked before the mode changes, of the path as
+    it is.
+    """
+    try:
+        is_dir = os.path.isdir(path)
+    except (OSError, TypeError, ValueError):
+        return False
+    needed = 0o700 if is_dir else 0o600
+    return (mode & needed) != needed
+
+
+def _called_from_test_code() -> bool:
+    """Is the nearest caller outside the standard library a file under
+    `tests/`? Product code a test runs may change modes for its own reasons;
+    only a test's own fixture is the test's claim."""
+    frame = sys._getframe(2)
+    while frame is not None:
+        filename = frame.f_code.co_filename
+        if not filename.startswith(_STDLIB_DIR):
+            return filename.startswith(_TESTS_DIR)
+        frame = frame.f_back
+    return False
+
+
+def _observed_chmod(path, mode, *args, **kwargs):
+    if _called_from_test_code() and drops_owner_access(path, mode):
+        _ACCESS_DROPS.append(f"{os.fspath(path) if not isinstance(path, int) else path} -> {oct(mode)}")
+    return _real_chmod(path, mode, *args, **kwargs)
+
+
+def access_drop_failure(item, drops: "list[str]") -> "str | None":
+    """The failure for a test that dropped its own access unmarked, or None."""
+    if not drops or item.get_closest_marker("non_root") is not None:
+        return None
+    return (
+        f"{item.nodeid} takes its own access away ({drops[0]}) and carries no "
+        "@pytest.mark.non_root. Root walks through that mode, so under root the refusal this "
+        "test relies on never happens; mark it so the shared hook skips it there."
+    )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_setup(item):
+    _ACCESS_DROPS.clear()
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item, nextitem):
+    result = yield
+    failure = access_drop_failure(item, list(_ACCESS_DROPS))
+    _ACCESS_DROPS.clear()
+    if failure:
+        pytest.fail(failure, pytrace=False)
+    return result
+
+
 def pytest_configure(config):
     """Anchor the report to the project root, then claim it as incomplete.
 
@@ -496,6 +574,7 @@ def pytest_configure(config):
     if xmlpath and not os.path.isabs(xmlpath):
         config.option.xmlpath = str(Path(config.rootpath) / xmlpath)
     write_scope_record(config, PARTIAL, "the run did not finish")
+    os.chmod = _observed_chmod
 
 
 def pytest_sessionfinish(session, exitstatus):

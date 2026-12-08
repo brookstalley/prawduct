@@ -2,13 +2,15 @@
 
 * #750: pytest outside the repo `.venv` warns, naming the expected path and the interpreter in use.
   Warn rather than fail (decided): CI installs into its own interpreter and must keep passing.
-* #860: `@pytest.mark.non_root` skips a `chmod(0o000)` fixture test under root, one shared
-  mechanism instead of a decorator copied into each module.
+* #860: `@pytest.mark.non_root` skips a test whose fixture removes its own access under root,
+  one shared mechanism instead of a decorator copied into each module.
 """
 
 from __future__ import annotations
 
 import os
+import re
+import stat
 from pathlib import Path
 
 import pytest
@@ -34,17 +36,121 @@ class TestVenvWarning:
         assert conftest.venv_warning("/elsewhere", "x", tmp_path, {"PRAWDUCT_ALLOW_ANY_PYTHON": "1"}) is None
 
 
+@pytest.fixture
+def drops():
+    """The observer's record for this test, emptied afterwards: the drops a
+    test below makes on purpose are its subject, not a claim about itself."""
+    conftest._ACCESS_DROPS.clear()
+    yield conftest._ACCESS_DROPS
+    conftest._ACCESS_DROPS.clear()
+
+
 class TestNonRootMarker:
-    def test_marker_is_applied_to_every_chmod_000_fixture_test(self):
-        """Every test file that makes its own fixture unreadable carries the marker."""
-        unmarked = []
-        for path in sorted((REPO / "tests").glob("test_*.py")):
-            if path == Path(__file__):
-                continue
-            text = path.read_text()
-            if "chmod(0o000)" in text and "pytest.mark.non_root" not in text:
-                unmarked.append(path.name)
-        assert unmarked == []
+    """Which tests need `non_root` is observed as they run: every `chmod` test
+    code makes is judged by the mode against the path it is applied to."""
+
+    @pytest.mark.parametrize(
+        "kind, mode, dropped",
+        [
+            ("dir", 0o500, True),   # read-only directory
+            ("dir", 0o600, True),   # cannot be entered
+            ("dir", 0o000, True),
+            ("dir", 0o755, False),
+            ("file", 0o400, True),  # read-only file
+            ("file", 0o000, True),
+            ("file", 0o600, False),  # a file needs no search bit
+            ("file", 0o644, False),
+        ],
+    )
+    def test_a_mode_is_judged_against_what_it_is_applied_to(self, tmp_path, drops, kind, mode, dropped):
+        target = tmp_path / "target"
+        target.mkdir() if kind == "dir" else target.write_text("x")
+        try:
+            target.chmod(mode)
+            assert bool(drops) is dropped, drops
+        finally:
+            target.chmod(0o700)
+
+    def test_every_route_test_code_takes_is_seen(self, tmp_path, drops):
+        """`Path.chmod`, `os.chmod` with the mode in a variable or as a keyword,
+        and a helper calling a helper: one observer at the call sees them all."""
+        target = tmp_path / "d"
+        target.mkdir()
+        mode = stat.S_IRUSR | stat.S_IXUSR
+
+        def inner(p):
+            os.chmod(p, mode=mode)
+
+        def outer(p):
+            inner(p)
+
+        try:
+            os.chmod(target, mode)
+            outer(target)
+            target.chmod(0)
+            assert len(drops) == 3, drops
+        finally:
+            target.chmod(0o700)
+
+    def test_a_drop_made_by_code_outside_the_tests_is_not_the_tests_claim(self, tmp_path, drops):
+        """A product function a test exercises may lock a file down on purpose;
+        only a test's own fixture makes the test depend on the refusal."""
+        target = tmp_path / "f"
+        target.write_text("x")
+        code = compile("import os\ndef lock(p):\n    os.chmod(p, 0o400)\n", "/elsewhere/product.py", "exec")
+        scope: dict = {}
+        exec(code, scope)
+        try:
+            scope["lock"](target)
+            assert drops == []
+        finally:
+            target.chmod(0o600)
+
+    @pytest.mark.parametrize("marked, fails", [(False, True), (True, False)])
+    def test_an_unmarked_drop_fails_the_test_and_names_the_mark(self, marked, fails):
+        class Item:
+            nodeid = "tests/test_x.py::test_x"
+
+            def get_closest_marker(self, name):
+                return object() if name == "non_root" and marked else None
+
+        failure = conftest.access_drop_failure(Item(), ["/tmp/x -> 0o500"])
+        assert (failure is not None) is fails
+        if fails:
+            assert "@pytest.mark.non_root" in failure and "/tmp/x -> 0o500" in failure
+        assert conftest.access_drop_failure(Item(), []) is None
+
+    @pytest.mark.parametrize("marked", [False, True])
+    def test_teardown_is_where_an_unmarked_drop_fails(self, drops, marked):
+        """The wiring, not only the message: the teardown hook turns a recorded
+        drop into a failure for an unmarked test, passes a marked one, and
+        leaves no record behind for the next test."""
+
+        class Item:
+            nodeid = "tests/test_x.py::test_x"
+
+            def get_closest_marker(self, name):
+                return object() if name == "non_root" and marked else None
+
+        hook = conftest.pytest_runtest_teardown(Item(), None)
+        next(hook)
+        drops.append("/tmp/x -> 0o500")
+        if marked:
+            with pytest.raises(StopIteration):
+                hook.send(None)
+        else:
+            with pytest.raises(pytest.fail.Exception, match="non_root"):
+                hook.send(None)
+        assert drops == []
+
+    def test_the_marker_is_the_only_root_skip(self):
+        """One mechanism: a hand-written uid check is a second copy of the rule,
+        and nothing ties it to the tests that need it."""
+        copies = [
+            str(path.relative_to(REPO)) for path in sorted((REPO / "tests").rglob("test_*.py"))
+            if path != Path(__file__) and re.search(r"\bget(e)?uid\(", path.read_text())
+        ]
+        assert copies == []
 
     @pytest.mark.parametrize("euid, skipped", [(0, True), (1000, False)])
     def test_non_root_test_is_skipped_only_under_root(self, monkeypatch, euid: int, skipped: bool):
