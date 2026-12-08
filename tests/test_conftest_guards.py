@@ -120,6 +120,29 @@ class TestNonRootMarker:
             assert "@pytest.mark.non_root" in failure and "/tmp/x -> 0o500" in failure
         assert conftest.access_drop_failure(Item(), []) is None
 
+    @pytest.mark.parametrize("marked", [False, True])
+    def test_teardown_is_where_an_unmarked_drop_fails(self, drops, marked):
+        """The wiring, not only the message: the teardown hook turns a recorded
+        drop into a failure for an unmarked test, passes a marked one, and
+        leaves no record behind for the next test."""
+
+        class Item:
+            nodeid = "tests/test_x.py::test_x"
+
+            def get_closest_marker(self, name):
+                return object() if name == "non_root" and marked else None
+
+        hook = conftest.pytest_runtest_teardown(Item(), None)
+        next(hook)
+        drops.append("/tmp/x -> 0o500")
+        if marked:
+            with pytest.raises(StopIteration):
+                hook.send(None)
+        else:
+            with pytest.raises(pytest.fail.Exception, match="non_root"):
+                hook.send(None)
+        assert drops == []
+
     def test_the_marker_is_the_only_root_skip(self):
         """One mechanism: a hand-written uid check is a second copy of the rule,
         and nothing ties it to the tests that need it."""
