@@ -1169,3 +1169,12 @@ Items 1, 3 and 4 land on their own branch for #1306.
 **2026-12-03 (land both branches).** "When done pleas push everything to main" then "Hang on I meant develop, not
 main" — when the work is done, land `feat/parallelize-cheap-work` and then `feat/principles-roster-1306` into
 `develop` through `/prawduct:pr` (merge commits); nothing goes to `main`.
+
+**2026-12-08 (#1327, external-tracker backlog).** "1. Yes this came from a product that already uses jira, so
+right now we're creating mixed tickets. 2. Yes I love the external approach 3. yes triage and reply with a
+comment" — (1) near-term work: a governed product already tracks its work in Jira, and the Issues backend is
+producing tickets on both trackers. (2) The approach: first one owner decides the backlog backend
+(`markdown | issues | external`) and every reader of `backlog_service_repo` routes through it; then a tracker-generic
+`external` backend (tracker name, key pattern, owed transition) that switches the GitHub readers off, rather than a
+Jira-named mode. Option B (agent-as-transport) is dropped; option C (a hook-side Jira backend) is a separate item,
+designed only when a product needs the hooks to run without an agent. (3) Triage #1327 and reply on it.
