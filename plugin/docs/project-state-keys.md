@@ -587,16 +587,34 @@ facts auto-resolve a teammate's advisory on next sync.
   `legacy-backlog-format` probe may nudge.
 - **`backlog_prefixes`** — OPTIONAL declared prefix vocabulary for /prawduct:backlog validation
   (e.g. [STH, CRT, SYN]). Emergent by default; declare only if you want validation.
-- **`backlog_backend`** — set to `markdown` to declare that this product is staying on the
-  markdown backlog PERMANENTLY: no GitHub remote, another forge, air-gapped, or an owner who does
-  not want an Issues tracker. It resolves `backlog-service-migration-required` and NOTHING else —
-  the format, schema and grooming nudges keep running, because a product staying on the file needs
-  its hygiene more, not less. Absent means undecided, which is the default and keeps the migration
-  nudge. `markdown` is the only defined value. Set it with
-  `/prawduct:backlog decline-migration <reason>`, which records the reason as a comment directly
-  above the field; unset it by deleting the line. An actual cutover (the backlog-service repo
-  scalar, written by `scrub`) wins outright if both are set — having migrated beats declaring you
-  never will.
+- **`backlog_backend`** — which backlog is live; one owner, `lib/backlog_selector.py`, answers it
+  for every reader. Absent, it is inferred: GitHub Issues when `backlog_service_repo` is set, the
+  markdown file otherwise — which is every product that has never set it. Values:
+  - `markdown` — the product is staying on the markdown backlog PERMANENTLY: no GitHub remote,
+    another forge, air-gapped, or an owner who does not want an Issues tracker. It resolves
+    `backlog-service-migration-required` and NOTHING else — the format, schema and grooming nudges
+    keep running, because a product staying on the file needs its hygiene more, not less. Set it
+    with `/prawduct:backlog decline-migration <reason>`, which records the reason as a comment
+    directly above the field; unset it by deleting the line. An actual cutover (the backlog-service
+    repo scalar, written by `scrub`) wins if both are set — having migrated beats declaring you
+    never will.
+  - `issues` — GitHub Issues, stated rather than inferred; `backlog_service_repo` names the repo.
+  - `external` — the backlog lives in a tracker prawduct cannot read, such as Jira, worked through
+    the agent's connector for it. It wins over a `backlog_service_repo` left from an earlier
+    cutover: prawduct then reads and writes neither GitHub Issues nor `.prawduct/backlog.md`, the
+    advisories that read either store go quiet (a stray `TODO.md` is offered to the tracker
+    instead of imported), the session briefing names the tracker instead of a count, and the
+    adapter refuses its ops (`external-backend`) except `file-upstream`, which reports bugs to
+    prawduct's own tracker. Name the tracker with `backlog_external_tracker`.
+
+  Any other value, `external` with no tracker named, or `issues` with no repo raises the
+  `backlog-backend-declaration` advisory (info), which names what is missing.
+- **`backlog_external_tracker`** — under `backlog_backend: external`, the tracker's name as the
+  owner says it (`Jira`, `Linear`); the briefing, the PR gate and `/prawduct:backlog` say it.
+  Ignored on the other backends.
+- **`backlog_external_item_url`** — OPTIONAL, under `backlog_backend: external`: a link template
+  for one item, with `{key}` where the key goes (`https://acme.atlassian.net/browse/{key}`). The PR
+  gate's `close-owed-at-merge` lines carry the link; without it they name the key alone.
 
 - **`backlog_archive_scope`** — set to `open` by hand at cutover (beside `backlog_service_repo`)
   when the import ran with `--archive-scope open`, so the closed/archived items stayed off the
@@ -614,6 +632,8 @@ Also read by the backlog probes:
 ```yaml
 backlog_format_version:
 backlog_backend:
+backlog_external_tracker:
+backlog_external_item_url:
 backlog_prefixes: []
 backlog_external_imports: []
 backlog_last_groomed_at:

@@ -290,7 +290,7 @@ class TestTerminalMarkdownDeclaration:
 
     def test_the_sibling_markdown_nudges_are_untouched(self, tmp_path):
         """TM3 — the whole reason this is a second, narrower predicate rather than a
-        widening of `post_cutover()`. A product staying on the file needs its
+        widening of the shared predicate (`backlog_selector.markdown_is_live`). A product staying on the file needs its
         format/schema/grooming hygiene MORE than a migrating one, not less; folding
         the check into the shared predicate would have made it second-class."""
         _write_backlog(tmp_path, _legacy_backlog(bp.LEGACY_FORMAT_MIN_ITEMS + 2))

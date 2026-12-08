@@ -137,6 +137,14 @@ that is not.
   backend is external, read from `validate_fragment`'s `root`. Three sentences keying the Issues
   backend on `backlog_service_repo` alone (pr, backlog, janitor skills) were false under a
   leftover repo since chunk 2 and are corrected here rather than in chunk 4.
+- Chunk 4: the two external keys go into `templates/project-state.yaml` bare, as every documented
+  key must (`test_project_state_keys_reference`); their meaning is `project-state-keys.md`'s. The
+  scaffolded file's 12,100-byte ceiling is paid in place: the backlog header no longer says which
+  skill writes the keys, which the key reference owns and which was false for the external ones.
+  The session digest's backlog line
+  says "routes by backend" at the original token cost; the external case is the backlog skill's.
+  GV8 (norm signals survive cutover) is recorded as not met under external, beneath the
+  requirement, until wave 3 gives the hook a reader for the tracker.
 
 **Level:** Medium-high. The consumer sweep below was done by grep on 2026-12-08; chunk 1 re-derives
 it by query, and the per-reader dispositions in chunk 2 are where a missed reader would hide. What

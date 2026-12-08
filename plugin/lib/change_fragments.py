@@ -428,7 +428,7 @@ def _external_tracker(root: Path | None) -> str | None:
     state = root / ".prawduct" / "project-state.yaml"
     if backlog_selector.backend_at(state) != backlog_selector.EXTERNAL:
         return None
-    return backlog_selector.external_tracker_at(state) or "external tracker"
+    return backlog_selector.external_tracker_at(state) or "tracker"
 
 
 def validate_fragment(

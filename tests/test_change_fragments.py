@@ -554,6 +554,10 @@ class TestBadClosesNamesTheLiveStore:
         )
         assert msg == "'1004' is not a Jira key; write the item's key, like `ABC-123`"
 
+    def test_external_with_no_tracker_named_still_reads(self, tmp_path):
+        msg = self._message(tmp_path, "backlog_backend: external\n")
+        assert msg == "'1004' is not a tracker key; write the item's key, like `ABC-123`"
+
     def test_control_issues_keeps_the_prawduct_forms(self, tmp_path):
         msg = self._message(tmp_path, "backlog_service_repo: owner/repo\n")
         assert "owner/repo#N" in msg and "PFX-XXXX" in msg and "Jira" not in msg

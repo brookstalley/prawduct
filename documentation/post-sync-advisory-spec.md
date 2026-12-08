@@ -533,6 +533,7 @@ These are the probes the two features expect this infrastructure to support. The
 | `external-backlog-detected` | A `TODO.md`, `BACKLOG.md`, `ROADMAP.md`, or `IDEAS.md` detected at repo root or `.github/` | `/backlog import <path>` |
 | `legacy-section-schema` | `## Active — next up` / `## Queue` headings present in `.prawduct/backlog.md` (older section schema) | `/backlog migrate --sections` |
 | `backlog-overdue-grooming` | No `/backlog` command run in >90 days AND backlog has >20 open items | `/backlog list` |
+| `backlog-backend-declaration` | `backlog_backend` declares what cannot be honoured: an unknown value, `external` with no `backlog_external_tracker`, or `issues` with no `backlog_service_repo` (`info`; the evidence names which) | — (owner action only: name the tracker or repo, or correct the value) |
 
 See `documentation/backlog-system-requirements.md` §8.2 for resolution conditions and threshold rationale.
 
@@ -545,6 +546,13 @@ norm probe `revisit-due`, which reads exception clocks from the same file. `exte
 keeps firing — its premise (stray TODO.md files) is independent of where the real backlog lives. The
 shared predicate is `backlog_selector.markdown_is_live` (`plugin/lib/backlog_selector.py`, the one
 owner of which backlog backend is live).
+
+**Amended (#1327, 2026-12-08): `backlog_backend: external` retires the same set, and more.** With the
+backlog in an external tracker, the markdown file is not live either, so the same probes return
+nothing; the probes that read the Issues cache (the two below, `untriaged-upstream-reports`) return
+nothing as well, since neither store is live — whatever `backlog_service_repo` still says.
+`external-backlog-detected` keeps firing, but offers to file the stray file's items in the tracker
+rather than `/backlog import`, which would write them into a backlog that is not live.
 
 **Amended (W1, 2026-08-07): two probes now use that predicate to CHOOSE a backend, not to retire.**
 `dead-why` and `stalled-transition` were on the retirement list above until the backlog read-through

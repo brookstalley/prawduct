@@ -808,8 +808,10 @@ class TestPushAndMergeChecks:
         content = self.skill
         assert "audit the backlog for items this branch resolves" in content
         assert "no reason to open `.prawduct/backlog.md` directly here" in content
-        assert "check `backlog_service_repo` first" in content
-        assert "only** when that scalar is unset" in content
+        # Since #1327 the gate names both keys: a leftover repo under
+        # `backlog_backend: external` does not make the file live either.
+        assert "check `backlog_service_repo` and `backlog_backend` first" in content
+        assert "only** when the repo is unset and the backend is not `external`" in content
 
     def test_critic_cross_checks_named_as_owner(self):
         """cross-checks.md names final/cumulative as the OWNER of the final-mode

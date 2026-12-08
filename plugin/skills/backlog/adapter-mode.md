@@ -1,7 +1,8 @@
 # Adapter mode — driving the GitHub-Issues backend
 
 This runbook is the **post-cutover** path for `/prawduct:backlog`: it applies when
-`backlog_service_repo: owner/repo` is set in `.prawduct/project-state.yaml` (see "Backend routing"
+`backlog_service_repo: owner/repo` is set in `.prawduct/project-state.yaml`, and `backlog_backend`
+is not `external` (see "Backend routing"
 in `SKILL.md`). The live backlog is GitHub Issues, reached through the `prawduct-hook backlog`
 adapter — the stable public CLI contract. You do **not** touch `.prawduct/backlog.md` in this mode.
 
