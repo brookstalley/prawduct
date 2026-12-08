@@ -391,6 +391,52 @@ PLAN = (
 )
 
 
+class TestClosuresExternalBackend:
+    """``backlog_backend: external``: prawduct cannot read the tracker, so its keys
+    are owed at merge and never verified, and a GitHub issue id is a finding. The
+    leftover ``backlog_service_repo`` is set in every fixture: the product that
+    prompted this had cut over to Issues before moving its backlog to Jira."""
+
+    STATE = (
+        "backlog_service_repo: owner/repo\nbacklog_backend: external\n"
+        "backlog_external_tracker: Jira\n"
+        "backlog_external_item_url: https://x.atlassian.net/browse/{key}\n"
+    )
+
+    def _results(self, repo: Path) -> dict:
+        r = _run(repo, "check-pr-hygiene", "--json")
+        assert r.returncode == 0, r.stderr
+        return {res["name"]: res for res in json.loads(r.stdout)["results"]}
+
+    def test_a_tracker_key_is_owed_at_merge_with_its_link(self, tmp_path):
+        repo = _repo(tmp_path, state_extra=self.STATE, backlog=BACKLOG, closes=["ABC-123"])
+        results = self._results(repo)
+        assert results["close-owed-at-merge"]["items"] == [
+            "Close ABC-123 in Jira — https://x.atlassian.net/browse/ABC-123"
+        ]
+        assert "closes-unresolved" not in results and "closes-still-open" not in results
+
+    def test_without_a_link_template_the_key_is_owed_by_name(self, tmp_path):
+        state = self.STATE.replace("backlog_external_item_url: https://x.atlassian.net/browse/{key}\n", "")
+        assert state != self.STATE
+        repo = _repo(tmp_path, state_extra=state, closes=["ABC-123"])
+        assert self._results(repo)["close-owed-at-merge"]["items"] == ["Close ABC-123 in Jira"]
+
+    def test_a_github_issue_id_is_a_finding(self, tmp_path):
+        repo = _repo(tmp_path, state_extra=self.STATE, closes=["owner/repo#41"])
+        results = self._results(repo)
+        assert results["closes-unresolved"]["severity"] == "warning"
+        assert any("owner/repo#41" in i and "Jira" in i for i in results["closes-unresolved"]["items"])
+
+    def test_control_the_same_key_on_markdown_reads_the_file(self, tmp_path):
+        """Without the declaration the same key is judged against backlog.md,
+        which does not know it."""
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=["ABC-123"])
+        results = self._results(repo)
+        assert "close-owed-at-merge" not in results
+        assert "closes-unresolved" in results
+
+
 class TestChunksOpen:
     def test_a_bound_plans_open_chunks_are_listed(self, tmp_path):
         """Input that trips it: a plan claiming this branch with chunks no fact

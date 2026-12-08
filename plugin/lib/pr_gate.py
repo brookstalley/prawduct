@@ -63,7 +63,7 @@ RESULT_MEANINGS = {
     ),
     "closes-unresolved": "ids in this branch's change-record `closes:` list the backlog does not resolve",
     "closes-still-open": "ids this branch's change record closes that the branch's own backlog still has open",
-    "close-owed-at-merge": "ids the PR description must carry a closing line for, so the merge closes them",
+    "close-owed-at-merge": "ids whose close the merge owes: a closing line in the PR description for an issue, the tracker's own transition for an external key",
     "chunks-open": "the bound build plan's chunks still open",
     "review-tree-changed": (
         "reviews this branch's coverage rests on that were consolidated over a tree "
@@ -173,7 +173,8 @@ def _closure(project_dir: Path, base: str, merge_base: str) -> list[Result]:
     "what change record did this branch add" — so a trunk branch that cut its
     own fragment is read through the archive entry it added instead.
     Routed by ``backlog_selector.backend``: on the Issues backend the markdown
-    file is frozen history and only the local cache answers.
+    file is frozen history and only the local cache answers; with the backlog in
+    an external tracker neither does, and every key is owed at merge.
     """
     from . import change_fragments  # noqa: PLC0415 — lazy, like every reader here
 
@@ -199,6 +200,8 @@ def _closure(project_dir: Path, base: str, merge_base: str) -> list[Result]:
         state = advisory_store.load_project_state(project_dir)
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- unreadable state must not read as reconciled; reported as unchecked
         return [_attributed("closes-unresolved", WARNING, "reading project-state.yaml", exc)]
+    if backlog_selector.backend(state) == backlog_selector.EXTERNAL:
+        return _closure_external(state, ids)
     repo = backlog_selector.issues_repo(state)
     if repo is not None:
         return _closure_issues(project_dir, repo, ids)
@@ -218,6 +221,36 @@ def _legacy_log_touched(project_dir: Path, merge_base: str) -> str | None:
             "(`prawduct-hook migrate-change-log`) or reconcile its closes by hand"
         )
     return None
+
+
+def _closure_external(state, ids: list[str]) -> list[Result]:
+    """External tracker (``backlog_backend: external``): prawduct cannot read it,
+    so a tracker key (``ABC-123``, the ``PFX`` shape) is never verified — each is
+    owed at merge, named with its link where ``backlog_external_item_url`` gives
+    one, for the Merge Flow to close through the tracker's connector. An
+    ``owner/repo#N`` id names a GitHub issue, and the GitHub tracker is not this
+    product's backlog: a finding, because closing it closes nothing that is live.
+    """
+    from . import backlog_selector  # noqa: PLC0415
+    from .backlog import ids as backlog_ids  # noqa: PLC0415
+
+    tracker = backlog_selector.external_tracker(state) or "the external tracker"
+    owed: list[str] = []
+    not_tracker: list[str] = []
+    for item_id in ids:
+        if backlog_ids.is_pfx(item_id):
+            url = backlog_selector.external_item_url(state, item_id)
+            owed.append(f"Close {item_id} in {tracker}" + (f" — {url}" if url else ""))
+        else:
+            not_tracker.append(
+                f"{item_id} [a GitHub issue id; this product's backlog lives in {tracker}]"
+            )
+    results = []
+    if not_tracker:
+        results.append(Result("closes-unresolved", WARNING, not_tracker))
+    if owed:
+        results.append(Result("close-owed-at-merge", INFO, owed))
+    return results
 
 
 def _closure_issues(project_dir: Path, scope: str, ids: list[str]) -> list[Result]:

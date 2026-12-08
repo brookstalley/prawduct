@@ -132,6 +132,11 @@ that is not.
   ops in any case.
 - Chunk 2: the retired-claims check reports itself unchecked on the backlog under `external` (the
   tracker's items cannot be searched), the same form it uses for an unreadable Issues cache.
+- Chunk 3: a tracker key is the markdown `PFX` shape (`ABC-123`), which `closes:` already accepts,
+  so external needs no new id grammar; the `bad-closes` message changes only when the repo's
+  backend is external, read from `validate_fragment`'s `root`. Three sentences keying the Issues
+  backend on `backlog_service_repo` alone (pr, backlog, janitor skills) were false under a
+  leftover repo since chunk 2 and are corrected here rather than in chunk 4.
 
 **Level:** Medium-high. The consumer sweep below was done by grep on 2026-12-08; chunk 1 re-derives
 it by query, and the per-reader dispositions in chunk 2 are where a missed reader would hide. What

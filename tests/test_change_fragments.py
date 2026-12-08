@@ -532,3 +532,28 @@ class TestThisRepoSLiveFragmentsValidate:
             for path in paths
         }
         assert {name: found for name, found in refusals.items() if found} == {}
+
+
+class TestBadClosesNamesTheLiveStore:
+    """The `bad-closes` message names the key form of the store the product uses:
+    a tracker's key when the backlog lives in an external tracker, the two
+    prawduct stores otherwise. Reached through `validate_fragment` with the repo
+    root, the way the path-aware readers call it."""
+
+    def _message(self, tmp_path, state: str) -> str:
+        (tmp_path / ".prawduct").mkdir()
+        (tmp_path / ".prawduct" / "project-state.yaml").write_text(state)
+        frag = cf.parse_fragment(fragment_text(with_("closes", "[1004]")), filename="x.md")
+        [problem] = [p for p in cf.validate_fragment(frag, root=tmp_path) if p.code == "bad-closes"]
+        return problem.detail
+
+    def test_external_names_the_trackers_key_form(self, tmp_path):
+        msg = self._message(
+            tmp_path,
+            "backlog_service_repo: owner/repo\nbacklog_backend: external\nbacklog_external_tracker: Jira\n",
+        )
+        assert msg == "'1004' is not a Jira key; write the item's key, like `ABC-123`"
+
+    def test_control_issues_keeps_the_prawduct_forms(self, tmp_path):
+        msg = self._message(tmp_path, "backlog_service_repo: owner/repo\n")
+        assert "owner/repo#N" in msg and "PFX-XXXX" in msg and "Jira" not in msg

@@ -396,7 +396,10 @@ def parse_fragment(text: str, *, filename: str) -> Fragment:
     )
 
 
-def _closes_problems(values: tuple[str, ...]) -> list[Problem]:
+def _closes_problems(values: tuple[str, ...], *, tracker: str | None = None) -> list[Problem]:
+    """``tracker`` names the external tracker the backlog lives in, when it does:
+    its keys (``ABC-123``) are what ``closes:`` carries there, so the message names
+    that form instead of the two stores the product is not using."""
     problems = []
     for value in values:
         if ids.is_pfx(value) and value == value.strip():
@@ -407,11 +410,25 @@ def _closes_problems(values: tuple[str, ...]) -> list[Problem]:
         problems.append(
             Problem(
                 "bad-closes",
-                f"{value!r} is not a backlog item ID; write `owner/repo#N` for an issue "
+                f"{value!r} is not a {tracker} key; write the item's key, like `ABC-123`"
+                if tracker
+                else f"{value!r} is not a backlog item ID; write `owner/repo#N` for an issue "
                 "or the markdown backlog's `PFX-XXXX`",
             )
         )
     return problems
+
+
+def _external_tracker(root: Path | None) -> str | None:
+    """The tracker the repo at ``root`` keeps its backlog in, when that is external."""
+    if root is None:
+        return None
+    from . import backlog_selector  # noqa: PLC0415
+
+    state = root / ".prawduct" / "project-state.yaml"
+    if backlog_selector.backend_at(state) != backlog_selector.EXTERNAL:
+        return None
+    return backlog_selector.external_tracker_at(state) or "external tracker"
 
 
 def validate_fragment(
@@ -505,7 +522,7 @@ def validate_fragment(
     if isinstance(closes, str):
         problems.append(Problem("bad-closes", "`closes` is a list: `closes: [owner/repo#N]`"))
     elif closes:
-        problems.extend(_closes_problems(closes))
+        problems.extend(_closes_problems(closes, tracker=_external_tracker(root)))
 
     reopens = fragment.reopens
     if "reopens" in keys and not reopens:

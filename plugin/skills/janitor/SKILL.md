@@ -106,7 +106,7 @@ Emit a **Backlog Health** block in the findings report (all counts derived on re
 4. **Unstaged items** (`unstaged`) — `status: open` with no `stage:` → flag for a `stage:` backfill (an unstaged item won't be picked for implementation). *Yield: items invisible to `pick`.*
 5. **Neglected hygiene** — survey in-flight items whose work appears shipped and ask "should this be `status=shipped`?" (never inferred). On the markdown backend these are `## Promoted` items whose owning chunk appears shipped; on the Issues backend, `open` rows whose `status` is `in-progress` (the service's form of `promoted`) and whose `working_branch` appears merged. *Yield: finished work still counted as in flight.*
 
-Two more checks are **scoped to the markdown backend**, and only there. Run them when `backlog_service_repo` is unset; skip them silently when it is set — not as a dormancy, but because their subject does not exist on that backend:
+Two more checks are **scoped to the markdown backend**, and only there. Run them when `backlog_service_repo` is unset and `backlog_backend` is not `external`; skip them silently otherwise — not as a dormancy, but because their subject does not exist on the other backends:
 
 6. **Unstructured items** — count legacy items (no metadata bar); propose `/prawduct:backlog migrate` if many. *Yield: items predating the structured format, which no filter can see.*
 7. **Archive growth (Q2 split)** — when `## Archive` exceeds ~200 entries, propose splitting it to `backlog-archive.md` (`find` spans both files). *Yield: a working file heavy enough to slow every read of it.*
