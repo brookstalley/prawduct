@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -64,12 +65,17 @@ def test_a_directory_at_the_path_is_not_definitions(tmp_path):
     assert not sel.definitions_exist(tmp_path)
 
 
+_BASENAME = Path(sel.DEFINITIONS_PATH).name
+
+
 def _path_spellings(source: str) -> int:
+    """String constants that spell the definitions path: the whole path, or its
+    file name alone (the pathlib form ``root / ".prawduct" / "backlog-tracker.md"``)."""
     return sum(
         1
         for node in ast.walk(ast.parse(source))
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
-        and sel.DEFINITIONS_PATH in node.value
+        and (sel.DEFINITIONS_PATH in node.value or node.value == _BASENAME)
     )
 
 
@@ -84,9 +90,56 @@ def test_only_the_selector_spells_the_definitions_path():
     assert found == {}, f"these modules spell the definitions path instead of asking the selector: {found}"
 
 
-def test_the_path_guard_catches_a_planted_spelling():
-    assert _path_spellings('p = root / ".prawduct/backlog-tracker.md"\n') == 1
+@pytest.mark.parametrize(
+    "planted",
+    ['p = root / ".prawduct/backlog-tracker.md"\n', 'p = root / ".prawduct" / "backlog-tracker.md"\n'],
+    ids=["whole", "pathlib"],
+)
+def test_the_path_guard_catches_a_planted_spelling(planted):
+    assert _path_spellings(planted) == 1
     assert _path_spellings("p = root / sel.DEFINITIONS_PATH\n") == 0
+
+
+#: The prose that names the definitions path for agents and owners, which a test
+#: ties to the selector's constant: each must name it, so renaming the constant
+#: alone turns this red instead of sending agents to the old file.
+PROSE_CARRIERS = (
+    "plugin/docs/backlog-tracker-definitions.md",
+    "plugin/docs/project-state-keys.md",
+    "plugin/skills/backlog/SKILL.md",
+    "plugin/skills/pr/SKILL.md",
+    "documentation/post-sync-advisory-spec.md",
+)
+_REPO = PLUGIN_ROOT.parent
+_PROSE_PATH = re.compile(r"\.prawduct/backlog-[\w-]+\.md")
+
+
+def test_the_prose_names_the_path_the_code_checks():
+    for rel in PROSE_CARRIERS:
+        assert sel.DEFINITIONS_PATH in (_REPO / rel).read_text(encoding="utf-8"), rel
+
+
+def _prose_paths() -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for root in (_REPO / "plugin", _REPO / "documentation"):
+        for path in root.rglob("*.md"):
+            names = set(_PROSE_PATH.findall(path.read_text(encoding="utf-8")))
+            if names:
+                found[path.relative_to(_REPO).as_posix()] = names
+    return found
+
+
+def test_no_prose_names_another_definitions_path():
+    found = _prose_paths()
+    # The scan must reach the carriers, or a green here means it read nothing.
+    assert set(PROSE_CARRIERS) <= set(found), set(PROSE_CARRIERS) - set(found)
+    stale = {rel: names for rel, names in found.items() if names != {sel.DEFINITIONS_PATH}}
+    assert stale == {}, f"prose naming a definitions path the code does not check: {stale}"
+
+
+def test_the_prose_scan_catches_a_stale_name():
+    assert _PROSE_PATH.findall("write `.prawduct/backlog-defs.md` first") == [".prawduct/backlog-defs.md"]
+    assert _PROSE_PATH.findall("the frozen `.prawduct/backlog.md`") == []
 
 
 # --- the advisory -------------------------------------------------------------
@@ -151,3 +204,18 @@ def test_the_briefing_line_ends_on_where_to_look_next(tmp_path, defined):
         "Backlog: lives in Jira; prawduct shows no counts for it; "
         + sel.definitions_pointer(tmp_path)
     )
+
+
+# --- the stray-file advisory --------------------------------------------------
+
+@pytest.mark.parametrize("defined", [False, True])
+def test_the_stray_file_offer_says_how_the_items_will_be_filed(tmp_path, defined):
+    _product(tmp_path, EXTERNAL_TEXT, defined=defined)
+    (tmp_path / "TODO.md").write_text("- a stray item\n", encoding="utf-8")
+    bp.register()
+    offers = [c for c in run_all_probes(ProjectState(EXTERNAL), Codebase(root=tmp_path))
+              if c.type == "external-backlog-detected"]
+    assert len(offers) == 1
+    action = offers[0].owner_action
+    assert ("the way this product's tracker definitions say" in action) is defined
+    assert ("has not written its tracker definitions yet" in action) is not defined

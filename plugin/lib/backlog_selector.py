@@ -225,17 +225,25 @@ def definitions_exist(project_root: Path) -> bool:
     return (Path(project_root) / DEFINITIONS_PATH).is_file()
 
 
-def definitions_pointer(project_root: Path) -> str:
-    """Where an agent working an external tracker looks next, derived from
-    whether the definitions exist: follow them, or write them first. The one
-    wording the adapter's refusal and the session briefing both print, so the
-    two never disagree about which state the product is in."""
+def definitions_answer(project_root: Path) -> tuple[str | None, str]:
+    """``(path, pointer)`` from one look at the file: the definitions path when
+    they exist (else ``None``), and where an agent working an external tracker
+    looks next — follow them, or write them first. A caller that reports both
+    takes them from here, so its two halves describe the same state even if the
+    file appears or goes between reads."""
     if definitions_exist(project_root):
-        return f"work it as {DEFINITIONS_PATH} defines"
-    return (
+        return DEFINITIONS_PATH, f"work it as {DEFINITIONS_PATH} defines"
+    return None, (
         f"it has no definitions yet ({DEFINITIONS_PATH}): "
         "/prawduct:backlog define asks the questions"
     )
+
+
+def definitions_pointer(project_root: Path) -> str:
+    """The pointer half of :func:`definitions_answer`: the one wording the
+    adapter's refusal and the session briefing both print, so the two never
+    disagree about which state the product is in."""
+    return definitions_answer(project_root)[1]
 
 
 def _read(state_path: Path, key: str) -> str | None:

@@ -1530,12 +1530,12 @@ the live binding proves R2 does.
 > **It gates nothing:** `operator_verification_required` is `false` in this repo.
 
 **Steps.**
-1. Session start shows `backlog-tracker-definitions` and the backlog line ends "it has no
-   definitions yet".
+1. Session start shows `backlog-tracker-definitions`, and the backlog line says the product has no
+   definitions yet and that `/prawduct:backlog define` asks the questions.
 2. `/prawduct:backlog define`: the agent drafts `.prawduct/backlog-tracker.md` from the repo and
    from Jira through the connector, and the owner gets one confirm-or-correct list. Note any
    question the agent could not answer from the page.
-3. After it is committed, the advisory is gone and the backlog line ends "work it as
+3. Once the file exists, the advisory is gone and the backlog line ends "work it as
    .prawduct/backlog-tracker.md defines".
 4. File one item (a Critic-style finding), pick, and close one `closes:` key at a merge, each through
    `/prawduct:backlog` and the connector. The tickets look like the team's hand-written ones, and a

@@ -1,5 +1,12 @@
 # Jira connector shapes — research for #1328 (wave 2)
 
+> **Superseded design, kept as background.** The "Consequence for design" and "Design-relevant
+> gotchas" below assume prawduct renders Jira calls. The owner ruled otherwise on 2026-12-08
+> (`.prawduct/owner-rulings.md`): prawduct states what an item must carry and asks tracker-agnostic
+> questions, and each product's agent writes its own definitions
+> (`plugin/docs/backlog-tracker-definitions.md`). The facts below are what a Jira product's agent
+> will meet when it answers those questions.
+
 Gathered 2026-12-08 from public primary sources by a research agent; each claim carries the URL it
 was read from. UNCONFIRMED marks what no source settled. These APIs move fast: re-verify before
 building against any of it.

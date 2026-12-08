@@ -1240,4 +1240,13 @@ the eleven tracker-agnostic questions in `.prawduct/artifacts/tracker-definition
 the right level, and whether to have a presence-only completeness check on a product's definitions
 file (offered as mine, recommended against). (1) The questions stand as written. (2) Inferred, not
 ruled: the "yes" is read as assent to the recommendations, so there is no completeness check; the
-plan carries this as an inference open to veto.
+plan carries this as an inference open to veto. (Settled by the owner below, "inferred choices
+confirmed".)
+
+**2026-12-08 (#1328 wave 2, inferred choices confirmed).** "yes to all" — answering one ask at the
+end of the build (Critic warning R-5 on rev-20261208T200527Z-15a6491f). The plan's three inferred
+choices stand as built: the product's tracker definitions live at the fixed path
+`.prawduct/backlog-tracker.md` (no project-state key); there is no completeness check on that file;
+the `backlog-tracker-definitions` advisory is `info`, for owner and agent both (the agent drafts,
+the owner confirms). This also settles the earlier "I love it, yes"
+that the plan had read as assent to "no completeness check".

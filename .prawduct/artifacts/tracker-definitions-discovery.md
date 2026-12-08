@@ -79,7 +79,8 @@ tracker's field:
 
 ## What changes
 
-- **The product's definitions file.** Inferred (mine): one committed file at a fixed path in the
+- **The product's definitions file.** Inferred (mine; confirmed by the owner 2026-12-08,
+  `.prawduct/owner-rulings.md`): one committed file at a fixed path in the
   product, `.prawduct/backlog-tracker.md`, one section per question. Written by the product's agent,
   confirmed by the owner, and the product's own: prawduct reads it and never writes it.
 - **A nudge until it exists.** Under `external` with no definitions file, the session briefing says
@@ -107,7 +108,7 @@ Prose an agent acts on is checked by an agent using it: a fresh agent, in a scra
 by the result; what it got wrong is what the questions get wrong. The real check is in a product on
 Jira, recorded as an operator verification.
 
-## Offered, mine
+## Offered, mine (declined: confirmed by the owner 2026-12-08, `.prawduct/owner-rulings.md`)
 
 - **A completeness check on the definitions file** — each question's section present — so a
   half-written file does not read as done. It checks presence only, never content. Offered with

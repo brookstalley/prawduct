@@ -19,7 +19,7 @@ governed_by:
       - "never specific to Python → inapplicable, because nothing dispatches by file language"
       - "prawduct guides and reviews; it never implements → conforms, and is the reason for the shape: prawduct states the requirements and the questions, the product decides how its tracker carries them (owner ruling 2026-12-08)"
       - "goals and verification bind; prescribed method is advice → conforms: each chunk's Done when binds; its file list is a forecast"
-      - "every fact has one home → conforms: the requirements and questions live on one docs page that the skill, the advisory and the refusal point at; the definitions path is exported by backlog_selector"
+      - "every fact has one home → conforms: the requirements and questions live on one docs page that the skill, the advisory and the refusal point at; the definitions path's one code home is backlog_selector.DEFINITIONS_PATH, and the prose that must name it for agents (skills, docs, specs) is pinned to it by tests/test_tracker_definitions.py"
   - artifact: api-contract
     dispositions:
       - "whole-surface semantic versioning → conforms: no subcommand gains a version"
@@ -43,7 +43,8 @@ partition: "serial — chunk 2's messages point at the page chunk 1 writes, and 
 ## Goals
 
 **Response taken:** proceed citing the owner rulings of 2026-12-08 on #1328 in
-`.prawduct/owner-rulings.md` (the last two govern) and the discovery doc
+`.prawduct/owner-rulings.md` (governing: "prawduct enables, the product's agent defines; no hidden
+blocks", "the questions approved" and "inferred choices confirmed") and the discovery doc
 `.prawduct/artifacts/tracker-definitions-discovery.md`, whose eleven questions the owner approved.
 
 **Product.** A product whose backlog lives in another tracker (Jira prompted this) gets the same
@@ -70,12 +71,12 @@ improvise; this wave replaces improvising with the product's own written definit
 - A product with no `external` declaration is byte-identical to today; an `external` product with
   no definitions keeps wave 1's behaviour plus one advisory.
 
-**Inferred (mine, open to the owner's veto):**
+**Inferred (mine; confirmed by the owner 2026-12-08, `.prawduct/owner-rulings.md`):**
 - **The definitions file is `.prawduct/backlog-tracker.md`, at a fixed path, one section per
   question**, written by the product's agent and confirmed by the owner. A fixed path needs no new
   project-state key; the selector exports it so no reader spells it.
-- **No completeness check on that file.** The owner's "I love it, yes" is read as assent to the
-  recommendation against it; recorded as an inference in the ruling, not as their decision.
+- **No completeness check on that file.** First read from the owner's "I love it, yes" as assent to
+  the recommendation against it; the owner then confirmed it directly ("yes to all").
 - **The advisory is `info`, owner and agent both**: the agent drafts the answers, the owner
   confirms them. It resolves when the file exists.
 
@@ -156,7 +157,7 @@ on Jira, goes to `.prawduct/operator-verification.md`.
     action (answer the questions on the page); resolves when the file exists.
   - The adapter's `external-backend` refusal (`plugin/lib/backlog/cli.py`) and the briefing's
     backlog line (`plugin/lib/briefing.py`) say, in two states derived from the file: follow
-    `.prawduct/backlog-tracker.md`, or no definitions yet — see the page. The refusal adds a
+    the definitions file, or no definitions yet — see the page. The refusal adds a
     `definitions` key to `details`.
   - `plugin/skills/pr/SKILL.md`: the external Merge Flow paragraphs close each key the way the
     definitions say shipped is reached, falling back to today's text without them.
