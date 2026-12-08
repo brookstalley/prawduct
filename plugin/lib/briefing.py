@@ -1522,7 +1522,9 @@ def _backlog_pending_line(
     The pending count carries an ``(N untriaged)`` qualifier by exception — see
     :func:`_untriaged_qualifier`.
     """
-    scope = read_str_yaml_key(prawduct_dir / "project-state.yaml", "backlog_service_repo")
+    from . import backlog_selector  # noqa: PLC0415 — lazy, like the snapshot reader below
+
+    scope = backlog_selector.issues_repo_at(prawduct_dir / "project-state.yaml")
     if scope:
         from .backlog import encode, snapshot  # noqa: PLC0415 — lazy; pre-cutover repos never pay it
 

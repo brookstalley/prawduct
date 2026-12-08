@@ -49,7 +49,7 @@ feature-agnostic — the same pattern as ``lib/backlog_probes.py``.
 from __future__ import annotations
 
 
-from . import clock
+from . import backlog_selector, clock
 from .advisory_store import AdvisoryCandidate, Codebase, ProjectState, register_probe
 from .backlog import cachequery, upstream
 
@@ -68,7 +68,7 @@ def _backlog_store(state: ProjectState) -> str:
     up a scope nothing wrote and find an empty store. Comparison and lookup want
     different forms of one string, and this is the lookup form.
     """
-    return str(state.get("backlog_service_repo") or "").strip()
+    return (backlog_selector.issues_repo(state) or "").strip()
 
 
 def _is_the_upstream_target(state: ProjectState) -> bool:

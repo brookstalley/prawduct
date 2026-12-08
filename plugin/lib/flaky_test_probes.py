@@ -61,7 +61,8 @@ from pathlib import Path
 from . import caching_switch, clock, evidence, gitstate, suite_ledger
 from .advisory_store import AdvisoryCandidate, Codebase, ProjectState, register_probe
 from .backlog.legacy import parse_backlog
-from .backlog_probes import _backlog_path, _read_text, post_cutover
+from . import backlog_selector
+from .backlog_probes import _backlog_path, _read_text
 
 FEATURE = "flaky-tests"
 PROBE_TYPE = "unfiled-flaky-tests"
@@ -196,7 +197,7 @@ def _item_texts(state: ProjectState, codebase: Codebase) -> "list[str]":
             for item in group.get("items") or []
         )
         return texts
-    if post_cutover(state):
+    if not backlog_selector.markdown_is_live(state):
         raise _BacklogUnreadable("cut over to Issues with no backlog_service_repo named")
     text = _read_text(_backlog_path(codebase))
     if not text:

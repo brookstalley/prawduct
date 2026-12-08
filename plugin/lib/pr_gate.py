@@ -172,8 +172,8 @@ def _closure(project_dir: Path, base: str, merge_base: str) -> list[Result]:
     Read through ``change_fragments.branch_change_record`` — the one owner of
     "what change record did this branch add" — so a trunk branch that cut its
     own fragment is read through the archive entry it added instead.
-    Routed by ``backlog_service_repo`` (``backlog_probes.post_cutover``): once
-    set, the markdown file is frozen history and only the local cache answers.
+    Routed by ``backlog_selector.backend``: on the Issues backend the markdown
+    file is frozen history and only the local cache answers.
     """
     from . import change_fragments  # noqa: PLC0415 — lazy, like every reader here
 
@@ -193,14 +193,15 @@ def _closure(project_dir: Path, base: str, merge_base: str) -> list[Result]:
     if not ids:
         return []
 
-    from . import advisory_store, backlog_probes  # noqa: PLC0415
+    from . import advisory_store, backlog_selector  # noqa: PLC0415
 
     try:
         state = advisory_store.load_project_state(project_dir)
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- unreadable state must not read as reconciled; reported as unchecked
         return [_attributed("closes-unresolved", WARNING, "reading project-state.yaml", exc)]
-    if backlog_probes.post_cutover(state):
-        return _closure_issues(project_dir, str(state.get("backlog_service_repo")), ids)
+    repo = backlog_selector.issues_repo(state)
+    if repo is not None:
+        return _closure_issues(project_dir, repo, ids)
     return _closure_markdown(project_dir, ids)
 
 

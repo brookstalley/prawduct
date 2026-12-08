@@ -359,7 +359,7 @@ def _blocker_liveness(project_dir: Path, blockers: set[str]) -> tuple[set[str], 
     them. Every direction still fails CLOSED.
     """
     from . import advisory_store  # noqa: PLC0415 -- lazy: keeps this module's import DAG light
-    from . import backlog_probes  # noqa: PLC0415
+    from . import backlog_selector  # noqa: PLC0415
 
     try:
         state = advisory_store.load_project_state(project_dir)
@@ -370,10 +370,9 @@ def _blocker_liveness(project_dir: Path, blockers: set[str]) -> tuple[set[str], 
             "unverifiable."
         )
         return set(), {blocker: reason for blocker in blockers}
-    if backlog_probes.post_cutover(state):
-        return _issues_blocker_liveness(
-            project_dir, str(state.get("backlog_service_repo")), blockers
-        )
+    repo = backlog_selector.issues_repo(state)
+    if repo is not None:
+        return _issues_blocker_liveness(project_dir, repo, blockers)
 
     markdown = {blocker for blocker in blockers if _ITEM_ID_RE.fullmatch(blocker)}
     unverifiable = {

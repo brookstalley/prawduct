@@ -345,7 +345,9 @@ class TestTheDormancyAdvisoryIsRetired:
         # name: stray TODO.md files are a problem wherever the real backlog lives.
         repo_root = Path(__file__).resolve().parents[1]
         state = load_project_state(repo_root)
-        assert bp.post_cutover(state), (
+        from lib import backlog_selector
+
+        assert backlog_selector.backend(state) == backlog_selector.ISSUES, (
             "this repo is expected to be post-cutover since v3.2.0 Chunk 06; if the "
             "cutover was deliberately reverted, this test is what should tell you."
         )

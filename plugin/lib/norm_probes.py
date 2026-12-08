@@ -129,7 +129,7 @@ from . import clock
 from .advisory_store import AdvisoryCandidate, Codebase, CouldNotLook, ProjectState, register_probe
 from .backlog.encode import parse_iso as encode_parse_iso
 from .backlog.legacy import BacklogItem, parse_backlog
-from .backlog_probes import post_cutover
+from . import backlog_selector
 
 # Strategy-class artifact filenames (docs/norms.md § Where Norms Live). Presence of
 # any is the heuristic for "this product has architectural direction that may carry
@@ -865,18 +865,9 @@ def _in_flight_status(line: str) -> bool:
 
 
 def _live_scope(state: ProjectState) -> str | None:
-    """The backlog scope to resolve citations against, or ``None`` pre-cutover.
-
-    ``None`` rather than ``""`` or ``False``: the two backends are a genuine
-    either/or and every caller branches on it, so the pre-cutover value has to be
-    a type the annotations can name. An earlier cut wrote ``post_cutover(state)
-    and str(...)``, which yields ``False`` — a ``bool`` flowing into three
-    parameters annotated ``str``, type-safe only because ``post_cutover`` happens
-    to return exactly ``bool(...)`` today.
-    """
-    if not post_cutover(state):
-        return None
-    return str(state.get("backlog_service_repo") or "") or None
+    """The Issues scope to resolve citations against, or ``None`` when the live
+    backlog is not on Issues (``backlog_selector.issues_repo``)."""
+    return backlog_selector.issues_repo(state)
 
 
 def _scan_direction_citations(
@@ -1125,8 +1116,8 @@ def probe_revisit_due(state: ProjectState, codebase: Codebase):
         except _CacheUnanswerable as exc:
             return _cache_advisory(exc, scope)
     else:
-        if post_cutover(state):
-            return []  # cut over with no scope named: there is no store to ask
+        if not backlog_selector.markdown_is_live(state):
+            return []  # the markdown file is not the live backlog, and there is no Issues store to ask
         labels = _markdown_revisits_due(codebase, today)
     if not labels:
         return []

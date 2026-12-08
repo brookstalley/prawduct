@@ -45,7 +45,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import clock
+from . import backlog_selector, clock
 from .advisory_store import AdvisoryCandidate, ProjectState, Codebase, register_probe
 from .backlog.legacy import parse_backlog
 
@@ -121,41 +121,13 @@ def probe_external_backlog(state: ProjectState, codebase: Codebase):
     ]
 
 
-def post_cutover(state: ProjectState) -> bool:
-    """True once the backlog lives on GitHub Issues (``backlog_service_repo``
-    set at migration cutover). Every probe whose premise is "the markdown file
-    IS the live backlog" retires on this switch — post-cutover the file is
-    frozen history and any nudge derived from it would be stale by construction.
-    Shared across probe families (this module's **four** markdown probes —
-    ``legacy-backlog-format``, ``backlog-service-migration-required``,
-    ``legacy-section-schema``, ``backlog-overdue-grooming`` — and the norm
-    probes below: one predicate, not per-module copies). ``external-backlog-detected``
-    keeps firing: stray TODO.md files are a problem regardless of where the real
-    backlog lives.
-
-    **Three former callers now use it to CHOOSE a backend rather than to retire.**
-    ``norm_probes``' ``dead-why`` and ``stalled-transition`` resolve their
-    citations, and ``revisit-due`` reads each open item's ``revisit:`` clock,
-    against the markdown file before the cutover and against the backlog
-    cache after it, so for them this predicate selects a reader instead of
-    silencing one. Anyone adding a guard here should decide which of the two
-    shapes they are writing.
-
-    **No caller *fires* on this switch any more.** One did — the dormancy advisory
-    existed to say out loud what the retiring probes' silence would otherwise hide
-    — and it went when the readers it named came back on the backlog cache. So the
-    predicate now has exactly two shapes and no third: retire, or choose a
-    backend."""
-    return bool(state.get("backlog_service_repo"))
-
-
 def probe_legacy_section_schema(state: ProjectState, codebase: Codebase):
     """Fire when backlog.md uses the old ``## Active``/``## Queue`` schema.
 
     Resolution: ``backlog_format_version: 2`` recorded (migration folds the
     headings into the canonical Open/Promoted/Archive).
     """
-    if post_cutover(state):
+    if not backlog_selector.markdown_is_live(state):
         return []
     if str(state.get("backlog_format_version", "")) == "2":
         return []
@@ -206,7 +178,7 @@ def probe_overdue_grooming(state: ProjectState, codebase: Codebase):
     computed here because the locked ``ProbeFn`` signature carries no clock.
     Resolution: ``backlog_last_groomed_at`` updated (by ``/prawduct:backlog``).
     """
-    if post_cutover(state):
+    if not backlog_selector.markdown_is_live(state):
         return []
     text = _read_text(_backlog_path(codebase))
     if not text:
@@ -247,7 +219,7 @@ def probe_legacy_backlog_format(state: ProjectState, codebase: Codebase):
     "done" signal. ``parse_backlog`` already excludes HTML-comment and
     code-fence bullets, so template example bullets are not miscounted.
     """
-    if post_cutover(state):
+    if not backlog_selector.markdown_is_live(state):
         return []
     if str(state.get("backlog_format_version", "")) == "2":
         return []
@@ -299,34 +271,35 @@ def probe_migration_required(state: ProjectState, codebase: Codebase):
     fires only when the structured format is already in use (≥1 ``[PFX-XXXX]`` id).
     The two partition the space, so a backlog trips at most one of them.
 
-    Resolution, two ways. ``backlog_service_repo`` set at cutover
-    (``post_cutover``) — the same switch that retires the other markdown probes.
-    Or ``backlog_backend: markdown``, the committed declaration that this product
-    is **terminally** on markdown (#197/TM1): no GitHub remote, another forge,
-    air-gapped, or an owner who simply does not want an Issues tracker. Without
-    it, a nudge that can never be acted on repeats every session forever, which
-    is how a real signal becomes noise a reader learns to skip.
+    Resolution, two ways. The markdown file stops being the live backlog
+    (``backlog_selector.markdown_is_live``) — the same switch that retires the
+    other markdown probes. Or ``backlog_backend: markdown``, the committed
+    declaration that this product is **terminally** on markdown (#197/TM1): no
+    GitHub remote, another forge, air-gapped, or an owner who simply does not
+    want an Issues tracker. Without it, a nudge that can never be acted on
+    repeats every session forever, which is how a real signal becomes noise a
+    reader learns to skip.
 
-    The second check is deliberately inline here rather than folded into
-    ``post_cutover()``, which other readers share: widening it would also
-    silence ``legacy-backlog-format``, ``legacy-section-schema``,
-    ``backlog-overdue-grooming`` and ``revisit-due`` for a product that has
-    merely said it will never migrate — the second-class outcome TM3 rules out.
-    A product staying on markdown still owes that file its format, schema and
-    grooming hygiene, and needs those nudges more than a migrating one, not less.
+    The declaration silences this probe only. Widening ``markdown_is_live`` to
+    honour it would also silence ``legacy-backlog-format``,
+    ``legacy-section-schema``, ``backlog-overdue-grooming`` and ``revisit-due``
+    for a product that has merely said it will never migrate — the second-class
+    outcome TM3 rules out. A product staying on markdown still owes that file
+    its format, schema and grooming hygiene, and needs those nudges more than a
+    migrating one, not less.
 
-    ``post_cutover`` is checked FIRST, and that ordering IS TM4's precedence rule:
-    once a product has actually cut over, a stale ``backlog_backend: markdown``
-    left from before is never consulted, so no "if both, prefer" branch exists to
-    get wrong.
+    Liveness is checked FIRST, and that ordering IS TM4's precedence rule: once
+    a product has actually cut over, a stale ``backlog_backend: markdown`` left
+    from before is never consulted, so no "if both, prefer" branch exists to get
+    wrong.
 
     ``warn`` priority (above the ``info`` format/grooming nudges):
     unmigrated-at-upgrade is a real signal-loss risk — though, like every
     advisory, never blocking.
     """
-    if post_cutover(state):
+    if not backlog_selector.markdown_is_live(state):
         return []
-    if state.get("backlog_backend") == "markdown":
+    if backlog_selector.markdown_declared_permanent(state):
         return []
     text = _read_text(_backlog_path(codebase))
     if not text:
@@ -382,7 +355,7 @@ def probe_archive_deferred(state: ProjectState, codebase: Codebase):
     cost network I/O in the briefing. Resolves when the key becomes ``all`` (after a
     backfill) or is deleted. ``info``, not ``warn``: the backfill is itself a
     migration and must not be relayed to the owner as a push."""
-    if not post_cutover(state) or state.get("backlog_archive_scope") != "open":
+    if backlog_selector.backend(state) != backlog_selector.ISSUES or state.get("backlog_archive_scope") != "open":
         return []
     return [
         AdvisoryCandidate(

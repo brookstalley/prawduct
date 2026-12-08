@@ -412,7 +412,9 @@ class TestNoUngatedBacklogFileReaders:
     def test_lib_modules_pathing_the_file_are_gated(self):
         """`lib/` was already uniformly cutover-aware when the sweep ran; this
         keeps it that way. A module that *builds the path* to the markdown
-        backlog must reference the cutover predicate or the scalar."""
+        backlog must ask ``lib/backlog_selector`` whether the file is live.
+        Reading the scalar directly no longer counts: the selector is the one
+        owner of that answer (``tests/test_backlog_selector.py``)."""
         # Modules that construct the path but are not live-state readers.
         scaffolding = {
             "lib/init_product.py",  # writes the template at onboarding
@@ -432,7 +434,7 @@ class TestNoUngatedBacklogFileReaders:
             if rel in scaffolding:
                 seen_scaffolding.add(rel)
                 continue
-            if "post_cutover" not in content and "backlog_service_repo" not in content:
+            if "backlog_selector" not in content:
                 offenders.append(rel)
         assert not offenders, (
             f"These plugin sources path to the markdown backlog with no cutover guard: "

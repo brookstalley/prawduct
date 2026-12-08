@@ -58,10 +58,9 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import clock
+from . import backlog_selector, clock
 from . import consumer_digest
 from . import waivers
-from .core import read_str_yaml_key
 
 CHECK = "retired-claim-survives"
 WAIVER_REF = f"prawduct/{CHECK}"
@@ -476,7 +475,7 @@ def check(project_dir: Path, prawduct_dir: Path) -> "tuple[list[dict], list[str]
         declarations.append(decl)
 
     if declarations:
-        scope = read_str_yaml_key(project_dir / _STATE_REL, "backlog_service_repo")
+        scope = backlog_selector.issues_repo_at(project_dir / _STATE_REL)
         file_findings, file_gap = _search_files(
             project_dir, declarations, state_lines, backlog_frozen=bool(scope)
         )
