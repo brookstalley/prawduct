@@ -1194,3 +1194,14 @@ credential path (acli or token) for the hook side is not pursued now. (3) Three 
 wave 1 is the selector plus the generic `external` mode (stops the mixed tickets); wave 2 is a `jira`
 backend with a declared mapping, rendered for the connector (#1328, moved to research); wave 3, the
 hook-side readers restored, waits on a credential path, which (2) defers.
+
+**2026-12-08 (#1327 wave 1, inferred choices confirmed; PR approved).** "yes to all
+recommendations" — answering two asks at the end of the build. (1) Open the PR to `develop`.
+(2) The plan's inferred choices stand as built: the external backend is configured by two flat
+keys (`backlog_external_tracker`, `backlog_external_item_url`); wave 1 has no status map, so the
+agent picks the tracker's done transition at merge; under `external` the backlog adapter refuses
+every op but `file-upstream`, reads of the old GitHub cache included. The owner also had before
+them, as a decision already made, that an unknown `backlog_backend` value reads as `external` and
+raises `backlog-backend-declaration` at `warn`, replacing #197 TM1's "the migration nudge keeps
+firing for a typo" with "a typo is never silent"; and that wave 2 (#1328) adds Jira as settings
+under `external`, not a fourth selector answer.

@@ -84,8 +84,8 @@ chunk-close filing, dedup and the close at merge are the agent's to do through t
 - A product with no `backlog_backend`, or with `backlog_backend: markdown`, behaves byte-identically
   to today (#197's roster test stays green; chunk 1 is a refactor).
 
-**Inferred (mine, for the owner's veto; offered 2026-12-08, not answered; built as stated and
-standing unless the owner vetoes — asked again when the branch is ready for its PR):**
+**Inferred (mine, offered for the owner's veto 2026-12-08; confirmed by the owner 2026-12-08,
+`.prawduct/owner-rulings.md`):**
 - **Configuration of `external` is two flat scalars**, parameters of that backend rather than
   selectors, read through the selector like the other keys:
   `backlog_external_tracker` (required, the name shown to people and agents, e.g. `Jira`) and
