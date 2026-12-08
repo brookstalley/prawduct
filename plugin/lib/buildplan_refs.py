@@ -576,6 +576,13 @@ _PLAN_FIELD_RE = re.compile(r"^\S")
 # token is a code-location citation (`lib/critic_mode.py:452`, `lib/foo.py:5-8`,
 # the editor-style `lib/foo.py:12:34`), not part of the filename.
 _BUILD_PLAN_LINE_SUFFIX_RE = re.compile(r":\d+(?::\d+)?(?:-\d+)?$")
+# A trailing `:<identifier>` after a FILENAME is the same kind of citation, by
+# name rather than by line (`pkg/mod.py:helper`, `lib/foo.py:Klass.method`,
+# `lib/foo.py:helper()`). The path half must end in an extension that starts
+# with a letter, so a colon in anything that is not a filename
+# (`org/image:latest`, `origin/main:x`, the `rev:path` `v3.2.4:plugin`) keeps
+# its shape and is judged as a whole.
+_BUILD_PLAN_NAME_SUFFIX_RE = re.compile(r"^(.*\.[A-Za-z][A-Za-z0-9]*):[A-Za-z_][\w.]*(?:\(\))?$")
 # ---------------------------------------------------------------------------
 # The shared grammar of a build-plan chunk FIELD (`**Type:**`, `**Critic
 # mode:**`, …). Every chunk field is written the same way and misread the same
@@ -1172,13 +1179,17 @@ def _ref_path_part(token: str) -> str:
       ``lib/foo.py:5-8``) — a code-location citation. Without this the whole
       ``path:line`` string is existence-checked literally and a present file
       reports as a missing ref.
+    - ``file.ext:name`` (e.g. ``pkg/mod.py:helper``) — the same citation by
+      name. Only after a filename with an extension, so a colon-bearing token
+      that names no file keeps its shape.
 
     Order matters: the ``::`` split runs first, so a symbol that happens to end
     in digits (``lib/foo.py::rule42``) is discarded with the rest of the symbol
     half rather than being mistaken for a line number.
     """
-    path_part = token.split("::", 1)[0]
-    return _BUILD_PLAN_LINE_SUFFIX_RE.sub("", path_part)
+    path_part = _BUILD_PLAN_LINE_SUFFIX_RE.sub("", token.split("::", 1)[0])
+    named = _BUILD_PLAN_NAME_SUFFIX_RE.match(path_part)
+    return named.group(1) if named else path_part
 
 
 class ChunkSection(NamedTuple):
@@ -1784,7 +1795,7 @@ def _parse_build_plan_chunk_refs(
 
     Returns ``{"file_paths": [{"line_num": int, "ref": str}, ...],
     "error": str | None}``. The stored ``ref`` is the path half of the token as
-    reduced by ``_ref_path_part`` — any ``::symbol`` or ``:line`` suffix is
+    reduced by ``_ref_path_part`` — any ``::symbol``, ``:line`` or ``:name`` suffix is
     dropped, so a missing-ref message names the file rather than the citation.
     Symbol and backlog-ID verification remain deferred.
 

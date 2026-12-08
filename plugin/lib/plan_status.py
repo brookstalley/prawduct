@@ -1387,8 +1387,8 @@ def deliverable_paths(content: str, chunk_id: str) -> list[str]:
     """The backticked paths in a chunk's ``**Deliverables:**`` field, in order.
 
     Only that field: the section is located by the one chunk-section walk, and
-    a later field label (``**Tests:**`` …) ends it. ``path::symbol`` and
-    ``path:line`` reduce to the path. A token is path-shaped when it has a
+    a later field label (``**Tests:**`` …) ends it. ``path::symbol``,
+    ``path:line`` and ``file.ext:name`` reduce to the path. A token is path-shaped when it has a
     ``/`` or a file extension — no git is asked.
     """
     section = buildplan_refs._chunk_section_lines(content, chunk_id)

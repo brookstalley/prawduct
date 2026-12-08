@@ -220,7 +220,7 @@ def graded(result: "dict | None") -> list[dict]:
 #   record resolves). On the 40-file branch that introduced it: 3 findings, 0
 #   true positives. Every hit was prose that is path-SHAPED and not a path —
 #   `backlog.md:307/311/315`, `parents/exist_ok` — because a multi-line citation
-#   keeps its slashes past `_ref_path_part`, which strips only a trailing `:N`.
+#   keeps its slashes past `_ref_path_part`, which strips only a trailing `:N` or `:name`.
 #   Chunk deliverables, the citations that actually gate anything, are covered
 #   by `chunk-ref-missing` below.
 # - **unknown-backlog-id** (ids cited in a record exist). 0 findings, and on the
@@ -792,22 +792,35 @@ def _parse_governed_by(text: str) -> list[dict]:
     return entries
 
 
+def _artifact_filename(name: str) -> str:
+    """The file a ``governed_by:`` artifact value names: a bare artifact name
+    (``data-model``) gains ``.md``; a value already ending in it is the file."""
+    return name if name.endswith(".md") else f"{name}.md"
+
+
 def _resolve_artifact(project_dir: Path, prawduct_dir: Path, name: str) -> "Path | None":
     """Locate the artifact a ``governed_by:`` entry names, or ``None``.
 
-    ``.prawduct/artifacts/<name>.md`` is the canonical home and is tried first.
-    It is not the only one: this repo keeps several governing artifacts under
+    ``.prawduct/artifacts/<name>.md`` is the canonical home and is tried first,
+    after a value naming its own file (below). It is not the only one: this repo keeps several governing artifacts under
     ``documentation/``, and a product may put them anywhere it likes. Rather
     than hardcode a second directory — which would be a guess about layout, the
     thing ``buildplan_refs._ref_root`` is explicit about never doing — fall back
     to asking git for a tracked file with that basename. One extra call, only on
     the non-canonical path, and it is layout- and language-neutral.
+
+    A value that already carries ``.md`` names its file: a file at that path
+    from the repo root is the one it means (``docs/example.md``), and otherwise
+    it is looked for as above, never with a second extension.
     """
-    canonical = prawduct_dir / "artifacts" / f"{name}.md"
+    filename = _artifact_filename(name)
+    if filename == name and (project_dir / name).is_file():
+        return project_dir / name
+    canonical = prawduct_dir / "artifacts" / filename
     if canonical.is_file():
         return canonical
     rc, out, _err = evidence.run_git(
-        project_dir, "ls-files", "--", f"{name}.md", f"*/{name}.md",
+        project_dir, "ls-files", "--", filename, f"*/{filename}",
         strip=False,
     )
     if rc != 0:
@@ -970,7 +983,7 @@ def _check_governed_by(
                     plan_rel,
                     entry["line"],
                     f"`governed_by:` cites {artifact!r}, but no readable "
-                    f"{artifact if entry.get('path') else artifact + '.md'} exists in the "
+                    f"{artifact if entry.get('path') else _artifact_filename(artifact)} exists in the "
                     "repo — the plan claims governance by a file no reader can check",
                 )
             )

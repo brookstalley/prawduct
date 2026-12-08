@@ -34,6 +34,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
 
@@ -506,6 +508,26 @@ class TestChunkRefs:
         found = _checks(_lint(repo, [], head, head), "chunk-ref-missing")
         assert len(found) == 1
         assert "src/never.py" in found[0]["detail"]
+
+    def test_a_citation_by_name_checks_its_file(self, tmp_path):
+        """#1326, at the layer it was reported: `pkg/mod.py:helper` on a present
+        file raised a BLOCKING missing deliverable. Control: the same citation of
+        a file that is not there still fires, naming the file."""
+        plan = (
+            "# Plan\n\n## Status\n\n- [ ] Chunk 01: do it\n\n"
+            "### Chunk 01: do it\n\n"
+            "- Leave the teardown in `pkg/mod.py:helper` declared.\n"
+            "- And the one in `pkg/gone.py:helper`.\n"
+        )
+        repo = _make_repo(tmp_path, name="namecite")
+        (repo / "pkg").mkdir()
+        (repo / "pkg" / "mod.py").write_text("def helper(): pass\n")
+        (repo / ".prawduct" / "artifacts" / "build-plan.md").write_text(plan)
+        head = _commit(repo, "plan")
+        found = _checks(_lint(repo, [], head, head), "chunk-ref-missing")
+        assert [f["detail"] for f in found if "pkg/mod.py" in f["detail"]] == []
+        assert len(found) == 1 and "pkg/gone.py" in found[0]["detail"]
+        assert "pkg/gone.py:helper" not in found[0]["detail"]
 
     def test_it_runs_even_when_no_record_changed(self, tmp_path):
         """A code-only diff still has a reviewed chunk whose declared outputs
@@ -984,6 +1006,58 @@ class TestGovernedByGap:
         assert len(found) == 1, "resolved, then graded on its norm count"
         assert "carries 3" in found[0]["detail"]
         assert "no readable" not in found[0]["detail"]
+
+    @pytest.mark.parametrize(
+        "cited",
+        ["documentation/service-contract.md", "service-contract.md", "documentation/service-contract"],
+        ids=["path-with-extension", "name-with-extension", "path-without-extension"],
+    )
+    def test_an_artifact_named_by_its_file_resolves(self, tmp_path, cited):
+        """#1330: `- artifact: docs/x.md` was looked up as `docs/x.md.md`, so
+        every entry citing a file by its own name read as a missing artifact. A
+        value that names a file is checked as written; a name without `.md` gets
+        the extension, as a bare artifact name always has."""
+        repo = _make_repo(tmp_path, name="byfile")
+        (repo / "documentation").mkdir()
+        (repo / "documentation" / "service-contract.md").write_text(THREE_NORM_ARTIFACT)
+        base = _commit(repo, "seed")
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(_plan(1, artifact=cited))
+        head = _commit(repo, "add plan")
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1, "resolved, then graded on its norm count"
+        assert "carries 3" in found[0]["detail"]
+
+    def test_an_uncommitted_artifact_named_by_its_path_resolves(self, tmp_path):
+        """A review runs over uncommitted work, where git cannot list a governing
+        doc written in the same change; a value naming its path is read from the
+        tree, as the bare-path form `- docs/x.md` already is."""
+        repo = _make_repo(tmp_path, name="byfileuntracked")
+        base = _tree(repo)
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            _plan(1, artifact="docs/new-contract.md")
+        )
+        head = _commit(repo, "add plan")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "new-contract.md").write_text(THREE_NORM_ARTIFACT)
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1 and "carries 3" in found[0]["detail"]
+
+    def test_a_missing_file_named_with_its_extension_is_named_once(self, tmp_path):
+        """Control for #1330: a cited file that is absent still fires, and the
+        message names the file the plan wrote, not one with `.md` doubled."""
+        repo = _make_repo(tmp_path, name="byfilemissing")
+        base = _tree(repo)
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            _plan(1, artifact="docs/absent.md")
+        )
+        head = _commit(repo, "add plan")
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1
+        assert "no readable docs/absent.md exists" in found[0]["detail"]
+        assert ".md.md" not in found[0]["detail"]
 
     def test_artifact_without_direction_section_is_skipped(self, tmp_path):
         repo = _make_repo(tmp_path, name="nodirection")

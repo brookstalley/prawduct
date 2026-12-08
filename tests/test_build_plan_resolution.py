@@ -2201,12 +2201,54 @@ class TestVerifyChunkRefsLineSuffix:
         assert [e["ref"] for e in refs["file_paths"]] == ["lib/foo.py"]
         assert _bpr._verify_chunk_refs(project, refs) == []
 
-    def test_trailing_colon_without_digits_is_not_stripped(self, tmp_path: Path):
-        # Only a numeric suffix is a line citation; `path:` keeps its shape and
-        # is checked (and reported) literally.
-        project, prawduct = _project_with_chunk(tmp_path, "- see `lib/odd.py:x`\n")
+    def test_a_suffix_that_names_nothing_is_not_stripped(self, tmp_path: Path):
+        # Only a line or a name is a location citation. This used to be pinned
+        # with `lib/odd.py:x`, which a reader writes to mean "x in lib/odd.py";
+        # reading it literally raised a blocking missing-ref on a present file
+        # (#1326). A suffix that is neither still keeps its shape.
+        project, prawduct = _project_with_chunk(tmp_path, "- see `lib/odd.py:x-y`\n")
         refs = _bpr._parse_build_plan_chunk_refs(prawduct, "01")
-        assert [e["ref"] for e in refs["file_paths"]] == ["lib/odd.py:x"]
+        assert [e["ref"] for e in refs["file_paths"]] == ["lib/odd.py:x-y"]
+
+
+class TestVerifyChunkRefsNameSuffix:
+    """#1326: a code location cited by NAME (`pkg/mod.py:helper`) is the same
+    citation as one by line, so the file half is what gets existence-checked.
+    Checked literally, a present file raised a blocking missing-ref whose only
+    way out was rewording the plan."""
+
+    @pytest.mark.parametrize(
+        "citation",
+        ["pkg/mod.py:helper", "pkg/mod.py:Klass.method", "pkg/mod.py:helper()"],
+        ids=["function", "qualname", "call-parens"],
+    )
+    def test_name_suffix_stripped_before_existence_check(self, tmp_path: Path, citation):
+        project, prawduct = _project_with_chunk(
+            tmp_path, f"- Leave the teardown in `{citation}` declared, since it decides nothing.\n"
+        )
+        (project / "pkg").mkdir()
+        (project / "pkg" / "mod.py").write_text("def helper(): pass\n")
+        refs = _bpr._parse_build_plan_chunk_refs(prawduct, "01")
+        assert refs["error"] is None
+        assert [e["ref"] for e in refs["file_paths"]] == ["pkg/mod.py"]
+        assert _bpr._verify_chunk_refs(project, refs) == []
+
+    def test_missing_file_with_name_suffix_reports_the_file(self, tmp_path: Path):
+        # Real drift still fires, and the finding names the file, not the citation.
+        project, prawduct = _project_with_chunk(tmp_path, "- see `lib/gone.py:helper`\n")
+        refs = _bpr._parse_build_plan_chunk_refs(prawduct, "01")
+        missing = _bpr._verify_chunk_refs(project, refs)
+        assert [m["ref"] for m in missing] == ["lib/gone.py"]
+
+    @pytest.mark.parametrize(
+        "token",
+        ["org/image:latest", "origin/main:plugin", "v3.2.4:plugin", "lib/odd.py:x-y", "lib/odd.py:"],
+    )
+    def test_a_colon_after_no_filename_keeps_its_shape(self, token):
+        # The path half must end in an extension and the suffix must be a name:
+        # an image tag or a `rev:path` is judged whole, by the classifiers that
+        # know what those are.
+        assert _bpr._ref_path_part(token) == token
 
 
 # =============================================================================
