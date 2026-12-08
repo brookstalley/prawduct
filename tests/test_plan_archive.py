@@ -1269,12 +1269,11 @@ class TestTheWriteAndTheUnlinkAreSeparate:
         plan.write_text(PLAN, encoding="utf-8")
         return artifacts, plan
 
+    @pytest.mark.non_root
     def test_an_unremovable_source_rolls_the_archived_copy_back(self, tmp_path):
         import os
         import stat
 
-        if os.geteuid() == 0:
-            pytest.skip("root ignores directory write permissions")
         artifacts, plan = self._repo(tmp_path)
         destination = plan_archive.archive_destination(plan, artifacts)
         os.chmod(artifacts, stat.S_IRUSR | stat.S_IXUSR)  # unlink(plan) will fail
@@ -1291,6 +1290,7 @@ class TestTheWriteAndTheUnlinkAreSeparate:
         assert plan.is_file()
         assert plan.read_text(encoding="utf-8") == PLAN
 
+    @pytest.mark.non_root
     def test_the_reason_names_the_unlink_not_the_write(self, tmp_path):
         """The two failures need different fixes — a full disk on the archive
         side, a permission problem on the source side — so one message for both
@@ -1298,8 +1298,6 @@ class TestTheWriteAndTheUnlinkAreSeparate:
         import os
         import stat
 
-        if os.geteuid() == 0:
-            pytest.skip("root ignores directory write permissions")
         artifacts, plan = self._repo(tmp_path)
         os.chmod(artifacts, stat.S_IRUSR | stat.S_IXUSR)
         try:

@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import subprocess
+import zlib
 from pathlib import Path
 
 import pytest
@@ -29,11 +29,18 @@ from lib import plugin_caches
 HOOK = Path(__file__).resolve().parent.parent / "plugin" / "bin" / "prawduct-hook"
 
 
+#: Sizes count allocated blocks, as `du` does, so the payload must not compress:
+#: on a filesystem that compresses (ZFS, btrfs), 5000 repeated bytes occupy almost
+#: nothing and every size assertion reads the filesystem instead of the code.
+#: Derived, not random, so every run writes the same bytes.
+_PAYLOAD = b"".join(hashlib.sha256(i.to_bytes(4, "big")).digest() for i in range(157))[:5000]
+
+
 def _cache(root: Path, *versions: str, marketplace: str = "prawduct") -> Path:
     base = root / "plugins" / "cache" / marketplace / "prawduct"
     for version in versions:
         (base / version).mkdir(parents=True, exist_ok=True)
-        (base / version / "payload.txt").write_text("x" * 5000, encoding="utf-8")
+        (base / version / "payload.txt").write_bytes(_PAYLOAD)
     return base
 
 
@@ -80,6 +87,13 @@ def _report(home: Path, running: Path | None = None) -> dict:
 
 def _stale(report: dict) -> set[str]:
     return {Path(item["path"]).name for p in report["profiles"] for item in p["stale"]}
+
+
+def test_the_payload_does_not_compress():
+    """Every size assertion here counts allocated blocks; a payload a compressing
+    filesystem can shrink makes them assertions about the filesystem."""
+    assert len(_PAYLOAD) == 5000
+    assert len(zlib.compress(_PAYLOAD, 9)) >= len(_PAYLOAD)
 
 
 class TestWhatIsStale:
@@ -192,7 +206,7 @@ class TestWhatCannotBeGraded:
         box = next(p for p in _report(home)["profiles"] if "box" in p["config_roots"][0])
         assert box["manifest"] == "ok"
 
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads unreadable directories")
+    @pytest.mark.non_root
     def test_a_cache_it_cannot_list_is_reported_not_dropped(self, tmp_path):
         home = _home(tmp_path)
         cache = home / ".claude-box-devcontainer" / "plugins" / "cache"

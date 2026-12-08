@@ -366,6 +366,7 @@ class TestCommand:
         )
         assert nis.STATUS_UNREADABLE in result.stdout
 
+    @pytest.mark.non_root
     def test_apply_that_cannot_write_exits_one(self, tmp_path):
         """`--apply` is a state-mutating writer: refused means exit 1.
 

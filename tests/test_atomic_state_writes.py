@@ -130,6 +130,7 @@ class TestAtomicWriteText:
             core.atomic_write_text(target, "x")  # tmp write fails: no parent dir
         assert not target.exists()
 
+    @pytest.mark.non_root
     def test_failed_replace_leaves_old_content(self, tmp_path):
         target = tmp_path / "f.txt"
         target.write_text("old")
@@ -297,6 +298,7 @@ class TestMockGitParity:
 
 
 class TestClearSurvivesReadOnlyPrawduct:
+    @pytest.mark.non_root
     def test_readonly_prawduct_exits_zero_with_notes(self, tmp_path):
         project = tmp_path / "proj"
         pr = project / ".prawduct"
@@ -403,7 +405,7 @@ class TestWriteAllOrNone:
         assert not a.exists()
         assert not b.exists()
 
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-000 file")
+    @pytest.mark.non_root
     def test_an_existing_file_it_cannot_read_refuses_before_any_write(self, tmp_path):
         """A prior the rollback cannot restore is a prior it would only delete.
 

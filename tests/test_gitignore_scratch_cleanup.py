@@ -11,6 +11,8 @@ import os
 import tempfile
 from pathlib import Path
 
+import pytest
+
 from lib import core
 
 
@@ -53,6 +55,7 @@ def test_the_removal_takes_a_symlink_and_not_what_it_points_at(tmp_path):
     assert (keep / "precious").read_text() == "x", "a symlink to a directory is unlinked, never followed"
 
 
+@pytest.mark.non_root
 def test_a_read_only_entry_is_opened_up_and_removed(tmp_path):
     root = tmp_path / "root"
     (root / "ro-dir").mkdir(parents=True)

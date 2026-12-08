@@ -271,8 +271,10 @@ def pytest_make_parametrize_id(config, val, argname):
 def pytest_collection_modifyitems(config, items):
     """Skip `non_root` tests under root, then auto-assign xdist_group marks by test directory.
 
-    `@pytest.mark.non_root` marks a test whose fixture removes its own access (`chmod(0o000)`):
-    root walks through the mode, so the refusal the test asserts never happens (#860).
+    `@pytest.mark.non_root` marks a test whose fixture removes its own access (a mode lacking
+    owner read or write, such as `0o000` or a read-only `0o500` directory): root walks through
+    the mode, so the refusal the test asserts never happens (#860). `test_conftest_guards`
+    finds every such test by its mode and requires the mark.
 
     Auto-assign xdist_group marks by test directory.
 
