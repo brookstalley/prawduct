@@ -373,6 +373,17 @@ def _blocker_liveness(project_dir: Path, blockers: set[str]) -> tuple[set[str], 
     repo = backlog_selector.issues_repo(state)
     if repo is not None:
         return _issues_blocker_liveness(project_dir, repo, blockers)
+    if not backlog_selector.markdown_is_live(state):
+        # An external tracker prawduct cannot read: every blocker is unverifiable,
+        # never closed — the file and the cache are both history here.
+        tracker = backlog_selector.external_tracker(state) or "an external tracker"
+        return set(), {
+            blocker: (
+                f"cannot-verify-blockers: this repo's backlog lives in {tracker}, which "
+                f"prawduct cannot read, so whether {blocker} is still open is unknown."
+            )
+            for blocker in blockers
+        }
 
     markdown = {blocker for blocker in blockers if _ITEM_ID_RE.fullmatch(blocker)}
     unverifiable = {

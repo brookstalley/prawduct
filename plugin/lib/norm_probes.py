@@ -907,6 +907,9 @@ def _scan_direction_citations(
     the answered citation its backlog read.
     """
     scope = _live_scope(state)
+    if scope is None and not backlog_selector.markdown_is_live(state):
+        # An external tracker: no store prawduct can resolve a citation against.
+        return {}, []
     index = {} if scope else _backlog_index(codebase)
     if scope is None and not index:
         return {}, []
@@ -1097,6 +1100,11 @@ def probe_revisit_due(state: ProjectState, codebase: Codebase):
     #564); with one, items carry dated clocks that nothing fired, which is the
     silence ``docs/norms.md`` § Exceptions expire forbids. An unreadable store is
     reported as one (:func:`_cache_advisory`), never as "nothing due".
+
+    **An external tracker** (``backlog_backend: external``): silent. Neither the
+    file nor the cache is the live backlog there, and prawduct cannot read the
+    tracker's clocks, so there is no store to ask; a repo left set from an earlier
+    cutover is not consulted.
 
     An earlier pass retired the function outright, on the reasoning that exception
     clocks had already migrated to prose on the norm. **That is true of this repo

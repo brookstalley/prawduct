@@ -8,16 +8,28 @@ module each reader tested ``backlog_service_repo`` on its own, so adding a
 backend meant finding every one of them, and a reader that was missed kept
 answering from a backlog that was no longer live.
 
-The answer, from two committed keys:
+``backlog_backend`` is the setting that picks the backend. With it unset the
+answer is inferred exactly as it was before the setting picked anything:
 
-- ``backlog_service_repo: owner/repo`` set → :data:`ISSUES`. The repo it names
-  is the Issues backend's store, and :func:`issues_repo` hands it out only when
-  the answer is ``issues``.
+- ``backlog_backend: external`` → :data:`EXTERNAL`. The backlog lives in a
+  tracker prawduct does not read or write (``backlog_external_tracker`` names it,
+  :func:`external_tracker`); prawduct's GitHub backlog paths switch off, whatever
+  ``backlog_service_repo`` still says.
+- otherwise, ``backlog_service_repo: owner/repo`` set → :data:`ISSUES`. The repo
+  it names is the Issues backend's store, and :func:`issues_repo` hands it out
+  only when the answer is ``issues``. ``backlog_backend: issues`` says the same
+  thing explicitly and needs the repo too.
 - otherwise → :data:`MARKDOWN`, the ``.prawduct/backlog.md`` file.
   ``backlog_backend: markdown`` does not change the answer; it declares the
   markdown backlog permanent, which only the migration nudge reads
   (:func:`markdown_declared_permanent`). A product that declared ``markdown``
   and later cut over answers ``issues``: the cutover is the later act.
+
+A declaration that cannot be honoured (``external`` with no tracker named,
+``issues`` with no repo, a value this plugin does not know) is reported by
+:func:`problems`, and the answer falls back to the inference above, except
+that ``external`` stays ``external``: a product that said its backlog is
+elsewhere must not have prawduct write to GitHub because a name is missing.
 
 Two front doors, one decision. :func:`backend` and :func:`issues_repo` take the
 advisory probes' ``ProjectState`` (anything with ``.get``); the ``*_at``
@@ -36,25 +48,42 @@ from typing import Protocol
 
 MARKDOWN = "markdown"
 ISSUES = "issues"
+EXTERNAL = "external"
 
 #: The Issues backend's store, ``owner/repo``.
 SERVICE_REPO_KEY = "backlog_service_repo"
-#: The declared backend. Its one value today, ``markdown``, declares the
-#: markdown backlog permanent.
+#: The declared backend: ``markdown``, ``issues`` or ``external``.
 BACKEND_KEY = "backlog_backend"
+#: The external tracker's name, shown to people and agents (e.g. ``Jira``).
+TRACKER_KEY = "backlog_external_tracker"
+#: Optional URL template for an external item, with ``{key}`` for its key.
+ITEM_URL_KEY = "backlog_external_item_url"
+
+_DECLARABLE = (MARKDOWN, ISSUES, EXTERNAL)
 
 
 class _State(Protocol):
     def get(self, key: str, default=None): ...
 
 
-def _decide(service_repo: object) -> str:
+def _text(value: object) -> str | None:
+    """A scalar as text, or ``None`` when it is absent or blank."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _decide(service_repo: object, declared: object) -> str:
+    if _text(declared) == EXTERNAL:
+        return EXTERNAL
     return ISSUES if service_repo else MARKDOWN
 
 
 def backend(state: _State) -> str:
-    """:data:`MARKDOWN` or :data:`ISSUES`, from a loaded ``ProjectState``."""
-    return _decide(state.get(SERVICE_REPO_KEY))
+    """:data:`MARKDOWN`, :data:`ISSUES` or :data:`EXTERNAL`, from a loaded
+    ``ProjectState``."""
+    return _decide(state.get(SERVICE_REPO_KEY), state.get(BACKEND_KEY))
 
 
 def markdown_is_live(state: _State) -> bool:
@@ -79,7 +108,50 @@ def issues_repo(state: _State) -> str | None:
 def markdown_declared_permanent(state: _State) -> bool:
     """Whether ``backlog_backend: markdown`` declares the markdown backlog
     permanent. Says nothing about which backend is live."""
-    return state.get(BACKEND_KEY) == MARKDOWN
+    return _text(state.get(BACKEND_KEY)) == MARKDOWN
+
+
+def external_tracker(state: _State) -> str | None:
+    """The external tracker's name when the backend is :data:`EXTERNAL` and
+    one is named, else ``None``."""
+    if backend(state) != EXTERNAL:
+        return None
+    return _text(state.get(TRACKER_KEY))
+
+
+def external_item_url(state: _State, key: str) -> str | None:
+    """The link to external item ``key``, from ``backlog_external_item_url``,
+    or ``None`` when the backend is not external or no usable template is set."""
+    if backend(state) != EXTERNAL:
+        return None
+    template = _text(state.get(ITEM_URL_KEY))
+    if not template or "{key}" not in template:
+        return None
+    return template.replace("{key}", key)
+
+
+def problems(state: _State) -> list[str]:
+    """Why the declared backend cannot be honoured as written, one sentence
+    each; empty when it can (or when nothing is declared)."""
+    declared = _text(state.get(BACKEND_KEY))
+    if declared is None:
+        return []
+    if declared not in _DECLARABLE:
+        return [
+            f"`{BACKEND_KEY}: {declared}` is not a backend this plugin knows "
+            f"({', '.join(_DECLARABLE)}), so the backlog is chosen as if it were unset"
+        ]
+    if declared == EXTERNAL and _text(state.get(TRACKER_KEY)) is None:
+        return [
+            f"`{BACKEND_KEY}: external` names no tracker: set `{TRACKER_KEY}` "
+            "(e.g. `Jira`) so prawduct can say where the backlog lives"
+        ]
+    if declared == ISSUES and not state.get(SERVICE_REPO_KEY):
+        return [
+            f"`{BACKEND_KEY}: issues` names no repo: set `{SERVICE_REPO_KEY}: owner/repo`; "
+            "until then the markdown backlog is the live one"
+        ]
+    return []
 
 
 def _read(state_path: Path, key: str) -> str | None:
@@ -90,13 +162,20 @@ def _read(state_path: Path, key: str) -> str | None:
 
 def backend_at(state_path: Path) -> str:
     """:func:`backend`, read from ``project-state.yaml`` at ``state_path``."""
-    return _decide(_read(state_path, SERVICE_REPO_KEY))
+    return _decide(_read(state_path, SERVICE_REPO_KEY), _read(state_path, BACKEND_KEY))
 
 
 def issues_repo_at(state_path: Path) -> str | None:
     """:func:`issues_repo`, read from ``project-state.yaml`` at ``state_path``."""
     repo = _read(state_path, SERVICE_REPO_KEY)
-    return repo if _decide(repo) == ISSUES else None
+    return repo if _decide(repo, _read(state_path, BACKEND_KEY)) == ISSUES else None
+
+
+def external_tracker_at(state_path: Path) -> str | None:
+    """:func:`external_tracker`, read from ``project-state.yaml`` at ``state_path``."""
+    if backend_at(state_path) != EXTERNAL:
+        return None
+    return _text(_read(state_path, TRACKER_KEY))
 
 
 def configured_repo_at(state_path: Path) -> str | None:

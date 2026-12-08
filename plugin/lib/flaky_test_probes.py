@@ -174,7 +174,8 @@ class _BacklogUnreadable(Exception):
 def _item_texts(state: ProjectState, codebase: Codebase) -> "list[str]":
     """What names a test as filed: every open item's title and body and every closed
     item's title, from whichever backend this repo uses. Raises
-    :class:`_BacklogUnreadable` when the Issues cache cannot answer."""
+    :class:`_BacklogUnreadable` when the Issues cache cannot answer, or when the
+    backlog lives in an external tracker."""
     from .norm_probes import _live_scope  # noqa: PLC0415 — the backends' one scope rule
 
     scope = _live_scope(state)
@@ -198,7 +199,9 @@ def _item_texts(state: ProjectState, codebase: Codebase) -> "list[str]":
         )
         return texts
     if not backlog_selector.markdown_is_live(state):
-        raise _BacklogUnreadable("cut over to Issues with no backlog_service_repo named")
+        # Neither the Issues cache nor the file: an external tracker, which prawduct
+        # cannot read, so whether a flake is filed there is unknown.
+        raise _BacklogUnreadable("the backlog lives in an external tracker prawduct cannot read")
     text = _read_text(_backlog_path(codebase))
     if not text:
         return []

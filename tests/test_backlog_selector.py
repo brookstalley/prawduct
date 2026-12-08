@@ -19,7 +19,7 @@ from lib.advisory_store import ProjectState
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = REPO_ROOT / "plugin"
-KEYS = (sel.SERVICE_REPO_KEY, sel.BACKEND_KEY)
+KEYS = (sel.SERVICE_REPO_KEY, sel.BACKEND_KEY, sel.TRACKER_KEY, sel.ITEM_URL_KEY)
 
 
 # --- the decision -------------------------------------------------------------
@@ -32,6 +32,12 @@ CASES = [
     # #197's precedence: a cutover after the declaration wins.
     ({"backlog_backend": "markdown", "backlog_service_repo": "acme/backlog"}, sel.ISSUES, "acme/backlog", True),
     ({"backlog_service_repo": ""}, sel.MARKDOWN, None, False),
+    # The selector picks: external wins over a repo left from an earlier cutover.
+    ({"backlog_backend": "external", "backlog_service_repo": "acme/backlog"}, sel.EXTERNAL, None, False),
+    ({"backlog_backend": "issues", "backlog_service_repo": "acme/backlog"}, sel.ISSUES, "acme/backlog", False),
+    # Undeliverable declarations fall back to the inference (problems() names them).
+    ({"backlog_backend": "issues"}, sel.MARKDOWN, None, False),
+    ({"backlog_backend": "jira", "backlog_service_repo": "acme/backlog"}, sel.ISSUES, "acme/backlog", False),
 ]
 
 
@@ -50,11 +56,49 @@ def _state_file(tmp_path: Path, data: dict) -> Path:
     return path
 
 
-@pytest.mark.parametrize("data,backend,repo,_permanent", CASES[:4])
+@pytest.mark.parametrize("data,backend,repo,_permanent", [c for c in CASES if all(c[0].values())])
 def test_file_front_door_agrees(tmp_path, data, backend, repo, _permanent):
     path = _state_file(tmp_path, data)
     assert sel.backend_at(path) == backend
     assert sel.issues_repo_at(path) == repo
+
+
+def test_external_tracker_and_item_link():
+    state = ProjectState({"backlog_backend": "external", "backlog_external_tracker": "Jira",
+                          "backlog_external_item_url": "https://x.atlassian.net/browse/{key}"})
+    assert sel.external_tracker(state) == "Jira"
+    assert sel.external_item_url(state, "ABC-1") == "https://x.atlassian.net/browse/ABC-1"
+    # Neither is answered for a backend that is not external.
+    issues = ProjectState({"backlog_service_repo": "acme/b", "backlog_external_tracker": "Jira"})
+    assert sel.external_tracker(issues) is None
+    assert sel.external_item_url(issues, "ABC-1") is None
+
+
+def test_external_tracker_at(tmp_path):
+    path = _state_file(tmp_path, {"backlog_backend": "external", "backlog_external_tracker": "Jira"})
+    assert sel.external_tracker_at(path) == "Jira"
+
+
+@pytest.mark.parametrize(
+    "data,needle",
+    [
+        ({"backlog_backend": "external"}, "backlog_external_tracker"),
+        ({"backlog_backend": "issues"}, "backlog_service_repo"),
+        ({"backlog_backend": "jira"}, "not a backend"),
+    ],
+)
+def test_problems_name_what_is_missing(data, needle):
+    found = sel.problems(ProjectState(data))
+    assert len(found) == 1 and needle in found[0]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [{}, {"backlog_backend": "markdown"}, {"backlog_backend": "external", "backlog_external_tracker": "Jira"},
+     {"backlog_backend": "issues", "backlog_service_repo": "a/b"}],
+)
+def test_no_problems_for_a_complete_declaration(data):
+    assert sel.problems(ProjectState(data)) == []
 
 
 def test_file_front_door_reads_yaml_null_as_unset(tmp_path):
@@ -83,7 +127,7 @@ REPORT_FIELD_OCCURRENCES = {"lib/init_product.py": 4}
 
 #: The selector's exported names for the keys. Using one outside the selector
 #: is the same direct read as spelling the key, one step removed.
-KEY_NAMES = ("SERVICE_REPO_KEY", "BACKEND_KEY")
+KEY_NAMES = ("SERVICE_REPO_KEY", "BACKEND_KEY", "TRACKER_KEY", "ITEM_URL_KEY")
 
 
 def _key_reads(source: str) -> int:

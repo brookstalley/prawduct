@@ -64,7 +64,11 @@ PINS: dict[tuple[str, str], tuple[int, tuple[str, ...]]] = {
 #: because each version's sample is a new question — a new candidate, not a literal moved.
 #: 24 since the flaky-test advisory: `unfiled-flaky-tests` names each unfiled test's id, live
 #: data by nature, so filing one test's item changes the set — a new candidate, not a literal moved.
-DYNAMIC_EVIDENCE_CANDIDATES = 24
+#: 25 since #1327: `backlog-backend-declaration` names what the declaration is missing, from
+#: ``backlog_selector.problems`` — a new candidate, not a literal moved.
+#: 26 since #1327 too: `external-backlog-detected` gained a second construction site, the copy
+#: for a backlog in an external tracker, with the same live evidence (the files found).
+DYNAMIC_EVIDENCE_CANDIDATES = 26
 
 
 def _digest(lines: list[str]) -> str:

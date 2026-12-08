@@ -7,9 +7,31 @@ base: develop
 working-branches: []
 last_validated: 2026-12-08
 governed_by:
-  - .prawduct/artifacts/architecture.md
-  - .prawduct/artifacts/api-contract.md
-  - .prawduct/artifacts/data-model.md
+  - artifact: architecture
+    dispositions:
+      - "an independent reviewer never mutates the session it reviews → inapplicable, because nothing here touches review or its session state"
+      - "authority fails closed; advice fails soft → conforms: the adapter CLI refuses (closed); an incomplete declaration is an advisory (soft); release blockers and closes: keys are unverifiable or owed, never closed"
+      - "local-first, no network, no daemon → conforms: the external mode adds no network surface and removes reads of one"
+      - "the plugin writes nothing into a governed repo but its own state → conforms: only project-state keys the owner sets"
+      - "never specific to Python → inapplicable, because nothing dispatches by file language"
+      - "prawduct guides and reviews; it never implements → inapplicable, because no product code is written"
+      - "goals and verification bind; prescribed method is advice → conforms: each chunk's Done when binds; its file list is a forecast"
+      - "every fact has one home → conforms: lib/backlog_selector.py is the one home of which backend is live"
+  - artifact: api-contract
+    dispositions:
+      - "whole-surface semantic versioning → conforms: no subcommand gains a version"
+      - "exit codes are the contract → conforms: the refusal is exit 2 with a new stable error code, external-backend"
+      - "additive-first evolution → conforms: a new code and a new project-state value; no flag, exit code or --json key repurposed"
+  - artifact: data-model
+    dispositions:
+      - "governance verdicts come from the append-only fact ledger → inapplicable, because no Critic verdict path changes"
+      - "facts are immutable and append-only → inapplicable, because no fact is written"
+      - "derived views are never authoritative → conforms: the briefing reads no count for an external backlog"
+      - "a governance document is archived, never deleted → inapplicable, because no document is retired"
+      - "every issue written to the backlog store conforms to the title rules → inapplicable, because the external mode writes no issue"
+      - "a fact from a newer schema is a loud block → inapplicable, because no schema changes"
+      - "two stores, two lifetimes → conforms: the declaration is a committed answer in project-state.yaml"
+      - "backlog_service_repo selects the authoritative store → ruling: owner ruling 2026-12-08 makes backlog_backend the selector; recorded beneath the norm, wording unchanged"
 partition: "serial — chunk 1 rewrites every reader of the backend keys that chunks 2 and 3 then change"
 ---
 
@@ -74,7 +96,7 @@ chunk-close filing, dedup and the close at merge are the agent's to do through t
 offline and cannot ask Jira. It reports each key as owed at merge, so nothing reads as reconciled
 that is not.
 
-**Norms (governed_by), one disposition each:**
+**Norms:** each governing norm's disposition is in the frontmatter (`governed_by:`); the reasoning for the ones this plan bears on:
 - architecture, *authority fails closed; advice fails soft*: conforms. The adapter CLI refuses
   (closed); a missing tracker name is an advisory (soft); the PR gate reports an external key as
   owed, never as reconciled.
@@ -90,7 +112,26 @@ that is not.
 - data-model, *two stores, two lifetimes*: conforms; the declaration is a committed answer in
   `project-state.yaml`. The backlog title norm is inapplicable: nothing here writes an issue.
 
-**Decisions made mid-build:** (none yet)
+**Decisions made mid-build:**
+- Chunk 1: `post_cutover` is deleted rather than kept as a wrapper; retire-shaped readers ask
+  `backlog_selector.markdown_is_live`, choose-shaped readers ask `backend` / `issues_repo`. The
+  ownership guard counts the selector's exported key names too, not only the literal keys.
+- Chunk 2: a declaration that cannot be honoured (`external` with no tracker, `issues` with no repo,
+  an unknown value) is reported by one advisory, `backlog-backend-declaration` (owner-only, `info`),
+  instead of a doctor check: the advisory reaches every session, and the selector owns the rule.
+  The stale `markdown`-beside-a-repo pair stays unflagged, because flagging it would change what
+  existing products see (the owner's no-impact goal). The selector still answers `external` when
+  no tracker is named: a product that said its backlog is elsewhere must not get GitHub writes
+  because a name is missing.
+- Chunk 2: `prawduct-hook backlog file-upstream` still runs under `external`; it files to
+  prawduct's own tracker, not the product's backlog.
+- Chunk 2: onboarding needs no change. What "offers the Issues cutover" is the migration advisory,
+  which retires once the markdown file is not live; `init-product --backlog-repo` on an external
+  product records a repo the selector then ignores. The hook's ephemeral-worktree guard answers
+  "not service-backed" under `external`, so it takes its refusing branch, and the CLI refuses those
+  ops in any case.
+- Chunk 2: the retired-claims check reports itself unchecked on the backlog under `external` (the
+  tracker's items cannot be searched), the same form it uses for an unreadable Issues cache.
 
 **Level:** Medium-high. The consumer sweep below was done by grep on 2026-12-08; chunk 1 re-derives
 it by query, and the per-reader dispositions in chunk 2 are where a missed reader would hide. What
@@ -166,8 +207,8 @@ were `backlog_probes.py` (`post_cutover` and its in-module callers), `briefing.p
   - `plugin/methodology/session-digest.md`'s backlog line ("routes on `backlog_service_repo`")
     names the backend instead (the digest's 10,000-character wall applies).
   - `plugin/docs/project-state-keys.md` and `plugin/templates/project-state.yaml`: `backlog_backend`
-    as the selector, its values, the inference when unset, and the two `external` scalars; doctor's
-    check for a stale `markdown` declaration beside a repo and an unused repo beside `external`;
+    as the selector, its values, the inference when unset, and the two `external` scalars; the
+    `backlog-backend-declaration` advisory where the backlog advisories are listed;
     `plugin/skills/pr/SKILL.md`, `report-bug`, `doctor` and `janitor` where they route on
     `backlog_service_repo`.
   - Change fragment with `closes:` for #1327.

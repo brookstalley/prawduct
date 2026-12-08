@@ -92,6 +92,13 @@ def probe_external_backlog(state: ProjectState, codebase: Codebase):
     substring test on the bare name (``TODO.md``), so it resolves whether
     ``import`` recorded the bare name or the full path (``.github/TODO.md``).
     Both forms contain the bare filename, so the skill and probe stay in step.
+
+    **Every backend, including an external tracker.** A stray TODO.md is a second
+    backlog wherever the real one lives, so this keeps firing under
+    ``backlog_backend: external`` — but there it cannot offer ``import``, which
+    folds items into a prawduct backlog that is not live (the mixed-tickets path).
+    It offers no command and asks to file the items in the tracker instead,
+    through its connector.
     """
     recorded = str(state.get("backlog_external_imports", "") or "")
     found: list[str] = []
@@ -102,13 +109,33 @@ def probe_external_backlog(state: ProjectState, codebase: Codebase):
                 found.append(rel)
     if not found:
         return []
+    # No file list in either action: the summary already names them, and a second
+    # copy would drift from the first the moment one is imported. Each action is
+    # literal at its construction site, where the advisory lint can read it.
+    summary = f"External backlog file(s) not yet imported: {', '.join(found)}"
+    if backlog_selector.backend(state) == backlog_selector.EXTERNAL:
+        tracker = backlog_selector.external_tracker(state) or "the external tracker"
+        return [
+            AdvisoryCandidate(
+                type="external-backlog-detected",
+                evidence=tuple(found),
+                trigger_summary=summary,
+                owner_action=(
+                    f"Say go and I will file the items in these files in {tracker} through "
+                    "its connector, then remove or record each file. Tell me instead if one "
+                    "of them is deliberately kept separate: I will leave it alone, though the "
+                    "reminder stays until it is filed or removed."
+                ),
+                # The tracker's connector is the agent's tool, not a command to run.
+                recommended_action="",
+                priority="info",
+            )
+        ]
     return [
         AdvisoryCandidate(
             type="external-backlog-detected",
             evidence=tuple(found),
-            trigger_summary=f"External backlog file(s) not yet imported: {', '.join(found)}",
-            # No file list here: the summary above already names them, and a second
-            # copy would drift from the first the moment one is imported.
+            trigger_summary=summary,
             owner_action=(
                 "Say go and the items in these files are folded into the tracked backlog — "
                 "a committed file, so you will see a diff to review before anything is "
@@ -380,6 +407,35 @@ def probe_archive_deferred(state: ProjectState, codebase: Codebase):
     ]
 
 
+def probe_backend_declaration(state: ProjectState, codebase: Codebase):
+    """Fire when ``backlog_backend`` declares something that cannot be honoured
+    as written (``backlog_selector.problems``): ``external`` naming no tracker,
+    ``issues`` naming no repo, or a value this plugin does not know.
+
+    Each of those still gets a working answer from the selector, so nothing
+    breaks; what is lost is what the owner meant, and only the owner can say
+    what that was. Resolves when the declaration is completed or removed."""
+    found = backlog_selector.problems(state)
+    if not found:
+        return []
+    return [
+        AdvisoryCandidate(
+            type="backlog-backend-declaration",
+            evidence=tuple(found),
+            trigger_summary="; ".join(found),
+            owner_action=(
+                "Say which backlog this product uses, and I will complete the "
+                "declaration in .prawduct/project-state.yaml: the tracker's name for "
+                "an external one, the owner/repo for GitHub Issues, or remove the line "
+                "to keep today's choice."
+            ),
+            # Owner-only: which backlog the product uses is theirs to say.
+            recommended_action="",
+            priority="info",
+        )
+    ]
+
+
 def register() -> None:
     """Register the backlog probes. Idempotent (register_probe overwrites).
 
@@ -413,3 +469,4 @@ def register() -> None:
     register_probe(FEATURE, "legacy-section-schema", PROBE_VERSION, probe_legacy_section_schema)
     register_probe(FEATURE, "backlog-overdue-grooming", PROBE_VERSION, probe_overdue_grooming)
     register_probe(FEATURE, "backlog-archive-deferred", PROBE_VERSION, probe_archive_deferred)
+    register_probe(FEATURE, "backlog-backend-declaration", PROBE_VERSION, probe_backend_declaration)

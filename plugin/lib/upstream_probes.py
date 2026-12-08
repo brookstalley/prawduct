@@ -171,7 +171,11 @@ def _degraded_candidate() -> AdvisoryCandidate:
 def probe_untriaged_upstream_reports(state: ProjectState, codebase: Codebase):
     """Fire when ≥1 filed report is waiting, or when the count cannot be trusted.
 
-    Inert everywhere but the upstream target. There, three shapes — a count, a
+    Inert everywhere but the upstream target, and so inert under
+    ``backlog_backend: external`` even in a repo whose leftover
+    ``backlog_service_repo`` names the target: the intake cache is the Issues
+    backend's, and a product whose backlog moved elsewhere no longer receives
+    into it. There, three shapes — a count, a
     stalled feed, or a cache that could not be read at all — and the second is the
     one that has to exist for the first to mean anything. *Advice fails soft* is
     not *advice fails silent*, and a nudge that goes quiet because its data source

@@ -528,6 +528,24 @@ class TestTheBacklogIsPartOfTheSweepSet:
         assert _found(result) == []
         assert result["counts"][CHECK] == 0
 
+    def test_an_external_tracker_freezes_backlog_md_and_says_it_was_not_searched(self, tmp_path):
+        """`backlog_backend: external`: the file is history and no cache is read,
+        even with a repo left set from an earlier cutover. The tracker cannot be
+        searched, and the check says so rather than reporting a clean zero."""
+        backlog = "# Backlog\n\n- **[GOV-1AAA]** the review " + PHRASE + "\n"
+        repo = _make_repo(
+            tmp_path,
+            {".prawduct/backlog.md": backlog},
+            state=(
+                f"backlog_service_repo: {SCOPE}\n"
+                "backlog_backend: external\nbacklog_external_tracker: Jira\n"
+            ),
+        )
+        result = _lint(repo)
+        assert _found(result) == []
+        reasons = _check_unchecked(result)
+        assert len(reasons) == 1 and "Jira" in reasons[0], reasons
+
 
 # ---------------------------------------------------------------------------
 # Wiring
