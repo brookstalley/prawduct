@@ -81,34 +81,55 @@ def test_configured_repo_is_returned_whatever_the_backend(tmp_path):
 REPORT_FIELD_OCCURRENCES = {"lib/init_product.py": 4}
 
 
-def _key_literals(source: str) -> int:
-    """How many string constants in ``source`` are exactly one of the keys."""
-    tree = ast.parse(source)
-    return sum(
-        1
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in KEYS
-    )
+#: The selector's exported names for the keys. Using one outside the selector
+#: is the same direct read as spelling the key, one step removed.
+KEY_NAMES = ("SERVICE_REPO_KEY", "BACKEND_KEY")
 
 
-def _scan() -> dict[str, int]:
+def _key_reads(source: str) -> int:
+    """How many places in ``source`` name a key: a string constant that is
+    exactly one of the keys, or a use of the selector's constant for one."""
+    count = 0
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in KEYS:
+            count += 1
+        elif isinstance(node, ast.Attribute) and node.attr in KEY_NAMES:
+            count += 1
+        elif isinstance(node, ast.Name) and node.id in KEY_NAMES:
+            count += 1
+        elif isinstance(node, ast.alias) and node.name in KEY_NAMES:
+            count += 1
+    return count
+
+
+def _scan(paths: list[Path]) -> dict[str, int]:
     found = {}
-    for path in plugin_python_sources():
-        count = _key_literals(path.read_text(encoding="utf-8"))
+    for path in paths:
+        count = _key_reads(path.read_text(encoding="utf-8"))
         if count:
-            found[path.relative_to(PLUGIN_ROOT).as_posix()] = count
+            rel = path.relative_to(PLUGIN_ROOT) if path.is_relative_to(PLUGIN_ROOT) else path
+            found[Path(rel).as_posix()] = count
     return found
 
 
 def test_no_module_but_the_selector_names_the_keys():
-    found = _scan()
-    owner = found.pop("lib/backlog_selector.py", 0)
+    found = _scan(plugin_python_sources())
     # The scan must reach the owner, or a green here means it read nothing.
-    assert owner == len(KEYS), f"the scan did not find the selector's own keys: {owner}"
+    assert found.pop("lib/backlog_selector.py", 0) > 0, "the scan never reached the selector"
     assert found == REPORT_FIELD_OCCURRENCES, (
         "these modules read a backlog backend key by name instead of asking "
         f"lib/backlog_selector: {found}"
     )
+
+
+def test_a_read_planted_in_a_scanned_file_is_found(tmp_path):
+    planted = tmp_path / "planted.py"
+    planted.write_text('def f(state):\n    return state.get("backlog_service_repo")\n', encoding="utf-8")
+    clean = tmp_path / "clean.py"
+    clean.write_text("def f(state):\n    return backlog_selector.backend(state)\n", encoding="utf-8")
+    found = _scan([*plugin_python_sources(), planted, clean])
+    assert found.get(planted.as_posix()) == 1
+    assert clean.as_posix() not in found
 
 
 def test_the_scan_covers_the_hook():
@@ -122,11 +143,13 @@ def test_the_scan_covers_the_hook():
         'state.get("backlog_service_repo")',
         "read_str_yaml_key(path, 'backlog_backend')",
         'KEY = "backlog_service_repo"',
+        "state.get(backlog_selector.SERVICE_REPO_KEY)",
+        "from lib.backlog_selector import BACKEND_KEY",
     ],
 )
 def test_the_guard_catches_a_direct_read(planted):
-    assert _key_literals(planted) == 1
+    assert _key_reads(planted) >= 1
 
 
 def test_the_guard_ignores_prose_naming_the_key():
-    assert _key_literals('"""Routes on ``backlog_service_repo``."""\nx = f"`backlog_backend` unset"') == 0
+    assert _key_reads('"""Routes on ``backlog_service_repo``."""\nx = f"`backlog_backend` unset"') == 0
