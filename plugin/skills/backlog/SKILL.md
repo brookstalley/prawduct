@@ -185,9 +185,10 @@ that is never going to happen, and a signal nobody can act on is one a reader le
 **Requires a reason**; if none is given, ask for one rather than writing the field with no rationale.
 
 1. **Precondition.** Read `backlog_service_repo` and `backlog_backend` from
-   `.prawduct/project-state.yaml`. If the repo is set, this product has cut over; if the backend is
-   `external`, its backlog lives in another tracker. Either way say so and stop: there is nothing
-   to decline.
+   `.prawduct/project-state.yaml`. If the repo is set, this product has cut over; if `backlog_backend` is
+   set to anything but `markdown` or `issues` (normally `external`), its backlog lives in another
+   tracker — do not overwrite that value with `markdown`. Either way say so and stop: there is
+   nothing to decline.
 2. **Write.** Add, as a top-level scalar in `.prawduct/project-state.yaml` (create the field if
    absent; if it is already `markdown`, report "already declined" and stop):
 

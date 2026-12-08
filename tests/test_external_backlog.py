@@ -11,6 +11,7 @@ that never reached the reader.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -227,3 +228,30 @@ def test_norm_citations_read_neither_store(tmp_path, monkeypatch):
     # Control: with the markdown file live, the citation scan reads it.
     norm_probes.probe_dead_why(ProjectState({}), Codebase(root=tmp_path))
     assert reads != []
+
+
+# --- the instructions route on the selector's rule ------------------------------
+
+_PLUGIN = Path(__file__).resolve().parents[1] / "plugin"
+_LITERAL_EXTERNAL = re.compile(r"(?<!normally )`external`")
+
+
+def _literal_external_routes(text: str) -> int:
+    return len(_LITERAL_EXTERNAL.findall(text))
+
+
+def test_no_instruction_routes_on_the_literal_value():
+    """An unknown `backlog_backend` (`jira`, a typo) reads as external, so an
+    instruction that tests for the word `external` sends it the other way — the
+    decline-migration step did, and would have overwritten `jira` with `markdown`.
+    Sentences name the rule ("anything but `markdown` or `issues`"), or the value
+    only as "normally `external`"."""
+    files = [*(_PLUGIN / "skills").rglob("*.md"), *(_PLUGIN / "methodology").rglob("*.md")]
+    assert len(files) > 20, "the sweep must reach the skills and methodology"
+    found = {p.relative_to(_PLUGIN).as_posix(): n for p in files if (n := _literal_external_routes(p.read_text(encoding="utf-8")))}
+    assert found == {}
+
+
+def test_the_route_check_catches_a_literal():
+    assert _literal_external_routes("if the backend is `external`, stop") == 1
+    assert _literal_external_routes("set to anything else (normally `external`)") == 0
