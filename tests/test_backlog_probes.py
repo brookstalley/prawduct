@@ -265,15 +265,24 @@ class TestTerminalMarkdownDeclaration:
         )
         assert not [c for c in cands if c.type == "backlog-service-migration-required"]
 
-    def test_an_undeclared_value_does_not_resolve(self, tmp_path):
-        # `markdown` is the only defined value (TM1). A typo or a value from some
-        # future backend must not silence the nudge by accident — silence is what
-        # this probe exists to prevent.
+    def test_an_undeclared_value_is_never_silent(self, tmp_path):
+        # TM1: a typo or a value from some future backend must not silence the
+        # backlog by accident. RENEGOTIATED for #1327: the selector now reads an
+        # unknown value as `external` (with a leftover repo, falling back to Issues
+        # would mean GitHub writes the owner asked to stop), so the migration nudge
+        # retires — and the declaration advisory takes its place at `warn`, which
+        # the briefing relays in full. Still invariant: the owner hears about it.
         _write_backlog(tmp_path, _structured_backlog(3))
-        out = bp.probe_migration_required(
-            ProjectState({"backlog_backend": "something-else"}), _cb(tmp_path)
+        state = ProjectState({"backlog_backend": "something-else"})
+        assert bp.probe_migration_required(state, _cb(tmp_path)) == []
+        [declared] = bp.probe_backend_declaration(state, _cb(tmp_path))
+        assert declared.priority == "warn"
+        assert "something-else" in declared.trigger_summary
+        # Control: a known declaration with a gap stays `info`.
+        [gap] = bp.probe_backend_declaration(
+            ProjectState({"backlog_backend": "external"}), _cb(tmp_path)
         )
-        assert len(out) == 1
+        assert gap.priority == "info"
 
     def test_an_actual_cutover_beats_a_stale_declaration(self, tmp_path):
         # TM4, and it falls out of the check ORDER rather than a comparison — this
@@ -290,7 +299,7 @@ class TestTerminalMarkdownDeclaration:
 
     def test_the_sibling_markdown_nudges_are_untouched(self, tmp_path):
         """TM3 — the whole reason this is a second, narrower predicate rather than a
-        widening of `post_cutover()`. A product staying on the file needs its
+        widening of the shared predicate (`backlog_selector.markdown_is_live`). A product staying on the file needs its
         format/schema/grooming hygiene MORE than a migrating one, not less; folding
         the check into the shared predicate would have made it second-class."""
         _write_backlog(tmp_path, _legacy_backlog(bp.LEGACY_FORMAT_MIN_ITEMS + 2))
@@ -345,7 +354,9 @@ class TestTheDormancyAdvisoryIsRetired:
         # name: stray TODO.md files are a problem wherever the real backlog lives.
         repo_root = Path(__file__).resolve().parents[1]
         state = load_project_state(repo_root)
-        assert bp.post_cutover(state), (
+        from lib import backlog_selector
+
+        assert backlog_selector.backend(state) == backlog_selector.ISSUES, (
             "this repo is expected to be post-cutover since v3.2.0 Chunk 06; if the "
             "cutover was deliberately reverted, this test is what should tell you."
         )
@@ -405,6 +416,7 @@ class TestRegistration:
             "backlog:legacy-section-schema",
             "backlog:backlog-overdue-grooming",
             "backlog:backlog-archive-deferred",
+            "backlog:backlog-backend-declaration",
         }
 
     def test_run_all_probes_stamps_feature_and_version(self, tmp_path):

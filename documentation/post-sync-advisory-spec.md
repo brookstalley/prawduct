@@ -533,6 +533,7 @@ These are the probes the two features expect this infrastructure to support. The
 | `external-backlog-detected` | A `TODO.md`, `BACKLOG.md`, `ROADMAP.md`, or `IDEAS.md` detected at repo root or `.github/` | `/backlog import <path>` |
 | `legacy-section-schema` | `## Active — next up` / `## Queue` headings present in `.prawduct/backlog.md` (older section schema) | `/backlog migrate --sections` |
 | `backlog-overdue-grooming` | No `/backlog` command run in >90 days AND backlog has >20 open items | `/backlog list` |
+| `backlog-backend-declaration` | `backlog_backend` declares what cannot be honoured: an unknown value, `external` with no `backlog_external_tracker`, or `issues` with no `backlog_service_repo` (`warn` for an unknown value, which the selector reads as `external`; `info` otherwise; the evidence names which) | — (owner action only: name the tracker or repo, or correct the value) |
 
 See `documentation/backlog-system-requirements.md` §8.2 for resolution conditions and threshold rationale.
 
@@ -543,13 +544,21 @@ returns no candidates: the four markdown probes above (`legacy-backlog-format`,
 `backlog-service-migration-required`, `legacy-section-schema`, `backlog-overdue-grooming`) and the
 norm probe `revisit-due`, which reads exception clocks from the same file. `external-backlog-detected`
 keeps firing — its premise (stray TODO.md files) is independent of where the real backlog lives. The
-shared predicate is `backlog_probes.post_cutover`.
+shared predicate is `backlog_selector.markdown_is_live` (`plugin/lib/backlog_selector.py`, the one
+owner of which backlog backend is live).
+
+**Amended (#1327, 2026-12-08): `backlog_backend: external` retires the same set, and more.** With the
+backlog in an external tracker, the markdown file is not live either, so the same probes return
+nothing; the probes that read the Issues cache (the two below, `untriaged-upstream-reports`) return
+nothing as well, since neither store is live — whatever `backlog_service_repo` still says.
+`external-backlog-detected` keeps firing, but offers to file the stray file's items in the tracker
+rather than `/backlog import`, which would write them into a backlog that is not live.
 
 **Amended (W1, 2026-08-07): two probes now use that predicate to CHOOSE a backend, not to retire.**
 `dead-why` and `stalled-transition` were on the retirement list above until the backlog read-through
 cache gave them a live store to resolve citations against; they read the markdown file before the
-cutover and the cache after it. Anyone adding a guard on `post_cutover` should decide which of the
-two shapes they are writing. **Amended 2026-11-10: `revisit-due` is the third.** It stayed dark
+cutover and the cache after it. Anyone adding a guard should decide which of the two shapes they are
+writing: retire on `markdown_is_live`, or choose a store with `backlog_selector.backend`. **Amended 2026-11-10: `revisit-due` is the third.** It stayed dark
 because `revisit:` records intent (*granted until date X*), which no age-based query can
 reconstruct, so what it waited on was a *write* path for the field. #564 shipped that path, so it
 now reads each open item's `revisit:` from the cached issue body on the far side, and reports an
@@ -557,8 +566,8 @@ unreadable store with the same advisory as its two siblings.
 
 **Retirement is not silence (GV8), and the advisory that enforced that has now retired itself.**
 Cutover retires those probes' *premises*, not the checks they stood for, so from 2026-07-19 one
-probe ran on the far side of the line — `backlog-checks-dormant`, which fired when `post_cutover`
-was true and named every backlog check with no Issues-mode path. It shrank as each reader landed
+probe ran on the far side of the line — `backlog-checks-dormant`, which fired once the
+product had cut over, and named every backlog check with no Issues-mode path. It shrank as each reader landed
 and was **removed with the last of them (W1, 2026-08-07)**: the readers it enumerated now query the
 backlog cache and each reports an unreadable store *at the point of use*, which says the same thing
 closer to the reader who needs it. Removal rather than rewording was the intended end state.

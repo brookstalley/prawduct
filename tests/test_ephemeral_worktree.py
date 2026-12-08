@@ -893,6 +893,27 @@ class TestBacklogOpClassificationIsBound:
         assert hook._ephemeral_command_writes("backlog", ["import"], project) is True
         assert hook._ephemeral_command_writes("backlog", ["file"], project) is True
 
+    @pytest.mark.parametrize("leftover_repo", ["", "backlog_service_repo: owner/repo\n"])
+    def test_file_upstream_is_admitted_under_an_external_tracker(self, tmp_path, leftover_repo):
+        """Under `backlog_backend: external` the adapter refuses every op before it
+        writes, except `file-upstream`, a network write to prawduct's own tracker:
+        nothing can strand, so refusing it would be a false refusal. Before #1327 a
+        leftover repo admitted it; the external answer must not take that away.
+        Local-write ops stay refused. Control: the same op on the markdown backend."""
+        hook = _hook_module()
+        external = tmp_path / "external"
+        (external / ".prawduct").mkdir(parents=True)
+        (external / ".prawduct" / "project-state.yaml").write_text(
+            leftover_repo + "backlog_backend: external\nbacklog_external_tracker: Jira\n"
+        )
+        markdown = tmp_path / "markdown"
+        (markdown / ".prawduct").mkdir(parents=True)
+        (markdown / ".prawduct" / "project-state.yaml").write_text("backlog_format_version: 2\n")
+
+        assert hook._ephemeral_command_writes("backlog", ["file-upstream"], external) is False
+        assert hook._ephemeral_command_writes("backlog", ["import"], external) is True
+        assert hook._ephemeral_command_writes("backlog", ["file-upstream"], markdown) is True
+
     def test_the_op_surface_is_the_one_the_unknown_op_message_names(self):
         """`_ALL_OPS` builds that message, so it cannot go stale silently — this
         pins the coupling rather than the list, which would just be a second

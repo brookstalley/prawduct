@@ -69,7 +69,7 @@ coding without it is the most common governance failure.
   `Delegation: off`. Say how many, which models, who integrates; name each model, never inherit a
   stronger one; delegates run no heavy tests (`/prawduct:methodology delegation`).
 - **Backlog goes through `/prawduct:backlog`** — pick/add/update via the skill, not hand-edits;
-  it routes on `backlog_service_repo`. "Done" = `update
+  it routes by backend. "Done" = `update
   status=shipped` (markdown backend: moves to `## Archive`, never strikethrough; Issues backend:
   closes the issue). A backlog item at an early `stage:` (or none) is an undocumented
   requirement — `pick` routes it to discovery, not straight to code.

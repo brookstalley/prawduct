@@ -45,7 +45,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import clock
+from . import backlog_selector, clock
 from .advisory_store import AdvisoryCandidate, ProjectState, Codebase, register_probe
 from .backlog.legacy import parse_backlog
 
@@ -92,6 +92,13 @@ def probe_external_backlog(state: ProjectState, codebase: Codebase):
     substring test on the bare name (``TODO.md``), so it resolves whether
     ``import`` recorded the bare name or the full path (``.github/TODO.md``).
     Both forms contain the bare filename, so the skill and probe stay in step.
+
+    **Every backend, including an external tracker.** A stray TODO.md is a second
+    backlog wherever the real one lives, so this keeps firing under
+    ``backlog_backend: external`` — but there it cannot offer ``import``, which
+    folds items into a prawduct backlog that is not live (the mixed-tickets path).
+    It offers no command and asks to file the items in the tracker instead,
+    through its connector.
     """
     recorded = str(state.get("backlog_external_imports", "") or "")
     found: list[str] = []
@@ -102,13 +109,33 @@ def probe_external_backlog(state: ProjectState, codebase: Codebase):
                 found.append(rel)
     if not found:
         return []
+    # No file list in either action: the summary already names them, and a second
+    # copy would drift from the first the moment one is imported. Each action is
+    # literal at its construction site, where the advisory lint can read it.
+    summary = f"External backlog file(s) not yet imported: {', '.join(found)}"
+    if backlog_selector.backend(state) == backlog_selector.EXTERNAL:
+        tracker = backlog_selector.external_tracker(state) or "the external tracker"
+        return [
+            AdvisoryCandidate(
+                type="external-backlog-detected",
+                evidence=tuple(found),
+                trigger_summary=summary,
+                owner_action=(
+                    f"Say go and I will file the items in these files in {tracker} through "
+                    "its connector, then remove or record each file. Tell me instead if one "
+                    "of them is deliberately kept separate: I will leave it alone, though the "
+                    "reminder stays until it is filed or removed."
+                ),
+                # The tracker's connector is the agent's tool, not a command to run.
+                recommended_action="",
+                priority="info",
+            )
+        ]
     return [
         AdvisoryCandidate(
             type="external-backlog-detected",
             evidence=tuple(found),
-            trigger_summary=f"External backlog file(s) not yet imported: {', '.join(found)}",
-            # No file list here: the summary above already names them, and a second
-            # copy would drift from the first the moment one is imported.
+            trigger_summary=summary,
             owner_action=(
                 "Say go and the items in these files are folded into the tracked backlog — "
                 "a committed file, so you will see a diff to review before anything is "
@@ -121,41 +148,13 @@ def probe_external_backlog(state: ProjectState, codebase: Codebase):
     ]
 
 
-def post_cutover(state: ProjectState) -> bool:
-    """True once the backlog lives on GitHub Issues (``backlog_service_repo``
-    set at migration cutover). Every probe whose premise is "the markdown file
-    IS the live backlog" retires on this switch — post-cutover the file is
-    frozen history and any nudge derived from it would be stale by construction.
-    Shared across probe families (this module's **four** markdown probes —
-    ``legacy-backlog-format``, ``backlog-service-migration-required``,
-    ``legacy-section-schema``, ``backlog-overdue-grooming`` — and the norm
-    probes below: one predicate, not per-module copies). ``external-backlog-detected``
-    keeps firing: stray TODO.md files are a problem regardless of where the real
-    backlog lives.
-
-    **Three former callers now use it to CHOOSE a backend rather than to retire.**
-    ``norm_probes``' ``dead-why`` and ``stalled-transition`` resolve their
-    citations, and ``revisit-due`` reads each open item's ``revisit:`` clock,
-    against the markdown file before the cutover and against the backlog
-    cache after it, so for them this predicate selects a reader instead of
-    silencing one. Anyone adding a guard here should decide which of the two
-    shapes they are writing.
-
-    **No caller *fires* on this switch any more.** One did — the dormancy advisory
-    existed to say out loud what the retiring probes' silence would otherwise hide
-    — and it went when the readers it named came back on the backlog cache. So the
-    predicate now has exactly two shapes and no third: retire, or choose a
-    backend."""
-    return bool(state.get("backlog_service_repo"))
-
-
 def probe_legacy_section_schema(state: ProjectState, codebase: Codebase):
     """Fire when backlog.md uses the old ``## Active``/``## Queue`` schema.
 
     Resolution: ``backlog_format_version: 2`` recorded (migration folds the
     headings into the canonical Open/Promoted/Archive).
     """
-    if post_cutover(state):
+    if not backlog_selector.markdown_is_live(state):
         return []
     if str(state.get("backlog_format_version", "")) == "2":
         return []
@@ -206,7 +205,7 @@ def probe_overdue_grooming(state: ProjectState, codebase: Codebase):
     computed here because the locked ``ProbeFn`` signature carries no clock.
     Resolution: ``backlog_last_groomed_at`` updated (by ``/prawduct:backlog``).
     """
-    if post_cutover(state):
+    if not backlog_selector.markdown_is_live(state):
         return []
     text = _read_text(_backlog_path(codebase))
     if not text:
@@ -247,7 +246,7 @@ def probe_legacy_backlog_format(state: ProjectState, codebase: Codebase):
     "done" signal. ``parse_backlog`` already excludes HTML-comment and
     code-fence bullets, so template example bullets are not miscounted.
     """
-    if post_cutover(state):
+    if not backlog_selector.markdown_is_live(state):
         return []
     if str(state.get("backlog_format_version", "")) == "2":
         return []
@@ -299,34 +298,35 @@ def probe_migration_required(state: ProjectState, codebase: Codebase):
     fires only when the structured format is already in use (≥1 ``[PFX-XXXX]`` id).
     The two partition the space, so a backlog trips at most one of them.
 
-    Resolution, two ways. ``backlog_service_repo`` set at cutover
-    (``post_cutover``) — the same switch that retires the other markdown probes.
-    Or ``backlog_backend: markdown``, the committed declaration that this product
-    is **terminally** on markdown (#197/TM1): no GitHub remote, another forge,
-    air-gapped, or an owner who simply does not want an Issues tracker. Without
-    it, a nudge that can never be acted on repeats every session forever, which
-    is how a real signal becomes noise a reader learns to skip.
+    Resolution, two ways. The markdown file stops being the live backlog
+    (``backlog_selector.markdown_is_live``) — the same switch that retires the
+    other markdown probes. Or ``backlog_backend: markdown``, the committed
+    declaration that this product is **terminally** on markdown (#197/TM1): no
+    GitHub remote, another forge, air-gapped, or an owner who simply does not
+    want an Issues tracker. Without it, a nudge that can never be acted on
+    repeats every session forever, which is how a real signal becomes noise a
+    reader learns to skip.
 
-    The second check is deliberately inline here rather than folded into
-    ``post_cutover()``, which other readers share: widening it would also
-    silence ``legacy-backlog-format``, ``legacy-section-schema``,
-    ``backlog-overdue-grooming`` and ``revisit-due`` for a product that has
-    merely said it will never migrate — the second-class outcome TM3 rules out.
-    A product staying on markdown still owes that file its format, schema and
-    grooming hygiene, and needs those nudges more than a migrating one, not less.
+    The declaration silences this probe only. Widening ``markdown_is_live`` to
+    honour it would also silence ``legacy-backlog-format``,
+    ``legacy-section-schema``, ``backlog-overdue-grooming`` and ``revisit-due``
+    for a product that has merely said it will never migrate — the second-class
+    outcome TM3 rules out. A product staying on markdown still owes that file
+    its format, schema and grooming hygiene, and needs those nudges more than a
+    migrating one, not less.
 
-    ``post_cutover`` is checked FIRST, and that ordering IS TM4's precedence rule:
-    once a product has actually cut over, a stale ``backlog_backend: markdown``
-    left from before is never consulted, so no "if both, prefer" branch exists to
-    get wrong.
+    Liveness is checked FIRST, and that ordering IS TM4's precedence rule: once
+    a product has actually cut over, a stale ``backlog_backend: markdown`` left
+    from before is never consulted, so no "if both, prefer" branch exists to get
+    wrong.
 
     ``warn`` priority (above the ``info`` format/grooming nudges):
     unmigrated-at-upgrade is a real signal-loss risk — though, like every
     advisory, never blocking.
     """
-    if post_cutover(state):
+    if not backlog_selector.markdown_is_live(state):
         return []
-    if state.get("backlog_backend") == "markdown":
+    if backlog_selector.markdown_declared_permanent(state):
         return []
     text = _read_text(_backlog_path(codebase))
     if not text:
@@ -382,7 +382,7 @@ def probe_archive_deferred(state: ProjectState, codebase: Codebase):
     cost network I/O in the briefing. Resolves when the key becomes ``all`` (after a
     backfill) or is deleted. ``info``, not ``warn``: the backfill is itself a
     migration and must not be relayed to the owner as a push."""
-    if not post_cutover(state) or state.get("backlog_archive_scope") != "open":
+    if backlog_selector.backend(state) != backlog_selector.ISSUES or state.get("backlog_archive_scope") != "open":
         return []
     return [
         AdvisoryCandidate(
@@ -402,6 +402,57 @@ def probe_archive_deferred(state: ProjectState, codebase: Codebase):
                 "without backfilling, dismiss it."
             ),
             recommended_action="/prawduct:advisory dismiss backlog-archive-deferred",
+            priority="info",
+        )
+    ]
+
+
+def probe_backend_declaration(state: ProjectState, codebase: Codebase):
+    """Fire when ``backlog_backend`` declares something that cannot be honoured
+    as written (``backlog_selector.problems``): ``external`` naming no tracker,
+    ``issues`` naming no repo, or a value this plugin does not know.
+
+    Each of those still gets an answer from the selector; what is lost is what
+    the owner meant, and only the owner can say what that was. An unknown value
+    is a ``warn``: the selector reads it as ``external``, which switches off
+    every prawduct backlog reader, the migration nudge included — so a typo
+    must reach the owner in full rather than as an info line (#197's TM1: a
+    typo must never silence the backlog by accident). Resolves when the
+    declaration is completed or removed."""
+    found = backlog_selector.problems(state)
+    if not found:
+        return []
+    if backlog_selector.declared_unknown(state):
+        return [
+            AdvisoryCandidate(
+                type="backlog-backend-declaration",
+                evidence=tuple(found),
+                trigger_summary="; ".join(found),
+                owner_action=(
+                    "Say which backlog this product uses, and I will correct the "
+                    "declaration in .prawduct/project-state.yaml: `external` with the "
+                    "tracker's name, `issues` with the owner/repo, `markdown`, or remove "
+                    "the line to keep today's choice. Until then prawduct reads and "
+                    "writes neither of its own backlogs."
+                ),
+                # Owner-only: which backlog the product uses is theirs to say.
+                recommended_action="",
+                priority="warn",
+            )
+        ]
+    return [
+        AdvisoryCandidate(
+            type="backlog-backend-declaration",
+            evidence=tuple(found),
+            trigger_summary="; ".join(found),
+            owner_action=(
+                "Say which backlog this product uses, and I will complete the "
+                "declaration in .prawduct/project-state.yaml: the tracker's name for "
+                "an external one, the owner/repo for GitHub Issues, or remove the line "
+                "to keep today's choice."
+            ),
+            # Owner-only: which backlog the product uses is theirs to say.
+            recommended_action="",
             priority="info",
         )
     ]
@@ -440,3 +491,4 @@ def register() -> None:
     register_probe(FEATURE, "legacy-section-schema", PROBE_VERSION, probe_legacy_section_schema)
     register_probe(FEATURE, "backlog-overdue-grooming", PROBE_VERSION, probe_overdue_grooming)
     register_probe(FEATURE, "backlog-archive-deferred", PROBE_VERSION, probe_archive_deferred)
+    register_probe(FEATURE, "backlog-backend-declaration", PROBE_VERSION, probe_backend_declaration)

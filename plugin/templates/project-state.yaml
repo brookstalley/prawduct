@@ -280,9 +280,11 @@ review_round_budget: 6
 # The API versioning decision that resolves the api-versioning advisory.
 # api_versioning_decided:
 
-# Backlog resolution facts, written by /prawduct:backlog.
+# Backlog keys.
 # backlog_format_version:
 # backlog_backend:
+# backlog_external_tracker:
+# backlog_external_item_url:
 # backlog_archive_scope:
 # backlog_prefixes: []
 # backlog_external_imports: []

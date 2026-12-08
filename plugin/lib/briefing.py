@@ -1519,10 +1519,25 @@ def _backlog_pending_line(
     **Pre-cutover** (key absent): parse the markdown backlog exactly as before.
     ``popen``/``now`` are injectable for tests.
 
+    **External tracker** (``backlog_backend: external``): say where the backlog
+    lives and show no count. prawduct cannot read that tracker, and a count read
+    from either of its own stores would be a number about a backlog that is not
+    live — the false "0 pending" this line exists not to print.
+
     The pending count carries an ``(N untriaged)`` qualifier by exception — see
     :func:`_untriaged_qualifier`.
     """
-    scope = read_str_yaml_key(prawduct_dir / "project-state.yaml", "backlog_service_repo")
+    from . import backlog_selector  # noqa: PLC0415 — lazy, like the snapshot reader below
+
+    state_path = prawduct_dir / "project-state.yaml"
+    if backlog_selector.backend_at(state_path) == backlog_selector.EXTERNAL:
+        tracker = backlog_selector.external_tracker_at(state_path)
+        where = tracker or "an external tracker (`backlog_external_tracker` unset)"
+        return (
+            f"Backlog: lives in {where}; prawduct shows no counts for it "
+            "(/prawduct:backlog says how to work with it)"
+        )
+    scope = backlog_selector.issues_repo_at(state_path)
     if scope:
         from .backlog import encode, snapshot  # noqa: PLC0415 — lazy; pre-cutover repos never pay it
 

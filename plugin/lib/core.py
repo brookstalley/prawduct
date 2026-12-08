@@ -613,6 +613,41 @@ def read_preference_row(project_dir: Path, label: str, *, lower: bool = True) ->
     return PreferenceRow(PREF_ROW_PRESENT, value=value.lower() if lower else value)
 
 
+def coerce_scalar(value: str):
+    """A ``project-state.yaml`` scalar's typed value, as the advisory probes see it."""
+    low = value.lower()
+    if low in ("true", "yes", "on"):
+        return True
+    if low in ("false", "no", "off"):
+        return False
+    if low in ("null", "~", "none"):
+        return None
+    if re.fullmatch(r"-?\d+", value):
+        return int(value)
+    return value
+
+
+def parse_top_level_scalars(text: str) -> dict:
+    """Every top-level (column-0) ``key: value`` scalar in ``project-state.yaml``
+    text, typed by :func:`coerce_scalar`. A key set twice keeps its LAST value;
+    nested-block headers (``key:`` with nothing after it) are skipped.
+
+    The parse behind ``advisory_store.load_project_state`` and the backlog
+    selector's file readers, so a probe and the hook read one file one way."""
+    data: dict = {}
+    for line in text.splitlines():
+        if not line or line[0] in (" ", "\t", "#"):
+            continue
+        if ":" not in line:
+            continue
+        key, _, rest = line.partition(":")
+        val = unquote_scalar(strip_scalar_comment(rest))
+        if val == "":
+            continue  # nested-block header, not a scalar
+        data[key.strip()] = coerce_scalar(val)
+    return data
+
+
 def read_str_yaml_key(state_path: Path, key: str) -> str | None:
     """Value of a top-level (column-0) ``key: value`` scalar, or None.
 

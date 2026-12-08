@@ -12826,15 +12826,23 @@ def _ephemeral_command_writes(command: str, argv: list[str], project_dir: Path) 
 
 
 def _backlog_is_service_backed(project_dir: Path) -> bool:
-    """True when the repo routes its backlog to a service (`backlog_service_repo`).
+    """True when no adapter op can write this tree's backlog: the Issues
+    service, or an external tracker (``lib/backlog_selector``, the one owner of
+    which backend is live). Under ``external`` the adapter refuses every op
+    before writing anything, except ``file-upstream``, a network write to
+    prawduct's own tracker — so none of them can strand in a discarded tree,
+    and refusing ``file-upstream`` here would be a false refusal.
 
     Reached only from inside an ephemeral worktree, so this file read is off the
     hook's hot path. Fails closed to ``False`` (treat as the local markdown
     backend, which is the refusing branch) on any read problem.
     """
     try:
+        _core()  # puts the plugin's lib/ on sys.path
+        from lib import backlog_selector  # noqa: PLC0415 — lazy, like _core()
+
         state = get_prawduct_dir(project_dir) / "project-state.yaml"
-        return _core().read_str_yaml_key(state, "backlog_service_repo") is not None
+        return backlog_selector.backend_at(state) in (backlog_selector.ISSUES, backlog_selector.EXTERNAL)
     except Exception:  # prawduct:allow prawduct/broad-except -- a probe failure must fail closed, not crash
         return False
 

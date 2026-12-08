@@ -129,7 +129,7 @@ from . import clock
 from .advisory_store import AdvisoryCandidate, Codebase, CouldNotLook, ProjectState, register_probe
 from .backlog.encode import parse_iso as encode_parse_iso
 from .backlog.legacy import BacklogItem, parse_backlog
-from .backlog_probes import post_cutover
+from . import backlog_selector
 
 # Strategy-class artifact filenames (docs/norms.md § Where Norms Live). Presence of
 # any is the heuristic for "this product has architectural direction that may carry
@@ -865,18 +865,9 @@ def _in_flight_status(line: str) -> bool:
 
 
 def _live_scope(state: ProjectState) -> str | None:
-    """The backlog scope to resolve citations against, or ``None`` pre-cutover.
-
-    ``None`` rather than ``""`` or ``False``: the two backends are a genuine
-    either/or and every caller branches on it, so the pre-cutover value has to be
-    a type the annotations can name. An earlier cut wrote ``post_cutover(state)
-    and str(...)``, which yields ``False`` — a ``bool`` flowing into three
-    parameters annotated ``str``, type-safe only because ``post_cutover`` happens
-    to return exactly ``bool(...)`` today.
-    """
-    if not post_cutover(state):
-        return None
-    return str(state.get("backlog_service_repo") or "") or None
+    """The Issues scope to resolve citations against, or ``None`` when the live
+    backlog is not on Issues (``backlog_selector.issues_repo``)."""
+    return backlog_selector.issues_repo(state)
 
 
 def _scan_direction_citations(
@@ -916,6 +907,9 @@ def _scan_direction_citations(
     the answered citation its backlog read.
     """
     scope = _live_scope(state)
+    if scope is None and not backlog_selector.markdown_is_live(state):
+        # An external tracker: no store prawduct can resolve a citation against.
+        return {}, []
     index = {} if scope else _backlog_index(codebase)
     if scope is None and not index:
         return {}, []
@@ -1107,6 +1101,11 @@ def probe_revisit_due(state: ProjectState, codebase: Codebase):
     silence ``docs/norms.md`` § Exceptions expire forbids. An unreadable store is
     reported as one (:func:`_cache_advisory`), never as "nothing due".
 
+    **An external tracker** (``backlog_backend: external``): silent. Neither the
+    file nor the cache is the live backlog there, and prawduct cannot read the
+    tracker's clocks, so there is no store to ask; a repo left set from an earlier
+    cutover is not consulted.
+
     An earlier pass retired the function outright, on the reasoning that exception
     clocks had already migrated to prose on the norm. **That is true of this repo
     and of no other**: for every markdown-backend product the probe was live and
@@ -1125,8 +1124,8 @@ def probe_revisit_due(state: ProjectState, codebase: Codebase):
         except _CacheUnanswerable as exc:
             return _cache_advisory(exc, scope)
     else:
-        if post_cutover(state):
-            return []  # cut over with no scope named: there is no store to ask
+        if not backlog_selector.markdown_is_live(state):
+            return []  # the markdown file is not the live backlog, and there is no Issues store to ask
         labels = _markdown_revisits_due(codebase, today)
     if not labels:
         return []
@@ -1244,6 +1243,12 @@ def probe_dead_why(state: ProjectState, codebase: Codebase):
     including through aliases, so a norm citing a pre-migration ``PFX`` id still
     resolves to the issue that carries it.
 
+    **Under an external tracker** (``backlog_backend: external``) neither store is
+    live and the tracker cannot be read, so the citation scan returns nothing and
+    this probe stays quiet, whatever ``backlog_service_repo`` still says. The
+    owner-facing record of that gap is GV8's note in
+    ``documentation/backlog-service-requirements.md``.
+
     *Expected yield*, named because re-adding a control is adding one: norm
     rationale that rests on finished work, at a rate of a handful per repo per
     quarter. If it fires on nothing over a year of real use it should be retired,
@@ -1326,6 +1331,12 @@ def probe_stalled_transition(state: ProjectState, codebase: Codebase):
     ``updated_at``, which is always present, moves on any edit, and cannot be
     forgotten. That trades a stored field nobody had a write path for against an
     observed one, which is the same trade the staleness nag made.
+
+    **Under an external tracker** (``backlog_backend: external``) neither store is
+    live and the tracker cannot be read, so the citation scan returns nothing and
+    this probe stays quiet, whatever ``backlog_service_repo`` still says. The
+    owner-facing record of that gap is GV8's note in
+    ``documentation/backlog-service-requirements.md``.
 
     **Two arms, one advisory** (the shape ``norm-registry-unratified`` uses, and
     for the same reason — arm-independent evidence keeps the advisory id stable

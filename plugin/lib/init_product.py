@@ -38,7 +38,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import core, learnings_files, unloaded_tripwire
+from . import backlog_selector, core, learnings_files, unloaded_tripwire
 from .migrate_plugin import (
     BASE_BRANCH_KEY,
     DISTRIBUTION_VALUE,
@@ -80,7 +80,7 @@ def _record_backlog_service_repo(project_dir: Path, spec: str) -> bool:
     against it is a separate, ``gh``-requiring onboard step.
     """
     path = project_dir / ".prawduct" / "project-state.yaml"
-    if core.read_str_yaml_key(path, "backlog_service_repo") is not None:
+    if backlog_selector.configured_repo_at(path) is not None:
         return False
     content = path.read_text(encoding="utf-8") if path.is_file() else ""
     block = (
@@ -320,8 +320,8 @@ def init_product(
         # when the key is already present, so a report derived from the request
         # disagrees with the tree the moment those two differ — and the caller
         # uses this field to decide whether to provision against that repo.
-        backlog_repo_recorded = core.read_str_yaml_key(
-            project_dir / ".prawduct" / "project-state.yaml", "backlog_service_repo"
+        backlog_repo_recorded = backlog_selector.configured_repo_at(
+            project_dir / ".prawduct" / "project-state.yaml"
         )
 
     # .gitignore — session files + the per-repo version marker.
