@@ -13,52 +13,59 @@ governed_by:
 partition: "serial — chunk 1 rewrites every reader of the backend keys that chunks 2 and 3 then change"
 ---
 
-# Build plan: an external-tracker backlog backend (#1327)
+# Build plan: one backlog-backend selector, and an external-tracker mode (#1327, wave 1)
 
 ## Goals
 
-**Response taken:** proceed citing the owner ruling of 2026-12-08 (#1327) in
-`.prawduct/owner-rulings.md`. A governed product tracks its work in Jira, and today its agents file
-into both Jira and GitHub Issues. The owner chose a tracker-generic `external` backend over a
-Jira-named one, dropped the agent-as-transport option, and split the hook-side Jira backend into its
-own item.
+**Response taken:** proceed citing the owner rulings of 2026-12-08 on #1327 in
+`.prawduct/owner-rulings.md` (the second, revised one governs). A governed product tracks its work in
+Jira, and today its agents file into both Jira and GitHub Issues. This plan is wave 1 of three:
 
-**Product.** A product whose backlog lives in a tracker prawduct cannot reach from its hooks gets
-one source of truth: prawduct stops reading and writing GitHub for it, says where the backlog lives
-instead of reporting zero, and points agents at the tracker's own connector. What is lost, stated
-rather than hidden: `pick`'s stage routing, the Critic and chunk-close sweep filing, add-time
-dedup and the close at merge become things the agent does through the connector by documented
-convention, not things prawduct code does.
+1. **This plan.** `backlog_backend` becomes the one setting that picks the backend, and its
+   `external` value switches prawduct's GitHub backlog reads and writes off for a product whose
+   backlog lives elsewhere. It stops the mixed tickets.
+2. **#1328.** A `jira` backend: prawduct's code owns the item's meaning and a per-product mapping
+   onto Jira's native fields (issue type, priority, component, parent, links, workflow, assignee) and
+   renders each call; the agent carries it through its MCP connector.
+3. **Hook-side readers restored** (counts, advisories, the `closes:` check, the close at merge). Waits
+   on a credential path the owner deferred; not filed as a plan.
+
+**Product.** Owner's goals: no impact on existing prawduct users; for a product on another tracker,
+easy and native-feeling. Wave 1 delivers the first goal and the floor of the second: one source of
+truth, a briefing that says where the backlog lives instead of reporting zero, and agents pointed at
+the tracker's connector. Native feel is wave 2. Until then `pick`'s stage routing, Critic and
+chunk-close filing, dedup and the close at merge are the agent's to do through the connector.
 
 **Architecture.**
-- One owner answers "which backlog backend is live": `markdown`, `issues` or `external`. Every
-  reader asks it; nothing else reads `backlog_service_repo` or `backlog_backend` to decide. A test
-  fails on a new direct read.
-- The existing `backlog_backend` key gains its second value. `markdown` keeps its meaning from #197
-  (it resolves `backlog-service-migration-required` and nothing else).
-- Must stay possible: a hook-side backend for an external tracker (the item split from #1327) plugs
-  in behind the same owner as a fourth answer or a refinement of `external`, without re-routing the
-  readers a second time.
+- One owner answers "which backlog backend is live". Every reader asks it; nothing else reads
+  `backlog_service_repo` or `backlog_backend` to decide. A test fails on a new direct read.
+- `backlog_backend` is the selector: `markdown | issues | external` (wave 2 adds `jira`).
+  `backlog_service_repo` is the Issues backend's repo, read only once the owner has answered
+  `issues`. Not adopted: `backlog_service_repo: external` (a magic word in a field ten readers use as
+  `owner/repo`).
+- With `backlog_backend` unset the owner infers the backend from today's keys exactly as now:
+  `backlog_service_repo` set → `issues`, otherwise `markdown`. `backlog_backend: markdown` keeps its
+  #197 meaning (it resolves `backlog-service-migration-required` and nothing else), and #197's
+  precedence for the one contradictory pair already possible, `markdown` with a repo set, stands:
+  that pair answers `issues`, and doctor names the stale declaration.
+- Must stay possible: wave 2's `jira` backend plugs in as a fourth answer, with its own
+  configuration, without re-routing the readers.
 
 **Constraints.**
 - No network from session start (local-first); the external mode adds no egress at all.
-- `backlog_backend: markdown` behaves byte-identically to today (#197's roster test stays green).
-- A product with no `backlog_backend` behaves byte-identically to today: chunk 1 is a refactor.
+- A product with no `backlog_backend`, or with `backlog_backend: markdown`, behaves byte-identically
+  to today (#197's roster test stays green; chunk 1 is a refactor).
 
-**Inferred (mine, for the owner's veto):**
-- **`external` wins over `backlog_service_repo`.** The product that prompted this cut over to Issues
-  first, so its `backlog_service_repo` is still set, and the later act is the move to the external
-  tracker. #197's precedence (a cutover beats a stale `markdown`) is the same rule: the later
-  declaration wins. `backlog_service_repo` stays in the file as history and no backlog path reads
-  it while `external` is declared.
-- **Configuration is two flat scalars**, matching how the briefing's hot path reads state
-  (`read_str_yaml_key`): `backlog_external_tracker` (required, the name shown to people and agents,
-  e.g. `Jira`) and `backlog_external_item_url` (optional, a URL template with `{key}`, used to print
-  links). No key pattern: `ids.is_pfx` already accepts `ABC-123`, so the change-fragment grammar
-  needs no change.
-- **No status map.** The close at merge is a step the Merge Flow tells the agent to take through the
-  connector ("move ABC-123 to its done state"), so prawduct needs no map until the hook-side backend
-  exists to use one.
+**Inferred (mine, for the owner's veto; offered 2026-12-08, not answered):**
+- **Configuration of `external` is two flat scalars**, parameters of that backend rather than
+  selectors, read the way the briefing's hot path reads state (`read_str_yaml_key`):
+  `backlog_external_tracker` (required, the name shown to people and agents, e.g. `Jira`) and
+  `backlog_external_item_url` (optional, a URL template with `{key}`, for links). No key pattern:
+  `ids.is_pfx` already accepts `ABC-123`, so the change-fragment grammar needs no change.
+- **`external` with `backlog_service_repo` still set answers `external`**; the repo is history, and
+  doctor says it is unused. The selector is explicit, so no precedence rule is involved.
+- **No status map in wave 1.** The Merge Flow tells the agent to move each owed key to its done
+  state through the connector; the map belongs to wave 2's mapping.
 - **The adapter CLI refuses every backlog op** while `external` is declared, with a stable code
   naming the tracker. Reads of the old GitHub cache are refused too: answering from a tracker that is
   no longer live is the defect #1327 reports.
@@ -119,8 +126,9 @@ were `backlog_probes.py` (`post_cutover` and its in-module callers), `briefing.p
 ### Chunk 2: the external backend, hook side
 
 - **Deliverables:**
-  - The owner answers `external` for `backlog_backend: external`, ahead of `backlog_service_repo`.
-    A missing `backlog_external_tracker` is an advisory naming the key, not a crash.
+  - The owner answers `external` for `backlog_backend: external`, and `issues` for an explicit
+    `backlog_backend: issues` (an advisory when no `backlog_service_repo` names the repo). A missing
+    `backlog_external_tracker` is an advisory naming the key, not a crash.
   - The adapter CLI (`prawduct-hook backlog …`) refuses every op with a stable code naming the
     tracker and telling the agent to use the tracker's connector.
   - The briefing's backlog line says the backlog lives in `<tracker>` and shows no count.
@@ -148,22 +156,20 @@ were `backlog_probes.py` (`post_cutover` and its in-module callers), `briefing.p
     is available.
 - **Done when:** gate tests cover the three outcomes; `/prawduct:critic`.
 
-### Chunk 4: the skill, the conventions, and the docs
+### Chunk 4: the skill and the docs
 
 - **Type:** cumulative-final
 - **Deliverables:**
-  - `plugin/skills/backlog/SKILL.md` routes three ways. The `external` route tells the agent the
-    backlog lives in `<tracker>`, to use its connector, and to carry prawduct's taxonomy as the
-    conventions page says.
-  - new `plugin/skills/backlog/external-tracker.md`: how prawduct's fields ride in a tracker it
-    does not own: `stage:`/`area:`/`effort:`/`impact:` as labels, `kind:` as issue type, `related`/
-    `blocks`/`parent` as link types (with the direction to check for blocks), `closes:` keys at merge,
-    and that a new requirement still goes to discovery before code.
+  - `plugin/skills/backlog/SKILL.md` routes on the selector, three ways. The external route is short: the backlog lives in `<tracker>`, file and update there through
+    its connector, a new requirement still goes to discovery before code, and `closes:` keys are
+    closed at merge. No field-mapping conventions page: the mapping is wave 2's, in code.
   - `plugin/methodology/session-digest.md`'s backlog line ("routes on `backlog_service_repo`")
     names the backend instead (the digest's 10,000-character wall applies).
-  - `plugin/docs/project-state-keys.md` and `plugin/templates/project-state.yaml`: `external`, the
-    two new scalars and the precedence; `plugin/skills/pr/SKILL.md`, `report-bug`, `doctor` and
-    `janitor` where they route on `backlog_service_repo`.
+  - `plugin/docs/project-state-keys.md` and `plugin/templates/project-state.yaml`: `backlog_backend`
+    as the selector, its values, the inference when unset, and the two `external` scalars; doctor's
+    check for a stale `markdown` declaration beside a repo and an unused repo beside `external`;
+    `plugin/skills/pr/SKILL.md`, `report-bug`, `doctor` and `janitor` where they route on
+    `backlog_service_repo`.
   - Change fragment with `closes:` for #1327.
 - **Done when:** a search for the claim ("routes on `backlog_service_repo`", "two backends") across
   prose, tests and templates finds no stale sentence; `/prawduct:critic cumulative`.

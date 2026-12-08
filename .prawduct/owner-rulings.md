@@ -1178,3 +1178,19 @@ producing tickets on both trackers. (2) The approach: first one owner decides th
 `external` backend (tracker name, key pattern, owed transition) that switches the GitHub readers off, rather than a
 Jira-named mode. Option B (agent-as-transport) is dropped; option C (a hook-side Jira backend) is a separate item,
 designed only when a product needs the hooks to run without an agent. (3) Triage #1327 and reply on it.
+
+**2026-12-08 (#1327, revised: one selector, the agent as transport, three waves).** "1. yes 2. for now,
+B. all real users have MCP configured. 3. Yes approved" — answering three asks after the owner asked
+whether two settings should jointly pick one of three backends, and whether the plan was the best way
+to make an external tracker easy and native (labels, priorities, assignment, parent/child, epics vs
+tasks). (1) `backlog_backend` is the one setting that picks the backend (`markdown | issues |
+external`, later `jira`); `backlog_service_repo` is the Issues backend's repo, not a selector, and
+`backlog_service_repo: external` is not adopted. With `backlog_backend` unset, the backend is inferred
+from today's keys exactly as now. (2) Transport for now is the agent's MCP connector: prawduct's code
+owns the meaning and the per-product mapping onto the tracker's native fields and renders each call;
+the agent carries it through the connector. This revises the earlier ruling's "option B dropped": the
+encode-in-code half of B is adopted; a record/digest step presented as verification is not. A
+credential path (acli or token) for the hook side is not pursued now. (3) Three waves, one plan each:
+wave 1 is the selector plus the generic `external` mode (stops the mixed tickets); wave 2 is a `jira`
+backend with a declared mapping, rendered for the connector (#1328, moved to research); wave 3, the
+hook-side readers restored, waits on a credential path, which (2) defers.
