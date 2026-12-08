@@ -2201,12 +2201,95 @@ class TestVerifyChunkRefsLineSuffix:
         assert [e["ref"] for e in refs["file_paths"]] == ["lib/foo.py"]
         assert _bpr._verify_chunk_refs(project, refs) == []
 
-    def test_trailing_colon_without_digits_is_not_stripped(self, tmp_path: Path):
-        # Only a numeric suffix is a line citation; `path:` keeps its shape and
-        # is checked (and reported) literally.
-        project, prawduct = _project_with_chunk(tmp_path, "- see `lib/odd.py:x`\n")
+    def test_a_suffix_that_names_nothing_is_not_stripped(self, tmp_path: Path):
+        # Only a line or a name is a location citation. This used to be pinned
+        # with `lib/odd.py:x`, which a reader writes to mean "x in lib/odd.py";
+        # reading it literally raised a blocking missing-ref on a present file
+        # (#1326). A suffix that is neither still keeps its shape.
+        project, prawduct = _project_with_chunk(tmp_path, "- see `lib/odd.py:x/y`\n")
         refs = _bpr._parse_build_plan_chunk_refs(prawduct, "01")
-        assert [e["ref"] for e in refs["file_paths"]] == ["lib/odd.py:x"]
+        assert [e["ref"] for e in refs["file_paths"]] == ["lib/odd.py:x/y"]
+
+
+class TestVerifyChunkRefsNameSuffix:
+    """#1326: a code location cited by NAME (`pkg/mod.py:helper`) is the same
+    citation as one by line, so the file half is what gets existence-checked.
+    Checked literally, a present file raised a blocking missing-ref whose only
+    way out was rewording the plan."""
+
+    @pytest.mark.parametrize(
+        "citation",
+        ["pkg/mod.py:helper", "pkg/mod.py:Klass.method", "pkg/mod.py:helper()",
+         "pkg/mod.py:build-and-test", "pkg/mod.py:12:helper"],
+        ids=["function", "qualname", "call-parens", "hyphenated", "line-then-name"],
+    )
+    def test_name_suffix_stripped_before_existence_check(self, tmp_path: Path, citation):
+        project, prawduct = _project_with_chunk(
+            tmp_path, f"- Leave the teardown in `{citation}` declared, since it decides nothing.\n"
+        )
+        (project / "pkg").mkdir()
+        (project / "pkg" / "mod.py").write_text("def helper(): pass\n")
+        refs = _bpr._parse_build_plan_chunk_refs(prawduct, "01")
+        assert refs["error"] is None
+        assert [e["ref"] for e in refs["file_paths"]] == ["pkg/mod.py"]
+        assert _bpr._verify_chunk_refs(project, refs) == []
+
+    def test_missing_file_with_name_suffix_reports_the_file(self, tmp_path: Path):
+        # Real drift still fires, and the finding names the file, not the citation.
+        project, prawduct = _project_with_chunk(tmp_path, "- see `lib/gone.py:helper`\n")
+        refs = _bpr._parse_build_plan_chunk_refs(prawduct, "01")
+        missing = _bpr._verify_chunk_refs(project, refs)
+        assert [m["ref"] for m in missing] == ["lib/gone.py"]
+
+    @pytest.mark.parametrize(
+        "token",
+        [
+            "org/image:latest", "origin/main:plugin", "v3.2.4:plugin", "lib/odd.py:x/y", "lib/odd.py:",
+            # a `rev:path` on a ref whose name has a dot reads like `file.ext:name`
+            "release/1.x:CHANGELOG.md", "origin/feat.v2:README", "refs/tags/v1.rc:x", "feature/foo.bar:baz",
+        ],
+    )
+    def test_a_colon_after_no_filename_keeps_its_shape(self, token):
+        # Only a citation of a file reduces: an image tag or a `rev:path` is
+        # judged whole, by the classifiers that know what those are.
+        assert _bpr._ref_path_part(token) == token
+
+    def test_a_live_ref_with_a_dotted_name_keeps_its_shape(self, tmp_path: Path):
+        # A ref prefix list cannot name every branch; git can. Control: without
+        # the ref, the same token reads as a filename citation.
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                        "--allow-empty", "-m", "c"], cwd=repo, check=True)
+        assert _bpr._ref_path_part("team/x.y:notes", repo) == "team/x.y"
+        subprocess.run(["git", "branch", "team/x.y"], cwd=repo, check=True)
+        _bpr._GIT_REF_NAMES_CACHE.pop(str(repo), None)
+        assert _bpr._ref_path_part("team/x.y:notes", repo) == "team/x.y:notes"
+
+    def test_an_existing_file_answers_for_itself(self, tmp_path: Path):
+        # A file with no extension is a file when the repo holds it; the shape
+        # rule alone could not tell `docker/Dockerfile:builder` from `org/image:tag`.
+        project, prawduct = _project_with_chunk(tmp_path, "- the stage in `docker/Dockerfile:builder`\n")
+        (project / "docker").mkdir()
+        (project / "docker" / "Dockerfile").write_text("FROM scratch AS builder\n")
+        refs = _bpr._parse_build_plan_chunk_refs(prawduct, "01")
+        assert [e["ref"] for e in refs["file_paths"]] == ["docker/Dockerfile"]
+        assert _bpr._verify_chunk_refs(project, refs) == []
+
+    @pytest.mark.parametrize("qualifier", ["removed `lib/foo.py:legacy_parse`", "`lib/foo.py::legacy` is deleted"])
+    def test_a_removed_location_exempts_no_citation_of_its_file(self, tmp_path: Path, qualifier):
+        # Removing one function says nothing about whether the file should
+        # exist, and a removal exemption never expires. So both citations of the
+        # missing file fire: the removal's own and the later one. Control: a
+        # removal of the bare file exempts every citation of it.
+        project, prawduct = _project_with_chunk(tmp_path, f"- {qualifier}\n- update `lib/foo.py`\n")
+        missing = _bpr._verify_chunk_refs(project, _bpr._parse_build_plan_chunk_refs(prawduct, "01"))
+        assert [m["ref"] for m in missing] == ["lib/foo.py", "lib/foo.py"]
+        project, prawduct = _project_with_chunk(
+            tmp_path / "control", "- removed `lib/foo.py`\n- update `lib/foo.py`\n"
+        )
+        assert _bpr._verify_chunk_refs(project, _bpr._parse_build_plan_chunk_refs(prawduct, "01")) == []
 
 
 # =============================================================================
