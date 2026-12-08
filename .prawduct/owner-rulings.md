@@ -1205,3 +1205,39 @@ them, as a decision already made, that an unknown `backlog_backend` value reads 
 raises `backlog-backend-declaration` at `warn`, replacing #197 TM1's "the migration nudge keeps
 firing for a typo" with "a typo is never silent"; and that wave 2 (#1328) adds Jira as settings
 under `external`, not a fourth selector answer.
+
+**2026-12-08 (#1328 wave 2, research: no per-repo design, say what we need).** "for 1 we can't
+require that -- there will be many. it uses MCP so we should focus on telling what we need, not
+designing for one repo. I think it's the official one." — answering two asks: the prompting product's
+Jira conventions, and which connector it uses. (1) Wave 2 is not designed around any one product's
+Jira conventions; many products will use it. Issue types, priority scheme, components vs labels,
+story-points field, workflow and link types are each product's own, so prawduct states what it needs
+expressed and each product's mapping supplies (or the agent discovers through its connector) how
+that lands on its site. (2) Because the transport is the agent's MCP connector, prawduct renders the
+outcome it needs, not one server's tool arguments; the agent carries it with whatever its connector
+offers. The official Atlassian Rovo MCP server is the likely connector, and is the one to name and
+check against, without making its argument names a contract.
+
+**2026-12-08 (#1328 wave 2: prawduct enables, the product's agent defines; no hidden blocks).**
+"1. going way back, we have a principle that prawduct enables, but does not specify. I think it's
+sufficient to encourage the agent using prawduct to create these definitinos based on how their repo
+and issue tracking works. Questions are good, but not so specific that they're aimed at Jira
+specifically. Its tricky but it's a good abstraction. 2. yes ordinary sections, no hidden blocks." —
+answering two asks: whether each product's tracker mapping is discovered once and stored or made
+per call, and where fields with no tracker home go. (1) prawduct does not ship or render a Jira
+mapping. It states what it needs an item to carry and asks tracker-agnostic questions; the agent in
+each product writes that product's definitions from how its repo and tracker work, and follows them.
+This applies the 2026-08-26 ruling ("We provide absolute business requirements, consuming repos
+decide the best way to implement for their project", `architecture.md` § Direction, *guides and
+reviews; never implements*) to the backlog, and revises the 2026-12-08 revised ruling's "prawduct's
+code owns ... the per-product mapping onto the tracker's native fields and renders each call": the
+meaning stays prawduct's; the mapping is the product's. Jira is the motivating case, not the scope.
+(2) Fields a tracker has no home for go into ordinary description sections; no hidden machine block
+or entity property.
+
+**2026-12-08 (#1328 wave 2: the questions approved).** "I love it, yes" — answering two asks: whether
+the eleven tracker-agnostic questions in `.prawduct/artifacts/tracker-definitions-discovery.md` are
+the right level, and whether to have a presence-only completeness check on a product's definitions
+file (offered as mine, recommended against). (1) The questions stand as written. (2) Inferred, not
+ruled: the "yes" is read as assent to the recommendations, so there is no completeness check; the
+plan carries this as an inference open to veto.
