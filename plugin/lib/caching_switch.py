@@ -4,14 +4,19 @@ A product that opts in stays at zero undeclared uncacheable tests: the agent is
 told while it writes tests (the session-briefing line here, pointing at
 ``docs/test-determinism.md`` § Cacheable tests), and the merge boundary blocks
 one that slips through. A product that does not opt in sees nothing new (owner
-rulings 2026-12-02; ``documentation/issues/1244-1276-test-caching-requirements.md``).
+rulings 2026-12-02; ``documentation/issues/1244-1276-test-caching-requirements.md``),
+except the cache share below.
 
 **Off is silent.** The session briefing and the recorder ask first whether the
 repo runs its tests on testament (a ``.testament.toml`` at its root); without one
 they read nothing else and say nothing. With one, the row is read, which is the
 only way to know it is unset, and an unset row says nothing. Only
 ``prawduct-hook test-caching``, which a person runs, reports the row as written
-everywhere. A product without the row reads it as off.
+everywhere. A product without the row reads it as off. One reader here is outside the switch
+on purpose: :func:`cache_share` and :func:`share_clause`, what the runner's cache
+served of a run, which the recorder prints and keeps whatever the row says (owner
+ruling 2026-12-09): it reports what a run did and blocks nothing, and a product
+whose runner writes no counts gets nothing from it.
 
 **It turns on only at zero.** :func:`status` answers doctor's question — may the
 owner be offered the switch now? — from testament's own per-suite snapshot
@@ -93,6 +98,14 @@ def briefing_line(project_dir: Path) -> "str | None":
 UNCACHEABLE_PROPERTY = "uncacheable"
 JUDGED_PROPERTY = "cache.judged"
 UNJUDGED_PROPERTY = "cache.unjudged"
+#: What a judged suite's run cost and what the cache saved (testament writes them from v0.103.0):
+#: ``cache.served`` and ``cache.ran`` count the results served from the cache and those that ran;
+#: ``time.served`` is the recorded test time of the served results, in seconds. ``time.ran`` is
+#: not read: tests run on the runner's client count in ``cache.ran`` but not in it, so the two
+#: never make a ratio.
+SERVED_PROPERTY = "cache.served"
+RAN_PROPERTY = "cache.ran"
+TIME_SERVED_PROPERTY = "time.served"
 
 #: Causes kept per run, and test ids kept per cause. A product that turned the
 #: switch on is at zero, so a run over these caps is broken, and the count of
@@ -128,6 +141,103 @@ def _token(raw: str) -> "str | None":
         return None
 
 
+def _leaf_suites(roots: list) -> "list[tuple[object, bool]]":
+    """Each ``<testsuite>`` in parsed JUnit ``roots`` that holds a ``<testcase>``, with whether it
+    is judged: ``cache.judged`` true on it, or on a suite or root above it. A report is judged only
+    when every one of these is, the rule both the cache verdict and the cache share apply."""
+    leaves: "list[tuple[object, bool]]" = []
+
+    def walk(element, inherited: bool) -> None:
+        here = inherited or any(
+            n == JUDGED_PROPERTY and v.strip().lower() == "true" for n, v in _properties(element)
+        )
+        if element.tag == "testsuite" and element.find("testcase") is not None:
+            leaves.append((element, here))
+        for child in element.findall("testsuite"):
+            walk(child, here)
+
+    for root in roots:
+        walk(root, False)
+    return leaves
+
+
+#: The contract's spellings: a count is ASCII digits, a time ASCII digits with an optional
+#: fraction. Anything else (a sign, ``1_000``, a non-ASCII digit, an exponent) is no data.
+_INTEGER = re.compile(r"[0-9]+")
+_DECIMAL = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+
+
+def _one_number(element, name: str, pattern: "re.Pattern", kind):
+    """The one ``name`` property of ``element``, spelled as ``pattern`` fully matches, as
+    ``kind``; ``None`` when it is absent, repeated, or spelled any other way."""
+    values = [v.strip() for n, v in _properties(element) if n == name]
+    if len(values) != 1 or not pattern.fullmatch(values[0]):
+        return None
+    return kind(values[0])
+
+
+def cache_share(root) -> "dict | None":
+    """How much of one report (one declared command's run) the runner's cache served:
+    ``{"cache_served", "cache_ran"}``, plus ``cache_time_served_seconds`` when every judged
+    suite says how much test time it saved. ``None`` unless every suite holding tests is judged
+    and carries both counts: a runner older than the counts, a run that fell back to the local
+    machine, or a report from another runner has no data, which is never a share of zero.
+
+    The counts are read from each suite holding tests, where the runner writes them beside
+    ``cache.judged``; a judged marker inherited from a parent suite does not carry its counts
+    down, so such a suite without its own counts is no data."""
+    leaves = _leaf_suites([root])
+    if not leaves or not all(judged for _suite, judged in leaves):
+        return None
+    served = ran = 0
+    time_served: "float | None" = 0.0
+    for suite, _judged in leaves:
+        s = _one_number(suite, SERVED_PROPERTY, _INTEGER, int)
+        r = _one_number(suite, RAN_PROPERTY, _INTEGER, int)
+        if s is None or r is None:
+            return None
+        served, ran = served + s, ran + r
+        t = _one_number(suite, TIME_SERVED_PROPERTY, _DECIMAL, float)
+        time_served = None if t is None or time_served is None else time_served + t
+    share: dict = {"cache_served": served, "cache_ran": ran}
+    if time_served is not None:
+        share["cache_time_served_seconds"] = round(time_served, 3)
+    return share
+
+
+def _seconds_text(seconds: float) -> str:
+    tenths = round(seconds, 1)
+    return f"{tenths:.1f} s" if tenths < 10 else f"{int(seconds + 0.5):,} s"
+
+
+def share_clause(roots: list, *, degraded: bool = False) -> str:
+    """The cache clause a recorded line carries beside its counts, over a record's parsed JUnit
+    ``roots`` (one per declared command): ``" (83% from cache, saved 61 s of test time)"``, or
+    ``""`` when no report has a :func:`cache_share`. A report holding no tests is left out.
+    When only some reports have a share, it is over the tests the runner judged and the clause
+    says so rather than passing it off as the whole run's (owner ruling 2026-12-09). A degraded
+    run did not cover what its counts imply, so it carries no share, as it keeps no verdict."""
+    if degraded:
+        return ""
+    shares = [cache_share(root) for root in roots if _leaf_suites([root])]
+    judged = [s for s in shares if s]
+    served = sum(s["cache_served"] for s in judged)
+    total = served + sum(s["cache_ran"] for s in judged)
+    if not total:
+        return ""
+    percent = served * 100 // total
+    share = "<1%" if served and not percent else f"{percent}%"
+    times = [s.get("cache_time_served_seconds") for s in judged]
+    saved = (
+        f", saved {_seconds_text(sum(times))} of test time"
+        if all(t is not None for t in times)
+        else ""
+    )
+    if len(judged) == len(shares):
+        return f" ({share} from cache{saved})"
+    return f" ({share} of the {total:,} tests the runner judged came from cache{saved})"
+
+
 def cache_verdict(roots: list, case_id) -> "dict | None":
     """The runner's cache verdict in parsed JUnit ``roots``, for the run's
     ``test-run`` fact: ``{"cache_judged": True, "uncacheable": [...]}``, or
@@ -150,26 +260,23 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
     def props(element, name: str) -> "list[str]":
         return [v for n, v in _properties(element) if n == name]
 
-    leaf_suites: list[bool] = []
+    leaves = _leaf_suites(roots)
+    if not (leaves and all(judged for _suite, judged in leaves)):
+        return None
     known: set = set()
     values: "list[str]" = []
     unjudged_values: "list[str]" = []
 
-    def walk(element, inherited: bool) -> None:
-        here = inherited or any(v.strip().lower() == "true" for v in props(element, JUDGED_PROPERTY))
+    def walk(element) -> None:
         values.extend(props(element, UNCACHEABLE_PROPERTY))
         unjudged_values.extend(props(element, UNJUDGED_PROPERTY))
-        if element.tag == "testsuite" and element.find("testcase") is not None:
-            leaf_suites.append(here)
         for case in element.findall("testcase"):
             known.add(case_id(case))
         for child in element.findall("testsuite"):
-            walk(child, here)
+            walk(child)
 
     for root in roots:
-        walk(root, False)
-    if not (leaf_suites and all(leaf_suites)):
-        return None
+        walk(root)
     groups: dict = {}
     values_dropped = 0
     for value in values:

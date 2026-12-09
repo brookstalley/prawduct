@@ -326,6 +326,17 @@ first ids). Free text never reaches the store: a value that fails a check is dro
 A run is judged only when every suite holding tests is. A narrowed run's report, and a run that
 reports itself degraded, is never kept as the suite's.
 
+**What the cache served.** A judged suite may also carry `cache.served` and `cache.ran` (integers:
+results the cache served, results that ran) and `time.served` (seconds of test time the served
+results had recorded), as testament writes from v0.103.0. This half needs no switch: when every
+suite holding tests in one command's report is judged and carries both counts, the recorder prints
+the share served beside the counts on every line that reports them (`(83% from cache, saved 61 s of
+test time)`, the time only when every such suite gives it) and keeps the counts on that command's
+`test-command-run` fact (`cache_served`, `cache_ran`, `cache_time_served_seconds`). A report without
+them adds nothing, never a share of zero; when only some of a record's reports have them, the line
+says the share is over the tests the runner judged. A degraded run shows and keeps none. `time.ran` is not read: tests a runner ran on its own client count
+in `cache.ran` but not in it.
+
 ## What this does not do
 
 - **Absence stays permissive.** A missing record means "this repo has no producer", not "this

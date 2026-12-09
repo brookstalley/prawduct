@@ -64,6 +64,9 @@ merge. The advisory reports what exists, not what a change added.
   "onboard turns it on where `.testament.toml` exists").
 - R3. Off is silent. With the row unset or `off`, no new code path reads a file or prints a line.
   A test pins it on a fixture product that has a `.testament.toml` and the row unset.
+  Carve-out (owner ruling 2026-12-09, #1341): the share of a run the runner's cache served prints
+  on the recorded line whatever the row says. It reports what a run did and blocks nothing; R3
+  still governs the uncacheable-cause verdict, the briefing line and the merge check.
 
 **Recording**
 

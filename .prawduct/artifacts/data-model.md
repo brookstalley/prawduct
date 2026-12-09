@@ -331,8 +331,12 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   `default` for the interpreter fallback), `command` (that text), `tree` (as for `test-run`; omitted
   when the run met no tree), `head`, `passed`/`failed`/`skipped` (that command's report alone),
   `tests_seconds` (the sum of its per-test times), `wall_seconds` (measured around a run the
-  recorder executed; absent on an ingest), `source`, `degraded`, and `failed_tests` (ids under
-  the 100-id cap, omitted when none; a retry-pass is an `r` in the results file). `tests` points at the per-test
+  recorder executed; absent on an ingest), `source`, `degraded`, `failed_tests` (ids under
+  the 100-id cap, omitted when none; a retry-pass is an `r` in the results file), and what the
+  runner's cache served of the run: `cache_served` and `cache_ran` (integers) and
+  `cache_time_served_seconds`, present only when every suite holding tests in its report is judged
+  and carries the counts (`caching_switch.cache_share`; testament from v0.103.0) and the run is not
+  degraded. Absent means no data, never zero; read by `tools/measure-test-runs.py`. `tests` points at the per-test
   results: `{manifest, results, count}`, two SHA-256 addresses of gzipped canonical JSON under
   `<git-common-dir>/prawduct/test-runs/` — the manifest `{v, ids, files}` (sorted ids, each one's
   repo-relative file or null) and the results `{v, manifest, columns, outcome, seconds}`, aligned to

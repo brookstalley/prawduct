@@ -1234,6 +1234,31 @@ class TestScratchTreeTestEvidence:
         assert isinstance(body.get("tree"), str) and body["tree"]
         assert Path(actor["worktree"]).resolve() == wt
 
+    def test_a_scratch_trees_line_carries_the_runners_cache_share(self, tmp_path):
+        """The narrowed line prints the cache share beside its counts, from a report whose suite
+        the runner judged and counted; the report above, with no counts, is the control."""
+        primary = tmp_path / "primary"
+        _init_repo(primary)
+        wt = _agent_worktree(primary)
+        report = tmp_path / "judged.xml"
+        report.write_text(_JUNIT_GREEN.replace(
+            "<testcase",
+            '<properties><property name="cache.judged" value="true"/>'
+            '<property name="cache.served" value="2"/><property name="cache.ran" value="1"/>'
+            "</properties><testcase",
+            1,
+        ))
+        control = _run(wt, "test-evidence", "record", "--from-junit", str(self._report(tmp_path)))
+        assert "0 skipped in " in control.stdout, control.stdout
+
+        result = _run(wt, "test-evidence", "record", "--from-junit", str(report))
+
+        assert result.returncode == 0, result.stderr
+        assert (
+            "recorded (narrowed, shared store only): 3 passed, 0 failed, 0 skipped "
+            "(66% from cache) in "
+        ) in result.stdout, result.stdout + result.stderr
+
     @pytest.mark.uncacheable(
         "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
     )
