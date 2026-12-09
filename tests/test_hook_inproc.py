@@ -899,6 +899,48 @@ class TestAChildThatCannotLaunchFailsAsPopenDoes:
                 answer = subprocess.run(["no-such-binary-xyz"], capture_output=True, text=True)
         assert answer.stdout == "ok"
 
+    def test_a_stub_under_a_tests_own_wrapper_of_run_still_needs_no_file(self, tmp_path, monkeypatch):
+        """A spy that wraps `subprocess.run` (recording calls, passing them on) carries none of
+        the stub's attributes; a name no PATH holds is still the stub's, not a launch failure."""
+        name, seen = "no-such-binary-xyz", []
+        stub = lambda argv, stdin: (0, "ok", "")  # noqa: E731
+        env = {"PATH": str(tmp_path)}
+        with _hook_inproc._stubbed_children({name: stub}):
+            answering = subprocess.run
+
+            def spy(*args, **kwargs):
+                seen.append(args[0])
+                return answering(*args, **kwargs)
+
+            monkeypatch.setattr(subprocess, "run", spy)
+            with _hook_inproc._python_children():
+                answer = subprocess.run([name], capture_output=True, text=True, env=env)
+                with pytest.raises(FileNotFoundError):  # control: the twin still checks the others
+                    subprocess.run(["no-such-other-xyz"], env=env)
+        assert answer.stdout == "ok" and seen == [[name]]
+
+    def test_a_fixtures_stub_under_a_wrapper_needs_no_file_either(self, tmp_path, monkeypatch):
+        name = "no-such-binary-xyz"
+        _hook_inproc.stub_children(monkeypatch, {name: lambda argv, stdin: (0, "ok", "")})
+        answering = subprocess.run
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: answering(*a, **k))
+        with _hook_inproc._python_children():
+            answer = subprocess.run([name], capture_output=True, text=True, env={"PATH": str(tmp_path)})
+        assert answer.stdout == "ok"
+
+    def test_the_stubbed_names_are_restored_after_each_form_of_stub(self):
+        assert _hook_inproc._stubbed_names == frozenset()
+        with _hook_inproc._stubbed_children({"a": lambda argv, stdin: (0, "", "")}):
+            assert _hook_inproc._stubbed_names == {"a"}
+        assert _hook_inproc._stubbed_names == frozenset()
+        mp = pytest.MonkeyPatch()
+        try:
+            _hook_inproc.stub_children(mp, {"b": lambda argv, stdin: (0, "", "")})
+            assert _hook_inproc._stubbed_names == {"b"}
+        finally:
+            mp.undo()
+        assert _hook_inproc._stubbed_names == frozenset()
+
     @pytest.mark.uncacheable(
         "its subject is the real `Popen`, whose launch failures these are checked against"
     )

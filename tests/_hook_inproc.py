@@ -436,18 +436,28 @@ def _stub_output(kwargs: dict, stream: str, text: str, as_text: bool):
     return None
 
 
+#: The executable names a stand-in answers right now, kept here and not on the `subprocess.run`
+#: that answers them: a test's own wrapper around `subprocess.run` (a spy that records calls and
+#: passes them on) drops an attribute, and the Python-child twin, which refuses a command that
+#: cannot launch, must still leave a stubbed name to its stub, since a stub needs no file.
+_stubbed_names: frozenset[str] = frozenset()
+
+
 @contextmanager
 def _stubbed_children(stubs: "dict[str, Stub]"):
     """`subprocess.run` answers a stubbed executable in-process, for the call; restored after."""
+    global _stubbed_names
     if not stubs:
         yield
         return
-    real_run = subprocess.run
+    real_run, saved = subprocess.run, _stubbed_names
     subprocess.run = _stub_run(stubs, real_run)
+    _stubbed_names = saved | frozenset(stubs)
     try:
         yield
     finally:
         subprocess.run = real_run
+        _stubbed_names = saved
 
 
 def _stub_run(stubs: "dict[str, Stub]", real_run):
@@ -479,9 +489,6 @@ def _stub_run(stubs: "dict[str, Stub]", real_run):
             raise subprocess.CalledProcessError(code, args, result.stdout, result.stderr)
         return result
 
-    # What this wrapper answers, and what any it wraps do: a later wrapper that would reason about
-    # an executable's existence must leave these alone, since a stub needs no file.
-    run.stubbed = frozenset(stubs) | getattr(real_run, "stubbed", frozenset())
     return run
 
 
@@ -494,6 +501,7 @@ def stub_children(monkeypatch, stubs: "dict[str, Stub]") -> None:
     gets it. Installed through ``monkeypatch``, all of them unwind in the order they were made;
     ``tests/test_hook_inproc.py`` refuses a fixture that enters the context manager instead."""
     monkeypatch.setattr(subprocess, "run", _stub_run(stubs, subprocess.run))
+    monkeypatch.setattr(sys.modules[__name__], "_stubbed_names", _stubbed_names | frozenset(stubs))
 
 
 def process_table(table: "dict[int, tuple[str, str]]") -> Stub:
@@ -852,8 +860,7 @@ def _python_children():
             and kwargs.get("stdout") in _TWIN_STREAMS
             and kwargs.get("stderr") in (*_TWIN_STREAMS, subprocess.STDOUT)
         )
-        answered = getattr(real_run, "stubbed", frozenset())
-        if (target is None and argv and os.path.basename(argv[0]) not in answered
+        if (target is None and argv and os.path.basename(argv[0]) not in _stubbed_names
                 and not posargs and set(kwargs) <= _TWIN_KEYWORDS):
             _refuse_what_run_refuses(args, posargs, kwargs)
             failure = _launch_failure(argv, kwargs)
