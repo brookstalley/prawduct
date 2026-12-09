@@ -15,9 +15,10 @@ A follow-on to the test-efficiency sweep (`.prawduct/changes/test-efficiency.md`
 read on the recorder's path and the cause blamed for 236 tests. It reads `lib.clock` like the void's
 own `timestamp`. `record_progress._probe` compared that stamp with the process's start on the wall
 clock; it now compares two elapsed times, the process's age from `ps` and the time since the stamp on
-`lib.clock`, which is the same comparison unpinned and holds when the clock is pinned. A recorder
-that really is still running reads as running under a pin, and a pid that started after the stamp
-still reads as reused (`test_a_reused_pid_is_not_the_recorder`). `lib/clock.py` and
+`lib.clock`. Unpinned, and so in production, the verdict is the one the wall-clock comparison gave.
+Pinned, a stamp minted during the run is 0 s old, so no process can read as started after it: only
+a stamp older than the pin can read as a reused pid (`test_a_reused_pid_is_not_the_recorder` dates
+its stamp 2000-01-01), and a recorder that really is running reads as running. `lib/clock.py` and
 `tests/test_clock.py` no longer list the hook and `record_progress` as wall-clock readers.
 
 Tests on these paths take the suite's clock: the cache-verdict ingest dates its report from a fixed
