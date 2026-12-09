@@ -1278,3 +1278,9 @@ testament's cache (A) from properties testament adds to its JUnit report, beside
 Ruled A. My reading: the count is testament's to publish in the report every reader already parses,
 and the recorder gains no testament-only path. prawduct's side waits on a testament release that
 writes it, and the request goes to the testament session.
+
+**2026-12-09 (#1341: what the recorded line shows; testament on this machine).** "Yes to both recs",
+answering two asks. (1) The recorded line shows the share a run served from testament's cache AND
+the test time the cache saved (`time.served`), e.g. `(83% from cache, saved 61 s of test time)`;
+neither is shown when any leaf suite lacks `cache.judged`, never 0%. (2) Upgrade this machine's
+testament client from 0.102.0 to 0.103.0, the release that writes the JUnit cache properties.
