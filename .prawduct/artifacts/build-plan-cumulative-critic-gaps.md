@@ -60,6 +60,15 @@ work (#1304); the PR gate exits when it has answered (#1287).
   argument (byte equality across contexts, the 2026-07-29 ruling COV-3M8Q), so it is designed and put to
   the owner before code, in a fresh session. The CAUSE-line wording fix ("earlier on the branch" when
   the break is a base merge inside the interval) ships with it.
+  **Ruled (owner, 2026-12-09, `owner-rulings.md`):** #895's design is the definition, and #895 closes
+  with this chunk. Condition 1 becomes `required ⊆ judgeable(prior span)`; every surplus file must be
+  byte-identical between the prior span's head and the current base (the base arriving, not branch
+  work). The subtraction-of-the-base's-first-parent-line idea above is dropped: the byte check is
+  simpler and needs no walk. *Inferred (mine, cost side):* #895's superset widening of the prune does
+  not reach #1304 when a fix touches only some branch files (that fact's set is neither ⊆ nor ⊇), so
+  the prune also admits a fact whose `head_commit` is one of the branch's own commits
+  (`rev-list <merge-base>..<tip>`, not `--ancestry-path`: a pre-sync review's head is no descendant of
+  the new merge-base). The prune still only denies; every admitted fact meets the same checks.
 - #1287: built from the background investigation's root cause (Chunk 02), confirmed by reading
   `coverage.diagnose_fix_churn` and counting real stores. Not a hang at exit: silence that grows with
   the store. *Inferred:* the reporter's store was large enough to pass 120 s on Linux aarch64; their
@@ -77,6 +86,12 @@ attribution needs it), 3 (an unreadable mode string counts as a full review) and
 with unscoped subjects can falsely refuse, costing one round) accepted. Chunks renumbered before any commit — #1287 proved small and landed
 second, #1304 is the boundary chunk. Chunk 02 — a fact naming a commit this clone lacks is a
 non-candidate, no longer a degradation: every lineage commit is held here, so it is provably off it.
+Chunk 03 — the test `test_a_stacked_branch_with_a_pruned_candidate_is_not_could_not_run` pinned #895's
+denial; renegotiated in the open to `..._still_transfers` (the pruned candidate still never reads as
+"could not run"; its denial twin stands). `surplus_files` is carried by all three copies of the match
+shape (the Stop verdict, the recorded grant, its readback), so one shape stays one. The CAUSE line's
+merge is the first commit on `--ancestry-path <merge-base>..HEAD`; it prints only when an earlier
+branch review predates the merge-base and the newest does not.
 
 **Level:** High for #1305 (ruling in hand, repro in the issue) and #1287 (reproduced, red on the old
 code); low for #1304 until "the branch's own diff" is defined and confirmed.
@@ -128,14 +143,19 @@ Inner loop: the touched test files. The declared suite runs once at the boundary
 
 - **Description:** the base-advance transfer judges a covered span whose facts' intervals hold base
   merges by the branch's own diff, not the whole interval's, and the CAUSE line names a base merge
-  inside the interval when that is the gap. Design first (Goals, #1304 bullet); owner confirms the
-  definition of "own diff" before code.
+  inside the interval when that is the gap. Definition ruled 2026-12-09 (Goals, #1304 bullet); closes
+  #895 (stacked branch after a parent merge) with the same change.
 - **Depends on:** Chunk 01
 - **Type:** cumulative-final
-- **Deliverables:** the transfer change in `gates`/`coverage`, the CAUSE wording, tests.
+- **Deliverables:** the transfer change in `coverage` (prune, condition 1, surplus check, a
+  `surplus_files` field), the branch commits passed by its three callers, the grant sentence made true
+  when surplus is non-empty (#895 Decision 6: "none of them yours" only when it is empty), the CAUSE
+  wording, the docstring's conditions list and prune guarantee, tests.
 - **Tests:** #1304's abstracted reproduction as a fixture (boundary review, base sync, fix commits,
-  verify pass) → satisfied; the same with a conflict resolution editing a judgeable file → still
-  uncovered, with the CAUSE naming the merge.
+  verify pass) → satisfied, also with two branch files and a fix touching one; the same with a
+  conflict resolution editing a judgeable file → still uncovered, with the CAUSE naming the merge;
+  #895's stacked branch → satisfied, and a surplus file the base changed again after the review →
+  denied; each widening (superset prune, lineage prune, condition 1) seen red alone.
 - **Acceptance criteria:** #1304's reproduction reads satisfied with no new review; nothing the transfer
   denied before for a judgeable difference is granted.
 - **Done when:**

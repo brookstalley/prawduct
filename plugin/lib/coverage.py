@@ -540,6 +540,26 @@ def classify_transfer(transfer: "dict | None") -> str:
     return "unknown"
 
 
+def branch_commits(
+    project_dir: Path, merge_base: "str | None", tip: str = "HEAD"
+) -> "frozenset[str] | None":
+    """This branch's own commits: ``rev-list <merge-base>..<tip>``, the
+    commits :func:`count_branch_rounds` attributes a review to the branch by.
+    Its merges count, so a review taken before a base sync stays on the branch
+    after it, though the new merge-base does not descend from that review.
+    ``None`` when the merge-base is missing or git cannot list the span, which
+    a reader takes as "no lineage known", never as "no commits".
+    """
+    from . import evidence  # noqa: PLC0415 -- lazy, as this module's other evidence imports are
+
+    if not merge_base:
+        return None
+    rc, out, _err = evidence.run_git(project_dir, "rev-list", f"{merge_base}..{tip}")
+    if rc != 0:
+        return None
+    return frozenset(out.split())
+
+
 def diagnose_base_advance_transfer(
     project_dir: Path,
     facts: "list[dict]",
@@ -547,6 +567,8 @@ def diagnose_base_advance_transfer(
     head_tree: str,
     diff_fn,
     verdict_fn,
+    *,
+    branch_commits: "frozenset[str] | None" = None,
 ) -> "dict | None":
     """Can a review taken *before* the base branch advanced still vouch for the
     span the advance created?
@@ -560,9 +582,22 @@ def diagnose_base_advance_transfer(
     (:func:`gates.suite_vouches_for_tree`, which owns the evidence and
     states what it requires)::
 
-        1. the two spans' judgeable changed-file sets are identical
-        2. for every such file f: blob(HEAD, f) == blob(head', f)
-                             and  blob(base, f) == blob(base', f)
+        1. the required span's judgeable changed files are a subset of the
+           prior span's, and every SURPLUS file s (the prior span's, not the
+           required span's) satisfies blob(head', s) == blob(base, s)
+        2. for every required file f: blob(HEAD, f) == blob(head', f)
+                                 and  blob(base, f) == blob(base', f)
+
+    **The surplus is the base arriving, never branch work.** A covered span
+    changes more files than the branch's own diff whenever a base merge sits
+    inside one of its intervals (a sync between the boundary review and a
+    verify pass, #1304) or a stacked branch was reviewed from below its parent
+    (#895). A surplus file is admitted only when the prior span's head already
+    holds the CURRENT base's bytes for it — so the prior head and this head
+    agree on every file either span changed, which is exactly the agreement an
+    equal file set gave (owner ruling 2026-12-09). A surplus file the base
+    changed again after the review, or branch work later dropped from the
+    span, fails the byte check and denies.
 
     **Soundness boundary — byte equality ACROSS contexts, never content
     equivalence WITHIN one.** The 2026-07-29 ruling (COV-3M8Q) bans relaxing
@@ -589,8 +624,9 @@ def diagnose_base_advance_transfer(
     history while the trees they vouch for are untouched), and it is not what
     soundness rests on. Conditions 1–3 are statements about content: a span
     whose judgeable diff is byte-identical on both sides reviewed *this* change,
-    whichever branch or worktree it was taken on. What lineage would have bought
-    is cost control, and the ``files_changed`` prune below buys that directly.
+    whichever branch or worktree it was taken on. Lineage is used only as one
+    of the cost prune's admissions (``branch_commits``, below), never as a
+    condition.
 
     **A pruned candidate is skipped, not a failed check.** A store outlives
     its objects: a dirty-tree review's snapshot and a rebased branch's trees
@@ -603,7 +639,8 @@ def diagnose_base_advance_transfer(
     Returns::
 
         {"status": "match", "prior_fact_id", "prior_reviews", "prior_base",
-         "prior_head", "files": [...], "advance_files": [...] | None}
+         "prior_head", "files": [...], "surplus_files": [...],
+         "advance_files": [...] | None}
       | {"status": "unavailable", "reason": str, "unresolved_trees": [...]}
       | None                                    # no transferable prior span
 
@@ -612,6 +649,14 @@ def diagnose_base_advance_transfer(
     what would make the check runnable rather than only that it was not. Both
     endpoints of a failed diff are listed, since git's failure does not say
     which side it lacked.
+
+    ``surplus_files`` is condition 1's surplus, ``[]`` when the two spans
+    changed the same files; a grant message must not say the advance touched
+    "none" of the branch's files when it is not empty.
+
+    ``branch_commits`` is the branch's own commits (``rev-list
+    <merge-base>..<tip>``), or ``None`` when the caller could not read them,
+    which only narrows the prune.
 
     ``advance_files`` is ``None`` — not ``[]`` — when the advance's own diff
     could not be read. It is message detail only, so an unreadable one does not
@@ -653,20 +698,30 @@ def diagnose_base_advance_transfer(
     #
     # The prune is a COST bound, not one of the conditions — it can only deny a
     # transfer the three conditions would have granted, never grant one they
-    # would not. It is the store, not the branch, that makes it necessary: every
-    # worktree of the clone appends to the same file, and each surviving
-    # endpoint costs a tree comparison below — one line of a single batched git
-    # call since #937, so no subprocess, but git's tree walks still grow with it.
+    # would not: every fact it admits still meets all of them below. It is the
+    # store, not the branch, that makes it necessary: every worktree of the
+    # clone appends to the same file, and each surviving endpoint costs a tree
+    # comparison below — one line of a single batched git call since #937, so
+    # no subprocess, but git's tree walks still grow with it.
+    #
+    # A fact is admitted three ways. Its files inside the branch's diff: a
+    # narrower step of a composed span. Its files AROUND the branch's diff: one
+    # wide review whose surplus condition 1 judges (a stacked branch, whose
+    # rebase leaves no lineage to find it by). Or its anchor on the branch's own
+    # commits, whatever its files: a base merge inside an interval gives the
+    # interval base files AND can leave out branch files a fix did not touch,
+    # so neither set test reaches it, and the branch's length bounds that
+    # admission where the store's does not.
     #
     # It is close to necessary and deliberately not exactly so. A fact on the
     # path from b' to h' spans a sub-interval, so its ``files_changed`` sits
     # inside the path's CUMULATIVE changed set — which is a superset of the
     # span's NET diff whenever the branch touched a file and then put it back.
-    # After such a revert the fact that carries an endpoint is pruned and a
-    # sound transfer is silently missed. Accepted rather than widened: the
-    # failure is a denial (the operator gets today's remedy, not a wrong pass),
-    # and dropping the prune would put the git work back in proportion to a
-    # store that grows forever.
+    # After such a revert, a fact off this branch's commits that carries an
+    # endpoint is pruned and a sound transfer is silently missed. Accepted
+    # rather than widened: the failure is a denial (the operator gets today's
+    # remedy, not a wrong pass), and dropping the prune would put the git work
+    # back in proportion to a store that grows forever.
     prior_bases: list[str] = []
     prior_heads: list[str] = []
     for fact in reversed(facts):
@@ -677,7 +732,14 @@ def diagnose_base_advance_transfer(
         changed = body.get("files_changed")
         if not prior_base or not prior_head or not isinstance(changed, list):
             continue
-        if not set(coverage_algebra.judgeable_files(changed)) <= required:
+        changed_judgeable = set(coverage_algebra.judgeable_files(changed))
+        on_branch = (
+            branch_commits is not None
+            and evidence.review_anchor(body) in branch_commits
+        )
+        if not (
+            changed_judgeable <= required or required <= changed_judgeable or on_branch
+        ):
             continue
         if prior_base not in prior_bases:
             prior_bases.append(prior_base)
@@ -744,18 +806,31 @@ def diagnose_base_advance_transfer(
         for prior_base in surviving_bases:
             if (prior_base, prior_head) == (base_tree, head_tree):
                 continue  # the span that just failed to compose
-            # Condition 1. Set equality, not the containment the blob checks
-            # already force: a prior span that changed MORE files than this one
-            # saw work no longer in the required span (reverted, or absorbed
-            # upstream), and a review of a different fileset is not a review of
-            # this one.
+            # Condition 1. The prior span changed at least the branch's files,
+            # and anything MORE it changed must be the base's own bytes at its
+            # head: a surplus file whose bytes differ from the current base is
+            # work no longer in the required span (reverted, or changed again
+            # upstream after the review), and a review of that is not a review
+            # of this span.
             prior_diff = diff_fn(prior_base, prior_head)
             if prior_diff is None:
                 degraded = degraded or "a candidate span could not be diffed"
                 _unresolved(prior_base, prior_head)
                 continue
-            if set(coverage_algebra.judgeable_files(prior_diff)) != required:
+            prior_judgeable = set(coverage_algebra.judgeable_files(prior_diff))
+            if not required <= prior_judgeable:
                 continue
+            surplus = sorted(prior_judgeable - required)
+            if surplus:
+                differing = evidence.tree_diff(
+                    project_dir, prior_head, base_tree, paths=surplus
+                )
+                if differing is None:
+                    degraded = degraded or "a candidate's surplus files could not be diffed"
+                    _unresolved(prior_head, base_tree)
+                    continue
+                if differing:
+                    continue
             # ...and the prior span must itself be COVERED — which is where
             # "zero unresolved blocking findings on its path" comes from. A
             # blocked prior span transfers nothing: the blocker is still owed.
@@ -777,6 +852,7 @@ def diagnose_base_advance_transfer(
                 "prior_base": prior_base,
                 "prior_head": prior_head,
                 "files": paths,
+                "surplus_files": surplus,
                 "advance_files": (
                     None
                     if advance is None
@@ -1260,15 +1336,60 @@ def _explain_uncovered(
             own = set(branch)
             head_changed = [p for p in head_changed if p in own]
 
+    merged_inside = None
+    if not base_moved and len(reviews) > 1:
+        merged_inside = _base_merge_inside(project_dir, facts, reviews, merge_base)
+        if isinstance(merged_inside, str):
+            return _unexplained(merged_inside)
+
     explained.update(
         {
             "status": "explained",
             "last_review": last_id,
             "base_moved": base_moved,
             "head_changed": sorted(head_changed),
+            "base_merged_inside": merged_inside,
         }
     )
     return explained
+
+
+def _base_merge_inside(
+    project_dir: Path, facts: "list[dict]", reviews: "list[dict]", merge_base: str
+) -> "dict | str | None":
+    """The base merge that sits INSIDE the branch's reviewed intervals: the
+    newest review stands after the merge-base, an earlier one before it, so a
+    sync landed between them and no review starts at the merge-base. ``None``
+    when every review descends from the merge-base; a reason string when git
+    could not say.
+
+    ``reviews`` is :func:`count_branch_rounds`'s, in store order. The merge is
+    the first commit on the path from the merge-base to HEAD: the one that
+    brought the merge-base in.
+    """
+    from . import evidence  # noqa: PLC0415 -- lazy, as this module's other evidence imports are
+
+    rc, out, err = evidence.run_git(
+        project_dir, "rev-list", "--ancestry-path", "--topo-order", "--reverse",
+        f"{merge_base}..HEAD",
+    )
+    if rc != 0:
+        return f"the merge-base's descendants unreadable ({err.strip()[:80]})"
+    path = out.split()
+    after_base = set(path)
+    anchors = {
+        f.get("id"): evidence.review_anchor(f.get("body") or {})
+        for f in facts
+        if f.get("kind") == "review"
+    }
+    before = None
+    for review in reviews:
+        if anchors.get(review.get("id")) in after_base:
+            if before is not None and path:
+                return {"merge": path[0], "before": before, "inside": review.get("id")}
+        else:
+            before = review.get("id")
+    return None
 
 
 def _shown(paths: "list[str]") -> str:
@@ -1286,8 +1407,9 @@ def format_uncovered_cause(explained: "dict | None", *, gate: str) -> str:
     gate composes to the working tree and judges them.
 
     Causes in a fixed order, each that holds, up to three paths each: the
-    committed head changed since the last review; the base advanced since it;
-    paths are uncommitted; no review on this branch. When none holds — the
+    committed head changed since the last review; the base advanced since it,
+    or inside the reviewed intervals (a merge between two of the branch's
+    reviews); paths are uncommitted; no review on this branch. When none holds — the
     newest review stands at this HEAD, the base unmoved, nothing uncommitted —
     the line says the gap is earlier on the branch rather than saying nothing.
     """
@@ -1306,6 +1428,15 @@ def format_uncovered_cause(explained: "dict | None", *, gate: str) -> str:
         if head_changed:
             moved += " — the branch's own diff also changed, so the transfer cannot apply"
         causes.append(moved)
+    merged_inside = explained.get("base_merged_inside") if status == "explained" else None
+    if merged_inside:
+        causes.append(
+            f"the base advanced inside review {merged_inside['inside']}'s interval: "
+            f"merge {merged_inside['merge'][:12]} brought the merge-base in after "
+            f"review {merged_inside['before']}, so no review starts at the "
+            "merge-base, and the base-advance transfer did not carry the earlier "
+            "coverage across the merge"
+        )
     if uncommitted:
         if gate == "stop":
             causes.append(f"uncommitted: {_shown(uncommitted)} (in this gate's span)")

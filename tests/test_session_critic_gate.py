@@ -120,20 +120,21 @@ def _fact(
     files: list[str],
     *,
     findings: "list[dict] | None" = None,
+    head_commit: "str | None" = None,
 ) -> str:
     fact_id = f"rev-test-{next(_ids):04d}"
-    result = evidence.append_fact(
-        repo,
-        "review",
-        fact_id,
-        {
-            "base_tree": base_tree,
-            "head_tree": head_tree,
-            "files_changed": list(files),
-            "files_reviewed": list(files),
-            "findings": findings or [],
-        },
-    )
+    body = {
+        "base_tree": base_tree,
+        "head_tree": head_tree,
+        "files_changed": list(files),
+        "files_reviewed": list(files),
+        "findings": findings or [],
+    }
+    # Only the branch's lineage can place a review whose interval a base merge
+    # sits inside, and a review is placed by the commit it was taken at.
+    if head_commit is not None:
+        body["head_commit"] = head_commit
+    result = evidence.append_fact(repo, "review", fact_id, body)
     assert result["status"] == "appended", result
     return fact_id
 
@@ -419,6 +420,48 @@ class TestBaseAdvanceTransferAtTheSessionGate:
         for _ in range(3):
             assert gates.session_review_verdict(repo, record_grants=True)["status"] == "covered"
         assert store.read_bytes() == after_first
+
+    def test_a_base_merge_inside_the_fix_round_transfers_here_too(self, tmp_path):
+        """#1304 at this gate: a boundary review after one sync, a second sync
+        and a fix, one verify pass over both. The session opened after the
+        second sync, so its own span starts where no review does and this gate
+        falls back to the merge-base span, where only the branch's own commits
+        find the verify pass (its interval carries a base file and leaves out a
+        branch file the fix did not touch)."""
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "main")
+        (repo / ".gitignore").write_text(".prawduct/.session-*\n")
+        _commit(repo, "code.py", "x = 1\n", "c1")
+        (repo / ".prawduct").mkdir()
+        _git(repo, "checkout", "-q", "-b", "feature")
+        _commit(repo, "feature.py", "y = 2\n", "f1")
+        _commit(repo, "other.py", "o = 1\n", "f2")
+        first_base = _tree(repo, "main")
+
+        def sync(rel: str) -> None:
+            _git(repo, "checkout", "-q", "main")
+            _commit(repo, rel, "b = 1\n", rel)
+            _git(repo, "checkout", "-q", "feature")
+            _git(repo, "merge", "-q", "--no-ff", "-m", f"sync {rel}", "main")
+
+        def review(base: str) -> None:
+            head = _tree(repo)
+            _fact(repo, base, head, evidence.tree_diff(repo, base, head),
+                  head_commit=_git(repo, "rev-parse", "HEAD"))
+
+        sync("b2.py")
+        boundary = _tree(repo)
+        review(first_base)
+        sync("b3.py")
+        _write_marker(repo)  # the session opens after the second sync
+        _commit(repo, "feature.py", "y = 2\nz = 3\n", "fix")
+        review(boundary)
+        _write_test_evidence(repo)
+        verdict = gates.session_review_verdict(repo)
+        assert verdict["status"] == "covered", verdict
+        assert verdict["base_source"] == "merge-base-fallback"
+        assert verdict["transferred"]["surplus_files"] == ["b2.py", "b3.py"]
 
     def test_an_unreviewed_judgeable_change_on_an_advanced_base_still_blocks(
         self, tmp_path
