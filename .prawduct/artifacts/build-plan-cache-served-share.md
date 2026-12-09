@@ -45,7 +45,7 @@ of test time)`. A run that reached no cache verdict prints neither, never 0%.
 - *Inferred:* a record is several declared commands (here: testament, the node collector, the local
   `requires_history` pytest), and only testament's report carries the properties. So the recorded line
   sums the reports that have a share, and when some report lacks one it says the share covers the tests
-  testament judged (`83% of the 14,870 tests testament judged came from cache`). testament's own rule
+  the runner judged (`83% of the 14,870 tests the runner judged came from cache`). testament's own rule
   allows that labelled form.
 - *Inferred:* the share prints whether or not the `Test caching` switch is on. The switch governs the
   uncacheable-cause gate (owner rulings 2026-12-02, "Off is silent"); this is a report of what the run

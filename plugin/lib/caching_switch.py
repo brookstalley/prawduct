@@ -93,6 +93,14 @@ def briefing_line(project_dir: Path) -> "str | None":
 UNCACHEABLE_PROPERTY = "uncacheable"
 JUDGED_PROPERTY = "cache.judged"
 UNJUDGED_PROPERTY = "cache.unjudged"
+#: What a judged suite's run cost and what the cache saved (testament writes them from v0.103.0):
+#: ``cache.served`` and ``cache.ran`` count the results served from the cache and those that ran;
+#: ``time.served`` is the recorded test time of the served results, in seconds. ``time.ran`` is
+#: not read: tests run on the runner's client count in ``cache.ran`` but not in it, so the two
+#: never make a ratio.
+SERVED_PROPERTY = "cache.served"
+RAN_PROPERTY = "cache.ran"
+TIME_SERVED_PROPERTY = "time.served"
 
 #: Causes kept per run, and test ids kept per cause. A product that turned the
 #: switch on is at zero, so a run over these caps is broken, and the count of
@@ -128,6 +136,92 @@ def _token(raw: str) -> "str | None":
         return None
 
 
+def _leaf_suites(roots: list) -> "list[tuple[object, bool]]":
+    """Each ``<testsuite>`` in parsed JUnit ``roots`` that holds a ``<testcase>``, with whether it
+    is judged: ``cache.judged`` true on it, or on a suite or root above it. A report is judged only
+    when every one of these is, the rule both the cache verdict and the cache share apply."""
+    leaves: "list[tuple[object, bool]]" = []
+
+    def walk(element, inherited: bool) -> None:
+        here = inherited or any(
+            n == JUDGED_PROPERTY and v.strip().lower() == "true" for n, v in _properties(element)
+        )
+        if element.tag == "testsuite" and element.find("testcase") is not None:
+            leaves.append((element, here))
+        for child in element.findall("testsuite"):
+            walk(child, here)
+
+    for root in roots:
+        walk(root, False)
+    return leaves
+
+
+def _one_number(element, name: str, kind):
+    """The one ``name`` property of ``element`` as a non-negative ``kind`` (``int`` or
+    ``float``), or ``None`` when it is absent, repeated, or not such a number."""
+    values = [v.strip() for n, v in _properties(element) if n == name]
+    if len(values) != 1:
+        return None
+    try:
+        number = kind(values[0])
+    except ValueError:
+        return None
+    if number < 0 or number != number or number == float("inf"):
+        return None
+    return number
+
+
+def cache_share(root) -> "dict | None":
+    """How much of one report (one declared command's run) the runner's cache served:
+    ``{"cache_served", "cache_ran"}``, plus ``cache_time_served_seconds`` when every judged
+    suite says how much test time it saved. ``None`` unless every suite holding tests is judged
+    and carries both counts: a runner older than the counts, a run that fell back to the local
+    machine, or a report from another runner has no data, which is never a share of zero."""
+    leaves = _leaf_suites([root])
+    if not leaves or not all(judged for _suite, judged in leaves):
+        return None
+    served = ran = 0
+    time_served: "float | None" = 0.0
+    for suite, _judged in leaves:
+        s, r = _one_number(suite, SERVED_PROPERTY, int), _one_number(suite, RAN_PROPERTY, int)
+        if s is None or r is None:
+            return None
+        served, ran = served + s, ran + r
+        t = _one_number(suite, TIME_SERVED_PROPERTY, float)
+        time_served = None if t is None or time_served is None else time_served + t
+    share: dict = {"cache_served": served, "cache_ran": ran}
+    if time_served is not None:
+        share["cache_time_served_seconds"] = round(time_served, 3)
+    return share
+
+
+def _seconds_text(seconds: float) -> str:
+    return f"{seconds:.1f} s" if seconds < 10 else f"{round(seconds):,} s"
+
+
+def share_clause(shares: "list[dict | None]") -> str:
+    """The recorded line's cache clause for a record's reports, one :func:`cache_share` each:
+    ``" (83% from cache, saved 61 s of test time)"``, or ``""`` when no report has a share.
+    When only some do, the share is over the tests the runner judged, and the clause says so
+    rather than passing it off as the whole run's."""
+    judged = [s for s in shares if s]
+    served = sum(s["cache_served"] for s in judged)
+    total = served + sum(s["cache_ran"] for s in judged)
+    if not total:
+        return ""
+    percent = served * 100 // total
+    share = "<1%" if served and not percent else f"{percent}%"
+    times = [s.get("cache_time_served_seconds") for s in judged]
+    saved = (
+        f", saved {_seconds_text(sum(times))} of test time"
+        if all(t is not None for t in times)
+        else ""
+    )
+    if len(judged) == len(shares):
+        return f" ({share} from cache{saved})"
+    return f" ({share} of the {total:,} tests the runner judged came from cache{saved})"
+
+
 def cache_verdict(roots: list, case_id) -> "dict | None":
     """The runner's cache verdict in parsed JUnit ``roots``, for the run's
     ``test-run`` fact: ``{"cache_judged": True, "uncacheable": [...]}``, or
@@ -150,26 +244,23 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
     def props(element, name: str) -> "list[str]":
         return [v for n, v in _properties(element) if n == name]
 
-    leaf_suites: list[bool] = []
+    leaves = _leaf_suites(roots)
+    if not (leaves and all(judged for _suite, judged in leaves)):
+        return None
     known: set = set()
     values: "list[str]" = []
     unjudged_values: "list[str]" = []
 
-    def walk(element, inherited: bool) -> None:
-        here = inherited or any(v.strip().lower() == "true" for v in props(element, JUDGED_PROPERTY))
+    def walk(element) -> None:
         values.extend(props(element, UNCACHEABLE_PROPERTY))
         unjudged_values.extend(props(element, UNJUDGED_PROPERTY))
-        if element.tag == "testsuite" and element.find("testcase") is not None:
-            leaf_suites.append(here)
         for case in element.findall("testcase"):
             known.add(case_id(case))
         for child in element.findall("testsuite"):
-            walk(child, here)
+            walk(child)
 
     for root in roots:
-        walk(root, False)
-    if not (leaf_suites and all(leaf_suites)):
-        return None
+        walk(root)
     groups: dict = {}
     values_dropped = 0
     for value in values:

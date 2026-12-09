@@ -24,6 +24,9 @@ reports, per repo:
   run cost in elapsed time; `tests_seconds` is the sum of the report's per-test times, which on
   a pool of machines exceeds the wall clock. Each is the median and the sum over the facts that
   carry it, with how many did;
+* `cache`: what the runner's cache served, over the command facts that say (testament from
+  v0.103.0 writes the counts): `served` and `ran` results, `served_share` of them, and the test
+  time served in hours. A fact without the counts is no data, never a share of zero;
 * `duration_*`: what the suite's `test-run` facts said their duration was, the one measure older
   stores hold. For a report ingested from JUnit that can be summed test time rather than wall
   clock, so read `wall_*` where it exists;
@@ -96,6 +99,26 @@ def _spread(values: list[float]) -> dict:
     }
 
 
+def _cache(commands: list[dict]) -> dict:
+    """What the runner's cache served over the command facts carrying its counts."""
+    judged = [
+        f["body"] for f in commands
+        if all(isinstance(f["body"].get(k), int) and not isinstance(f["body"].get(k), bool)
+               for k in ("cache_served", "cache_ran"))
+    ]
+    served = sum(b["cache_served"] for b in judged)
+    total = served + sum(b["cache_ran"] for b in judged)
+    seconds = [s for s in (_seconds({"body": b}, "cache_time_served_seconds") for b in judged)
+               if s is not None]
+    return {
+        "facts": len(judged),
+        "served": served,
+        "ran": total - served,
+        "served_share": round(served / total, 3) if total else None,
+        "time_served_h": round(sum(seconds) / 3600, 1),
+    }
+
+
 def summarize(facts: list[dict]) -> dict:
     recorded = []
     for f in facts:
@@ -130,6 +153,7 @@ def summarize(facts: list[dict]) -> dict:
         "command_runs": len(commands),
         "wall": _spread(wall),
         "tests": _spread(tests),
+        "cache": _cache(commands),
         "duration_median_min": round(statistics.median(durations) / 60, 1) if durations else 0,
         "duration_mean_min": round(statistics.mean(durations) / 60, 1) if durations else 0,
         "duration_sum_h": round(sum(durations) / 3600, 1),

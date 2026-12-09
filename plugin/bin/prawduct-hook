@@ -7347,8 +7347,13 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         if record.get("flaky")
         else ""
     )
+    # What the runner's cache served of this run, beside the counts it qualifies; a restamp
+    # read no report, and a report without the runner's counts adds nothing.
+    from lib import caching_switch as _caching  # noqa: PLC0415 — lazy keeps top-level cheap
+
+    served = _caching.share_clause([_caching.cache_share(root) for root in roots])
     print(
-        f"{verb}: {passed} passed, {failed} failed, {skipped} skipped "
+        f"{verb}: {passed} passed, {failed} failed, {skipped} skipped{served} "
         f"in {record['duration_seconds']}s ({record['timestamp']}){provenance}"
         f"{failing}{flaky_line}{degradation}"
         + (
