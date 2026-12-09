@@ -44,7 +44,7 @@ work (#1304); the PR gate exits when it has answered (#1287).
   review has seen. Composition, chunk certification and the #466 chain stay as they are.
   *Inferred:* "new chunk" is decided by commit subject with the rule `plan status` uses for "built"
   (scoped, falling back to every subject when none carries the scope). A fix commit for a reviewed chunk
-  names that chunk too (draupnir's `fix(slice-a-core): … (Chunk 21b)`), so the property is a chunk
+  names that chunk too (a governed product's `fix(<scope>): … (Chunk 21b)`), so the property is a chunk
   whose naming commits ALL fall inside the interval, and none is a tree a full review saw nor named by a
   full review. A product whose commits name no chunk gets no detection; the size threshold still bounds
   its verify passes.
