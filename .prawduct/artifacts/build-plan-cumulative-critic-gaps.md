@@ -18,7 +18,7 @@ governed_by:
       - "chunk state (ruled 2026-10-24, extended 2026-10-27, departure 2026-11-18) → conforms: certification is unchanged; the new reader asks which chunks a verify interval builds first, by the same subject rule `built` uses"
       - "every issue written to the backlog store conforms to the title rules → inapplicable, because no issue is written"
       - "a fact from a newer schema is a loud block → conforms: the demotion reads facts through the store's own read, which surfaces schema-ahead records as it already does"
-      - "two stores, two lifetimes → conforms: nothing new is persisted; the tree-key memo the gate already keeps is untouched"
+      - "two stores, two lifetimes → conforms: the one new persisted field is `surplus_files` on a transfer grant, a clone-local guard-refusal fact read back by its one reader (`recorded_transfer_grant`); the tree-key memo the gate already keeps is untouched"
       - "backlog_service_repo selects the authoritative store → inapplicable, because no backlog is read"
 partition: "serial, because 03 touches the gate 01 changes; the #1287 reproduction ran as a background investigation (sonnet, read-only, scratch dir) whose findings 02 builds on"
 ---
@@ -92,6 +92,17 @@ denial; renegotiated in the open to `..._still_transfers` (the pruned candidate 
 shape (the Stop verdict, the recorded grant, its readback), so one shape stays one. The CAUSE line's
 merge is the first commit on `--ancestry-path <merge-base>..HEAD`; it prints only when an earlier
 branch review predates the merge-base and the newest does not.
+Cumulative review rev-20261209T115855Z-1980a5be (0 blocking, R-1 and R-2 warnings) and its native
+pass: both warnings fixed (the merge-inside CAUSE fires only when no branch review starts at the
+merge-base; `evidence.branch_lineage` owns "this branch's commits"), and the native pass's two #1305
+gaps fixed in Chunk 01's check (uncommitted chunk work, an unscoped plan borrowing a sibling's
+review), with its nits. The widened check first refused a fix to a file the verified review read;
+the rule is now that only paths outside the prior review's `files_reviewed` can be a new chunk's
+work. Verified by rev-20261209T123430Z-f1f4100a (which asked for the pinning test pair) and the
+pass after it. Observations accepted as observations: the surplus rendered only by the PR gate, the
+transfer match shape built at four sites, the superset prune admission growing with the store,
+three fail-closed error paths untested, `covered_frontier`'s bounded first-parent walk outside the
+lineage owner.
 
 **Level:** High for #1305 (ruling in hand, repro in the issue) and #1287 (reproduced, red on the old
 code); low for #1304 until "the branch's own diff" is defined and confirmed.
