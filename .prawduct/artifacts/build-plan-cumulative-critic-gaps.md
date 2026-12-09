@@ -16,6 +16,10 @@ governed_by:
       - "derived views are never authoritative → conforms: no view is read; plan_status computes from facts and git as it already does"
       - "a governance document is archived, never deleted → inapplicable, because no document is retired"
       - "chunk state (ruled 2026-10-24, extended 2026-10-27, departure 2026-11-18) → conforms: certification is unchanged; the new reader asks which chunks a verify interval builds first, by the same subject rule `built` uses"
+      - "every issue written to the backlog store conforms to the title rules → inapplicable, because no issue is written"
+      - "a fact from a newer schema is a loud block → conforms: the demotion reads facts through the store's own read, which surfaces schema-ahead records as it already does"
+      - "two stores, two lifetimes → conforms: nothing new is persisted; the tree-key memo the gate already keeps is untouched"
+      - "backlog_service_repo selects the authoritative store → inapplicable, because no backlog is read"
 partition: "serial, because 03 touches the gate 01 changes; the #1287 reproduction ran as a background investigation (sonnet, read-only, scratch dir) whose findings 02 builds on"
 ---
 
@@ -66,7 +70,11 @@ HEAD) is out: that mode's interval starts at HEAD, so forcing it reaches an empt
 demotion, the state arises only from facts older plugins wrote, where `cumulative --force` already
 works. Recorded on #1305.
 
-**Decisions made mid-build:** Chunks renumbered before any commit — #1287 proved small and landed
+**Decisions made mid-build:** Chunks 01–02 review (rev-20261209T055712Z-217209a6): 0 blocking; its
+observations 2, 5 and 7 fixed in a follow-up commit that Chunk 03's review covers; 1 (the reader
+restates the subject rule per commit — the helper's fallback works over a whole list, and per-commit
+attribution needs it), 3 (an unreadable mode string counts as a full review) and 4 (a stale local base
+with unscoped subjects can falsely refuse, costing one round) accepted. Chunks renumbered before any commit — #1287 proved small and landed
 second, #1304 is the boundary chunk. Chunk 02 — a fact naming a commit this clone lacks is a
 non-candidate, no longer a degradation: every lineage commit is held here, so it is provably off it.
 

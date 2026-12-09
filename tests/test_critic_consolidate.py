@@ -7159,8 +7159,15 @@ class TestVerifyResolutionsDispatch:
         result = _run_begin(repo, "--mode", "verify-resolutions")
         assert result.returncode == 2, f"stderr={result.stderr!r}"
         line = next(ln for ln in result.stderr.splitlines() if ln.startswith("critic-begin:"))
-        assert "new chunk work" in line and "chunk(s) 02" in line, line
+        assert "critic-begin: new-chunk:" in line and "chunk(s) 02" in line, line
         assert "--chunks 02" in line, line
+        # The named mode must see committed chunk 02: nothing judgeable is
+        # uncommitted, so `final` reaches back to the last clean review's tree.
+        result_dict = cc.begin_review(repo, "verify-resolutions")
+        assert result_dict["kind"] == "new-chunk" and result_dict["chunks"] == ["02"], result_dict
+        assert f"Re-dispatch as `{result_dict['fallback_mode']}`" in line, line
+        assert result_dict["fallback_mode"] == "final", result_dict
+        assert "starts at the merge-base" in line, line
         assert not (repo / PARTIALS_REL / "manifest.json").exists(), "refused before writing anything"
 
     def test_a_plan_whose_base_resolves_to_no_ref_dispatches_with_the_trust_named(self, tmp_path):

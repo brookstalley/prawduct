@@ -1829,7 +1829,7 @@ def _new_chunk_refusal(
         "fallback_mode": fallback,
         "chunks": answer,
         "reason": (
-            f"new chunk work: commits since the prior review build chunk(s) {ids}, "
+            f"{NEW_CHUNK_KIND}: commits since the prior review build chunk(s) {ids}, "
             "which no full review has seen. A verify-resolutions pass is trusted to "
             "carry only fixes and rates its delta at BLOCKING only, so new work in it "
             f"would pass every gate unreviewed. Re-dispatch as `{fallback}` with "
