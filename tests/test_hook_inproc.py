@@ -10,6 +10,7 @@ under: its argv, environment, cwd, pid and library state.
 from __future__ import annotations
 
 import ast
+import itertools
 import json
 import os
 import re
@@ -706,6 +707,27 @@ _FORMS_RUN_REFUSES = [
     pytest.param({"input": "text for a binary pipe"}, TypeError, id="text-input-binary-pipe"),
     pytest.param({"input": b"bytes for a text pipe", "text": True}, TypeError,
                  id="bytes-input-text-pipe"),
+    # With more than one pipe, or a timeout, `communicate` takes another path and raises another
+    # error: a text pipe encodes its input first, a binary pipe sends it through a memoryview.
+    pytest.param({"input": b"x", "text": True, "capture_output": True}, AttributeError,
+                 id="bytes-input-text-pipe-captured"),
+    pytest.param({"input": b"", "text": True, "capture_output": True}, AttributeError,
+                 id="empty-bytes-input-text-pipe-captured"),
+    pytest.param({"input": b"x", "text": True, "timeout": 30}, AttributeError,
+                 id="bytes-input-text-pipe-with-a-timeout"),
+    pytest.param({"input": "x", "capture_output": True}, TypeError,
+                 id="text-input-binary-pipe-captured"),
+]
+
+#: Call forms the real `subprocess.run` accepts that a stricter stand-in refused: an empty input
+#: is never written to a pipe that serves only stdin, whatever its type, and `str` is the input
+#: of a binary pipe only when it is empty.
+_FORMS_RUN_ACCEPTS = [
+    pytest.param({"input": ""}, id="empty-text-input-binary-pipe"),
+    pytest.param({"input": "", "capture_output": True}, id="empty-text-input-captured"),
+    pytest.param({"input": b"", "text": True}, id="empty-bytes-input-text-pipe"),
+    pytest.param({"input": b"x", "capture_output": True}, id="bytes-input-captured"),
+    pytest.param({"input": "x", "text": True, "capture_output": True}, id="text-input-captured"),
 ]
 
 
@@ -732,6 +754,20 @@ class TestTheStandInsRefuseWhatRunRefuses:
                 subprocess.run([sys.executable, "-c", code], **kwargs)
         assert not marker.exists(), "the script ran for a call the real function refuses"
 
+    @pytest.mark.parametrize("kwargs", _FORMS_RUN_ACCEPTS)
+    def test_a_stubbed_executable_answers_a_form_the_real_function_accepts(self, kwargs):
+        with _hook_inproc._stubbed_children({"git": lambda argv, stdin: (0, "ok\n", "")}):
+            answer = subprocess.run(["git", "status"], **kwargs)
+        assert answer.returncode == 0
+
+    @pytest.mark.parametrize("kwargs", _FORMS_RUN_ACCEPTS)
+    def test_a_python_child_twin_runs_a_form_the_real_function_accepts(self, tmp_path, kwargs):
+        marker = tmp_path / "ran"
+        code = f"open({str(marker)!r}, 'w').close()"
+        with _hook_inproc._python_children():
+            subprocess.run([sys.executable, "-c", code], **kwargs)
+        assert marker.exists()
+
     def test_a_positional_beyond_popens_is_refused_too(self):
         with _hook_inproc._stubbed_children({"git": lambda argv, stdin: (0, "", "")}):
             with pytest.raises(TypeError):
@@ -744,6 +780,38 @@ class TestTheStandInsRefuseWhatRunRefuses:
     def test_the_real_function_refuses_each_form(self, kwargs, raises):
         with pytest.raises(raises):
             subprocess.run([sys.executable, "-c", "pass"], **kwargs)
+
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `subprocess.run`, which the stand-in's model is checked against"
+    )
+    @pytest.mark.parametrize("kwargs", _FORMS_RUN_ACCEPTS)
+    def test_the_real_function_accepts_each_accepted_form(self, kwargs):
+        subprocess.run([sys.executable, "-c", "pass"], **kwargs)
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `subprocess.run`, which the stand-in's model is checked against"
+    )
+    def test_the_input_model_agrees_with_the_real_function_over_every_combination(self):
+        """The model of which `input=` the real function takes is a function of stream, mode,
+        input and timeout; each combination is run for real, and what it raised is what the
+        stand-in says it raises."""
+        streams = [{}, {"stdout": subprocess.PIPE}, {"capture_output": True},
+                   {"stdout": subprocess.DEVNULL}, {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}]
+        modes = [{}, {"text": True}, {"encoding": "utf-8"}]
+        inputs = ["", "x", b"", b"x"]
+        ran = 0
+        for stream, mode, given, timeout in itertools.product(streams, modes, inputs, (None, 30)):
+            kwargs = {**stream, **mode, "input": given, "timeout": timeout}
+            try:
+                subprocess.run([sys.executable, "-c", "pass"], **kwargs)
+                raised = None
+            except (TypeError, AttributeError) as error:
+                raised = type(error)
+            modelled = _hook_inproc._input_type_error(kwargs)
+            assert (None if modelled is None else type(modelled)) is raised, kwargs
+            ran += 1
+        assert ran == 120, "the combinations the model was checked over"
 
 
 class TestTheProcessTableStandIn:

@@ -372,7 +372,7 @@ def _refuse_what_run_refuses(args, posargs: tuple, kwargs: dict) -> None:
     function's own, in its order, with `Popen`'s signature read live so a keyword it does not
     know raises as it does: a positional beyond `Popen`'s, an unknown keyword, ``input`` beside a
     ``stdin``, ``capture_output`` beside a ``stdout`` or ``stderr``, and an ``input`` of the type
-    the stream's mode cannot take (text for a binary pipe, bytes for a text one)."""
+    the stream's mode cannot take (:func:`_input_type_error`)."""
     popen_kwargs = {k: v for k, v in kwargs.items() if k not in _RUN_ONLY}
     inspect.signature(subprocess.Popen).bind(args, *posargs, **popen_kwargs)
     if kwargs.get("input") is not None:
@@ -381,13 +381,42 @@ def _refuse_what_run_refuses(args, posargs: tuple, kwargs: dict) -> None:
     if kwargs.get("capture_output"):
         if kwargs.get("stdout") is not None or kwargs.get("stderr") is not None:
             raise ValueError("stdout and stderr arguments may not be used with capture_output.")
+    failure = _input_type_error(kwargs)
+    if failure is not None:
+        raise failure
+
+
+def _input_type_error(kwargs: dict) -> "Exception | None":
+    """What `subprocess.run` raises for an ``input`` its stdin cannot take, or ``None``.
+
+    Which error, and whether one, depends on how `Popen.communicate` runs, so this follows it
+    (the same on 3.12, 3.13 and 3.14, `tests/test_hook_inproc.py` checks each form against the
+    real function). With stdin the only pipe and no timeout, the input is written as it is and
+    only when it is not empty: text for a binary pipe is a `TypeError`, bytes for a text pipe is
+    a `TypeError`, and an empty input of either type is never written. Otherwise the loop that
+    serves several pipes (or a timeout) takes it: a text pipe encodes the input first, so bytes,
+    empty or not, are an `AttributeError`, and a binary pipe sends it through a `memoryview`, so
+    a non-empty `str` is a `TypeError`. An ``input`` of any other type is not modelled."""
+    given = kwargs.get("input")
+    if not isinstance(given, (str, bytes, bytearray)):
+        return None
     as_text = bool(kwargs.get("text") or kwargs.get("universal_newlines")
                    or kwargs.get("encoding") or kwargs.get("errors"))
-    given = kwargs.get("input")
-    if isinstance(given, str) and not as_text:
-        raise TypeError(f"a bytes-like object is required, not {type(given).__name__!r}")
-    if isinstance(given, (bytes, bytearray)) and as_text:
-        raise TypeError(f"write() argument must be str, not {type(given).__name__}")
+    capture = bool(kwargs.get("capture_output"))
+    pipes = 1 + (capture or kwargs.get("stdout") == subprocess.PIPE) + (
+        capture or kwargs.get("stderr") == subprocess.PIPE)
+    wrong_type = isinstance(given, str) != as_text
+    if kwargs.get("timeout") is None and pipes == 1:
+        if given and wrong_type:
+            if as_text:
+                return TypeError(f"write() argument must be str, not {type(given).__name__}")
+            return TypeError("a bytes-like object is required, not 'str'")
+        return None
+    if as_text and not isinstance(given, str):
+        return AttributeError(f"'{type(given).__name__}' object has no attribute 'encode'")
+    if not as_text and isinstance(given, str) and given:
+        return TypeError("memoryview: a bytes-like object is required, not 'str'")
+    return None
 
 
 def _stub_output(kwargs: dict, stream: str, text: str, as_text: bool):
