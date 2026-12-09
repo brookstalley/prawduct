@@ -5889,8 +5889,9 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
       script for compound invocations. Extra CLI pytest args are rejected when
       the knob is set — the declared command IS the invocation (scriob's "run
       the exact command CI runs" learning, made structural).
-    * ``test_commands:`` — the multi-environment form: a block list of
-      canonical invocations, one per environment (backend, web, mobile, …),
+    * ``test_commands:`` — the several-suites form: a block list of
+      canonical invocations, one per suite (backend, web, mobile, a slow suite
+      beside a fast one, …),
       each run in order under the same rules as ``test_command:`` (shlex
       list-form, mandatory ``{junit_xml}``, no extra CLI args) with its own
       report; counts aggregate across all reports into ONE record, and any

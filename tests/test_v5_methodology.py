@@ -628,7 +628,11 @@ LAST_MEASURED_TOKENS = {
     # +48 on 2026-12-07 (ci-retry, owner ruling "flakes and tier 2"): Test Discipline says a flake
     # gets a backlog item of its own and a repeat failure is a defect, the split the ruling asks a
     # builder to make; no clause here restates it elsewhere, so nothing was cut to fund it. Declared.
-    "methodology/building.md": 5865,
+    # -2 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09): Verify names a second
+    # always-owed suite as a `test_commands:` entry recorded alone via `--command`; paid in place by
+    # dropping two mechanism glosses (why a commit doesn't stale evidence, what the store holds) whose
+    # instructions stand without them. Ceiling lowered with it.
+    "methodology/building.md": 5863,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -860,7 +864,12 @@ LAST_MEASURED_TOKENS = {
     # Symbol coverage row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.",
     # pinned in both carriers by test_verify_coverage_gate.py. Priced in the reviewer payload
     # test against the SUM.
-    "skills/critic/review-protocol.md": 4335,
+    # -1 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09): Goal 1 says a
+    # required suite `test_commands` lacks is "no recorded evidence", never "not run"; paid in place
+    # by cutting what review-cycle.md and cross-checks.md already state (the `final` bullet's roster
+    # and wall-clock, the chunk-type axis's default) and two signposts to the next heading. Ceiling
+    # lowered with it.
+    "skills/critic/review-protocol.md": 4334,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -4360,7 +4369,8 @@ class TestBuildingMethodology:
         # RAISED 5715 -> 5821 (test-proportionality Chunk 01) — see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 5821 -> 5818 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
         # RAISED 5818 -> 5866 (ci-retry, 2026-12-07) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 5866, f"building.md is ~{tokens} tokens, should be <5866"
+        # LOWERED 5866 -> 5864 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS.
+        assert tokens < 5864, f"building.md is ~{tokens} tokens, should be <5864"
 
 
 # =============================================================================
@@ -6240,7 +6250,8 @@ class TestCriticSkill:
         # RAISED 4223 -> 4229 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 4229 -> 4322 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 4322 -> 4336 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 4336, f"review-protocol.md is ~{tokens} tokens, should be <4336"
+        # LOWERED 4336 -> 4335 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS.
+        assert tokens < 4335, f"review-protocol.md is ~{tokens} tokens, should be <4335"
 
 
 # =============================================================================

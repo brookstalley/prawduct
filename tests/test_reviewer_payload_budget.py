@@ -524,7 +524,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # every product whose language the floor verifier does not read.
     # -4 to every route on 2026-12-08 (cumulative-critic-gaps, #1305): SKILL.md's exit table, which
     # every route loads, cut two duplicated clauses while exit 2's row gained the new-chunk demotion.
-    "single-pass-full": 10588,
+    # -1 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09): review-protocol.md's
+    # Goal 1 clause on an undeclared required suite, paid in place by cuts of what other payload
+    # files already state. Ceiling lowered with it.
+    "single-pass-full": 10587,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -702,7 +705,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # `agents/critic-reviewer.md` no longer says consolidation refuses the review if anything
     # else changed (records-only drift now consolidates, recorded); its contract sentence got
     # shorter, not longer. Ceiling lowered with it.
-    "dispatched-reviewer": 9908,
+    # -1 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09): review-protocol.md's
+    # Goal 1 clause on an undeclared required suite, paid in place by cuts of what other payload
+    # files already state. Ceiling lowered with it.
+    "dispatched-reviewer": 9907,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -859,7 +865,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # every product whose language the floor verifier does not read.
     # -4 to every route on 2026-12-08 (cumulative-critic-gaps, #1305): SKILL.md's exit table, which
     # every route loads, cut two duplicated clauses while exit 2's row gained the new-chunk demotion.
-    "coordinator-fork": 11305,
+    # -1 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09): review-protocol.md's
+    # Goal 1 clause on an undeclared required suite, paid in place by cuts of what other payload
+    # files already state. Ceiling lowered with it.
+    "coordinator-fork": 11304,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -1024,9 +1033,9 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
 
 PAYLOAD_CEILINGS = {
     "single-pass-inner": 6200,
-    "single-pass-full": 10589,
-    "dispatched-reviewer": 9909,
-    "coordinator-fork": 11306,
+    "single-pass-full": 10588,
+    "dispatched-reviewer": 9908,
+    "coordinator-fork": 11305,
     "coordinator-fork-inner": 6917,
     "dispatched-reviewer-inner": 5520,
 }

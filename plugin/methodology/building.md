@@ -98,11 +98,11 @@ Test each behaviour once, at the cheapest level that observes it (Test Disciplin
 
 **Comments and durable specs are self-contained — explain *why*, never ride meaning on an id that changes under you, and never narrate history.** Review and finding ids never ship — history's one home is commits and the change-log, so a comment recounting it (`// Critic caught Y`) is a deletion, not a rewrite. Carry the present-tense reason instead: not `// per chunk 03` but `// OpenFoodFacts rate-limits burst lookups`.
 
-**Same decay: a count nothing reads is not worth writing.** Ask what gets decided differently if it is wrong by two; if nothing, omit it, make it relational ("the table's rows"), or cite the command that regenerates it. Numbers something *relies* on stay exact. Suite totals are the common case: the evidence store holds pass/fail per tree, so say "suite green" and cite `test-status`; never copy a total into a record or add a field for one.
+**Same decay: a count nothing reads is not worth writing.** Ask what gets decided differently if it is wrong by two; if nothing, omit it, make it relational ("the table's rows"), or cite the command that regenerates it. Numbers something *relies* on stay exact. Suite totals are the common case: say "suite green" and cite `test-status`; never copy a total into a record or add a field for one.
 
 **Verify.** Two layers:
 
-- *Code:* A chunk runs the ceiling above; record the declared suite once, at the boundary run — not after committing (a commit doesn't stale session-scoped evidence). Record via `prawduct-hook test-evidence record`, or ingest an existing run — `--from-junit` (any full-suite JUnit report), `--from-counts` (only with no declared command), `--no-rerun` (restamp). A flaky failure: `--rerun-failed` retries only the failures. Non-default suites: `test_command:`/`test_commands:`/`tests_dirs:`.
+- *Code:* A chunk runs the ceiling above; record the declared suite once, at the boundary run — not again after committing. Record via `prawduct-hook test-evidence record`, or ingest an existing run — `--from-junit` (any full-suite JUnit report), `--from-counts` (only with no declared command), `--no-rerun` (restamp). A flaky failure: `--rerun-failed` retries only the failures. Non-default suites: `test_command:`/`tests_dirs:`; another always-owed suite: a `test_commands:` entry, recorded alone via `--command <n>`.
 - *Product:* Launch it, call it, inspect output. If infrastructure dependencies are declared, verify against real instances — mocks are not verification.
 
 Scale to chunk significance. When you can't verify, say so (Principle 5).
