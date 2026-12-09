@@ -181,8 +181,8 @@ class TestTheSuiteRunsOneClock:
 # Each plugin file that still reads the wall clock directly, how many times, and why it does not
 # read `lib.clock`. A new read is either routed through the seam or added here with its reason,
 # so "which clock does this read" is a decision someone made, not a default. The decision is per
-# COMPARISON: a read stays real only when everything it is compared with is real too (another
-# process's start, a stamp this same read's clock minted). Filesystem ages read `lib.clock`.
+# COMPARISON: a read stays real only when everything it is compared with is real too (a stamp
+# this same read's clock minted). Filesystem ages read `lib.clock`.
 # A stamp that is persisted or returned and then compared with one `lib.clock` wrote reads `lib.clock`.
 LEFT_ON_THE_REAL_CLOCK = {
     "plugin/lib/critic_marker.py": (1, (

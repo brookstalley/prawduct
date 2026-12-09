@@ -30,7 +30,7 @@ from pathlib import Path
 
 import pytest
 
-from _hook_inproc import run_hook
+from _hook_inproc import run_hook, write_mock_git
 from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
@@ -45,104 +45,17 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 _CODE_DIFF = " M src/app.py"
 
 
-def _mock_git_dir(mock_bin: Path) -> Path:
-    """The git directory the mock git answers `rev-parse --absolute-git-dir` with: beside the
-    mock, in the test's own temp directory, holding the index the hook copies to seed a capture.
-    Answering `.git` sent the hook to read the index of whatever checkout the test ran in."""
-    git_dir = mock_bin.parent / "_git_dir"
-    git_dir.mkdir(parents=True, exist_ok=True)
-    (git_dir / "index").write_bytes(b"DIRC")
-    return git_dir
-
-
-def _write_mock_git(
-    mock_bin: Path, *, status: str, branch: str = "main", symbolic_ref: str = "main"
-) -> None:
-    """A mock git for the stop path.
-
-    ``symbolic_ref`` answers ``git symbolic-ref --short HEAD``, which is what
-    ``gitstate.current_branch`` — and so ``work_unit.resolve`` — reads; a
-    different probe from ``branch --show-current`` above it. The default is
-    ``main``, so a fixture whose plans declare no ``branch:`` sits in the legacy
-    window and its conventional plan governs. Empty means the probe fails: a
-    detached HEAD, which is unbound and arms no plan gate. Every other
-    ``symbolic-ref`` (``origin/HEAD``) fails, as it always has here.
-    """
-    mock_bin.mkdir(parents=True, exist_ok=True)
-    status_file = mock_bin / "_status"
-    status_file.write_text(status)
-    git_dir = _mock_git_dir(mock_bin)
-    git = mock_bin / "git"
-    symref = (
-        f'if [[ "$1" == "symbolic-ref" && "${{@: -1}}" == "HEAD" ]]; then echo "{symbolic_ref}"; exit 0; fi\n'
-        if symbolic_ref
-        else ""
-    ) + 'if [[ "$1" == "symbolic-ref" ]]; then exit 1; fi\n'
-    # f-strings throughout: `+`-concatenating a pre-formatted fragment into a
-    # `%`-formatted literal silently applies `%` to the LAST literal only.
-    git.write_text(
-        "#!/bin/bash\n"
-        'if [[ "$1" == "rev-parse" && "$2" == "HEAD" ]]; then echo "deadbeefdeadbeef"; exit 0; fi\n'
-        f'if [[ "$1" == "rev-parse" && "$2" == "--absolute-git-dir" ]]; then echo "{git_dir}"; exit 0; fi\n'
-        'if [[ "$1" == "rev-parse" ]]; then echo ".git"; exit 0; fi\n'
-        f'if [[ "$1" == "status" ]]; then cat "{status_file}"; exit 0; fi\n'
-        f'if [[ "$1" == "branch" && "$2" == "--show-current" ]]; then echo "{branch}"; exit 0; fi\n'
-        f"{symref}"
-        'if [[ "$1" == "worktree" ]]; then exit 0; fi\n'
-        'if [[ "$1" == "ls-files" ]]; then exit 1; fi\n'
-        "exit 0\n"
-    )
-    git.chmod(0o755)
-    gh = mock_bin / "gh"
-    gh.write_text("#!/bin/bash\necho '[]'\nexit 0\n")
-    gh.chmod(0o755)
-
-
-def _mock_stubs(
-    mock_bin: Path, *, status: str, branch: str = "main", symbolic_ref: str = "main"
-) -> dict:
-    """The stubs `_write_mock_git` writes, as `run_hook`'s ``stubs``: the same answer for every
-    argv (`TestMockGitParity` holds the two equal), so the stop runs in-process."""
-    git_dir = _mock_git_dir(mock_bin)
-
-    def git(argv: list[str], _input):
-        args = argv[1:]
-        first = args[0] if args else ""
-        second = args[1] if len(args) > 1 else ""
-        if first == "rev-parse" and second == "HEAD":
-            return 0, "deadbeefdeadbeef\n", ""
-        if first == "rev-parse" and second == "--absolute-git-dir":
-            return 0, f"{git_dir}\n", ""
-        if first == "rev-parse":
-            return 0, ".git\n", ""
-        if first == "status":
-            return 0, status, ""
-        if first == "branch" and second == "--show-current":
-            return 0, f"{branch}\n", ""
-        if first == "symbolic-ref" and symbolic_ref and args[-1] == "HEAD":
-            return 0, f"{symbolic_ref}\n", ""
-        if first == "symbolic-ref":
-            return 1, "", ""
-        if first == "worktree":
-            return 0, "", ""
-        if first == "ls-files":
-            return 1, "", ""
-        return 0, "", ""
-
-    def gh(_argv: list[str], _input):
-        return 0, "[]\n", ""
-
-    return {"git": git, "gh": gh}
-
-
 def _run_stop(
     project_dir: Path, *, status: str, symbolic_ref: str = "main"
 ) -> subprocess.CompletedProcess:
     """Invoke `bin/prawduct-hook stop` as Claude Code would, with a mock git on
     PATH and the plugin/project roots wired. mock_bin + HOME live OUTSIDE
-    project_dir so nothing per-user lands under the fixture."""
+    project_dir so nothing per-user lands under the fixture. ``symbolic_ref`` is the branch probe
+    `work_unit.resolve` reads: the default ``main`` puts a fixture whose plans declare no
+    ``branch:`` in the legacy window, where its conventional plan governs; empty is a detached
+    HEAD, unbound, which arms no plan gate."""
     mock_bin = project_dir.parent / "_mock_bin"
-    _write_mock_git(mock_bin, status=status, symbolic_ref=symbolic_ref)
+    mock = write_mock_git(mock_bin, status=status, symbolic_ref=symbolic_ref)
     home = project_dir.parent / "_home"
     home.mkdir(exist_ok=True)
     env = scrubbed_env(
@@ -151,43 +64,7 @@ def _run_stop(
         CLAUDE_PLUGIN_ROOT=str(ROOT),
         PATH=f"{mock_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
     )
-    return run_hook(
-        "stop", env=env,
-        stubs=_mock_stubs(mock_bin, status=status, symbolic_ref=symbolic_ref),
-    )
-
-
-class TestMockGitParity:
-    """`_mock_stubs` answers the in-process stop; `_write_mock_git`'s script is the fake the
-    suite once ran as a child. Two copies of one fake: these hold them equal over every branch
-    of the script, with and without a `symbolic-ref` answer."""
-
-    _ARGVS = [
-        ["rev-parse", "HEAD"], ["rev-parse", "--show-toplevel"], ["rev-parse", "--git-common-dir"],
-        ["rev-parse", "--absolute-git-dir"], ["status", "--porcelain"], ["branch", "--show-current"], ["branch", "-a"],
-        ["symbolic-ref", "--short", "HEAD"], ["symbolic-ref", "-q", "HEAD"],
-        ["symbolic-ref", "HEAD", "x"], ["worktree", "list"], ["ls-files"], ["log", "-1"],
-        ["-C", "somewhere", "status"], [],
-    ]
-
-    @pytest.mark.uncacheable("its subject is the shell script's answers, which run as a child")
-    @pytest.mark.parametrize("symbolic_ref", ["fix/mine", ""])
-    def test_the_two_fakes_answer_every_argv_alike(self, tmp_path, symbolic_ref):
-        mock_bin = tmp_path / "_mock_bin"
-        status = " M src/app.py\n?? new.txt\n"
-        _write_mock_git(mock_bin, status=status, branch="feature/x", symbolic_ref=symbolic_ref)
-        stubs = _mock_stubs(mock_bin, status=status, branch="feature/x", symbolic_ref=symbolic_ref)
-        mismatched = {}
-        for args in self._ARGVS:
-            proc = subprocess.run([str(mock_bin / "git"), *args], capture_output=True, text=True,
-                                  timeout=30, cwd=mock_bin)
-            script = (proc.returncode, proc.stdout, proc.stderr)
-            if stubs["git"](["git", *args], None) != script:
-                mismatched[tuple(args)] = (stubs["git"](["git", *args], None), script)
-        assert mismatched == {}
-        gh = subprocess.run([str(mock_bin / "gh"), "pr", "list"], capture_output=True, text=True,
-                            timeout=30, cwd=mock_bin)
-        assert stubs["gh"](["gh", "pr", "list"], None) == (gh.returncode, gh.stdout, gh.stderr)
+    return run_hook("stop", env=env, stubs=mock.stubs)
 
 
 def _active_plan_repo(tmp_path: Path, *, chunk_type: str) -> Path:

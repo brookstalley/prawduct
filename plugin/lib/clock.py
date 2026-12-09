@@ -28,7 +28,9 @@ What does NOT read this clock, on purpose:
 * a process's age, which the OS keeps (``ps`` ``etime``) and ``record_progress._probe`` reads
   as an elapsed time: it is compared with the time since a recorder's stamp, measured on this
   clock, never with a wall-clock instant (a frozen "now" would otherwise make the process look
-  older or younger than it is);
+  older or younger than it is). Unpinned, so in production, that verdict is the one the old
+  wall-clock comparison gave. Pinned, a stamp minted during the run is zero seconds old, so no
+  process can read as started after it: only a stamp older than the pin can read as a reused pid;
 * staleness and TTL logic under test, which takes an injected instant.
 
 A filesystem age (a worktree's liveness, a file's or lock's age, a sidecar's

@@ -305,7 +305,8 @@ def _probe(pid: int, in_progress: dict) -> "tuple[str, str, bool]":
         # The recorder was already running when it wrote the stamp, so a live process is at least
         # as old as the stamp is. Both ages are elapsed times: the process's from ``ps`` (the OS
         # dates it), the stamp's from the plugin's clock that wrote it, so neither is read off the
-        # wall clock here and a pinned clock moves the stamp and its age together.
+        # wall clock here. Unpinned that is the old wall-clock comparison; under a pinned clock a
+        # stamp minted in the run is 0 s old and never reads as reused, only an older one can.
         since_stamp = clock.now().timestamp() - started.timestamp()
         if age + _START_SLACK_SECONDS < since_stamp:
             return GONE, f"pid {pid} was reused by a process that started after the run", True
