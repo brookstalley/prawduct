@@ -1295,3 +1295,32 @@ report judged, nothing is shown. (2) "Show regardless": the share prints whether
 caching` row is on. This is a carve-out from the 2026-12-02 "Off is silent" ruling, which keeps
 governing the uncacheable-cause verdict, the briefing line and the merge check. The share reports what
 the run did, blocks nothing, and a product off testament never produces the data.
+
+**2026-12-09 (a dev build's version names its commit).** "yes to your recs, let's do it", answering:
+should a plugin running from a git checkout report its commit beside the version, as semver build
+metadata (`3.12.1-dev+d5cc86af`), in `prawduct-hook version`, the upstream bug report's `Found in`
+and the session banner? Ruled yes, built now as a small branch rather than filed. My reading of the
+recommendation it accepted: the commit is derived from git when the version is read, never written
+into `plugin.json`; a plugin that is not a git checkout (a marketplace install) reports the bare
+manifest version; build metadata after `+` takes no part in version comparison, so update checks are
+unchanged.
+  Correction the same hour, before any code (agent's, not the owner's): the recommendation's premise
+  was two-thirds wrong. The bug report's `Found in` already names the build on a dev build
+  (`prawduct v3.12.1-dev (plugin, build <sha>)`, #1141-R11) and the banner already shows the checkout
+  and commit. The one remaining surface, `prawduct-hook version`, is one of the two subcommands in the
+  api-contract's `stable` tier (ruling 2026-08-02: it "prints the bare plugin semver", and its output
+  is never repurposed), so changing its output departs from a norm. Put back to the owner.
+  **Ruled (owner, 2026-12-09): "c, that's good enough"**: drop it. `prawduct-hook version` keeps its
+  bare stable-tier output and gains no `--build`. The bug report's `Found in` and the banner already
+  carry the build; the migration scrub's recorded version stays bare.
+
+**2026-12-09 (make per-command test evidence findable; #1345).** "yes to all of your
+recommendations", answering: should three changes land now, on a branch with a Critic review —
+(1) `building.md`'s Verify line says a second always-required suite is a second `test_commands`
+entry recorded alone with `record --command`, and that a path-conditional suite is not yet supported
+(#1345); (2) `project-state-keys.md` frames `test_commands` as several suites, not only several
+environments, with the caveat that the PR gate requires every declared command; (3) a Critic
+reviewer that finds no evidence for a suite the project's instructions require says "no recorded
+evidence", not "was not run", and names the remedy (declare it, record it with `--command`).
+Ruled yes, built now. A session-start heuristic for undeclared suites was recommended against and
+is not built. #1345's design question (a suite required only when some paths change) stays open.
