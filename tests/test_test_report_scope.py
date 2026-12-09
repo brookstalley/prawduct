@@ -363,6 +363,9 @@ class TestTheUndeclaredRunPath:
             subprocess.run(["git", *cmd], cwd=repo, capture_output=True, check=True)
         return repo
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_full_fallback_run_records(self, undeclared_repo):
         """The control. Without it the refusal below could be any failure of the
         fallback path rather than the guard doing its job."""
@@ -373,6 +376,9 @@ class TestTheUndeclaredRunPath:
         )
         assert evidence["passed"] == 2
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_narrowed_fallback_run_is_refused(self, undeclared_repo):
         res = _run_hook(undeclared_repo, "test-evidence", "record", "-k", "test_a")
         assert res.returncode == 2, res.stdout + res.stderr
@@ -1240,12 +1246,18 @@ class TestTheFallbacksRemedyWorksFromTheFallback:
         _git_in(repo, "commit", "-m", "c1")
         return repo
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_the_fixture_records_a_full_run(self, fallback_repo):
         """The control: every refusal below is the mode it names, not a
         fallback that cannot run here at all."""
         res = _run_hook(fallback_repo, "test-evidence", "record", PRODUCER_MODE="full")
         assert res.returncode == 0, res.stdout + res.stderr
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_narrowing_argument_is_named_and_dropping_it_is_the_way_forward(self, fallback_repo):
         res = _run_hook(fallback_repo, "test-evidence", "record", "-k", "test_a",
                         PRODUCER_MODE="narrowed-by-args")
@@ -1257,6 +1269,9 @@ class TestTheFallbacksRemedyWorksFromTheFallback:
             "the ingest-site advice was printed at the site that just refused"
         )
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_partial_record_with_no_narrowing_argument_is_not_told_to_drop_one(
         self, fallback_repo
     ):
@@ -1268,6 +1283,9 @@ class TestTheFallbacksRemedyWorksFromTheFallback:
         assert "prawduct-hook test-evidence record\n" not in remedy
 
     @pytest.mark.parametrize("mode", ["malformed", "mismatch"])
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_record_defect_offers_no_recorder_command(self, fallback_repo, mode):
         res = _run_hook(fallback_repo, "test-evidence", "record", PRODUCER_MODE=mode)
         assert res.returncode == 2, res.stdout + res.stderr

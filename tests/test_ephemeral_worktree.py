@@ -163,6 +163,11 @@ def _run(repo: Path, *args: str, env_extra: dict[str, str] | None = None,
     )
 
 
+#: A `gh` that cannot reach GitHub. A service-backed backlog command asks it, and what the real
+#: one answers depends on the machine's login and network; a test of the write guard needs neither.
+_GH_UNAVAILABLE = {"gh": lambda argv, stdin: (1, "", "gh: not logged in\n")}
+
+
 def _run_child(repo: Path, *args: str, env_extra: dict[str, str] | None = None):
     """The hook as a real `python3` child, for a test whose subject a shared process cannot
     give: an interpreter that has never imported the plugin's `lib/`."""
@@ -424,7 +429,8 @@ class TestGuardRefusesWrites:
         _git(primary, "commit", "-m", "service backend", "--quiet")
         wt = _agent_worktree(primary)
 
-        assert "BLOCKED" not in _run(wt, "backlog", "sync", "--repo", "owner/repo").stderr
+        result = _run(wt, "backlog", "sync", "--repo", "owner/repo", stubs=_GH_UNAVAILABLE)
+        assert "BLOCKED" not in result.stderr
 
     @pytest.mark.parametrize("service_backed", [True, False], ids=["issues", "markdown"])
     def test_refresh_counts_is_not_refused_because_its_write_cannot_strand(
@@ -449,7 +455,7 @@ class TestGuardRefusesWrites:
         # Control: the guard IS live in this tree — a local write still refuses.
         assert "BLOCKED" in _run(wt, "backlog", "export", "--repo", "owner/repo").stderr
 
-        result = _run(wt, "backlog", "refresh-counts", "--repo", "owner/repo")
+        result = _run(wt, "backlog", "refresh-counts", "--repo", "owner/repo", stubs=_GH_UNAVAILABLE)
         assert "BLOCKED" not in result.stderr
         assert "discarded when it merges" not in result.stderr
 
@@ -533,7 +539,12 @@ class TestGuardRefusesWrites:
             ("advisory", "dismiss", "some-id"),
             ("disposition", "rev-x", "F1", "--accept", "why"),
             ("norm-index-scaffold", "--apply"),
-            ("test-evidence", "record"),
+            pytest.param(
+                ("test-evidence", "record"),
+                marks=pytest.mark.uncacheable(
+                    "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+                ),
+            ),
         ],
     )
     def test_state_writers_proceed_on_a_named_branch(self, tmp_path, argv):
@@ -1223,6 +1234,9 @@ class TestScratchTreeTestEvidence:
         assert isinstance(body.get("tree"), str) and body["tree"]
         assert Path(actor["worktree"]).resolve() == wt
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_live_narrowed_run_records_its_test_paths_as_the_ceiling(self, tmp_path):
         """The delegate's real path: the fallback runner over the files it was
         told to run. The ceiling is the command, so the paths are in it."""

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from _hook_inproc import stub_children
+from _hook_inproc import run_hook, stub_children
 from conftest import TEST_NOW_EPOCH
 from lib import git_hygiene as gh
 from lib.git_hygiene import DELETE_BRANCH, DELETE_REMOTE_BRANCH, KEPT, REMOVE_WORKTREE, REMOVED, SKIPPED
@@ -468,10 +468,26 @@ class TestApply:
 
 class TestCommand:
     def _run(self, cwd, *args, home):
+        """`git-tidy` in this process, as the hook's own entry point runs it (the gh fake it asks
+        is the fixture's in-process twin)."""
+        return run_hook("git-tidy", *args, cwd=cwd, env={"HOME": str(home)})
+
+    @pytest.mark.uncacheable(
+        "its subject is the process boundary: a real python3 child of the entry point, "
+        "compared with the in-process call"
+    )
+    def test_a_real_child_and_the_in_process_call_answer_alike(self, clone, tmp_path, fake_gh_child):
+        pushed_merged(clone, "feat/a")
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
-        env["HOME"] = str(home)
-        return subprocess.run([sys.executable, str(HOOK), "git-tidy", *args], cwd=str(cwd),
-                              capture_output=True, text=True, env=env, timeout=120)
+        env["HOME"] = str(tmp_path / "h")
+        child = subprocess.run(
+            [sys.executable, str(HOOK), "git-tidy", "--json"], cwd=str(clone),
+            capture_output=True, text=True, env=env, timeout=120,
+        )
+        here = self._run(clone, "--json", home=tmp_path / "h")
+        assert child.returncode == here.returncode == 0, child.stderr + here.stderr
+        assert json.loads(child.stdout) == json.loads(here.stdout)
+        assert json.loads(here.stdout)["actions"], "control: there was something to tidy"
 
     def test_dry_run_then_apply_through_the_command(self, clone, tmp_path, fake_gh):
         pushed_merged(clone, "feat/a")

@@ -308,7 +308,9 @@ class TestStubbedExecutables:
                 with pytest.raises(TypeError, match="stubbed executable"):
                     subprocess.run(["git", "a"], **kwargs)
             with _hook_inproc._stubbed_children({"gh": self._stub}):  # control: unstubbed git runs
-                assert subprocess.run(["git", "--version"], **{**kwargs, "stdin": None}).returncode == 0
+                assert subprocess.run(
+                    ["git", "--version"], cwd=tmp_path, **{**kwargs, "stdin": None}
+                ).returncode == 0
 
     def test_check_raises_on_a_non_zero_answer(self):
         with _hook_inproc._stubbed_children({"git": self._stub}):
@@ -689,6 +691,61 @@ class TestNoHookChildIsStartedWithAHandBuiltEnvironment:
         )
 
 
+# --- the stand-ins refuse the call forms `subprocess.run` refuses (#1320) ---------------------
+
+#: Call forms the real `subprocess.run` rejects, each with what it raises. A stand-in that
+#: answers one in-process would let a production call that fails for real pass in a test.
+_FORMS_RUN_REFUSES = [
+    pytest.param({"input": "x", "text": True, "stdin": subprocess.DEVNULL}, ValueError,
+                 id="input-beside-stdin"),
+    pytest.param({"capture_output": True, "stdout": subprocess.PIPE}, ValueError,
+                 id="capture-output-beside-stdout"),
+    pytest.param({"capture_output": True, "stderr": subprocess.STDOUT}, ValueError,
+                 id="capture-output-beside-stderr"),
+    pytest.param({"no_such_keyword": 1}, TypeError, id="unknown-keyword"),
+    pytest.param({"input": "text for a binary pipe"}, TypeError, id="text-input-binary-pipe"),
+    pytest.param({"input": b"bytes for a text pipe", "text": True}, TypeError,
+                 id="bytes-input-text-pipe"),
+]
+
+
+class TestTheStandInsRefuseWhatRunRefuses:
+    @pytest.mark.parametrize("kwargs, raises", _FORMS_RUN_REFUSES)
+    def test_a_stubbed_executable_raises_and_never_answers(self, kwargs, raises):
+        asked = []
+
+        def stub(argv, stdin):
+            asked.append(argv)
+            return 0, "", ""
+
+        with _hook_inproc._stubbed_children({"git": stub}):
+            with pytest.raises(raises):
+                subprocess.run(["git", "status"], **kwargs)
+        assert asked == [], "the stub was asked a question the real function would have refused"
+
+    @pytest.mark.parametrize("kwargs, raises", _FORMS_RUN_REFUSES)
+    def test_a_python_child_twin_raises_and_never_runs(self, tmp_path, kwargs, raises):
+        marker = tmp_path / "ran"
+        code = f"open({str(marker)!r}, 'w').close()"
+        with _hook_inproc._python_children():
+            with pytest.raises(raises):
+                subprocess.run([sys.executable, "-c", code], **kwargs)
+        assert not marker.exists(), "the script ran for a call the real function refuses"
+
+    def test_a_positional_beyond_popens_is_refused_too(self):
+        with _hook_inproc._stubbed_children({"git": lambda argv, stdin: (0, "", "")}):
+            with pytest.raises(TypeError):
+                subprocess.run(["git"], *range(40))
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `subprocess.run`, which these forms are checked against"
+    )
+    @pytest.mark.parametrize("kwargs, raises", _FORMS_RUN_REFUSES)
+    def test_the_real_function_refuses_each_form(self, kwargs, raises):
+        with pytest.raises(raises):
+            subprocess.run([sys.executable, "-c", "pass"], **kwargs)
+
+
 class TestTheProcessTableStandIn:
     def test_it_answers_the_one_question_record_progress_asks(self):
         ask = _hook_inproc.process_table({7: ("Ss", "01:02:03")})
@@ -720,3 +777,67 @@ class TestTheProcessTableStandIn:
         gone = ["ps", "-o", "stat=,etime=", "-p", str(EXITED_PID)]
         real_gone = subprocess.run(gone, capture_output=True, text=True)
         assert (real_gone.returncode, real_gone.stdout) == ask(gone, None)[:2] == (1, "")
+
+
+class TestAChildThatCannotLaunchFailsAsPopenDoes:
+    """A declared command naming a missing or non-executable file is a launch failure in the
+    recorder's own handling; the twin raises what `Popen` raises rather than start anything."""
+
+    @pytest.fixture(autouse=True)
+    def _no_real_child(self, monkeypatch, request):
+        """The refusal is the twin's own: a call that reached the real `subprocess.run` would
+        have raised the same error from a real `Popen`, and cached nothing."""
+        if request.node.get_closest_marker("uncacheable"):
+            return
+
+        def reached(*args, **kwargs):
+            raise AssertionError(f"reached the real subprocess.run: {args}")
+
+        monkeypatch.setattr(subprocess, "run", reached)
+
+    @staticmethod
+    def _script(tmp_path, mode):
+        script = tmp_path / "tool.sh"
+        script.write_text("#!/bin/sh\necho hi\n")
+        script.chmod(mode)
+        return script
+
+    def test_a_name_found_nowhere_is_file_not_found(self, tmp_path):
+        with _hook_inproc._python_children():
+            with pytest.raises(FileNotFoundError) as raised:
+                subprocess.run(["no-such-binary-xyz", "--flag"], cwd=tmp_path)
+        assert raised.value.errno == 2 and raised.value.filename == "no-such-binary-xyz"
+
+    def test_a_path_is_the_calls_cwds_and_a_file_without_x_is_permission_denied(self, tmp_path):
+        self._script(tmp_path, 0o644)
+        with _hook_inproc._python_children():
+            with pytest.raises(PermissionError) as denied:
+                subprocess.run(["./tool.sh"], cwd=tmp_path)
+            with pytest.raises(FileNotFoundError):
+                subprocess.run(["./missing.sh"], cwd=tmp_path)
+        assert denied.value.errno == 13
+
+    def test_a_bare_name_is_looked_up_on_the_calls_path(self, tmp_path):
+        self._script(tmp_path, 0o755)
+        with _hook_inproc._python_children():
+            with pytest.raises(FileNotFoundError):
+                subprocess.run(["tool.sh"], cwd=tmp_path, env={"PATH": str(tmp_path / "elsewhere")})
+        # Control: found and executable on that PATH, nothing refuses it as a launch failure.
+        assert _hook_inproc._launch_failure(["tool.sh"], {"env": {"PATH": f"{tmp_path}:/bin"}}) is None
+
+    def test_a_stubbed_executable_needs_no_file(self):
+        with _hook_inproc._stubbed_children({"no-such-binary-xyz": lambda argv, stdin: (0, "ok", "")}):
+            with _hook_inproc._python_children():
+                answer = subprocess.run(["no-such-binary-xyz"], capture_output=True, text=True)
+        assert answer.stdout == "ok"
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `Popen`, whose launch failures these are checked against"
+    )
+    def test_the_real_popen_fails_the_same_way(self, tmp_path):
+        script = self._script(tmp_path, 0o644)
+        with pytest.raises(FileNotFoundError) as missing:
+            subprocess.run(["no-such-binary-xyz"], cwd=tmp_path)
+        with pytest.raises(PermissionError) as denied:
+            subprocess.run([str(script)])
+        assert (missing.value.errno, denied.value.errno) == (2, 13)
