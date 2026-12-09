@@ -268,15 +268,17 @@ declared command that runs an in-repo shell script which runs `testament run` co
 `{junit_xml}` argument to pass on. Where no declared command runs testament, as far as prawduct can
 read, the session-start advisory `testament-evidence:declared-command-skips-testament` says so.
 
-**`test_commands:`** — the multi-environment form (backend + web + mobile): one canonical
-invocation per environment, each run under the same rules as `test_command:` (shlex-split,
+**`test_commands:`** — the several-suites form: one canonical invocation per suite (backend + web +
+mobile, or a slow suite beside a fast one), each run under the same rules as `test_command:` (shlex-split,
 mandatory `{junit_xml}`, an unquoted ` #` begins a comment); counts aggregate across all reports into ONE evidence
 record, and any launch failure or unparseable report fails the whole record. Declare it ONLY as
 this block-sequence-of-strings shape (flow style `[a, b]` and nested mappings are refused, not
 silently ignored). Mutually exclusive with `test_command:`. Ingest path: repeat `--from-junit` once
 per report, in declaration order. Each command is also recorded on its own, with its per-test
 results: `record --command <n>` runs or ingests one alone, and `record --parallel` runs them side
-by side (opt-in: commands sharing one machine contend).
+by side (opt-in: commands sharing one machine contend). The PR gate wants a current record of every
+declared command, so a suite owed only when some paths change has no declaration yet: declared, it
+runs on every PR.
 
 ```yaml
 test_commands:
