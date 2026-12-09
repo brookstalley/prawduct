@@ -7,8 +7,8 @@ title: The recorder's in-progress stamp is on the plugin's clock, and the in-pro
 ---
 A follow-on to the test-efficiency sweep (`.prawduct/changes/test-efficiency.md`), taking its
 "Findings, not changed here" in the order `testament cacheability` lists the causes (#1315, #1317,
-#1320). Three groups of causes, one commit each; the small subprocess group, the research script's
-clock and entropy, and the tail were not reached (below).
+#1320). Three groups of causes, one commit each. The owner ruled the scope at these three (2026-12-09,
+`.prawduct/owner-rulings.md`); the rest is #1340 (below).
 
 ### The recorder's in-progress stamp is minted on `lib.clock` (#1315)
 `_void_test_evidence` stamped the running recorder's start with `datetime.now`, the last wall-clock
@@ -49,7 +49,7 @@ The mock git answered every `rev-parse` with `.git`, so `evidence._seed_temp_ind
 `rev-parse --absolute-git-dir` with a directory beside it that holds an index, and the parity tests
 cover the argv.
 
-### Not reached
+### Left for #1340, by the owner's scope ruling
 The small subprocess group (`tests/test_host_seam.py:_run`, `git_hygiene._gh_json`,
 `tests/test_git_hygiene.py:run_hook`, `gitstate.git_ignore_rules`,
 `tools/measure-alignment-yield.py:_saved_blob`), `.prawduct/research/native-review-paired/compare.py`
