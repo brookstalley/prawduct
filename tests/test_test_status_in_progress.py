@@ -414,20 +414,20 @@ def _ts(seconds_ago: float = 0.0) -> str:
 
 class TestAStampIsAgedOnThePluginsClock:
     """A recorder's stamp is dated by the plugin's clock, so its elapsed time and its bound read
-    from the same clock. A stamp the hook wrote during the run is dated by the wall clock, after
-    the pinned instant: its age is below zero and it reads as just begun."""
+    from the same clock. Under a pinned clock the hook's own stamp is the pinned instant and reads
+    as just begun; a stamp dated after the pinned instant has an age below zero and reads the same."""
 
     def test_elapsed_is_measured_from_the_suite_clock(self):
         assert record_progress.progress({"started_at": _ts(300)}, None) == "elapsed 5m00s"
 
     def test_a_stamp_dated_after_the_pinned_instant_has_elapsed_nothing(self):
-        assert record_progress.progress({"started_at": _AFTER_ANY_PROCESS_STARTED}, None) == "elapsed 0s"
+        assert record_progress.progress({"started_at": _AFTER_THE_PINNED_INSTANT}, None) == "elapsed 0s"
 
     def test_the_bound_is_measured_from_the_suite_clock(self):
         bound = record_progress.unverified_bound(None)
         past, _ = record_progress._past_bound({"started_at": _ts(bound + 60)}, None)
         inside, _ = record_progress._past_bound({"started_at": _ts(60)}, None)
-        after, _ = record_progress._past_bound({"started_at": _AFTER_ANY_PROCESS_STARTED}, None)
+        after, _ = record_progress._past_bound({"started_at": _AFTER_THE_PINNED_INSTANT}, None)
         assert (past, inside, after) == (True, False, False)
 
 
@@ -454,15 +454,15 @@ def _foreign(seconds_ago: float) -> dict:
             "started_at": _ts(seconds_ago), "command": "x"}
 
 
-#: A stamp no live process started after. The OS dates a process's start by the real clock, which
-#: the suite's clock is not, so a stamp for a process that is running now must not be dated from
-#: the suite clock (the pid would read as reused by a later process); this one reads as just begun.
-_AFTER_ANY_PROCESS_STARTED = "2999-01-01T00:00:00Z"
+#: A stamp dated after the suite's pinned instant, so its age on the plugin's clock is below zero.
+#: Nothing here needs it to be later than a live process's start: a stamp is compared with a
+#: process as two elapsed times, so the pinned instant (`_ts()`) is as safe as this one.
+_AFTER_THE_PINNED_INSTANT = "2999-01-01T00:00:00Z"
 
 
 def _local(pid: "int | None" = None) -> dict:
     return {"pid": pid or os.getpid(), "host": record_progress.this_host(),
-            "machine": record_progress.this_machine(), "started_at": _AFTER_ANY_PROCESS_STARTED,
+            "machine": record_progress.this_machine(), "started_at": _ts(),
             "command": "x"}
 
 

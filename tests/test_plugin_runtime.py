@@ -2944,10 +2944,10 @@ class TestTreeValidatedFreshness:
         assert _record_green(repo).returncode == 0, "seed record"
         ev_path = repo / ".prawduct" / ".test-evidence.json"
         ev = json.loads(ev_path.read_text())
-        # End-to-end: a real run captures evidence_tree AND the F4a overlay's
+        # End to end: ingesting a report captures evidence_tree AND the F4a overlay's
         # existing.update() preserves it.
         assert isinstance(ev.get("evidence_tree"), str) and ev["evidence_tree"], \
-            "a real run must persist evidence_tree through the F4a overlay"
+            "an ingested report must persist evidence_tree through the F4a overlay"
         ev["timestamp"] = "2000-01-01T00:00:00Z"  # predate the session
         ev_path.write_text(json.dumps(ev))
         return repo
