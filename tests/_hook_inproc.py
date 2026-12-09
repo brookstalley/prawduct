@@ -53,7 +53,9 @@ the same:
   (:func:`_refuse_what_run_refuses`). The caller keeps the stub file on PATH too, so a
   `shutil.which` still finds it, and owns a parity check that the two agree. A process table
   (`ps -o stat=,etime= -p PID`, what `lib.record_progress` asks) is answered by
-  :func:`process_table`.
+  :func:`process_table`. A mock `git` (and `gh`) a fixture puts on PATH is built by
+  :func:`write_mock_git` from one answer table, as the script and as the stub, so a new argv the
+  hook asks is taught once; `tests/test_hook_inproc.py` holds the two equal.
 - **Python children.** The hook starts Python scripts of its own: the test-evidence recorder runs
   `bin/test-reference-verify`, and a declared test command such as `python3 runner.py`. Each would
   be a `python3` child, as opaque to testament as the hook's. So for the call a `subprocess.run`
@@ -86,6 +88,7 @@ import threading
 import traceback
 import types
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -482,6 +485,163 @@ def process_table(table: "dict[int, tuple[str, str]]") -> Stub:
         return 0, f"{row[0]:<4} {row[1]:>11}\n", ""
 
     return ps
+
+
+def _sh(text: str) -> str:
+    """``text`` as one single-quoted shell word."""
+    return "'" + text.replace("'", "'\\''") + "'"
+
+
+@dataclass(frozen=True)
+class Answer:
+    """One row of a mock executable's answer table. The first row whose ``args`` are the call's
+    leading arguments (and whose ``last``, when given, is its final argument) answers it with
+    ``code`` and ``out``: stdout exactly as written, or a file whose content is the stdout, read
+    at each call (the way a script's `cat` reads it). A call no row matches exits 0 with nothing."""
+
+    args: tuple[str, ...] = ()
+    last: "str | None" = None
+    code: int = 0
+    out: "str | Path" = ""
+
+    def matches(self, args: list[str]) -> bool:
+        return (args[:len(self.args)] == list(self.args)
+                and (self.last is None or bool(args) and args[-1] == self.last))
+
+    def script_line(self) -> str:
+        tests = [f'"${n}" == {_sh(a)}' for n, a in enumerate(self.args, 1)]
+        if self.last is not None:
+            tests.append(f'"${{@: -1}}" == {_sh(self.last)}')
+        if isinstance(self.out, Path):
+            say = f"cat {_sh(str(self.out))}; "
+        else:
+            say = f"printf %s {_sh(self.out)}; " if self.out else ""
+        return f"if [[ {' && '.join(tests) or 'true'} ]]; then {say}exit {self.code}; fi"
+
+
+@dataclass(frozen=True)
+class MockExecutable:
+    """A fake executable as one answer table, rendered twice: :meth:`script` is the file a test
+    puts on PATH for a child (and for `shutil.which`), and :meth:`stub` answers the same argv in
+    this process through ``run_hook(stubs=...)``. Both come from ``answers``, so a row added to
+    the table is taught to both. ``log``, when set, takes one line per call: the arguments after
+    the executable's name, joined by spaces."""
+
+    name: str
+    answers: "tuple[Answer, ...]"
+    log: "Path | None" = None
+
+    def script(self) -> str:
+        lines = ["#!/bin/bash"]
+        if self.log is not None:
+            lines.append(f'echo "$@" >> {_sh(str(self.log))}')
+        lines += [answer.script_line() for answer in self.answers]
+        return "\n".join([*lines, "exit 0"]) + "\n"
+
+    def stub(self) -> Stub:
+        def answer(argv: list[str], _stdin: "str | None") -> "tuple[int, str, str]":
+            args = argv[1:]
+            if self.log is not None:
+                with self.log.open("a", encoding="utf-8") as handle:
+                    handle.write(" ".join(args) + "\n")
+            for row in self.answers:
+                if row.matches(args):
+                    out = row.out.read_text() if isinstance(row.out, Path) else row.out
+                    return row.code, out, ""
+            return 0, "", ""
+
+        return answer
+
+
+@dataclass(frozen=True)
+class MockTools:
+    """What :func:`write_mock_git` built: the executables, the directory holding their scripts,
+    and the git directory the mock git names."""
+
+    bin: Path
+    git_dir: Path
+    executables: "dict[str, MockExecutable]"
+
+    @property
+    def stubs(self) -> "dict[str, Stub]":
+        return {name: tool.stub() for name, tool in self.executables.items()}
+
+
+#: The `gh` of the stop-gate fixtures: every call answers an empty list.
+GH_EMPTY_LIST = (Answer(out="[]\n"),)
+
+
+def write_mock_git(
+    mock_bin: Path, *, status: str = "", branch: str = "main", head: str = "deadbeefdeadbeef",
+    symbolic_ref: "str | None" = None, gh: "tuple[Answer, ...] | None" = GH_EMPTY_LIST,
+    gh_log: "Path | None" = None,
+) -> MockTools:
+    """The mock `git` (and `gh`) the stop-gate fixtures put first on PATH, from one answer table.
+
+    Writes the scripts into ``mock_bin`` and returns them with their stubs, so a test hands
+    ``tools.stubs`` to ``run_hook`` and keeps ``mock_bin`` on PATH. The git's answers are the
+    fixture's own: ``status`` (kept in ``mock_bin/_status`` and read at each call), ``branch``,
+    ``head`` and ``symbolic_ref``, which answers `symbolic-ref ... HEAD`, the probe
+    `work_unit.resolve` reads (``None`` is ``branch``; empty is a detached HEAD, which fails and
+    arms no plan gate). Every other `symbolic-ref` fails and so does `ls-files`; `worktree` and
+    anything else answer nothing.
+
+    `rev-parse --absolute-git-dir` names a git directory of the mock's own, ``mock_bin/_git_dir``,
+    holding an index, because the hook copies the index to seed a capture: answering `.git` sent
+    it to read the index of whichever checkout the test ran in. Any other `rev-parse` answers
+    `.git`. ``gh`` is its own table (``None`` writes no `gh`), logging to ``gh_log``. Teach a new
+    argv here, once: `tests/test_hook_inproc.py` holds each script and its stub equal."""
+    mock_bin.mkdir(parents=True, exist_ok=True)
+    status_file = mock_bin / "_status"
+    status_file.write_text(status)
+    git_dir = mock_bin / "_git_dir"
+    git_dir.mkdir(exist_ok=True)
+    (git_dir / "index").write_bytes(b"DIRC")
+    probe = branch if symbolic_ref is None else symbolic_ref
+    git = (
+        Answer(("rev-parse", "HEAD"), out=f"{head}\n"),
+        Answer(("rev-parse", "--absolute-git-dir"), out=f"{git_dir}\n"),
+        Answer(("rev-parse",), out=".git\n"),
+        Answer(("status",), out=status_file),
+        Answer(("branch", "--show-current"), out=f"{branch}\n"),
+        *((Answer(("symbolic-ref",), last="HEAD", out=f"{probe}\n"),) if probe else ()),
+        Answer(("symbolic-ref",), code=1),
+        Answer(("worktree",)),
+        Answer(("ls-files",), code=1),
+    )
+    executables = {"git": MockExecutable("git", git)}
+    if gh is not None:
+        executables["gh"] = MockExecutable("gh", gh, log=gh_log)
+    for name, tool in executables.items():
+        (mock_bin / name).write_text(tool.script())
+        (mock_bin / name).chmod(0o755)
+    return MockTools(mock_bin, git_dir, executables)
+
+
+def mock_parity_mismatches(tools: MockTools, argvs: "list[list[str]]", *, cwd: Path) -> dict:
+    """``{(name, argv): (stub's answer, script's answer)}`` for each argv where the script, run as
+    a child, and the stub, run here, differ in code, stdout, stderr or the line each logs; empty
+    when they agree. Starts real children, so a test that calls it is uncacheable."""
+    mismatched = {}
+    for name, tool in tools.executables.items():
+        stub = tool.stub()
+
+        def logged() -> str:
+            if tool.log is None or not tool.log.exists():
+                return ""
+            text = tool.log.read_text()
+            tool.log.unlink()
+            return text
+
+        for args in argvs:
+            logged()
+            proc = subprocess.run([str(tools.bin / name), *args], capture_output=True, text=True,
+                                  timeout=30, cwd=cwd)
+            script = (proc.returncode, proc.stdout, proc.stderr, logged())
+            stubbed = (*stub([name, *args], None), logged())
+            if stubbed != script:
+                mismatched[(name, tuple(args))] = (stubbed, script)
+    return mismatched
 
 
 #: The `subprocess.run` keywords a Python child twin models, and the stream values it models for

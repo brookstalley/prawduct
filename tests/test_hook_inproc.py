@@ -841,3 +841,78 @@ class TestAChildThatCannotLaunchFailsAsPopenDoes:
         with pytest.raises(PermissionError) as denied:
             subprocess.run([str(script)])
         assert (missing.value.errno, denied.value.errno) == (2, 13)
+
+
+# --- the mock git the stop-gate fixtures put on PATH: one table, two renderings ----------------
+
+#: Every argv any member's parity test once tried, so the table is held equal over all of them.
+_MOCK_GIT_ARGVS = [
+    ["rev-parse", "HEAD"], ["rev-parse", "--show-toplevel"], ["rev-parse", "--git-common-dir"],
+    ["rev-parse", "--absolute-git-dir"], ["status", "--porcelain"], ["branch", "--show-current"],
+    ["branch", "-a"], ["symbolic-ref", "--short", "HEAD"], ["symbolic-ref", "-q", "HEAD"],
+    ["symbolic-ref", "HEAD", "x"], ["symbolic-ref", "refs/remotes/origin/HEAD"],
+    ["worktree", "list"], ["ls-files"], ["log", "-1"], ["-C", "somewhere", "status"], [],
+]
+_MOCK_GH_ARGVS = [["pr", "list"], ["pr", "list", "--state", "open"], ["pr", "view"], []]
+
+
+class TestTheMockGit:
+    @pytest.mark.uncacheable("its subject is the shell scripts' answers, which run as children")
+    @pytest.mark.parametrize("build", [
+        pytest.param(lambda tmp: {}, id="defaults"),
+        pytest.param(lambda tmp: {
+            "status": " M src/app.py\n?? new.txt\n", "branch": "feature/x",
+            "symbolic_ref": "fix/mine", "head": "deadbeef" * 5}, id="the-fixtures-own-answers"),
+        pytest.param(lambda tmp: {"symbolic_ref": ""}, id="detached-head"),
+        pytest.param(lambda tmp: {"status": "\n", "gh": None}, id="no-gh"),
+        pytest.param(lambda tmp: {
+            "gh": (_hook_inproc.Answer(("pr", "list"), out='[{"number": 42}]\n'),),
+            "gh_log": tmp / "gh.log"}, id="a-gh-that-logs"),
+    ])
+    def test_the_scripts_and_the_stubs_answer_every_argv_alike(self, tmp_path, build):
+        tools = _hook_inproc.write_mock_git(tmp_path / "bin", **build(tmp_path))
+        argvs = {"git": _MOCK_GIT_ARGVS, "gh": _MOCK_GH_ARGVS}
+        assert set(tools.executables) <= set(argvs), "a mock this test holds no argvs for"
+        for name, tool in tools.executables.items():
+            one = _hook_inproc.MockTools(tools.bin, tools.git_dir, {name: tool})
+            assert _hook_inproc.mock_parity_mismatches(one, argvs[name], cwd=tmp_path) == {}
+
+    @pytest.mark.uncacheable("its subject is the shell scripts' answers, which run as children")
+    def test_the_parity_check_sees_a_script_and_a_stub_that_differ(self, tmp_path):
+        """Control: the check returns something when the two renderings disagree."""
+        tools = _hook_inproc.write_mock_git(tmp_path / "bin", gh=None)
+        script = tools.bin / "git"
+        script.write_text(script.read_text().replace(
+            "exit 0\n", "if [[ \"$1\" == 'fetch' ]]; then exit 7; fi\nexit 0\n"))
+        found = _hook_inproc.mock_parity_mismatches(tools, [["fetch"], ["status"]], cwd=tmp_path)
+        assert list(found) == [("git", ("fetch",))]
+        assert found[("git", ("fetch",))][1][0] == 7
+
+    def test_the_git_dir_is_the_mocks_own_and_holds_an_index(self, tmp_path):
+        """What the hook copies to seed a capture is the mock's, not the checkout the test ran in."""
+        tools = _hook_inproc.write_mock_git(tmp_path / "bin")
+        asked = tools.stubs["git"](["git", "rev-parse", "--absolute-git-dir"], None)
+        assert asked == (0, f"{tools.git_dir}\n", "")
+        assert tools.git_dir.is_relative_to(tmp_path) and (tools.git_dir / "index").is_file()
+        assert tools.stubs["git"](["git", "rev-parse", "--show-toplevel"], None) == (0, ".git\n", "")
+
+    def test_the_status_is_read_at_each_call_and_a_detached_head_fails_its_probe(self, tmp_path):
+        tools = _hook_inproc.write_mock_git(tmp_path / "bin", status=" M a.py\n", symbolic_ref="")
+        git = tools.stubs["git"]
+        assert git(["git", "status", "--porcelain"], None)[1] == " M a.py\n"
+        (tools.bin / "_status").write_text("")
+        assert git(["git", "status", "--porcelain"], None)[1] == ""
+        assert git(["git", "symbolic-ref", "--short", "HEAD"], None)[0] == 1
+
+    def test_no_test_file_builds_a_mock_git_of_its_own(self):
+        """Each hand-built copy had to be taught every argv the hook began to ask, and one that
+        was not answered `.git` and read the developer's checkout. They are built there."""
+        shape = re.compile(r'echo "\.git"|"\.git\\n"')
+        assert shape.search('echo ".git"') and shape.search('return 0, ".git\\n", ""'), "control"
+        tests = Path(__file__).resolve().parent
+        assert shape.search((tests / "_hook_inproc.py").read_text(encoding="utf-8")), "the owner"
+        scanned = [p for p in tests.rglob("*.py") if p.name not in ("_hook_inproc.py", Path(__file__).name)]
+        assert any(p.name == "test_plugin_runtime.py" for p in scanned), "the scan reached the fixtures"
+        found = sorted(str(p.relative_to(tests)) for p in scanned
+                       if shape.search(p.read_text(encoding="utf-8")))
+        assert found == []
