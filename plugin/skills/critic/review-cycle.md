@@ -133,7 +133,7 @@ The anchor must also be **this branch's**. The findings cache is single-slot and
 | The prior fact records no `head_tree`, or its tree can't be diffed against the current tree (1) | Rewritten history — anchor unreliable; same fallback. |
 | The prior fact's anchor commit is not an ancestor of HEAD, and this branch has no review (1) | Another lineage — a branch switch, or rewritten history; the delta would span the divergence. Same fallback. |
 | Delta > 2 × the prior count + 5 (2) | Scope widened beyond the prior surface — a partial review would mislead. Both counts are coverage-priced (the judgeable subset of each subject set, not the subject set), so prose riding along on a fix cannot demote the pass. |
-| A commit since the prior review builds a chunk no full review saw (2) | The pass is trusted to carry only fixes; new chunk work would compose as covered at BLOCKING-only depth. A fix commit naming the chunk under repair is not new. |
+| Work since the prior review, even uncommitted, builds a chunk no full review saw (2) | The pass is trusted to carry only fixes; new chunk work would compose as covered at BLOCKING-only depth. A fix to the chunk under repair is not new. |
 
 **Not a demotion.** Prior review has no BLOCKING/WARNING findings and the anchored tree is the one it
 reviewed: **exit 3, no review needed — stop.** There is no wider mode to fall back to, and

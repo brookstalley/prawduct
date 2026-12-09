@@ -1781,11 +1781,19 @@ def _new_chunk_refusal(
     dispatch_commit: "str | None",
     facts: list[dict],
     committed_head_tree: str,
+    *,
+    delta: "list[str]",
+    graded_tree: str,
+    committed_differs: bool,
 ) -> "tuple[dict | None, str | None]":
-    """``(refusal, note)`` for a ``verify-resolutions`` pass whose committed
-    interval holds the first commit of a plan chunk no full review saw: the
-    demotion and no note, or no demotion and — when the check could not run — a
-    note saying so.
+    """``(refusal, note)`` for a ``verify-resolutions`` pass whose interval
+    builds a plan chunk no full review saw: the demotion and no note, or no
+    demotion and — when the check could not run — a note saying so.
+
+    The interval is everything the pass grades, committed or not: ``delta`` is
+    its changed paths and ``graded_tree`` the tree it reads them at. Work that
+    reaches a pass uncommitted, or under a subject naming no chunk, is found by
+    the plan's Deliverables; commit subjects find the rest.
 
     A verify pass is trusted to carry only fixes (owner ruling 2026-11-24): it
     rates its delta at BLOCKING only, and the PR gate composes it as covered.
@@ -1793,7 +1801,8 @@ def _new_chunk_refusal(
     satisfied (#1305), so the pass refuses before it writes a fact, naming the
     chunk and the mode that covers it. Which chunks are new is
     ``plan_status.chunks_first_built_in``'s answer; this function decides only
-    which reviews count as full (every mode but this one) and words the refusal.
+    which reviews count as full (:data:`FULL_ROUND_MODES`; a review whose mode
+    does not read is not one) and words the refusal.
 
     When the plan or git cannot answer, the pass dispatches as it would have
     before this check existed, and the note names the unchecked trust: the
@@ -1809,10 +1818,11 @@ def _new_chunk_refusal(
         fact.get("body") or {}
         for fact in facts
         if isinstance(fact, dict) and fact.get("kind") == "review"
-        and mode_token_of((fact.get("body") or {}).get("mode")) != "verify-resolutions"
+        and mode_token_of((fact.get("body") or {}).get("mode")) in FULL_ROUND_MODES
     ]
     answer = plan_status.chunks_first_built_in(
         plan, project_dir, since=since, head=dispatch_commit, full_reviews=full_reviews,
+        paths=delta, at=graded_tree,
     )
     if isinstance(answer, str):
         return None, (
@@ -1821,7 +1831,7 @@ def _new_chunk_refusal(
         )
     if not answer:
         return None, None
-    fallback, why = covering_fallback_mode(project_dir, committed_head_tree, True)
+    fallback, why = covering_fallback_mode(project_dir, committed_head_tree, committed_differs)
     ids = ", ".join(answer)
     return {
         "status": "error",
@@ -1829,7 +1839,7 @@ def _new_chunk_refusal(
         "fallback_mode": fallback,
         "chunks": answer,
         "reason": (
-            f"{NEW_CHUNK_KIND}: commits since the prior review build chunk(s) {ids}, "
+            f"{NEW_CHUNK_KIND}: work since the prior review builds chunk(s) {ids}, "
             "which no full review has seen. A verify-resolutions pass is trusted to "
             "carry only fixes and rates its delta at BLOCKING only, so new work in it "
             f"would pass every gate unreviewed. Re-dispatch as `{fallback}` with "
@@ -4223,8 +4233,9 @@ def begin_review(
 
     Returns ``{"status": "ok", "id", "roster", "path", "notes": [...],
     "cleared_leftovers": bool, "manifest": {...}}`` or ``{"status": "error",
-    "reason", "kind"?}`` where ``kind == "scope-widened"`` tells the CLI to
-    exit 2 (the skill's demote-to-a-full-review signal), or ``{"status":
+    "reason", "kind"?}`` where ``kind`` ``scope-widened`` or
+    :data:`NEW_CHUNK_KIND` tells the CLI to exit 2 (the skill's
+    demote-to-a-full-review signal), or ``{"status":
     "no-review-needed", "reason", "free_files", "open_warnings"?}`` when the
     interval holds no judgeable file and no blocker this mode could resolve — the
     CLI exits 3. ``open_warnings`` (a ``verify-resolutions`` refusal whose anchor
@@ -4270,7 +4281,8 @@ def begin_review(
     Every ``verify-resolutions`` demotion carries ``fallback_mode`` — the
     full-review mode that covers the work (:func:`covering_fallback_mode`),
     named in ``reason`` so the re-dispatch does not have to guess it: a
-    ``scope-widened`` result (exit 2), and an ``anchor-unusable`` one (exit 1)
+    ``scope-widened`` or :data:`NEW_CHUNK_KIND` result (exit 2), and an
+    ``anchor-unusable`` one (exit 1)
     when the prior anchor is missing, records no ``head_tree``, or cannot be
     diffed. ``store-unusable`` (exit 6) names no mode, because no review
     repairs a store.
@@ -4966,16 +4978,16 @@ def begin_review(
                     f"Re-dispatch as `{fallback}`: {why}."
                 ),
             }
-        if committed_differs:
-            refusal, unchecked = _new_chunk_refusal(
-                project_dir, graded_plan, prior_body, dispatch_commit,
-                read_store().get("facts") or [], capture["head_tree"],
-            )
-            if refusal is not None:
-                refusal["notes"] = notes + ([dirty_note] if dirty_note else [])
-                return refusal
-            if unchecked:
-                notes.append(unchecked)
+        refusal, unchecked = _new_chunk_refusal(
+            project_dir, graded_plan, prior_body, dispatch_commit,
+            read_store().get("facts") or [], capture["head_tree"],
+            delta=delta, graded_tree=head_tree, committed_differs=committed_differs,
+        )
+        if refusal is not None:
+            refusal["notes"] = notes + ([dirty_note] if dirty_note else [])
+            return refusal
+        if unchecked:
+            notes.append(unchecked)
         prior_warnings = [
             str(f.get("fid"))
             for f in (prior_body.get("findings") or [])

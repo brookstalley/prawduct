@@ -7170,6 +7170,36 @@ class TestVerifyResolutionsDispatch:
         assert "starts at the merge-base" in line, line
         assert not (repo / PARTIALS_REL / "manifest.json").exists(), "refused before writing anything"
 
+    def test_uncommitted_new_chunk_work_demotes_with_exit_2(self, tmp_path):
+        """The same escape without a commit: chunk 02 written and verified
+        dirty, then committed verbatim, would compose as covered. The pass
+        grades the working tree, so it reads chunk 02's Deliverable there."""
+        repo = tmp_path / "r"
+        self._chunk_one_reviewed_then_fixed(repo)
+        # Nothing committed since the review: the fix and chunk 02 are both
+        # working-tree edits, so the pass grades (and vouches for) that tree.
+        _git(repo, "reset", "-q", "--soft", "HEAD~1")
+        (repo / "src" / "two.py").write_text("y = 1\n")
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 2, f"stderr={result.stderr!r}"
+        line = next(ln for ln in result.stderr.splitlines() if ln.startswith("critic-begin:"))
+        assert "critic-begin: new-chunk:" in line and "chunk(s) 02" in line, line
+
+    def test_a_review_whose_mode_does_not_read_has_not_seen_a_chunk(self, tmp_path):
+        """Only a full round sees a chunk; a review of unknown depth naming 02
+        must not let 02's first commit ride a verify pass."""
+        repo = tmp_path / "r"
+        self._chunk_one_reviewed_then_fixed(repo)
+        tree = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        evidence.append_fact(repo, "review", "rev-unknown-mode", {
+            "base_tree": tree, "head_tree": tree, "files_changed": [], "files_reviewed": [],
+            "findings": [], "mode": None, "scope": "demo", "chunks": ["02"],
+            "head_commit": _git(repo, "rev-parse", "HEAD").stdout.strip(),
+        })
+        _commit_file(repo, "src/two.py", "y = 1\n", "feat(demo): two (Chunk 02)")
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 2, f"stderr={result.stderr!r}"
+
     def test_a_plan_whose_base_resolves_to_no_ref_dispatches_with_the_trust_named(self, tmp_path):
         """When the check cannot run, the pass dispatches as before it existed,
         and says the trust went unchecked — refusing would block every fix

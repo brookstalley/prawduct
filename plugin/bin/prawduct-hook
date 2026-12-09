@@ -2679,7 +2679,9 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
         print(f"critic-begin: {result['reason']}", file=sys.stderr)
         # Exit codes are registered in `api-contract.md`'s Error Model, which
         # also records why 5 is left unclaimed.
-        return {"scope-widened": 2, "new-chunk": 2, "store-unusable": 6}.get(result.get("kind"), 1)
+        return {
+            "scope-widened": 2, consolidate.NEW_CHUNK_KIND: 2, "store-unusable": 6,
+        }.get(result.get("kind"), 1)
 
     if result.get("archived_leftovers"):
         archived_name = Path(result["archived_leftovers"]).name

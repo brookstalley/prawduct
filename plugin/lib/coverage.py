@@ -401,13 +401,13 @@ def diagnose_fix_churn(
     # for every review in the clone-shared store, every worktree and branch
     # included, after the gate had printed its verdict: thousands of spawns on
     # a busy store, which read as the gate hanging (#1287).
-    lin_rc, lin_out, lin_err = evidence.run_git(
-        project_dir, "rev-list", "--ancestry-path", f"{merge_base}..{tip}"
+    descent, lin_err = evidence.branch_lineage(
+        project_dir, merge_base, tip, ancestry_path=True
     )
-    if lin_rc != 0:
+    if descent is None:
         return {"status": "unavailable",
-                "reason": f"ancestry check failed ({lin_err.strip()[:80]})"}
-    lineage = set(lin_out.split())
+                "reason": f"ancestry check failed ({lin_err[:80]})"}
+    lineage = set(descent)
     candidates = []
     degraded: "str | None" = None
     for fact in facts:
@@ -543,10 +543,8 @@ def classify_transfer(transfer: "dict | None") -> str:
 def branch_commits(
     project_dir: Path, merge_base: "str | None", tip: str = "HEAD"
 ) -> "frozenset[str] | None":
-    """This branch's own commits: ``rev-list <merge-base>..<tip>``, the
-    commits :func:`count_branch_rounds` attributes a review to the branch by.
-    Its merges count, so a review taken before a base sync stays on the branch
-    after it, though the new merge-base does not descend from that review.
+    """This branch's own commits (:func:`evidence.branch_lineage`'s attribution
+    list, the one :func:`count_branch_rounds` places reviews by), as a set.
     ``None`` when the merge-base is missing or git cannot list the span, which
     a reader takes as "no lineage known", never as "no commits".
     """
@@ -554,10 +552,8 @@ def branch_commits(
 
     if not merge_base:
         return None
-    rc, out, _err = evidence.run_git(project_dir, "rev-list", f"{merge_base}..{tip}")
-    if rc != 0:
-        return None
-    return frozenset(out.split())
+    commits, _err = evidence.branch_lineage(project_dir, merge_base, tip)
+    return None if commits is None else frozenset(commits)
 
 
 def diagnose_base_advance_transfer(
@@ -896,10 +892,9 @@ def count_branch_rounds(
     something false in the direction that discredits the whole message.
 
     One ``git rev-list`` answers both lineage questions by set membership, so
-    this adds a single subprocess rather than the two-ancestry-checks-per-fact
-    that :func:`diagnose_fix_churn` pays — it runs on the interactive
-    ``/prawduct:pr create`` path against a store holding every review the clone
-    has ever recorded.
+    this adds a single subprocess however many facts the store holds — it runs
+    on the interactive ``/prawduct:pr create`` path against a store holding
+    every review the clone has ever recorded.
 
     Returns ``{"status": "counted", "rounds", "measured", "estimated",
     "reviews", "span_commits"}`` or ``{"status": "unavailable", "reason"}``.
@@ -944,13 +939,13 @@ def count_branch_rounds(
         return {"status": "unavailable", "reason": "no merge-base to count from"}
     if not isinstance(facts, list):
         return {"status": "unavailable", "reason": "the evidence store did not read"}
-    rc, out, err = evidence.run_git(project_dir, "rev-list", f"{merge_base}..HEAD")
-    if rc != 0:
+    commits, err = evidence.branch_lineage(project_dir, merge_base)
+    if commits is None:
         return {
             "status": "unavailable",
-            "reason": f"this branch's commits are unresolvable ({err.strip()[:80]})",
+            "reason": f"this branch's commits are unresolvable ({err[:80]})",
         }
-    on_branch = {line.strip() for line in out.splitlines() if line.strip()}
+    on_branch = set(commits)
 
     from .review_dispatch import fact_interval_seconds  # noqa: PLC0415 -- lazy, as this function's other import is
 
@@ -1357,38 +1352,42 @@ def _explain_uncovered(
 def _base_merge_inside(
     project_dir: Path, facts: "list[dict]", reviews: "list[dict]", merge_base: str
 ) -> "dict | str | None":
-    """The base merge that sits INSIDE the branch's reviewed intervals: the
-    newest review stands after the merge-base, an earlier one before it, so a
-    sync landed between them and no review starts at the merge-base. ``None``
-    when every review descends from the merge-base; a reason string when git
-    could not say.
+    """The base merge that sits INSIDE the branch's reviewed intervals: an
+    earlier review stands before the merge-base, a later one after it, and no
+    review of the branch starts at the merge-base, so nothing composes from it
+    and only the base-advance transfer could have carried the coverage across.
+    ``None`` when that does not hold (a review dispatched from the new
+    merge-base leaves the gap elsewhere); a reason string when git could not
+    say.
 
     ``reviews`` is :func:`count_branch_rounds`'s, in store order. The merge is
-    the first commit on the path from the merge-base to HEAD: the one that
+    the last of the merge-base's descendants in topo order: the commit that
     brought the merge-base in.
     """
     from . import evidence  # noqa: PLC0415 -- lazy, as this module's other evidence imports are
 
-    rc, out, err = evidence.run_git(
-        project_dir, "rev-list", "--ancestry-path", "--topo-order", "--reverse",
-        f"{merge_base}..HEAD",
-    )
-    if rc != 0:
-        return f"the merge-base's descendants unreadable ({err.strip()[:80]})"
-    path = out.split()
-    after_base = set(path)
-    anchors = {
-        f.get("id"): evidence.review_anchor(f.get("body") or {})
+    descent, err = evidence.branch_lineage(project_dir, merge_base, ancestry_path=True)
+    if descent is None:
+        return f"the merge-base's descendants unreadable ({err[:80]})"
+    rc, mb_tree, err = evidence.run_git(project_dir, "rev-parse", f"{merge_base}^{{tree}}")
+    if rc != 0 or not mb_tree:
+        return f"the merge-base's tree unreadable ({err.strip()[:80]})"
+    bodies = {
+        f.get("id"): f.get("body") or {}
         for f in facts
         if f.get("kind") == "review"
     }
+    ours = [(r.get("id"), bodies.get(r.get("id")) or {}) for r in reviews]
+    if any(body.get("base_tree") == mb_tree for _rid, body in ours):
+        return None
+    after_base = set(descent)
     before = None
-    for review in reviews:
-        if anchors.get(review.get("id")) in after_base:
-            if before is not None and path:
-                return {"merge": path[0], "before": before, "inside": review.get("id")}
+    for rid, body in ours:
+        if evidence.review_anchor(body) in after_base:
+            if before is not None and descent:
+                return {"merge": descent[-1], "before": before, "inside": rid}
         else:
-            before = review.get("id")
+            before = rid
     return None
 
 

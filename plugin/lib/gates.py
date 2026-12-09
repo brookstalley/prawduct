@@ -3031,10 +3031,10 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
     # descends from the merge-base it was reviewed against, so lineage is
     # membership here — one git call, where an ancestry test per boundary fact
     # in a clone-wide store cost seconds per dispatch.
-    rc, out, err = evidence.run_git(project_dir, "rev-list", f"{resolved['merge_base']}..HEAD")
-    if rc != 0:
-        return _full(SPAN_FULL_UNREADABLE, f"the branch history could not be read ({err or 'git rev-list failed'})")
-    lineage = {line.strip() for line in out.splitlines() if line.strip()}
+    commits, err = evidence.branch_lineage(project_dir, resolved["merge_base"])
+    if commits is None:
+        return _full(SPAN_FULL_UNREADABLE, f"the branch history could not be read ({err})")
+    lineage = set(commits)
 
     trees: dict[str, "str | None"] = {}
 
@@ -3885,6 +3885,31 @@ def _transfer_missing_input(transfer: dict) -> str:
     )
 
 
+def _transfer_advance_clause(transfer: dict) -> str:
+    """What a granted transfer can say about the base advance: its size (or
+    that it was unreadable), and, when the reviewed span changed more than the
+    branch's own diff, that the extra files are the base's own bytes.
+
+    "None of them yours" holds only with no surplus: a base merge inside the
+    reviewed span (or a stacked branch reviewed from below its parent) puts
+    some of the advance's files in that span, so the claim narrows to the
+    branch's own diff and the surplus clause states what was checked."""
+    advance = transfer.get("advance_files")
+    surplus = transfer.get("surplus_files") or []
+    if advance is None:
+        clause = "the advance's own diff was unreadable, so its size is unknown"
+    elif surplus:
+        clause = f"the advance touched {len(advance)} judgeable file(s), none in the branch's own diff"
+    else:
+        clause = f"the advance touched {len(advance)} judgeable file(s), none of them yours"
+    if surplus:
+        clause += (
+            f"; the reviewed span also changed {len(surplus)} surplus file(s), "
+            "each byte-identical to the new base at its head"
+        )
+    return clause
+
+
 def transfer_remedy(
     transfer: dict,
     tests_reason: "str | None",
@@ -3941,10 +3966,15 @@ def transfer_remedy(
             "that is not a finding that this gap is genuine work, only that the "
             "cheap check was unavailable" + _transfer_missing_input(transfer)
         )
+    surplus = transfer.get("surplus_files") or []
+    carried = (
+        f"; that span's {len(surplus)} other file(s) are the new base's own bytes"
+        if surplus else ""
+    )
     lead = (
         f"the branch's own diff is byte-identical to the span review "
         f"{transfer['prior_fact_id']} already covered ({len(transfer['files'])} "
-        "judgeable file(s)), and the base advance touched none of them — the ONLY "
+        f"judgeable file(s){carried}), and the base advance touched none of them — the ONLY "
         "condition denying the transfer is that no saved suite run has met this "
         f"tree ({tests_reason})."
     )
@@ -4809,22 +4839,7 @@ def _cumulative_critic_verdict(project_dir: Path, read: dict, cache) -> int:
 
     transfer = answer.get("transfer")
     if status == "transferred":
-        advance = transfer["advance_files"]
-        surplus = transfer.get("surplus_files") or []
-        advanced = (
-            "the advance's own diff was unreadable, so its size is unknown"
-            if advance is None
-            else f"the advance touched {len(advance)} judgeable file(s), none of them yours"
-        )
-        if surplus:
-            # The reviewed span changed more than the branch's own diff (a base
-            # merge inside it, or a stacked branch reviewed from below its
-            # parent), so some of the advance's files are ones the reviewed span
-            # carried. What was checked is that each is the base's own bytes.
-            advanced = (
-                f"the reviewed span also changed {len(surplus)} surplus file(s), "
-                "each byte-identical to the new base at its head"
-            )
+        advanced = _transfer_advance_clause(transfer)
         print(
             f"satisfied (transferred across base advance "
             f"{transfer['prior_base'][:12]}→{base_tree[:12]}; branch diff "

@@ -11,11 +11,14 @@ only. It is trusted to carry only fixes (owner ruling 2026-11-24), and the PR ga
 covered. Nothing enforced that trust. A chunk committed after the last full review rode the next
 fix round at that depth, the gate read the branch as covered, and every route to a full review of
 it refused (#1305). `critic-begin --mode verify-resolutions` now refuses with exit 2 when its
-committed interval builds a plan chunk no full review has seen, and names the chunk to pass as
-`--chunks` and the mode whose interval sees it. A chunk is new when every commit naming it falls
-inside the interval, none of those commits is a tree a full review read, and no full review names
-it. Chunks are matched by commit subject, by the rule `plan status` uses for "built". So the
-ordinary fix round, whose commit names the chunk under repair, still dispatches. When the plan's
+interval, committed or not, builds a plan chunk no full review has seen, and names the chunk to
+pass as `--chunks` and the mode whose interval sees it. A chunk is new when the interval holds its
+work and no full review has seen it: no full review names it, and no commit naming it lies before
+the interval or is a tree a full review read. Work is found by commit subject, by the rule `plan
+status` uses for "built", and by changed paths that only that chunk's Deliverables list, so work
+committed under a subject naming no chunk, or not committed at all, is found too. The ordinary fix
+round, whose commit names the chunk under repair, still dispatches, and so does a fix to a file two
+chunks list. For a plan with no `scope:`, only reviews on this branch count as having seen a chunk. When the plan's
 base or git cannot answer, the pass dispatches as before with a note saying the trust went
 unchecked.
 

@@ -1057,6 +1057,42 @@ class TestBaseMergesInsideTheReviewedSpan:
         assert "inside review" in cause, cause
         assert "earlier on the branch" not in cause
 
+    def test_the_grant_keeps_an_unreadable_advance_beside_the_surplus(self):
+        # The surplus clause adds to what the advance clause says; it never
+        # hides that the advance's own diff could not be read.
+        clause = gates._transfer_advance_clause(
+            {"advance_files": None, "surplus_files": ["b2.py"]}
+        )
+        assert "unreadable" in clause and "1 surplus file(s)" in clause, clause
+        plain = gates._transfer_advance_clause({"advance_files": ["u.py"], "surplus_files": []})
+        assert plain.endswith("none of them yours"), plain
+
+    def test_the_suite_near_miss_names_the_surplus_it_checked(self):
+        transfer = {"prior_fact_id": "rev-x", "files": ["feature.py"],
+                    "surplus_files": ["b2.py", "b3.py"]}
+        text = gates.transfer_remedy(transfer, "no run met this tree")
+        assert "2 other file(s) are the new base's own bytes" in text, text
+        bare = gates.transfer_remedy({**transfer, "surplus_files": []}, "no run met this tree")
+        assert "other file(s)" not in bare, bare
+
+    def test_a_review_from_the_new_merge_base_is_not_blamed_on_the_merge(
+        self, tmp_path, capsys
+    ):
+        # The ordinary multi-chunk flow: a chunk review before the sync, then a
+        # cumulative dispatched FROM the new merge-base, then an unreviewed
+        # commit. A review does start at the merge-base, so the merge is not the
+        # gap and the CAUSE must say only what is: the head moved since.
+        repo = _branch_repo(tmp_path)
+        _review_span(repo, _tree(repo, "main"), _tree(repo), "chunk")
+        _sync_base(repo, "b2.py", "b = 2\n", "B2")
+        _review_span(repo, _tree(repo, "main"), _tree(repo), "cumulative")
+        _commit(repo, "feature.py", "y = 2\nz = 3\n", "unreviewed fix")
+        rc, _out, err = _run_gate(repo, capsys)
+        assert rc == 1
+        cause = next(line for line in err.splitlines() if line.startswith("CAUSE:"))
+        assert "committed head changed since review" in cause, cause
+        assert "inside review" not in cause, cause
+
     def test_a_stacked_branch_after_its_parent_merges_transfers(self, tmp_path, capsys):
         # #895. The child is reviewed from main, so its one fact's interval holds
         # the parent's file too; the parent then merges into main and the child

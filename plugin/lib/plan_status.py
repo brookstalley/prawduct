@@ -2059,8 +2059,10 @@ def chunks_first_built_in(
     since: str,
     head: str,
     full_reviews: "Iterable[dict]" = (),
+    paths: "Iterable[str]" = (),
+    at: "str | None" = None,
 ) -> "list[str] | str":
-    """The chunks whose work first appears in the commits ``since..head``, as
+    """The chunks whose work first appears in the interval after ``since``, as
     the plan prints them, in plan order; a cause string when the plan or git
     cannot answer; ``[]`` for a plan with no chunks.
 
@@ -2079,6 +2081,15 @@ def chunks_first_built_in(
     names it (:func:`fact_chunks`). A fix commit naming an already-reviewed
     chunk is therefore not new work, which is the common case: a fix round for
     chunk N names chunk N.
+
+    Subjects are only one route in. ``paths`` are the interval's changed paths,
+    uncommitted ones included, read at ``at`` (default ``head``): a path that
+    only one chunk's Deliverables cover, for a chunk not yet seen, counts that
+    chunk too (:func:`_deliverable_chunks`, certifying). So work committed as
+    ``wip`` or not committed at all is found, and a fix touching a file two
+    chunks share credits neither. A plan with no ``scope:`` counts only
+    reviews anchored on this branch's commits as seeing a chunk: unscoped ids
+    (01, 02, ...) repeat across plans in the clone-shared store.
 
     ``since`` is a full commit id. ``full_reviews`` are review fact bodies; the
     caller decides which reviews are full, and this module parses no modes.
@@ -2103,10 +2114,13 @@ def chunks_first_built_in(
     if isinstance(interval, str):
         return interval
     in_interval = {c.sha for c in interval}
+    on_branch = {c.sha for c in branch}
     reviews = [b for b in full_reviews if isinstance(b, dict)]
     trees = {b.get("head_tree") for b in reviews if isinstance(b.get("head_tree"), str)}
     seen = {
-        _norm(c) for b in reviews if not plan.scope or b.get("scope") == plan.scope
+        _norm(c) for b in reviews
+        if (b.get("scope") == plan.scope if plan.scope
+            else evidence.review_anchor(b) in on_branch)
         for c in fact_chunks(b)
     }
     scope = plan.scope if plan.scope and any(
@@ -2119,6 +2133,14 @@ def chunks_first_built_in(
                 seen.add(n)
             else:
                 first_in.add(n)
+    changed = [p for p in paths if isinstance(p, str)]
+    if changed:
+        unseen = [c for c in plan.chunks if _norm(c) not in seen]
+        by_path = _deliverable_chunks(
+            content, unseen, plan.chunks, changed, _read_at(repo_dir, at or head),
+            kept_by_words=first_in,
+        )
+        first_in |= by_path.chunks
     return [c for c in plan.chunks if _norm(c) in first_in - seen]
 
 

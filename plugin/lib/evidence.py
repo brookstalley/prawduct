@@ -188,6 +188,30 @@ def review_anchor(body: object) -> "str | None":
     return anchor if isinstance(anchor, str) and anchor else None
 
 
+def branch_lineage(
+    project_dir: Path, merge_base: str, tip: str = "HEAD", *, ancestry_path: bool = False
+) -> "tuple[list[str] | None, str]":
+    """The branch's commits from ``merge_base`` to ``tip``, children before
+    parents (``--topo-order``), and ``""``; or ``None`` and git's error text.
+
+    The one reader of "this branch's commits", because two questions share the
+    range and answer differently after a base sync. The default is
+    ATTRIBUTION, ``merge_base..tip``: every commit the branch carries, its
+    merges included, so a review taken before a sync stays the branch's after
+    it. ``ancestry_path`` is DESCENT, the strict descendants of the merge-base:
+    a review the new merge-base is not an ancestor of drops out. A reader
+    picks the question by name here, never by re-deriving the argv. In topo
+    order the descent list ends at the commit that brought the merge-base in.
+    """
+    args = ["rev-list", "--topo-order"]
+    if ancestry_path:
+        args.append("--ancestry-path")
+    rc, out, err = run_git(project_dir, *args, f"{merge_base}..{tip}")
+    if rc != 0:
+        return None, err.strip() or f"git rev-list exited {rc}"
+    return out.split(), ""
+
+
 STORE_SUBDIR = "prawduct"
 STORE_BASENAME = "evidence.jsonl"
 

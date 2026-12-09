@@ -562,8 +562,8 @@ class _Classifier:
             carried = (f"{grant['gate']} recorded its base-advance transfer grant {grant['grant_id']}, "
                        f"{grant['prior_base'][:12]}→{span_base[:12]}")
         else:
-            commits = self._git("rev-list", f"{merge_base}..{tip}")
-            on_branch = frozenset((commits or "").split())
+            commits, _err = evidence.branch_lineage(self.project_dir, merge_base, tip)
+            on_branch = frozenset(commits or ())
             decided = self._gates.base_advance_transfer(
                 self.project_dir, self.facts, span_base, span_head, self._diff_fn,
                 self._full_verdict, suite_tree=span_head,
