@@ -52,7 +52,9 @@ def test_the_template_comment_frames_test_commands_by_suite():
     line = next(
         ln for ln in _read("templates/project-state.yaml").splitlines() if ln.startswith("# test_commands:")
     )
-    assert "several suites, each owed at every PR" in line
+    # The scaffolded state file has a size cap (test_plugin_init), so the caveat that a declared
+    # suite is owed at every PR lives in project-state-keys.md, pinned above.
+    assert "several suites" in line
     assert "environment" not in line
 
 

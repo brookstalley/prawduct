@@ -15,7 +15,8 @@ key as "one command per environment"; the boundary review then reported the suit
   declaration yet.
 - `project-state-keys.md`, the `project-state.yaml` template comment, and the recorder's messages and
   comments describe `test_commands` as several suites (a slow suite beside a fast one, not only
-  backend + web + mobile), and say the PR gate wants a current record of every declared command.
+  backend + web + mobile); `project-state-keys.md` also says the PR gate wants a current record of
+  every declared command.
 - `review-protocol.md` Goal 1: a suite the project's instructions require that `test_commands` lacks
   is "no recorded evidence", never "not run"; only an always-owed one is remedied by declaring it.
 
