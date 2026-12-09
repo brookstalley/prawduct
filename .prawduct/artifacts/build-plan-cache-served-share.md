@@ -33,8 +33,8 @@ owner then ruled (`.prawduct/owner-rulings.md`, 2026-12-09) the source, testamen
 A), and the display: the share and the test time the cache saved. testament v0.103.0 ships the
 properties (testament#1440); this machine's client was upgraded the same day on the owner's yes.
 
-**Product.** `recorded: 14994 passed, 0 failed, 25 skipped in 75.6s (…) (83% from cache, saved 61 s
-of test time)`. A run that reached no cache verdict prints neither, never 0%.
+**Product.** `recorded: N passed, 0 failed, K skipped (83% from cache, saved 61 s of test time) in
+…`. A run that reached no cache verdict prints neither, never 0%.
 
 **Architecture.**
 - One reader in `lib/caching_switch.py`, which already owns testament's JUnit properties: the share of
@@ -42,19 +42,27 @@ of test time)`. A run that reached no cache verdict prints neither, never 0%.
   carries `cache.judged` and both counts, the predicate `cache_verdict` already applies, now shared.
   `time.served` is read on its own and may be absent. `time.ran` is not read: tests run on the client
   count in `cache.ran` but not in `time.ran`, so no figure here divides one by the other.
-- *Inferred:* a record is several declared commands (here: testament, the node collector, the local
+- A record is several declared commands (here: testament, the node collector, the local
   `requires_history` pytest), and only testament's report carries the properties. So the recorded line
   sums the reports that have a share, and when some report lacks one it says the share covers the tests
-  the runner judged (`83% of the 14,870 tests the runner judged came from cache`). testament's own rule
-  allows that labelled form.
-- *Inferred:* the share prints whether or not the `Test caching` switch is on. The switch governs the
-  uncacheable-cause gate (owner rulings 2026-12-02, "Off is silent"); this is a report of what the run
-  did, and a product without testament gets nothing because its reports carry no properties.
+  the runner judged (`83% of the N tests the runner judged came from cache`). Inferred first, then
+  **ruled (owner, 2026-12-09, `owner-rulings.md`, "#1341: a partial share, and the `Test caching`
+  switch")**, which scopes the same day's "neither is shown when any leaf suite lacks `cache.judged`"
+  to each command's report.
+- The share prints whether or not the `Test caching` switch is on. Inferred first, then **ruled (the
+  same entry)** a carve-out from "Off is silent" (2026-12-02), which keeps governing the
+  uncacheable-cause verdict: this reports what a run did and blocks nothing.
+- Every line that prints a run's counts (the whole record, `--command`, `--narrow` and a scratch
+  worktree's run) takes the clause from one helper, and a degraded run shows and keeps none.
 - The counts are stored on each declared command's `test-command-run` fact (`suite_ledger.run_body`),
   the per-command record that already holds `wall_seconds` and `tests_seconds`, never on the suite's
   `test-run` fact, which merges commands. Their reader is `tools/measure-test-runs.py`, which reports
   the served share and the test time served across runs: the test-cost program's (#1338) before/after
   measurement.
+
+**Level:** High. The source, the display and both inferences are owner-ruled, and the reader was
+checked against a real run: on an unchanged tree its JUnit-derived counts equalled testament's
+`--json` `report.cache` for the same run.
 
 ## Verification Strategy
 

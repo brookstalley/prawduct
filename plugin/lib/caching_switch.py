@@ -4,14 +4,19 @@ A product that opts in stays at zero undeclared uncacheable tests: the agent is
 told while it writes tests (the session-briefing line here, pointing at
 ``docs/test-determinism.md`` § Cacheable tests), and the merge boundary blocks
 one that slips through. A product that does not opt in sees nothing new (owner
-rulings 2026-12-02; ``documentation/issues/1244-1276-test-caching-requirements.md``).
+rulings 2026-12-02; ``documentation/issues/1244-1276-test-caching-requirements.md``),
+except the cache share below.
 
 **Off is silent.** The session briefing and the recorder ask first whether the
 repo runs its tests on testament (a ``.testament.toml`` at its root); without one
 they read nothing else and say nothing. With one, the row is read, which is the
 only way to know it is unset, and an unset row says nothing. Only
 ``prawduct-hook test-caching``, which a person runs, reports the row as written
-everywhere. A product without the row reads it as off.
+everywhere. A product without the row reads it as off. One reader here is outside the switch
+on purpose: :func:`cache_share` and :func:`share_clause`, what the runner's cache
+served of a run, which the recorder prints and keeps whatever the row says (owner
+ruling 2026-12-09): it reports what a run did and blocks nothing, and a product
+whose runner writes no counts gets nothing from it.
 
 **It turns on only at zero.** :func:`status` answers doctor's question — may the
 owner be offered the switch now? — from testament's own per-suite snapshot
@@ -156,19 +161,19 @@ def _leaf_suites(roots: list) -> "list[tuple[object, bool]]":
     return leaves
 
 
-def _one_number(element, name: str, kind):
-    """The one ``name`` property of ``element`` as a non-negative ``kind`` (``int`` or
-    ``float``), or ``None`` when it is absent, repeated, or not such a number."""
+#: The contract's spellings: a count is ASCII digits, a time ASCII digits with an optional
+#: fraction. Anything else (a sign, ``1_000``, a non-ASCII digit, an exponent) is no data.
+_INTEGER = re.compile(r"[0-9]+")
+_DECIMAL = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+
+
+def _one_number(element, name: str, pattern: "re.Pattern", kind):
+    """The one ``name`` property of ``element``, spelled as ``pattern`` fully matches, as
+    ``kind``; ``None`` when it is absent, repeated, or spelled any other way."""
     values = [v.strip() for n, v in _properties(element) if n == name]
-    if len(values) != 1:
+    if len(values) != 1 or not pattern.fullmatch(values[0]):
         return None
-    try:
-        number = kind(values[0])
-    except ValueError:
-        return None
-    if number < 0 or number != number or number == float("inf"):
-        return None
-    return number
+    return kind(values[0])
 
 
 def cache_share(root) -> "dict | None":
@@ -176,18 +181,23 @@ def cache_share(root) -> "dict | None":
     ``{"cache_served", "cache_ran"}``, plus ``cache_time_served_seconds`` when every judged
     suite says how much test time it saved. ``None`` unless every suite holding tests is judged
     and carries both counts: a runner older than the counts, a run that fell back to the local
-    machine, or a report from another runner has no data, which is never a share of zero."""
+    machine, or a report from another runner has no data, which is never a share of zero.
+
+    The counts are read from each suite holding tests, where the runner writes them beside
+    ``cache.judged``; a judged marker inherited from a parent suite does not carry its counts
+    down, so such a suite without its own counts is no data."""
     leaves = _leaf_suites([root])
     if not leaves or not all(judged for _suite, judged in leaves):
         return None
     served = ran = 0
     time_served: "float | None" = 0.0
     for suite, _judged in leaves:
-        s, r = _one_number(suite, SERVED_PROPERTY, int), _one_number(suite, RAN_PROPERTY, int)
+        s = _one_number(suite, SERVED_PROPERTY, _INTEGER, int)
+        r = _one_number(suite, RAN_PROPERTY, _INTEGER, int)
         if s is None or r is None:
             return None
         served, ran = served + s, ran + r
-        t = _one_number(suite, TIME_SERVED_PROPERTY, float)
+        t = _one_number(suite, TIME_SERVED_PROPERTY, _DECIMAL, float)
         time_served = None if t is None or time_served is None else time_served + t
     share: dict = {"cache_served": served, "cache_ran": ran}
     if time_served is not None:
@@ -196,14 +206,20 @@ def cache_share(root) -> "dict | None":
 
 
 def _seconds_text(seconds: float) -> str:
-    return f"{seconds:.1f} s" if seconds < 10 else f"{round(seconds):,} s"
+    tenths = round(seconds, 1)
+    return f"{tenths:.1f} s" if tenths < 10 else f"{int(seconds + 0.5):,} s"
 
 
-def share_clause(shares: "list[dict | None]") -> str:
-    """The recorded line's cache clause for a record's reports, one :func:`cache_share` each:
-    ``" (83% from cache, saved 61 s of test time)"``, or ``""`` when no report has a share.
-    When only some do, the share is over the tests the runner judged, and the clause says so
-    rather than passing it off as the whole run's."""
+def share_clause(roots: list, *, degraded: bool = False) -> str:
+    """The cache clause a recorded line carries beside its counts, over a record's parsed JUnit
+    ``roots`` (one per declared command): ``" (83% from cache, saved 61 s of test time)"``, or
+    ``""`` when no report has a :func:`cache_share`. A report holding no tests is left out.
+    When only some reports have a share, it is over the tests the runner judged and the clause
+    says so rather than passing it off as the whole run's (owner ruling 2026-12-09). A degraded
+    run did not cover what its counts imply, so it carries no share, as it keeps no verdict."""
+    if degraded:
+        return ""
+    shares = [cache_share(root) for root in roots if _leaf_suites([root])]
     judged = [s for s in shares if s]
     served = sum(s["cache_served"] for s in judged)
     total = served + sum(s["cache_ran"] for s in judged)

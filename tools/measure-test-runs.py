@@ -25,8 +25,9 @@ reports, per repo:
   a pool of machines exceeds the wall clock. Each is the median and the sum over the facts that
   carry it, with how many did;
 * `cache`: what the runner's cache served, over the command facts that say (testament from
-  v0.103.0 writes the counts): `served` and `ran` results, `served_share` of them, and the test
-  time served in hours. A fact without the counts is no data, never a share of zero;
+  v0.103.0 writes the counts): `served` and `ran` results over `facts` of them, `served_share`,
+  and the test time served in hours over the `time_facts` that give it. A fact without the counts
+  (a degraded run keeps none) is no data, never a share of zero;
 * `duration_*`: what the suite's `test-run` facts said their duration was, the one measure older
   stores hold. For a report ingested from JUnit that can be summed test time rather than wall
   clock, so read `wall_*` where it exists;
@@ -115,6 +116,7 @@ def _cache(commands: list[dict]) -> dict:
         "served": served,
         "ran": total - served,
         "served_share": round(served / total, 3) if total else None,
+        "time_facts": len(seconds),
         "time_served_h": round(sum(seconds) / 3600, 1),
     }
 

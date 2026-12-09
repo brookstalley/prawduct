@@ -5563,6 +5563,14 @@ def _scratch_worktree_kind(project_dir: Path) -> "str | None":
         return None
 
 
+def _caching_clause(roots: list, degraded_reason: "str | None") -> str:
+    """The runner's cache clause for a recorded line: every line that prints a run's counts
+    calls this one owner, so none of them prints counts without it."""
+    from lib import caching_switch  # noqa: PLC0415 — lazy keeps top-level cheap
+
+    return caching_switch.share_clause(roots, degraded=bool(degraded_reason))
+
+
 def _record_narrowed_run(
     project_dir: Path,
     scratch_kind: "str | None",
@@ -5575,6 +5583,7 @@ def _record_narrowed_run(
     policy_red: bool = False,
     cleared: "list[str] | None" = None,
     ran_at: "str | None" = None,
+    served: str = "",
 ) -> int:
     """DG2: record a scratch worktree's run into the shared store only — and,
     with ``scratch_kind`` None, a ``--narrow`` report from any worktree (#1277).
@@ -5590,7 +5599,11 @@ def _record_narrowed_run(
     "recorded". Exit status mirrors the suite, as ``record``'s does.
     """
     passed, failed, skipped = record["passed"], record["failed"], record["skipped"]
-    counts = f"{passed} passed, {failed} failed, {skipped} skipped in {record['duration_seconds']}s"
+    # ``served`` is the runner's cache clause (``caching_switch.share_clause``), beside the counts.
+    counts = (
+        f"{passed} passed, {failed} failed, {skipped} skipped{served} "
+        f"in {record['duration_seconds']}s"
+    )
     suite_rc = (
         1 if policy_red  # flaky_policy: block's red, which no command reported
         else (0 if all(rc == 0 for rc in run_returncodes) else 1)
@@ -7133,6 +7146,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                 [*failed_ids, *(e["id"] for e in flaky if isinstance(e.get("id"), str))],
             ),
             ran_at=ran_at,
+            served=_caching_clause(roots, degraded_reason),
         )
     if selected_index is not None:
         notes = _append_command_runs(
@@ -7155,6 +7169,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         print(
             f"recorded command {selected_index + 1} ({_ledger.command_id(declared_commands[0])}): "
             f"{command_passed} passed, {command_failed} failed, {command_skipped} skipped"
+            + _caching_clause(roots, degraded_reason)
             + ("" if evidence_tree else " — on no tree (see the warning above), so it vouches for none")
             + (f"\n  DEGRADED — {degraded_reason}" if degraded_reason else "")
             + "\n  One command's run is not the suite: the saved record is unchanged."
@@ -7171,6 +7186,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             degraded_reason=degraded_reason,
             run_returncodes=run_returncodes,
             policy_red=bool(blocked_flakes),
+            served=_caching_clause(roots, degraded_reason),
         )
 
     # Atomic write — the freshness gate must never observe a half-written file.
@@ -7349,9 +7365,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
     )
     # What the runner's cache served of this run, beside the counts it qualifies; a restamp
     # read no report, and a report without the runner's counts adds nothing.
-    from lib import caching_switch as _caching  # noqa: PLC0415 — lazy keeps top-level cheap
-
-    served = _caching.share_clause([_caching.cache_share(root) for root in roots])
+    served = _caching_clause(roots, degraded_reason)
     print(
         f"{verb}: {passed} passed, {failed} failed, {skipped} skipped{served} "
         f"in {record['duration_seconds']}s ({record['timestamp']}){provenance}"

@@ -452,8 +452,10 @@ def run_body(
     if degraded:
         body["degraded"] = degraded
     # What the runner's cache served of this command's run, where its report says (testament
-    # from v0.103.0); absent means no data. Its reader is tools/measure-test-runs.py.
-    body.update(caching_switch.cache_share(root) or {})
+    # from v0.103.0); absent means no data. Its reader is tools/measure-test-runs.py. A degraded
+    # run did not cover what its counts imply, so it keeps none, as the suite keeps no verdict.
+    if not degraded:
+        body.update(caching_switch.cache_share(root) or {})
     failing = [i for i, (o, _s, _f) in rows.items() if o in (FAIL, ERROR)] + policy_failed
     if failing:
         body["failed_tests"] = failing[:FACT_IDS_CAP]

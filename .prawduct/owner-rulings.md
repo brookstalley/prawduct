@@ -1284,3 +1284,14 @@ answering two asks. (1) The recorded line shows the share a run served from test
 the test time the cache saved (`time.served`), e.g. `(83% from cache, saved 61 s of test time)`;
 neither is shown when any leaf suite lacks `cache.judged`, never 0%. (2) Upgrade this machine's
 testament client from 0.102.0 to 0.103.0, the release that writes the JUnit cache properties.
+
+**2026-12-09 (#1341: a partial share, and the `Test caching` switch).** Two answers, each choosing the
+recommended option. (1) "Labelled share": when only some of a record's declared commands' reports
+carry the runner's cache counts, the recorded line shows the share over the tests the runner judged
+and says so ("92% of the 14,922 tests the runner judged came from cache, saved 645 s of test time").
+This scopes the same day's "neither is shown when any leaf suite lacks `cache.judged`": that rule
+applies per command's report. A report with an unjudged suite contributes nothing, and with no
+report judged, nothing is shown. (2) "Show regardless": the share prints whether or not the `Test
+caching` row is on. This is a carve-out from the 2026-12-02 "Off is silent" ruling, which keeps
+governing the uncacheable-cause verdict, the briefing line and the merge check. The share reports what
+the run did, blocks nothing, and a product off testament never produces the data.
