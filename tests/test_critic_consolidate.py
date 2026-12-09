@@ -7185,6 +7185,51 @@ class TestVerifyResolutionsDispatch:
         line = next(ln for ln in result.stderr.splitlines() if ln.startswith("critic-begin:"))
         assert "critic-begin: new-chunk:" in line and "chunk(s) 02" in line, line
 
+    def _reviewed_with_two_read(self, repo: Path, *, read_two: bool) -> None:
+        """Chunk 01's review, with chunk 02's file already on the branch, then
+        nothing committed since: the next pass grades the working tree.
+        ``read_two`` says whether that review read chunk 02's file."""
+        _init_repo(repo)
+        _commit_file(repo, "seed.txt", "seed\n", "seed")
+        _git(repo, "checkout", "-q", "-b", "feature/demo")
+        (repo / ".prawduct" / "artifacts").mkdir(parents=True)
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            "---\nartifact: build-plan\nscope: demo\nbranch: feature/demo\nbase: main\n---\n\n"
+            "# Plan\n\n## Build Chunks\n\n"
+            "### Chunk 01: one\n\n- **Deliverables:** `src/app.py`\n\n"
+            "### Chunk 02: two\n\n- **Deliverables:** `src/two.py`\n"
+        )
+        (repo / "src").mkdir(exist_ok=True)
+        (repo / "src" / "two.py").write_text("y = 0\n")
+        head = _commit_file(repo, "src/app.py", "x = 1\n", "feat(demo): one (Chunk 01)")
+        read = ["src/app.py", "src/two.py"] if read_two else ["src/app.py"]
+        _seed_prior_review_with_blocker(
+            repo, head, head_tree=_git(repo, "rev-parse", "HEAD^{tree}").stdout.strip(),
+            head_commit=head, scope="demo", chunks=["01"],
+            files_changed=read, files_reviewed=read,
+        )
+        (repo / "src" / "app.py").write_text("x = 2  # fixed\n")
+        (repo / "src" / "two.py").write_text("y = 1  # touched by the fix\n")
+
+    def test_a_fix_to_a_file_the_prior_review_read_dispatches(self, tmp_path):
+        """A verify pass is trusted to carry only fixes, and a change to a file
+        the verified review READ is a fix to what it saw — whichever chunk's
+        Deliverables list the file."""
+        repo = tmp_path / "r"
+        self._reviewed_with_two_read(repo, read_two=True)
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+
+    def test_the_same_change_to_a_file_it_did_not_read_refuses(self, tmp_path):
+        """The control: the prior review never read chunk 02's file, so the
+        same edit is chunk 02's first unreviewed work."""
+        repo = tmp_path / "r"
+        self._reviewed_with_two_read(repo, read_two=False)
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 2, f"stderr={result.stderr!r}"
+        line = next(ln for ln in result.stderr.splitlines() if ln.startswith("critic-begin:"))
+        assert "new-chunk:" in line and "chunk(s) 02" in line, line
+
     def test_a_review_whose_mode_does_not_read_has_not_seen_a_chunk(self, tmp_path):
         """Only a full round sees a chunk; a review of unknown depth naming 02
         must not let 02's first commit ride a verify pass."""
