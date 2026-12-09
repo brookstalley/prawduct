@@ -1270,3 +1270,11 @@ on the real clock (#1315), subprocess children escaping `tests/_hook_inproc.py` 
 there. The smaller subprocess sites, the research `compare.py` clock and entropy, and the tail of
 causes blocking 1–3 tests each are left for later, not dropped. #1318 and #1322 are outside this
 pass.
+
+**2026-12-09 (#1341: where a run's cache-served share comes from).** "Definitely A. Please message
+@testament to ask", answering: should prawduct's recorder learn the share of a run served from
+testament's cache (A) from properties testament adds to its JUnit report, beside `cache.judged` and
+`uncacheable`, or (B) by also reading testament's `--json` envelope (`report.cache.served`, `.ran`)?
+Ruled A. My reading: the count is testament's to publish in the report every reader already parses,
+and the recorder gains no testament-only path. prawduct's side waits on a testament release that
+writes it, and the request goes to the testament session.
