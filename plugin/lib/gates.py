@@ -1399,6 +1399,7 @@ def base_advance_transfer(
     *,
     suite_tree: "str | None",
     suite_branch: "frozenset[str] | None" = None,
+    branch_commits: "frozenset[str] | None" = None,
 ) -> dict:
     """Does the span ``base_tree`` → ``head_tree``, uncovered by composition,
     transfer across a base advance? The one decision function every reader of
@@ -1425,9 +1426,14 @@ def base_advance_transfer(
     ``kind`` (the classification), ``transfer`` (the diagnosis, ``None`` when
     no prior span exists) and ``tests_reason`` (the suite's answer, ``None``
     when the diagnosis did not match).
+
+    ``branch_commits`` is the branch's own commits
+    (:func:`coverage.branch_commits`), which let the diagnosis find a review
+    whose interval a base merge sits inside; ``None`` only narrows its search.
     """
     transfer = coverage.diagnose_base_advance_transfer(
-        project_dir, facts, base_tree, head_tree, diff_fn, verdict_fn
+        project_dir, facts, base_tree, head_tree, diff_fn, verdict_fn,
+        branch_commits=branch_commits,
     )
     # Every transfer decision reads `coverage.classify_transfer`, so no reader
     # can read one status two ways; anything but `match` lands on the deny side.
@@ -2673,6 +2679,7 @@ def record_transfer_grant(
             "prior_fact_id": transfer.get("prior_fact_id"),
             "prior_reviews": transfer.get("prior_reviews"),
             "files": list(transfer.get("files") or []),
+            "surplus_files": list(transfer.get("surplus_files") or []),
             "advance_files": transfer.get("advance_files"),
         },
         dedupe_key="\0".join((base_tree, target_tree, prior_base, prior_head)),
@@ -2718,10 +2725,10 @@ def recorded_transfer_grant(
 
     Returns the grant in :func:`coverage.diagnose_base_advance_transfer`'s
     ``match`` shape (``prior_base``, ``prior_head``, ``prior_fact_id``,
-    ``prior_reviews``, ``files``, ``advance_files``) plus ``grant_id``, so a
-    reader can treat both alike. Grants are clone-local: ``guard-refusal`` is
-    not a transported kind (``evidence.TRANSPORTED_KINDS``), so None also means
-    "granted in another clone, perhaps"."""
+    ``prior_reviews``, ``files``, ``surplus_files``, ``advance_files``) plus
+    ``grant_id``, so a reader can treat both alike. Grants are clone-local:
+    ``guard-refusal`` is not a transported kind (``evidence.TRANSPORTED_KINDS``),
+    so None also means "granted in another clone, perhaps"."""
     for fact in reversed(facts):
         if fact.get("kind") != "guard-refusal":
             continue
@@ -2746,6 +2753,8 @@ def recorded_transfer_grant(
             "prior_fact_id": body.get("prior_fact_id"),
             "prior_reviews": body.get("prior_reviews"),
             "files": list(body.get("files") or []),
+            # A grant recorded before the surplus existed carried none.
+            "surplus_files": list(body.get("surplus_files") or []),
             "advance_files": body.get("advance_files"),
         }
     return None
@@ -3022,10 +3031,10 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
     # descends from the merge-base it was reviewed against, so lineage is
     # membership here — one git call, where an ancestry test per boundary fact
     # in a clone-wide store cost seconds per dispatch.
-    rc, out, err = evidence.run_git(project_dir, "rev-list", f"{resolved['merge_base']}..HEAD")
-    if rc != 0:
-        return _full(SPAN_FULL_UNREADABLE, f"the branch history could not be read ({err or 'git rev-list failed'})")
-    lineage = {line.strip() for line in out.splitlines() if line.strip()}
+    commits, err = evidence.branch_lineage(project_dir, resolved["merge_base"])
+    if commits is None:
+        return _full(SPAN_FULL_UNREADABLE, f"the branch history could not be read ({err})")
+    lineage = set(commits)
 
     trees: dict[str, "str | None"] = {}
 
@@ -3484,7 +3493,8 @@ def _merge_base_verdict(
     # control has to fall on. The suite is asked about the working tree, this
     # gate's target.
     decided = base_advance_transfer(
-        project_dir, facts, mb_tree, target, diff_fn, verdict_fn, suite_tree=None
+        project_dir, facts, mb_tree, target, diff_fn, verdict_fn, suite_tree=None,
+        branch_commits=coverage.branch_commits(project_dir, resolved.get("merge_base")),
     )
     transfer, tests_reason = decided["transfer"], decided["tests_reason"]
     if decided["decision"] == TRANSFER_DENIED:
@@ -3521,6 +3531,7 @@ def _merge_base_verdict(
             "prior_fact_id": transfer["prior_fact_id"],
             "prior_reviews": transfer["prior_reviews"],
             "files": transfer["files"],
+            "surplus_files": transfer["surplus_files"],
             "advance_files": transfer["advance_files"],
             "tests_reason": tests_reason,
         },
@@ -3874,6 +3885,31 @@ def _transfer_missing_input(transfer: dict) -> str:
     )
 
 
+def _transfer_advance_clause(transfer: dict) -> str:
+    """What a granted transfer can say about the base advance: its size (or
+    that it was unreadable), and, when the reviewed span changed more than the
+    branch's own diff, that the extra files are the base's own bytes.
+
+    "None of them yours" holds only with no surplus: a base merge inside the
+    reviewed span (or a stacked branch reviewed from below its parent) puts
+    some of the advance's files in that span, so the claim narrows to the
+    branch's own diff and the surplus clause states what was checked."""
+    advance = transfer.get("advance_files")
+    surplus = transfer.get("surplus_files") or []
+    if advance is None:
+        clause = "the advance's own diff was unreadable, so its size is unknown"
+    elif surplus:
+        clause = f"the advance touched {len(advance)} judgeable file(s), none in the branch's own diff"
+    else:
+        clause = f"the advance touched {len(advance)} judgeable file(s), none of them yours"
+    if surplus:
+        clause += (
+            f"; the reviewed span also changed {len(surplus)} surplus file(s), "
+            "each byte-identical to the new base at its head"
+        )
+    return clause
+
+
 def transfer_remedy(
     transfer: dict,
     tests_reason: "str | None",
@@ -3930,10 +3966,15 @@ def transfer_remedy(
             "that is not a finding that this gap is genuine work, only that the "
             "cheap check was unavailable" + _transfer_missing_input(transfer)
         )
+    surplus = transfer.get("surplus_files") or []
+    carried = (
+        f"; that span's {len(surplus)} other file(s) are the new base's own bytes"
+        if surplus else ""
+    )
     lead = (
         f"the branch's own diff is byte-identical to the span review "
         f"{transfer['prior_fact_id']} already covered ({len(transfer['files'])} "
-        "judgeable file(s)), and the base advance touched none of them — the ONLY "
+        f"judgeable file(s){carried}), and the base advance touched none of them — the ONLY "
         "condition denying the transfer is that no saved suite run has met this "
         f"tree ({tests_reason})."
     )
@@ -4673,6 +4714,7 @@ def _branch_coverage(
         diff_fn,
         verdict_fn,
         suite_tree=head_tree,
+        branch_commits=coverage.branch_commits(project_dir, resolved.get("merge_base")),
     )
     transfer, tests_reason = decided["transfer"], decided["tests_reason"]
     if decided["decision"] == TRANSFER_GRANTED:
@@ -4797,12 +4839,7 @@ def _cumulative_critic_verdict(project_dir: Path, read: dict, cache) -> int:
 
     transfer = answer.get("transfer")
     if status == "transferred":
-        advance = transfer["advance_files"]
-        advanced = (
-            "the advance's own diff was unreadable, so its size is unknown"
-            if advance is None
-            else f"the advance touched {len(advance)} judgeable file(s), none of them yours"
-        )
+        advanced = _transfer_advance_clause(transfer)
         print(
             f"satisfied (transferred across base advance "
             f"{transfer['prior_base'][:12]}→{base_tree[:12]}; branch diff "

@@ -1250,3 +1250,14 @@ choices stand as built: the product's tracker definitions live at the fixed path
 the `backlog-tracker-definitions` advisory is `info`, for owner and agent both (the agent drafts,
 the owner confirms). This also settles the earlier "I love it, yes"
 that the plan had read as assent to "no completeness check".
+
+**2026-12-09 (#1304, #895: what "the branch's own diff" means across a base merge).** "Yes agreed" —
+answering one ask: whether the base-advance transfer may grant when the prior reviewed span changed
+MORE judgeable files than the required span. Ruled: yes, on one condition. Condition 1 becomes
+`required ⊆ judgeable(prior span)`, and every surplus file (in the prior span, not in the required
+one) must be byte-identical between the prior span's head and the CURRENT base: the surplus is the
+base arriving through a merge, not branch work. Every comparison stays git's exact bytes, so
+COV-3M8Q (2026-07-29) stands. This adopts #895's design (`documentation/issues/895-design.md`, a
+model-written draft never ruled before), closes #895 in the same change, and fixes #1304, where base
+merges sit inside the covered reviews' intervals. Sequencing, same day: "Let's get chunk 03 first,
+then push" — Chunk 03 is built on `fix/cumulative-critic-1305` before the branch is pushed.

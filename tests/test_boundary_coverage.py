@@ -64,7 +64,8 @@ def _fragment(scope: str) -> dict:
     }
 
 
-def _review(repo: Path, base_tree: str, head_tree: str, mode: str, *, blocking: bool = False) -> str:
+def _review(repo: Path, base_tree: str, head_tree: str, mode: str, *, blocking: bool = False,
+            head_commit: "str | None" = None) -> str:
     fact_id = f"rev-bc-{next(_ids):04d}"
     findings = [{"fid": "R-1", "severity": "BLOCKING", "title": "boom"}] if blocking else []
     body = {
@@ -75,6 +76,8 @@ def _review(repo: Path, base_tree: str, head_tree: str, mode: str, *, blocking: 
         "findings": findings,
         "mode": mode,
     }
+    if head_commit is not None:  # what places a review on its branch's commits
+        body["head_commit"] = head_commit
     assert evidence.append_fact(repo, "review", fact_id, body)["status"] == "appended"
     return fact_id
 
@@ -307,6 +310,30 @@ class TestABranchThatSyncedItsBaseAfterReview:
         assert entry.classification == bc.PR_TRANSFERRED, entry
         assert "transferred across base advance" in entry.reason, entry
         assert bc.PR_TRANSFERRED in bc.COVERED
+
+    def test_a_base_merge_inside_the_fix_round_is_pr_transferred(self, repo):
+        """#1304 at the release: the boundary review follows one sync, a second
+        sync lands inside the verify pass's interval with a fix touching one of
+        the branch's two files. Only the branch's own commits find that pass,
+        so the op must pass them as the gates do."""
+        base = _branch(repo, "f")
+        _commit(repo, {"src/a.py": "a = 1\n", "src/b.py": "b = 1\n", **_fragment("f")}, "work")
+
+        def sync(path: str) -> None:
+            _git(repo, "checkout", "-q", "main")
+            _commit(repo, {path: "z = 1\n"}, f"base moves: {path}")
+            _git(repo, "checkout", "-q", "f")
+            _git(repo, "merge", "-q", "--no-ff", "-m", f"sync {path}", "main")
+
+        sync("src/z1.py")
+        boundary = _tree(repo)
+        _review(repo, base, boundary, CUMULATIVE, head_commit=_git(repo, "rev-parse", "HEAD"))
+        sync("src/z2.py")
+        _commit(repo, {"src/a.py": "a = 2\n"}, "fix")
+        _review(repo, boundary, _tree(repo), VERIFY, head_commit=_git(repo, "rev-parse", "HEAD"))
+        _suite_ran(repo, "f")
+        entry = _classify(repo, _merge(repo, "f"))
+        assert entry.classification == bc.PR_TRANSFERRED, entry
 
     def test_the_pr_gate_and_the_op_give_one_answer(self, repo):
         """The same span, asked of both instruments at the branch tip before merge

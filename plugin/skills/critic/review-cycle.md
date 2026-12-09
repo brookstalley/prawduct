@@ -119,7 +119,7 @@ Every consolidated review appends a **fact** to the shared evidence store (`<git
 
 **Anchoring.** `critic-begin --mode verify-resolutions` locates the prior review fact via the findings cache's `fact_id` pointer and derives the interval: prior fact's `head_tree` → the captured working tree. Scope = the prior `files_reviewed` plus the delta, split into subject and oracle — all computed in code and recorded in the manifest. Tree keying makes a dirty-tree verify sound: no commit needs to precede the pass, and the resulting fact extends coverage to whatever tree it saw.
 
-The head end moves to **committed HEAD** instead when committed content differs from the reviewed tree — that is the PR gate's target, and anchoring there keeps a stray uncommitted file from leaving the gate `uncovered` after a successful pass (the WIP is noted and excluded). "Differs" is a **tree** comparison, and two readings of it are wrong in opposite directions: the vouching commit above materializes the reviewed tree verbatim, so it changes no content and is not a change of intent; and a prior review of a **dirty** tree (its fact records `head_commit: null`) leaves the anchor *ahead* of committed HEAD, which read as a committed delta inverts the edge and anchors the resolution facts to a tree the fixes are absent from. So the head end moves only when the trees differ **and** a commit actually landed — HEAD no longer standing where the prior review dispatched. (Both exclusions are code; `critic_consolidate.begin_review` carries the derivation.)
+The head end moves to **committed HEAD** instead when committed content differs from the reviewed tree — that is the PR gate's target, and anchoring there keeps a stray uncommitted file from leaving the gate `uncovered` after a successful pass (the WIP is noted and excluded). "Differs" is a **tree** comparison: it moves only when the trees differ **and** a commit actually landed — HEAD no longer standing where the prior review dispatched (`critic_consolidate.begin_review` carries why).
 
 The anchor must also be **this branch's**. The findings cache is single-slot and survives a branch switch, and worktrees of one clone share an object store, so a sibling branch's anchor still resolves. A cached anchor off this lineage, a sibling's at the shared merge base, or a missing one (the cache is per-worktree, the store clone-shared) yields to this branch's newest review (as ingest derives it) and the cache is re-pointed; with none, the pass demotes. Its fact names that anchor (`verifies`): two worktrees can review one tree, so every walk back from the pass follows it, not the tree (`coverage_algebra.prior_review`).
 
@@ -133,13 +133,14 @@ The anchor must also be **this branch's**. The findings cache is single-slot and
 | The prior fact records no `head_tree`, or its tree can't be diffed against the current tree (1) | Rewritten history — anchor unreliable; same fallback. |
 | The prior fact's anchor commit is not an ancestor of HEAD, and this branch has no review (1) | Another lineage — a branch switch, or rewritten history; the delta would span the divergence. Same fallback. |
 | Delta > 2 × the prior count + 5 (2) | Scope widened beyond the prior surface — a partial review would mislead. Both counts are coverage-priced (the judgeable subset of each subject set, not the subject set), so prose riding along on a fix cannot demote the pass. |
+| Work since the prior review, even uncommitted, builds a chunk no full review saw (2) | The pass is trusted to carry only fixes; new chunk work would compose as covered at BLOCKING-only depth. A fix to the chunk under repair is not new. |
 
 **Not a demotion.** Prior review has no BLOCKING/WARNING findings and the anchored tree is the one it
 reviewed: **exit 3, no review needed — stop.** There is no wider mode to fall back to, and
 re-dispatching one spends a full round on a bundle the gate already passes. Nor is stale or red
 saved test evidence: **exit 7** — its printed remedy, then this mode again (no evidence never refuses).
 
-**Never a chunk's first review**: it re-reviews an earlier review's findings, and `critic-begin` refuses only when this branch has none. Nor after drift unrelated to those findings, which it refuses only past the scope-widened threshold.
+**Never a chunk's first review**: it re-reviews an earlier review's findings, and `critic-begin` refuses only when this branch has none. Nor after drift unrelated to those findings, which it refuses on the table's widened-scope and new-chunk rows.
 
 ## Per-Chunk Cycle
 

@@ -1164,6 +1164,104 @@ class TestBuiltChunks:
         assert plan_status.built_chunks(plan, repo) == set()
 
 
+class TestChunksFirstBuiltIn:
+    """Which chunks a verify-resolutions interval would carry unreviewed (#1305).
+    The fix commit naming an already-reviewed chunk is the control every case
+    is measured against: it names a chunk too, and must not count."""
+
+    def _reviewed_then(self, repo: Path) -> tuple[Path, str]:
+        plan = _plan(repo, ("01", "02"))
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat(unit): one (Chunk 01)")
+        _commit(repo, "src/c01.py", "x = 2\n", "fix(unit): one's blocker (Chunk 01)")
+        return plan, anchor
+
+    def test_a_chunk_first_named_inside_the_interval_is_new(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "feat(unit): two (Chunk 02)")
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == ["02"]
+
+    def test_a_fix_naming_a_chunk_seen_before_the_interval_is_not(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == []
+
+    def test_a_full_review_naming_the_chunk_has_seen_it(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "feat(unit): two (Chunk 02)")
+        seen = [{"scope": "unit", "chunks": ["02"]}]
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=seen) == []
+        # Another plan's review naming the same id has not seen this plan's chunk.
+        foreign = [{"scope": "other", "chunks": ["02"]}]
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=foreign) == ["02"]
+
+    def test_the_verbatim_commit_of_a_reviewed_tree_is_not_new_work(self, repo):
+        """A dirty-tree review records its dispatch commit as the anchor, so the
+        commit that lands what it read sits inside the interval."""
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "feat(unit): two (Chunk 02)")
+        tree = _git(repo, "rev-parse", "HEAD^{tree}")
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=[{"head_tree": tree}]) == []
+
+    def test_unscoped_subjects_count_when_no_commit_carries_the_scope(self, repo):
+        """The `built` rule, so this answer and `plan status` agree on a repo
+        whose commits name chunks without the plan's scope."""
+        plan = _plan(repo, ("01", "02"))
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat: one (Chunk 01)")
+        _commit(repo, "src/c02.py", "y = 1\n", "feat: two (Chunk 02)")
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == ["02"]
+
+    def test_a_chunks_deliverable_under_a_wip_subject_is_new(self, repo):
+        """A subject naming no chunk is invisible to the subject route; the
+        Deliverables route sees the path it changed."""
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "wip: more stuff")
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == []
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", paths=["src/c02.py"]) == ["02"]
+
+    def test_uncommitted_work_on_a_chunks_deliverable_is_new(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        (repo / "src" / "c02.py").write_text("y = 1\n")  # never committed
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", paths=["src/c01.py", "src/c02.py"]) == ["02"]
+
+    def test_a_fix_on_the_reviewed_chunks_deliverable_is_not(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", paths=["src/c01.py"]) == []
+
+    def test_a_path_two_chunks_share_credits_neither(self, repo):
+        """A fix touching a file the next chunk also lists cannot say whose work
+        it is, so it must not refuse the fix round."""
+        plan = _plan(repo, ("01", "02"), deliverables={
+            "01": "`src/c01.py`, `src/shared.py`", "02": "`src/shared.py`"})
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat(unit): one (Chunk 01)")
+        _commit(repo, "src/shared.py", "s = 2\n", "fix(unit): one's blocker (Chunk 01)")
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", paths=["src/shared.py"]) == []
+
+    def test_an_unscoped_plan_counts_only_this_branchs_reviews(self, repo):
+        """Unscoped ids repeat across plans, and the store is clone-shared: a
+        review on another branch naming 02 has not seen this branch's 02."""
+        plan = _plan(repo, ("01", "02"))
+        plan.write_text(plan.read_text().replace("scope: unit\n", ""))
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat: one (Chunk 01)")
+        _commit(repo, "src/c02.py", "y = 1\n", "feat: two (Chunk 02)")
+        elsewhere = [{"chunks": ["02"], "head_commit": "f" * 40}]
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=elsewhere) == ["02"]
+        here = [{"chunks": ["02"], "head_commit": anchor}]
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=here) == []
+
+    def test_a_start_that_is_no_commit_id_is_a_cause(self, repo):
+        plan, _anchor = self._reviewed_then(repo)
+        answer = plan_status.chunks_first_built_in(plan, repo, since="--all", head="HEAD")
+        assert isinstance(answer, str) and "not a commit id" in answer
+
+
 class TestBuiltReportNamesWhyGitCouldNotAnswer:
     """Cumulative R-10: `built_chunks` answered `set()` for "nothing is built"
     and for "git could not say" alike, so `plan status` printed every row

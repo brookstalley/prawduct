@@ -1291,7 +1291,10 @@ LAST_MEASURED_TOKENS = {
     # -1 on 2026-12-03 (principles-roster, carrying parallelize-cheap-work's last review
     # observation): the prep paragraph names `drift_needing_attestation` instead of calling every
     # non-judgeable write free. Ceiling lowered with it.
-    "skills/critic/review-cycle.md": 8238,
+    # -43 on 2026-12-08 (cumulative-critic-gaps, #1305): the demotion table gains the new-chunk row
+    # (+~70), paid by cutting the anchoring paragraph's restatement of the derivation
+    # `critic_consolidate.begin_review` carries (the paragraph said so itself). Ceiling lowered with it.
+    "skills/critic/review-cycle.md": 8195,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -1526,7 +1529,10 @@ LAST_MEASURED_TOKENS = {
     # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
     # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
     # against archived plans whose reviewed work reads unbuilt because no review named it.
-    "skills/critic/SKILL.md": 3441,
+    # -4 on 2026-12-08 (cumulative-critic-gaps, #1305): exit 2's row also names a chunk no full
+    # review saw and its `--chunks`, paid by cutting that row's `verify-resolutions` qualifier (the
+    # demotion property states it) and exit 4's `--force` clause (step 4 states the rule). Lowered.
+    "skills/critic/SKILL.md": 3437,
     # -8 on 2026-09-28 (opus-55-w3), C-24: the dangling S1/S2/S6 ids cut per the Opus 5.5
     # prompt audit's slice C; the ceiling lowered with it.
     "skills/critic/framework-checks.md": 1108,
@@ -6830,7 +6836,8 @@ class TestCriticSkillRoutesByMode:
         # RAISED 3266 -> 3374 (fork-project-dir, #1253): `git -C` and `--project-dir` grants — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 3374 -> 3408 (fork-project-dir Critic round, R-1) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 3408 -> 3442 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 3442, f"SKILL.md is ~{tokens} tokens, should be <3442"
+        # LOWERED 3442 -> 3438 (cumulative-critic-gaps, #1305) with the reading — see LAST_MEASURED_TOKENS.
+        assert tokens < 3438, f"SKILL.md is ~{tokens} tokens, should be <3438"
 
     def test_step_2_names_both_payloads(self):
         line = next(ln for ln in self.content.split("\n") if ln.startswith("2. "))
@@ -7185,7 +7192,8 @@ class TestReviewCycle:
         # LOWERED 8261 -> 8258 (live-review-writes, 2026-11-24) — see LAST_MEASURED_TOKENS.
         # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
         # LOWERED 8241 -> 8239 (principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
-        assert tokens < 8239, f"review-cycle.md is ~{tokens} tokens, should be <8239"
+        # LOWERED 8239 -> 8196 (cumulative-critic-gaps, #1305, 2026-12-08) — see LAST_MEASURED_TOKENS.
+        assert tokens < 8196, f"review-cycle.md is ~{tokens} tokens, should be <8196"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to

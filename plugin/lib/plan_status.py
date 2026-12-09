@@ -2052,6 +2052,98 @@ def built_chunks(plan_path: Path, repo_dir: Path, *, head: "str | None" = None) 
     return built_report(plan_path, repo_dir, head=head).built
 
 
+def chunks_first_built_in(
+    plan_path: Path,
+    repo_dir: Path,
+    *,
+    since: str,
+    head: str,
+    full_reviews: "Iterable[dict]" = (),
+    paths: "Iterable[str]" = (),
+    at: "str | None" = None,
+) -> "list[str] | str":
+    """The chunks whose work first appears in the interval after ``since``, as
+    the plan prints them, in plan order; a cause string when the plan or git
+    cannot answer; ``[]`` for a plan with no chunks.
+
+    A ``verify-resolutions`` pass is trusted to carry only fixes (owner ruling
+    2026-11-24), and its interval is rated at BLOCKING only. Work a full review
+    never saw must not ride one, or a chunk ships reviewed at that depth and the
+    PR gate composes it as covered (#1305). This answers which chunks would.
+
+    A chunk counts when a commit on ``base..head`` names it, by the subject rule
+    :func:`built_report` uses (scoped, every subject when none carries the
+    scope), and that chunk is NOT already seen. A chunk is seen when a naming
+    commit lies outside the interval (reachable from ``since``: an earlier round
+    saw its work), when a naming commit's tree is one a review in
+    ``full_reviews`` read as its head (so the verbatim commit of a dirty-tree
+    review is not new work), or when one of those reviews of this plan's scope
+    names it (:func:`fact_chunks`). A fix commit naming an already-reviewed
+    chunk is therefore not new work, which is the common case: a fix round for
+    chunk N names chunk N.
+
+    Subjects are only one route in. ``paths`` are the interval's changed paths,
+    uncommitted ones included, read at ``at`` (default ``head``): a path that
+    only one chunk's Deliverables cover, for a chunk not yet seen, counts that
+    chunk too (:func:`_deliverable_chunks`, certifying). So work committed as
+    ``wip`` or not committed at all is found, and a fix touching a file two
+    chunks share credits neither. A plan with no ``scope:`` counts only
+    reviews anchored on this branch's commits as seeing a chunk: unscoped ids
+    (01, 02, ...) repeat across plans in the clone-shared store.
+
+    ``since`` is a full commit id. ``full_reviews`` are review fact bodies; the
+    caller decides which reviews are full, and this module parses no modes.
+    """
+    try:
+        content = Path(plan_path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"the plan cannot be read ({exc})"
+    plan = _read_plan(content)
+    if not plan.chunks:
+        return []
+    if not gitstate.is_object_id(since):
+        return f"the interval's start {since!r} is not a commit id"
+    repo_dir = Path(repo_dir)
+    base, cause = _resolve_base(repo_dir, content)
+    if base is None:
+        return cause or "the plan's base resolves to no ref"
+    branch = _log_commits(repo_dir, f"{base}..{head}")
+    if isinstance(branch, str):
+        return branch
+    interval = _log_commits(repo_dir, f"{since}..{head}")
+    if isinstance(interval, str):
+        return interval
+    in_interval = {c.sha for c in interval}
+    on_branch = {c.sha for c in branch}
+    reviews = [b for b in full_reviews if isinstance(b, dict)]
+    trees = {b.get("head_tree") for b in reviews if isinstance(b.get("head_tree"), str)}
+    seen = {
+        _norm(c) for b in reviews
+        if (b.get("scope") == plan.scope if plan.scope
+            else evidence.review_anchor(b) in on_branch)
+        for c in fact_chunks(b)
+    }
+    scope = plan.scope if plan.scope and any(
+        _carries_scope(c.subject, plan.scope) for c in branch
+    ) else None
+    first_in: set[str] = set()
+    for commit in branch:
+        for n in _subject_chunks([commit.subject], scope, plan.chunks):
+            if commit.sha not in in_interval or commit.tree in trees:
+                seen.add(n)
+            else:
+                first_in.add(n)
+    changed = [p for p in paths if isinstance(p, str)]
+    if changed:
+        unseen = [c for c in plan.chunks if _norm(c) not in seen]
+        by_path = _deliverable_chunks(
+            content, unseen, plan.chunks, changed, _read_at(repo_dir, at or head),
+            kept_by_words=first_in,
+        )
+        first_in |= by_path.chunks
+    return [c for c in plan.chunks if _norm(c) in first_in - seen]
+
+
 def gate_arms(binding: "work_unit.Binding") -> bool:
     """Whether the Stop hook's Critic and reflection gates arm for this checkout (ST2).
 

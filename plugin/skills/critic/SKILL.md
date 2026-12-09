@@ -45,8 +45,8 @@ The data plane is deterministic (kernel v3): `prawduct-hook critic-begin` derive
    |---|---|---|
    | **0** | dispatched | proceed to step 5 |
    | **3** | **no review needed** | **you are DONE — report and stop** (below) |
-   | **4** | **round budget exhausted** | **paste stdout's census into the change record or PR body and stop.** Any BLOCKING it names: fix, then `verify-resolutions` (never refused by the budget). `--force` only if the user asks. |
-   | **2** | scope widened past the demotion threshold (`verify-resolutions` only) | re-dispatch in **the mode the refusal names**, recording `mode_chosen_by: "fallback-scope-widened"` |
+   | **4** | **round budget exhausted** | **paste stdout's census into the change record or PR body and stop.** Any BLOCKING it names: fix, then `verify-resolutions` (never refused by the budget). |
+   | **2** | scope widened, or a chunk no full review saw | re-dispatch in **the mode the refusal names**, plus any `--chunks`; `mode_chosen_by: "fallback-<kind>"` |
    | **6** | evidence store unusable (`verify-resolutions` only) | **report stderr — it names the repair — and stop; never demote** |
    | **7** | test evidence stale or red (`verify-resolutions` only) | **report stdout and stop; never demote** — its printed remedy, then this mode again |
    | **8** | chunks ambiguous (`chunk`) or left unnamed (`final`/`cumulative`) | `chunk`: re-dispatch with stdout's `--chunks` line for the chunk you built, or all under a `per-release lane` rationale; **never widen it to get past it**. Otherwise **report stdout and stop**: the builder answers |

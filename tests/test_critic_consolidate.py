@@ -7122,6 +7122,144 @@ class TestVerifyResolutionsDispatch:
         assert result.returncode == 2
         assert "scope-widened" in result.stderr
 
+    def _chunk_one_reviewed_then_fixed(self, repo: Path) -> None:
+        """#1305's shape: a review of chunk 01 with a blocker, on a plan-bound
+        feature branch, then the fix committed under chunk 01's name — the
+        ordinary fix round, which must still dispatch."""
+        _init_repo(repo)
+        _commit_file(repo, "seed.txt", "seed\n", "seed")
+        _git(repo, "checkout", "-q", "-b", "feature/demo")
+        (repo / ".prawduct" / "artifacts").mkdir(parents=True)
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            "---\nartifact: build-plan\nscope: demo\nbranch: feature/demo\nbase: main\n---\n\n"
+            "# Plan\n\n## Build Chunks\n\n"
+            "### Chunk 01: one\n\n- **Deliverables:** `src/app.py`\n\n"
+            "### Chunk 02: two\n\n- **Deliverables:** `src/two.py`\n"
+        )
+        head = _commit_file(repo, "src/app.py", "x = 1\n", "feat(demo): one (Chunk 01)")
+        head_tree = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        _seed_prior_review_with_blocker(
+            repo, head, head_tree=head_tree, head_commit=head, scope="demo", chunks=["01"],
+        )
+        _commit_file(repo, "src/app.py", "x = 2  # fixed\n", "fix(demo): the blocker (Chunk 01)")
+
+    def test_a_fix_round_naming_its_reviewed_chunk_dispatches(self, tmp_path):
+        repo = tmp_path / "r"
+        self._chunk_one_reviewed_then_fixed(repo)
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+
+    def test_a_new_chunk_inside_the_interval_demotes_with_exit_2(self, tmp_path):
+        """#1305: chunk 02 committed after the review of chunk 01 rode the verify
+        pass at BLOCKING-only depth and composed as covered at the PR gate. The
+        refusal names the chunk and a mode whose interval sees the commit."""
+        repo = tmp_path / "r"
+        self._chunk_one_reviewed_then_fixed(repo)
+        _commit_file(repo, "src/two.py", "y = 1\n", "feat(demo): two (Chunk 02)")
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 2, f"stderr={result.stderr!r}"
+        line = next(ln for ln in result.stderr.splitlines() if ln.startswith("critic-begin:"))
+        assert "critic-begin: new-chunk:" in line and "chunk(s) 02" in line, line
+        assert "--chunks 02" in line, line
+        # The named mode must see committed chunk 02: nothing judgeable is
+        # uncommitted, so `final` reaches back to the last clean review's tree.
+        result_dict = cc.begin_review(repo, "verify-resolutions")
+        assert result_dict["kind"] == "new-chunk" and result_dict["chunks"] == ["02"], result_dict
+        assert f"Re-dispatch as `{result_dict['fallback_mode']}`" in line, line
+        assert result_dict["fallback_mode"] == "final", result_dict
+        assert "starts at the merge-base" in line, line
+        assert not (repo / PARTIALS_REL / "manifest.json").exists(), "refused before writing anything"
+
+    def test_uncommitted_new_chunk_work_demotes_with_exit_2(self, tmp_path):
+        """The same escape without a commit: chunk 02 written and verified
+        dirty, then committed verbatim, would compose as covered. The pass
+        grades the working tree, so it reads chunk 02's Deliverable there."""
+        repo = tmp_path / "r"
+        self._chunk_one_reviewed_then_fixed(repo)
+        # Nothing committed since the review: the fix and chunk 02 are both
+        # working-tree edits, so the pass grades (and vouches for) that tree.
+        _git(repo, "reset", "-q", "--soft", "HEAD~1")
+        (repo / "src" / "two.py").write_text("y = 1\n")
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 2, f"stderr={result.stderr!r}"
+        line = next(ln for ln in result.stderr.splitlines() if ln.startswith("critic-begin:"))
+        assert "critic-begin: new-chunk:" in line and "chunk(s) 02" in line, line
+
+    def _reviewed_with_two_read(self, repo: Path, *, read_two: bool) -> None:
+        """Chunk 01's review, with chunk 02's file already on the branch, then
+        nothing committed since: the next pass grades the working tree.
+        ``read_two`` says whether that review read chunk 02's file."""
+        _init_repo(repo)
+        _commit_file(repo, "seed.txt", "seed\n", "seed")
+        _git(repo, "checkout", "-q", "-b", "feature/demo")
+        (repo / ".prawduct" / "artifacts").mkdir(parents=True)
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            "---\nartifact: build-plan\nscope: demo\nbranch: feature/demo\nbase: main\n---\n\n"
+            "# Plan\n\n## Build Chunks\n\n"
+            "### Chunk 01: one\n\n- **Deliverables:** `src/app.py`\n\n"
+            "### Chunk 02: two\n\n- **Deliverables:** `src/two.py`\n"
+        )
+        (repo / "src").mkdir(exist_ok=True)
+        (repo / "src" / "two.py").write_text("y = 0\n")
+        head = _commit_file(repo, "src/app.py", "x = 1\n", "feat(demo): one (Chunk 01)")
+        read = ["src/app.py", "src/two.py"] if read_two else ["src/app.py"]
+        _seed_prior_review_with_blocker(
+            repo, head, head_tree=_git(repo, "rev-parse", "HEAD^{tree}").stdout.strip(),
+            head_commit=head, scope="demo", chunks=["01"],
+            files_changed=read, files_reviewed=read,
+        )
+        (repo / "src" / "app.py").write_text("x = 2  # fixed\n")
+        (repo / "src" / "two.py").write_text("y = 1  # touched by the fix\n")
+
+    def test_a_fix_to_a_file_the_prior_review_read_dispatches(self, tmp_path):
+        """A verify pass is trusted to carry only fixes, and a change to a file
+        the verified review READ is a fix to what it saw — whichever chunk's
+        Deliverables list the file."""
+        repo = tmp_path / "r"
+        self._reviewed_with_two_read(repo, read_two=True)
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+
+    def test_the_same_change_to_a_file_it_did_not_read_refuses(self, tmp_path):
+        """The control: the prior review never read chunk 02's file, so the
+        same edit is chunk 02's first unreviewed work."""
+        repo = tmp_path / "r"
+        self._reviewed_with_two_read(repo, read_two=False)
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 2, f"stderr={result.stderr!r}"
+        line = next(ln for ln in result.stderr.splitlines() if ln.startswith("critic-begin:"))
+        assert "new-chunk:" in line and "chunk(s) 02" in line, line
+
+    def test_a_review_whose_mode_does_not_read_has_not_seen_a_chunk(self, tmp_path):
+        """Only a full round sees a chunk; a review of unknown depth naming 02
+        must not let 02's first commit ride a verify pass."""
+        repo = tmp_path / "r"
+        self._chunk_one_reviewed_then_fixed(repo)
+        tree = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        evidence.append_fact(repo, "review", "rev-unknown-mode", {
+            "base_tree": tree, "head_tree": tree, "files_changed": [], "files_reviewed": [],
+            "findings": [], "mode": None, "scope": "demo", "chunks": ["02"],
+            "head_commit": _git(repo, "rev-parse", "HEAD").stdout.strip(),
+        })
+        _commit_file(repo, "src/two.py", "y = 1\n", "feat(demo): two (Chunk 02)")
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 2, f"stderr={result.stderr!r}"
+
+    def test_a_plan_whose_base_resolves_to_no_ref_dispatches_with_the_trust_named(self, tmp_path):
+        """When the check cannot run, the pass dispatches as before it existed,
+        and says the trust went unchecked — refusing would block every fix
+        round on a misconfigured base."""
+        repo = tmp_path / "r"
+        self._chunk_one_reviewed_then_fixed(repo)
+        plan = repo / ".prawduct" / "artifacts" / "build-plan-demo.md"
+        plan.write_text(plan.read_text().replace("base: main", "base: no-such-branch"))
+        _commit_file(repo, "src/two.py", "y = 1\n", "feat(demo): two (Chunk 02)")
+        result = _run_begin(repo, "--mode", "verify-resolutions")
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert "could not check whether this pass carries new chunk work" in (
+            result.stdout + result.stderr
+        )
+
     def test_an_uncommitted_widening_names_final(self, tmp_path):
         """`_seed_and_fix` leaves everything uncommitted, so HEAD-tree →
         working-tree is exactly the widened delta. `final` covers it.
