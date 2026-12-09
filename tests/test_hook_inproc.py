@@ -905,6 +905,17 @@ class TestAChildThatCannotLaunchFailsAsPopenDoes:
         # Control: found and executable on that PATH, nothing refuses it as a launch failure.
         assert _hook_inproc._launch_failure(["tool.sh"], {"env": {"PATH": f"{tmp_path}:/bin"}}) is None
 
+    def test_a_cwd_that_does_not_exist_is_the_real_calls_error_not_the_commands(self, tmp_path):
+        """`Popen` enters ``cwd`` first, so a missing one is what fails, whatever the command is:
+        the twin lets the call through to raise it rather than blame `argv[0]`."""
+        missing = tmp_path / "no-such-directory"
+        assert _hook_inproc._launch_failure(["no-such-binary-xyz"], {"cwd": missing}) is None
+        assert _hook_inproc._launch_failure(["./tool.sh"], {"cwd": str(missing)}) is None
+        assert _hook_inproc._launch_failure(["no-such-binary-xyz"], {"cwd": tmp_path}) is not None
+        with _hook_inproc._python_children():
+            with pytest.raises(AssertionError, match="reached the real subprocess.run"):
+                subprocess.run(["no-such-binary-xyz"], cwd=missing)
+
     def test_a_stubbed_executable_needs_no_file(self):
         with _hook_inproc._stubbed_children({"no-such-binary-xyz": lambda argv, stdin: (0, "ok", "")}):
             with _hook_inproc._python_children():
@@ -963,6 +974,15 @@ class TestAChildThatCannotLaunchFailsAsPopenDoes:
         with pytest.raises(PermissionError) as denied:
             subprocess.run([str(script)])
         assert (missing.value.errno, denied.value.errno) == (2, 13)
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `Popen`, which names the cwd when the cwd cannot be entered"
+    )
+    def test_the_real_popen_names_the_cwd_not_the_command(self, tmp_path):
+        gone = tmp_path / "no-such-directory"
+        with pytest.raises(FileNotFoundError) as raised:
+            subprocess.run(["no-such-binary-xyz"], cwd=gone)
+        assert os.fspath(raised.value.filename) == str(gone)
 
 
 # --- the mock git the stop-gate fixtures put on PATH: one table, two renderings ----------------

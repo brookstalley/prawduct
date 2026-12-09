@@ -724,7 +724,8 @@ def _python_target(argv: list[str], cwd) -> "tuple[str, str, str, list[str]] | N
 
 
 def _launch_failure(argv: list[str], kwargs: dict) -> "OSError | None":
-    """The error `Popen` raises when ``argv[0]`` cannot be started, or ``None`` when it can.
+    """The error `Popen` raises when ``argv[0]`` cannot be started, or ``None`` when it can (or
+    when ``cwd`` cannot be entered, which is the real call's error to raise, not ``argv[0]``'s).
 
     A recorder whose declared command names a missing or non-executable file exits 2 with a clean
     message, and a test of that needs only the error `Popen` gives, not a child: a path with a
@@ -732,8 +733,13 @@ def _launch_failure(argv: list[str], kwargs: dict) -> "OSError | None":
     exists but cannot execute is a ``PermissionError`` ahead of the ``FileNotFoundError`` a name
     found nowhere gets, as `Popen`'s own search orders them."""
     name = argv[0]
+    cwd = kwargs.get("cwd")
+    if cwd is not None and not os.path.isdir(cwd):
+        # `Popen` enters ``cwd`` first, so it is the ``cwd`` that cannot be entered (a
+        # `FileNotFoundError` or `NotADirectoryError` of its own); the real call raises it.
+        return None
     if os.sep in name:
-        candidates = [os.path.join(os.fsdecode(kwargs.get("cwd") or os.getcwd()), name)]
+        candidates = [os.path.join(os.fsdecode(cwd or os.getcwd()), name)]
     else:
         candidates = [os.path.join(d, name) for d in os.get_exec_path(kwargs.get("env"))]
     denied = False
