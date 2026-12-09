@@ -618,11 +618,15 @@ def write_mock_git(
     return MockTools(mock_bin, git_dir, executables)
 
 
-def mock_parity_mismatches(tools: MockTools, argvs: "list[list[str]]", *, cwd: Path) -> dict:
-    """``{(name, argv): (stub's answer, script's answer)}`` for each argv where the script, run as
-    a child, and the stub, run here, differ in code, stdout, stderr or the line each logs; empty
-    when they agree. Starts real children, so a test that calls it is uncacheable."""
-    mismatched = {}
+def mock_parity_mismatches(
+    tools: MockTools, argvs: "dict[str, list[list[str]]]", *, cwd: Path
+) -> dict:
+    """``{(name, argv): (stub's answer, script's answer)}`` for each argv, by executable name in
+    ``argvs``, where the script, run as a child, and the stub, run here, differ in code, stdout,
+    stderr or the line each logs; empty when they agree. An executable ``argvs`` names that
+    ``tools`` lacks is a mismatch of its own, so a stale list cannot pass. Starts real children,
+    so a test that calls it is uncacheable."""
+    mismatched = {(name, ()): "no such mock" for name in argvs if name not in tools.executables}
     for name, tool in tools.executables.items():
         stub = tool.stub()
 
@@ -633,7 +637,7 @@ def mock_parity_mismatches(tools: MockTools, argvs: "list[list[str]]", *, cwd: P
             tool.log.unlink()
             return text
 
-        for args in argvs:
+        for args in argvs.get(name, []):
             logged()
             proc = subprocess.run([str(tools.bin / name), *args], capture_output=True, text=True,
                                   timeout=30, cwd=cwd)

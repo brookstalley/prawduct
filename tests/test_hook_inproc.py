@@ -873,9 +873,8 @@ class TestTheMockGit:
         tools = _hook_inproc.write_mock_git(tmp_path / "bin", **build(tmp_path))
         argvs = {"git": _MOCK_GIT_ARGVS, "gh": _MOCK_GH_ARGVS}
         assert set(tools.executables) <= set(argvs), "a mock this test holds no argvs for"
-        for name, tool in tools.executables.items():
-            one = _hook_inproc.MockTools(tools.bin, tools.git_dir, {name: tool})
-            assert _hook_inproc.mock_parity_mismatches(one, argvs[name], cwd=tmp_path) == {}
+        assert _hook_inproc.mock_parity_mismatches(
+            tools, {name: argvs[name] for name in tools.executables}, cwd=tmp_path) == {}
 
     @pytest.mark.uncacheable("its subject is the shell scripts' answers, which run as children")
     def test_the_parity_check_sees_a_script_and_a_stub_that_differ(self, tmp_path):
@@ -884,7 +883,8 @@ class TestTheMockGit:
         script = tools.bin / "git"
         script.write_text(script.read_text().replace(
             "exit 0\n", "if [[ \"$1\" == 'fetch' ]]; then exit 7; fi\nexit 0\n"))
-        found = _hook_inproc.mock_parity_mismatches(tools, [["fetch"], ["status"]], cwd=tmp_path)
+        found = _hook_inproc.mock_parity_mismatches(
+            tools, {"git": [["fetch"], ["status"]]}, cwd=tmp_path)
         assert list(found) == [("git", ("fetch",))]
         assert found[("git", ("fetch",))][1][0] == 7
 
