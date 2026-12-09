@@ -820,6 +820,18 @@ class TestTheProcessTableStandIn:
         assert ask(["ps", "-o", "stat=,etime=", "-p", "7"], None) == (0, "Ss      01:02:03\n", "")
         assert ask(["ps", "-o", "stat=,etime=", "-p", "8"], None) == (1, "", "")
 
+    def test_a_ps_by_any_path_is_answered_as_stub_children_routes_it(self):
+        ask = _hook_inproc.process_table({7: ("Ss", "01:02:03")})
+        argv = ["/bin/ps", "-o", "stat=,etime=", "-p", "7"]
+        assert ask(argv, None) == (0, "Ss      01:02:03\n", "")
+        with _hook_inproc._stubbed_children({"ps": ask}):
+            routed = subprocess.run(argv, capture_output=True, text=True)
+        assert routed.stdout == "Ss      01:02:03\n"
+        with pytest.raises(AssertionError, match="answers"):  # control: the rest is still checked
+            ask(["/bin/ps", "-p", "7"], None)
+        with pytest.raises(AssertionError, match="answers"):
+            ask(["/bin/notps", "-o", "stat=,etime=", "-p", "7"], None)
+
     @pytest.mark.parametrize("argv", [
         ["ps"], ["ps", "-p", "7"], ["ps", "-o", "stat=", "-p", "7"],
         ["ps", "-o", "stat=,etime=", "-p", "7", "-x"],

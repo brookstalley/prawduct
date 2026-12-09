@@ -514,7 +514,9 @@ def process_table(table: "dict[int, tuple[str, str]]") -> Stub:
     its rows against a real `ps`."""
 
     def ps(argv: list[str], stdin: "str | None") -> "tuple[int, str, str]":
-        if argv[:3] != ["ps", "-o", "stat=,etime="] or len(argv) != 5 or argv[3] != "-p":
+        # `stub_children` routes a `ps` by any path to this stand-in, so a path is the program.
+        if (os.path.basename(argv[0]) != "ps" or argv[1:4] != ["-o", "stat=,etime=", "-p"]
+                or len(argv) != 5):
             raise AssertionError(f"the ps stand-in answers `ps -o stat=,etime= -p PID`, not {argv}")
         row = table.get(int(argv[4]))
         if row is None:
