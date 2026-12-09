@@ -1070,7 +1070,8 @@ Fail-direction is deliberate and per-purpose:
   builder and gates nothing; **exit 1 only when it could not run.** Findings are not a failure
   state, but an unrun check must never read as a clean one — inside a single run, the same rule
   appears per check as the `unchecked` list rather than a silently absent result.
-- **Special sentinels** (documented, not general): `critic-begin` **2** = scope-widened;
+- **Special sentinels** (documented, not general): `critic-begin` **2** = scope-widened, or a
+  verify interval that builds a chunk no full review saw (`new-chunk`, added 2026-12-08);
   `critic-begin` **3** = no review needed (added 2026-08-06);
   `critic-begin` **4** = round budget exhausted (added 2026-09-09);
   `critic-begin` **6** = evidence store unusable for `verify-resolutions` (added 2026-09-22) —

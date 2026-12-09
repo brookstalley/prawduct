@@ -1164,6 +1164,60 @@ class TestBuiltChunks:
         assert plan_status.built_chunks(plan, repo) == set()
 
 
+class TestChunksFirstBuiltIn:
+    """Which chunks a verify-resolutions interval would carry unreviewed (#1305).
+    The fix commit naming an already-reviewed chunk is the control every case
+    is measured against: it names a chunk too, and must not count."""
+
+    def _reviewed_then(self, repo: Path) -> tuple[Path, str]:
+        plan = _plan(repo, ("01", "02"))
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat(unit): one (Chunk 01)")
+        _commit(repo, "src/c01.py", "x = 2\n", "fix(unit): one's blocker (Chunk 01)")
+        return plan, anchor
+
+    def test_a_chunk_first_named_inside_the_interval_is_new(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "feat(unit): two (Chunk 02)")
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == ["02"]
+
+    def test_a_fix_naming_a_chunk_seen_before_the_interval_is_not(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == []
+
+    def test_a_full_review_naming_the_chunk_has_seen_it(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "feat(unit): two (Chunk 02)")
+        seen = [{"scope": "unit", "chunks": ["02"]}]
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=seen) == []
+        # Another plan's review naming the same id has not seen this plan's chunk.
+        foreign = [{"scope": "other", "chunks": ["02"]}]
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=foreign) == ["02"]
+
+    def test_the_verbatim_commit_of_a_reviewed_tree_is_not_new_work(self, repo):
+        """A dirty-tree review records its dispatch commit as the anchor, so the
+        commit that lands what it read sits inside the interval."""
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "feat(unit): two (Chunk 02)")
+        tree = _git(repo, "rev-parse", "HEAD^{tree}")
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=[{"head_tree": tree}]) == []
+
+    def test_unscoped_subjects_count_when_no_commit_carries_the_scope(self, repo):
+        """The `built` rule, so this answer and `plan status` agree on a repo
+        whose commits name chunks without the plan's scope."""
+        plan = _plan(repo, ("01", "02"))
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat: one (Chunk 01)")
+        _commit(repo, "src/c02.py", "y = 1\n", "feat: two (Chunk 02)")
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == ["02"]
+
+    def test_a_start_that_is_no_commit_id_is_a_cause(self, repo):
+        plan, _anchor = self._reviewed_then(repo)
+        answer = plan_status.chunks_first_built_in(plan, repo, since="--all", head="HEAD")
+        assert isinstance(answer, str) and "not a commit id" in answer
+
+
 class TestBuiltReportNamesWhyGitCouldNotAnswer:
     """Cumulative R-10: `built_chunks` answered `set()` for "nothing is built"
     and for "git could not say" alike, so `plan status` printed every row

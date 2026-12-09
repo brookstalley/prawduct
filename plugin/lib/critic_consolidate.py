@@ -1769,6 +1769,75 @@ def _scope_widened(delta_count: int, prior_count: int) -> bool:
     return delta_count > 2 * prior_count + 5
 
 
+#: The ``kind`` of a verify-resolutions demotion whose committed interval builds
+#: a chunk no full review saw. The CLI exits 2 on it, as on ``scope-widened``.
+NEW_CHUNK_KIND = "new-chunk"
+
+
+def _new_chunk_refusal(
+    project_dir: Path,
+    plan: "Path | None",
+    prior_body: dict,
+    dispatch_commit: "str | None",
+    facts: list[dict],
+    committed_head_tree: str,
+) -> "tuple[dict | None, str | None]":
+    """``(refusal, note)`` for a ``verify-resolutions`` pass whose committed
+    interval holds the first commit of a plan chunk no full review saw: the
+    demotion and no note, or no demotion and — when the check could not run — a
+    note saying so.
+
+    A verify pass is trusted to carry only fixes (owner ruling 2026-11-24): it
+    rates its delta at BLOCKING only, and the PR gate composes it as covered.
+    New chunk work inside one would ship at that depth with every gate
+    satisfied (#1305), so the pass refuses before it writes a fact, naming the
+    chunk and the mode that covers it. Which chunks are new is
+    ``plan_status.chunks_first_built_in``'s answer; this function decides only
+    which reviews count as full (every mode but this one) and words the refusal.
+
+    When the plan or git cannot answer, the pass dispatches as it would have
+    before this check existed, and the note names the unchecked trust: the
+    alternative refuses every fix round on a misconfigured base, which costs
+    more than the escape it guards. No plan (an unbound checkout) has no chunks
+    to carry, so it is no failure and gets no note."""
+    from . import plan_status  # noqa: PLC0415 — lazy, as this module's other lib imports are
+
+    since = evidence.review_anchor(prior_body)
+    if plan is None or not gitstate.is_object_id(since) or not gitstate.is_object_id(dispatch_commit):
+        return None, None
+    full_reviews = [
+        fact.get("body") or {}
+        for fact in facts
+        if isinstance(fact, dict) and fact.get("kind") == "review"
+        and mode_token_of((fact.get("body") or {}).get("mode")) != "verify-resolutions"
+    ]
+    answer = plan_status.chunks_first_built_in(
+        plan, project_dir, since=since, head=dispatch_commit, full_reviews=full_reviews,
+    )
+    if isinstance(answer, str):
+        return None, (
+            "could not check whether this pass carries new chunk work, so it is "
+            f"trusted to carry only fixes, unchecked: {answer}"
+        )
+    if not answer:
+        return None, None
+    fallback, why = covering_fallback_mode(project_dir, committed_head_tree, True)
+    ids = ", ".join(answer)
+    return {
+        "status": "error",
+        "kind": NEW_CHUNK_KIND,
+        "fallback_mode": fallback,
+        "chunks": answer,
+        "reason": (
+            f"new chunk work: commits since the prior review build chunk(s) {ids}, "
+            "which no full review has seen. A verify-resolutions pass is trusted to "
+            "carry only fixes and rates its delta at BLOCKING only, so new work in it "
+            f"would pass every gate unreviewed. Re-dispatch as `{fallback}` with "
+            f"`--chunks {','.join(answer)}`: {why}."
+        ),
+    }, None
+
+
 def covering_fallback_mode(
     project_dir: Path, committed_head_tree: str, committed_differs: bool
 ) -> tuple[str, str]:
@@ -4897,6 +4966,16 @@ def begin_review(
                     f"Re-dispatch as `{fallback}`: {why}."
                 ),
             }
+        if committed_differs:
+            refusal, unchecked = _new_chunk_refusal(
+                project_dir, graded_plan, prior_body, dispatch_commit,
+                read_store().get("facts") or [], capture["head_tree"],
+            )
+            if refusal is not None:
+                refusal["notes"] = notes + ([dirty_note] if dirty_note else [])
+                return refusal
+            if unchecked:
+                notes.append(unchecked)
         prior_warnings = [
             str(f.get("fid"))
             for f in (prior_body.get("findings") or [])
