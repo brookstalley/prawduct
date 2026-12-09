@@ -687,3 +687,36 @@ class TestNoHookChildIsStartedWithAHandBuiltEnvironment:
             "build the child's environment with conftest.scrubbed_env, or call run_hook:\n  "
             + "\n  ".join(found)
         )
+
+
+class TestTheProcessTableStandIn:
+    def test_it_answers_the_one_question_record_progress_asks(self):
+        ask = _hook_inproc.process_table({7: ("Ss", "01:02:03")})
+        assert ask(["ps", "-o", "stat=,etime=", "-p", "7"], None) == (0, "Ss      01:02:03\n", "")
+        assert ask(["ps", "-o", "stat=,etime=", "-p", "8"], None) == (1, "", "")
+
+    @pytest.mark.parametrize("argv", [
+        ["ps"], ["ps", "-p", "7"], ["ps", "-o", "stat=", "-p", "7"],
+        ["ps", "-o", "stat=,etime=", "-p", "7", "-x"],
+    ])
+    def test_it_refuses_any_other_question(self, argv):
+        with pytest.raises(AssertionError, match="answers"):
+            _hook_inproc.process_table({7: ("S", "01:00")})(argv, None)
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `ps`, which the stand-in's rows are checked against"
+    )
+    def test_its_rows_read_as_a_real_ps_rows_do(self):
+        from lib import record_progress  # noqa: PLC0415
+
+        ask = _hook_inproc.process_table({os.getpid(): ("S", "01:00")})
+        argv = ["ps", "-o", "stat=,etime=", "-p", str(os.getpid())]
+        real = subprocess.run(argv, capture_output=True, text=True)
+        fake = ask(argv, None)
+        assert real.returncode == fake[0] == 0
+        assert len(real.stdout.split()) == len(fake[1].split()) == 2
+        for line in (real.stdout, fake[1]):
+            assert record_progress._etime_seconds(line.split()[-1]) is not None, line
+        gone = ["ps", "-o", "stat=,etime=", "-p", str(EXITED_PID)]
+        real_gone = subprocess.run(gone, capture_output=True, text=True)
+        assert (real_gone.returncode, real_gone.stdout) == ask(gone, None)[:2] == (1, "")

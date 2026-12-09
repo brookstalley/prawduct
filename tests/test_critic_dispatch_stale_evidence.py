@@ -21,11 +21,10 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
-from _hook_inproc import EXITED_PID
+from _hook_inproc import EXITED_PID, process_table, stub_children
 from conftest import suite_stamp
 from test_critic_consolidate import (
     MARKER_REL,
@@ -165,7 +164,7 @@ def _in_progress_record(repo: Path, pid: int) -> None:
     path = repo / ".prawduct" / ".test-evidence.json"
     record = json.loads(path.read_text())
     record["void"] = "record attempt did not complete"
-    record["timestamp"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    record["timestamp"] = suite_stamp()
     record["in_progress"] = record_progress.stamp("pytest", record["timestamp"]) | {"pid": pid}
     path.write_text(json.dumps(record))
 
@@ -175,9 +174,11 @@ class TestTheRemedyFollowsTheRecordsState:
     verdict that said a run was already going, so an obedient agent started a
     second suite on top of the first."""
 
-    def test_a_run_in_progress_is_told_to_wait_not_to_run_the_suite(self, tmp_path):
+    def test_a_run_in_progress_is_told_to_wait_not_to_run_the_suite(self, tmp_path, monkeypatch):
         repo = _repo_owing_a_verify(tmp_path)
-        _in_progress_record(repo, os.getpid())  # this test process: alive
+        # This test process is the live recorder, as the process table lists it.
+        stub_children(monkeypatch, {"ps": process_table({os.getpid(): ("S", "01:00")})})
+        _in_progress_record(repo, os.getpid())
         result = _run_begin(repo, "--mode", "verify-resolutions")
         assert result.returncode == STALE_EVIDENCE_EXIT, result.stdout + result.stderr
         assert result.stdout.count("test-status --wait") == 1, result.stdout

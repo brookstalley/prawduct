@@ -421,6 +421,26 @@ def stub_children(monkeypatch, stubs: "dict[str, Stub]") -> None:
     monkeypatch.setattr(subprocess, "run", _stub_run(stubs, subprocess.run))
 
 
+def process_table(table: "dict[int, tuple[str, str]]") -> Stub:
+    """A `ps` stand-in answering the one question `lib.record_progress` asks of the process table,
+    `ps -o stat=,etime= -p PID`: the row for ``pid`` from ``table`` (``{pid: (stat, etime)}``), or
+    exit 1 with no output for a pid the table does not hold, as `ps` answers a pid no process has.
+    Any other `ps` argv is refused: a stand-in that answered a question it was never built for
+    would give a test a table no `ps` has. Install it with ``stub_children(monkeypatch,
+    {"ps": process_table({os.getpid(): ("S", "01:00")})})``. ``tests/test_hook_inproc.py`` checks
+    its rows against a real `ps`."""
+
+    def ps(argv: list[str], stdin: "str | None") -> "tuple[int, str, str]":
+        if argv[:3] != ["ps", "-o", "stat=,etime="] or len(argv) != 5 or argv[3] != "-p":
+            raise AssertionError(f"the ps stand-in answers `ps -o stat=,etime= -p PID`, not {argv}")
+        row = table.get(int(argv[4]))
+        if row is None:
+            return 1, "", ""
+        return 0, f"{row[0]:<4} {row[1]:>11}\n", ""
+
+    return ps
+
+
 #: The `subprocess.run` keywords a Python child twin models, and the stream values it models for
 #: each; a call with any other keyword or value starts a real child instead.
 _TWIN_KEYWORDS = frozenset({
