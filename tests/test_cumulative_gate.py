@@ -1553,16 +1553,18 @@ class TestFixChurnDiagnosis:
 
         That is the shape Goal 1 names: a fixture that synthesizes the
         producer's signal proves the consumer reads it, never that the producer
-        emits it. Five sites in `diagnose_fix_churn` return
+        emits it. Several sites in `diagnose_fix_churn` return
         `{"status": "unavailable"}`, and the `None`-vs-`unavailable` split
         exists *because* a prior round found the function silent when it could
         not run. Without this, a refactor collapsing those returns to `None`
         keeps the whole suite green and restores that defect.
 
-        Driven through the real git failure rather than a patched return: a fact
-        whose `head_commit` names no object makes `merge-base --is-ancestor`
-        exit 128, which is neither the 0 ("ancestor") nor the 1 ("not an
-        ancestor") the loop treats as an answer.
+        Driven through the real git failure rather than a patched return: the
+        lineage (`rev-list --ancestry-path <merge-base>..<tip>`) is read once,
+        and a merge-base git does not hold makes that read fail. Before the
+        lineage was read once (#1287), the failure came from a per-fact
+        ancestry check on a commit git did not hold; that case is now a
+        non-candidate, pinned by the test after the next.
         """
         from lib import coverage
 
@@ -1591,7 +1593,7 @@ class TestFixChurnDiagnosis:
         assert "ancestry check failed" in out["reason"], out["reason"]
 
     def test_the_producer_returns_unavailable_on_missing_span_endpoints(self, tmp_path):
-        """The cheapest of the five `unavailable` sites, and the only one
+        """The cheapest of the `unavailable` sites, and the only one
         reachable without git failing — pinned here so the guard above is not
         the sole witness that this return shape exists at all."""
         from lib import coverage
@@ -1602,6 +1604,63 @@ class TestFixChurnDiagnosis:
             verdict_fn=lambda *a: {"status": "uncovered"},
         )
         assert out == {"status": "unavailable", "reason": "missing span endpoints"}
+
+    def test_a_review_of_a_commit_this_clone_lacks_is_no_candidate(self, tmp_path):
+        """A fact ingested from another clone can name a commit this clone does
+        not hold. Every commit on the lineage is held here, so it is provably
+        not on it: the diagnosis runs and finds nothing, rather than reporting
+        itself unable to run over a fact that was never this branch's."""
+        from lib import coverage
+
+        repo = _branch_repo(tmp_path)
+        foreign = {
+            "kind": "review", "id": "rev-foreign", "ts": "2026-08-04T00:00:00Z",
+            "body": {"head_tree": "0" * 40, "head_commit": "deadbeef" * 5, "findings": []},
+        }
+        out = coverage.diagnose_fix_churn(
+            repo, [foreign], _tree(repo, "HEAD"), _tree(repo, "main"),
+            _git(repo, "rev-parse", "main"),
+            verdict_fn=lambda *a: {"status": "uncovered"},
+        )
+        assert out is None, out
+
+    def test_the_store_size_does_not_multiply_git_spawns(self, tmp_path, monkeypatch):
+        """#1287: the diagnosis runs after the gate prints its verdict, and it
+        asked git two ancestry questions per review fact in the clone-shared
+        store — every worktree's and branch's — so a busy store read as the
+        gate hanging. The lineage is read once; off-lineage facts cost nothing."""
+        from lib import coverage, evidence as ev
+
+        repo = _branch_repo(tmp_path)
+        main = _git(repo, "rev-parse", "main")
+
+        def store(n: int) -> list[dict]:
+            # Reviews of `main` itself: at the merge-base, so off this branch's
+            # lineage, as a sibling branch's reviews are.
+            return [
+                {"kind": "review", "id": f"rev-sib-{i}", "ts": "2026-08-04T00:00:00Z",
+                 "body": {"head_tree": f"{i:040x}", "head_commit": main, "findings": []}}
+                for i in range(n)
+            ]
+
+        calls: list[tuple] = []
+        real = ev.run_git
+
+        def counting(project_dir, *args, **kw):
+            calls.append(args)
+            return real(project_dir, *args, **kw)
+
+        monkeypatch.setattr(ev, "run_git", counting)
+        spawns = []
+        for n in (3, 60):
+            calls.clear()
+            out = coverage.diagnose_fix_churn(
+                repo, store(n), _tree(repo, "HEAD"), _tree(repo, "main"), main,
+                verdict_fn=lambda *a: {"status": "uncovered"},
+            )
+            assert out is None, out
+            spawns.append(len(calls))
+        assert spawns[0] == spawns[1] == 1, spawns
 
 
 # ---------------------------------------------------------------------------

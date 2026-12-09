@@ -395,6 +395,19 @@ def diagnose_fix_churn(
         return {"status": "unavailable", "reason": "missing span endpoints"}
 
     resolved = coverage_algebra.resolution_index(facts)
+    # The lineage, read once: the commits that are ancestors of ``tip`` and
+    # strict descendants of the merge-base — exactly the two ancestry tests a
+    # candidate must pass (below). Asked per fact, they cost two `git` spawns
+    # for every review in the clone-shared store, every worktree and branch
+    # included, after the gate had printed its verdict: thousands of spawns on
+    # a busy store, which read as the gate hanging (#1287).
+    lin_rc, lin_out, lin_err = evidence.run_git(
+        project_dir, "rev-list", "--ancestry-path", f"{merge_base}..{tip}"
+    )
+    if lin_rc != 0:
+        return {"status": "unavailable",
+                "reason": f"ancestry check failed ({lin_err.strip()[:80]})"}
+    lineage = set(lin_out.split())
     candidates = []
     degraded: "str | None" = None
     for fact in facts:
@@ -409,26 +422,12 @@ def diagnose_fix_churn(
         # this is a genuine non-candidate, not a degradation.
         if not fact_head_tree or not head_commit or fact_head_tree == head_tree:
             continue
-        anc_rc, _, anc_err = evidence.run_git(
-            project_dir, "merge-base", "--is-ancestor", head_commit, tip
-        )
-        if anc_rc not in (0, 1):
-            # rc 1 is a clean "not an ancestor" — another branch's fact, and
-            # the filter that keeps a sibling worktree's review from anchoring
-            # a diagnosis about this one. Anything else is git failing, which
-            # is a different fact about the world and must not read as "no".
-            degraded = degraded or f"ancestry check failed ({anc_err.strip()[:80]})"
-            continue
-        if anc_rc == 1:
-            continue
-        # ...and strictly AFTER the merge-base, or it never saw this branch.
-        mb_rc, _, mb_err = evidence.run_git(
-            project_dir, "merge-base", "--is-ancestor", merge_base, head_commit
-        )
-        if mb_rc not in (0, 1):
-            degraded = degraded or f"merge-base check failed ({mb_err.strip()[:80]})"
-            continue
-        if mb_rc == 1 or head_commit.startswith(merge_base) or merge_base.startswith(head_commit):
+        # Off the lineage: another branch's or worktree's review (the filter
+        # that keeps a sibling's review from anchoring a diagnosis about this
+        # one), or one at or before the merge-base, which never saw this
+        # branch. A commit this clone does not hold cannot be on a lineage it
+        # read, so a fact ingested from another clone is a non-candidate too.
+        if head_commit not in lineage:
             continue
         rc, distance, err = evidence.run_git(
             project_dir, "rev-list", "--count", f"{head_commit}..{tip}"
