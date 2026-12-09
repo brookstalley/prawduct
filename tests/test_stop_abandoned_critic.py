@@ -53,14 +53,26 @@ _GENERIC_CRITIC_MSG = "no composed review coverage"
 _ABANDONED_MSG = "CRITIC REVIEW (not completed)"
 
 
+def _mock_git_dir(mock_bin: Path) -> Path:
+    """The git directory the mock git answers `rev-parse --absolute-git-dir` with: beside the
+    mock, in the test's own temp directory, holding the index the hook copies to seed a capture.
+    Answering `.git` sent the hook to read the index of whatever checkout the test ran in."""
+    git_dir = mock_bin.parent / "_git_dir"
+    git_dir.mkdir(parents=True, exist_ok=True)
+    (git_dir / "index").write_bytes(b"DIRC")
+    return git_dir
+
+
 def _write_mock_git(mock_bin: Path, *, status: str, branch: str = "main") -> None:
     mock_bin.mkdir(parents=True, exist_ok=True)
     status_file = mock_bin / "_status"
     status_file.write_text(status)
+    git_dir = _mock_git_dir(mock_bin)
     git = mock_bin / "git"
     git.write_text(
         "#!/bin/bash\n"
         'if [[ "$1" == "rev-parse" && "$2" == "HEAD" ]]; then echo "deadbeefdeadbeef"; exit 0; fi\n'
+        'if [[ "$1" == "rev-parse" && "$2" == "--absolute-git-dir" ]]; then echo "%s"; exit 0; fi\n'
         'if [[ "$1" == "rev-parse" ]]; then echo ".git"; exit 0; fi\n'
         'if [[ "$1" == "status" ]]; then cat "%s"; exit 0; fi\n'
         'if [[ "$1" == "branch" && "$2" == "--show-current" ]]; then echo "%s"; exit 0; fi\n'
@@ -69,7 +81,7 @@ def _write_mock_git(mock_bin: Path, *, status: str, branch: str = "main") -> Non
         'if [[ "$1" == "symbolic-ref" && "${@: -1}" == "HEAD" ]]; then echo "%s"; exit 0; fi\n'
         'if [[ "$1" == "worktree" ]]; then exit 0; fi\n'
         'if [[ "$1" == "ls-files" ]]; then exit 1; fi\n'
-        "exit 0\n" % (status_file, branch, branch)
+        "exit 0\n" % (git_dir, status_file, branch, branch)
     )
     git.chmod(0o755)
     gh = mock_bin / "gh"
@@ -80,12 +92,16 @@ def _write_mock_git(mock_bin: Path, *, status: str, branch: str = "main") -> Non
 def _mock_stubs(mock_bin: Path, *, status: str, branch: str = "main") -> dict:
     """The stubs `_write_mock_git` writes, as `run_hook`'s ``stubs``: the same answer for every
     argv (`TestMockGitParity` holds the two equal), so the stop runs in-process."""
+    git_dir = _mock_git_dir(mock_bin)
+
     def git(argv: list[str], _input):
         args = argv[1:]
         first = args[0] if args else ""
         second = args[1] if len(args) > 1 else ""
         if first == "rev-parse" and second == "HEAD":
             return 0, f"{_MOCK_HEAD}\n", ""
+        if first == "rev-parse" and second == "--absolute-git-dir":
+            return 0, f"{git_dir}\n", ""
         if first == "rev-parse":
             return 0, ".git\n", ""
         if first == "status":
@@ -276,7 +292,7 @@ class TestMockGitParity:
 
     _ARGVS = [
         ["rev-parse", "HEAD"], ["rev-parse", "--show-toplevel"], ["rev-parse", "--git-common-dir"],
-        ["status", "--porcelain"], ["branch", "--show-current"], ["branch", "-a"],
+        ["rev-parse", "--absolute-git-dir"], ["status", "--porcelain"], ["branch", "--show-current"], ["branch", "-a"],
         ["symbolic-ref", "--short", "HEAD"], ["symbolic-ref", "-q", "HEAD"],
         ["symbolic-ref", "HEAD", "x"], ["worktree", "list"], ["ls-files"], ["log", "-1"],
         ["-C", "somewhere", "status"], [],
