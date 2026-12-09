@@ -3,6 +3,7 @@ schema: 1
 type: chore
 scope: test-cacheability
 date: 2026-12-09
+closes: [brookstalley/prawduct#1315, brookstalley/prawduct#1317, brookstalley/prawduct#1320]
 title: The recorder's in-progress stamp is on the plugin's clock, and the in-process stand-ins stop letting children escape
 ---
 A follow-on to the test-efficiency sweep (`.prawduct/changes/test-efficiency.md`), taking its
