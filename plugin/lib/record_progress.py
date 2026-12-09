@@ -18,9 +18,10 @@ Once the recorder dies its pid can be handed to an unrelated process, which
 would then read as a run that never ends. ``ps -o stat=,etime=`` (POSIX, on
 macOS and Linux alike) gives the live process's age; a process that started
 after the stamp was written cannot be the recorder that wrote it. The stamp is
-written by the recorder after it starts, so the real recorder always started
-before ``started_at``; :data:`_START_SLACK_SECONDS` absorbs ``ps``'s whole-second
-rounding. An unreaped zombie is dead.
+written by the recorder after it starts, so the real recorder is always at least
+as old as the stamp, both read as elapsed times (``ps``'s for the process, ``lib.clock``'s since
+the stamp). :data:`_START_SLACK_SECONDS` absorbs ``ps``'s whole-second rounding. An unreaped
+zombie is dead.
 
 **Every state that cannot be checked has an end** (#1178 R-2/R-7). A stamp from
 another machine, or a live pid ``ps`` could not confirm as the recorder (no
@@ -301,8 +302,12 @@ def _probe(pid: int, in_progress: dict) -> "tuple[str, str, bool]":
     age = _etime_seconds(fields[-1])
     started = _parse_ts(in_progress.get("started_at"))
     if age is not None and started is not None:
-        process_start = datetime.now(timezone.utc).timestamp() - age
-        if process_start > started.timestamp() + _START_SLACK_SECONDS:
+        # The recorder was already running when it wrote the stamp, so a live process is at least
+        # as old as the stamp is. Both ages are elapsed times: the process's from ``ps`` (the OS
+        # dates it), the stamp's from the plugin's clock that wrote it, so neither is read off the
+        # wall clock here and a pinned clock moves the stamp and its age together.
+        since_stamp = clock.now().timestamp() - started.timestamp()
+        if age + _START_SLACK_SECONDS < since_stamp:
             return GONE, f"pid {pid} was reused by a process that started after the run", True
     return RUNNING, "", True
 

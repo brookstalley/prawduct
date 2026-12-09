@@ -20,6 +20,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
 
@@ -610,6 +612,9 @@ class TestAgainstRealPytest:
         # the run, then a rerun of the one test alone
         assert (repo / "attempts.txt").read_text().split() == ["timeout", "timeout"]
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_declared_pytest_command_with_a_rerun_template(self, tmp_path):
         pytest_cmd = "python3 -m pytest -p no:cacheprovider -q --junit-xml={junit_xml}"
         repo = self._repo(tmp_path, (
@@ -619,11 +624,17 @@ class TestAgainstRealPytest:
         res, ev = _rerun_record(repo, "--rerun-failed")
         self._assert_one_flake(repo, res, ev)
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_the_fallback_pytest_path_needs_no_template(self, tmp_path):
         repo = self._repo(tmp_path, "")
         res, ev = _rerun_record(repo, "--rerun-failed", "--", "-p", "no:cacheprovider")
         self._assert_one_flake(repo, res, ev)
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_the_fallback_retry_keeps_the_runs_pytest_arguments(self, tmp_path):
         """A retry under different options than the run is not the same test:
         here the test can only pass with the option the run was given."""

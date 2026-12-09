@@ -45,6 +45,16 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 _CODE_DIFF = " M src/app.py"
 
 
+def _mock_git_dir(mock_bin: Path) -> Path:
+    """The git directory the mock git answers `rev-parse --absolute-git-dir` with: beside the
+    mock, in the test's own temp directory, holding the index the hook copies to seed a capture.
+    Answering `.git` sent the hook to read the index of whatever checkout the test ran in."""
+    git_dir = mock_bin.parent / "_git_dir"
+    git_dir.mkdir(parents=True, exist_ok=True)
+    (git_dir / "index").write_bytes(b"DIRC")
+    return git_dir
+
+
 def _write_mock_git(
     mock_bin: Path, *, status: str, branch: str = "main", symbolic_ref: str = "main"
 ) -> None:
@@ -61,6 +71,7 @@ def _write_mock_git(
     mock_bin.mkdir(parents=True, exist_ok=True)
     status_file = mock_bin / "_status"
     status_file.write_text(status)
+    git_dir = _mock_git_dir(mock_bin)
     git = mock_bin / "git"
     symref = (
         f'if [[ "$1" == "symbolic-ref" && "${{@: -1}}" == "HEAD" ]]; then echo "{symbolic_ref}"; exit 0; fi\n'
@@ -72,6 +83,7 @@ def _write_mock_git(
     git.write_text(
         "#!/bin/bash\n"
         'if [[ "$1" == "rev-parse" && "$2" == "HEAD" ]]; then echo "deadbeefdeadbeef"; exit 0; fi\n'
+        f'if [[ "$1" == "rev-parse" && "$2" == "--absolute-git-dir" ]]; then echo "{git_dir}"; exit 0; fi\n'
         'if [[ "$1" == "rev-parse" ]]; then echo ".git"; exit 0; fi\n'
         f'if [[ "$1" == "status" ]]; then cat "{status_file}"; exit 0; fi\n'
         f'if [[ "$1" == "branch" && "$2" == "--show-current" ]]; then echo "{branch}"; exit 0; fi\n'
@@ -91,12 +103,16 @@ def _mock_stubs(
 ) -> dict:
     """The stubs `_write_mock_git` writes, as `run_hook`'s ``stubs``: the same answer for every
     argv (`TestMockGitParity` holds the two equal), so the stop runs in-process."""
+    git_dir = _mock_git_dir(mock_bin)
+
     def git(argv: list[str], _input):
         args = argv[1:]
         first = args[0] if args else ""
         second = args[1] if len(args) > 1 else ""
         if first == "rev-parse" and second == "HEAD":
             return 0, "deadbeefdeadbeef\n", ""
+        if first == "rev-parse" and second == "--absolute-git-dir":
+            return 0, f"{git_dir}\n", ""
         if first == "rev-parse":
             return 0, ".git\n", ""
         if first == "status":
@@ -148,7 +164,7 @@ class TestMockGitParity:
 
     _ARGVS = [
         ["rev-parse", "HEAD"], ["rev-parse", "--show-toplevel"], ["rev-parse", "--git-common-dir"],
-        ["status", "--porcelain"], ["branch", "--show-current"], ["branch", "-a"],
+        ["rev-parse", "--absolute-git-dir"], ["status", "--porcelain"], ["branch", "--show-current"], ["branch", "-a"],
         ["symbolic-ref", "--short", "HEAD"], ["symbolic-ref", "-q", "HEAD"],
         ["symbolic-ref", "HEAD", "x"], ["worktree", "list"], ["ls-files"], ["log", "-1"],
         ["-C", "somewhere", "status"], [],

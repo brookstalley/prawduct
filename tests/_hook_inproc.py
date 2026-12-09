@@ -47,14 +47,22 @@ the same:
   name): for the call, a `subprocess.run` of that executable, by bare name or by any path, is
   answered by the stub rather than started, with the return code, the output streams, `check`
   and `text` handled as `subprocess.run` handles a child's. Every other `subprocess.run` (a real
-  `git`, which testament does vouch for) starts as before. The caller keeps the stub file on
-  PATH too, so a `shutil.which` still finds it, and owns a parity check that the two agree.
+  `git`, which testament does vouch for) starts as before. A call form `subprocess.run` itself
+  refuses (`input=` beside `stdin=`, `capture_output=` beside a stream, a keyword `Popen` does
+  not know) raises here too, so a production call that fails for real fails in the test
+  (:func:`_refuse_what_run_refuses`). The caller keeps the stub file on PATH too, so a
+  `shutil.which` still finds it, and owns a parity check that the two agree. A process table
+  (`ps -o stat=,etime= -p PID`, what `lib.record_progress` asks) is answered by
+  :func:`process_table`.
 - **Python children.** The hook starts Python scripts of its own: the test-evidence recorder runs
   `bin/test-reference-verify`, and a declared test command such as `python3 runner.py`. Each would
   be a `python3` child, as opaque to testament as the hook's. So for the call a `subprocess.run`
   of an interpreter on a script file or on `-c` runs that script in this process instead
   (:func:`_python_children`), the way the hook runs; `-m` (a real pytest), a call off the main
-  thread, and any stream it does not model still start a real child.
+  thread, and any stream it does not model still start a real child. A command that cannot
+  launch (a name on no `PATH`, a file without the execute bit) raises the `FileNotFoundError` or
+  `PermissionError` `Popen` raises, without a child (:func:`_launch_failure`), unless a stub
+  answers to its name.
 
 What it cannot give: a timeout (nothing can stop a call in this process), and a different
 interpreter. A test whose subject is the process boundary itself (the entry point parsing on an
@@ -64,6 +72,8 @@ old interpreter, the exit status the OS reports) runs a real child and says so w
 
 from __future__ import annotations
 
+import errno
+import inspect
 import io
 import os
 import re
@@ -347,6 +357,35 @@ def _exit_code(exc: SystemExit) -> int:
 #: A stub executable: ``(argv, input) -> (returncode, stdout, stderr)``, all text.
 Stub = Callable[[list[str], "str | None"], "tuple[int, str, str]"]
 
+#: What `subprocess.run` takes besides what it hands to `Popen`.
+_RUN_ONLY = frozenset({"input", "capture_output", "timeout", "check"})
+
+
+def _refuse_what_run_refuses(args, posargs: tuple, kwargs: dict) -> None:
+    """Raise what `subprocess.run(args, *posargs, **kwargs)` raises before it starts anything.
+
+    A stand-in that answers a call in-process must not accept a form the real function rejects,
+    or a production call that fails for real passes in a test (#1320). The checks are the real
+    function's own, in its order, with `Popen`'s signature read live so a keyword it does not
+    know raises as it does: a positional beyond `Popen`'s, an unknown keyword, ``input`` beside a
+    ``stdin``, ``capture_output`` beside a ``stdout`` or ``stderr``, and an ``input`` of the type
+    the stream's mode cannot take (text for a binary pipe, bytes for a text one)."""
+    popen_kwargs = {k: v for k, v in kwargs.items() if k not in _RUN_ONLY}
+    inspect.signature(subprocess.Popen).bind(args, *posargs, **popen_kwargs)
+    if kwargs.get("input") is not None:
+        if kwargs.get("stdin") is not None:
+            raise ValueError("stdin and input arguments may not both be used.")
+    if kwargs.get("capture_output"):
+        if kwargs.get("stdout") is not None or kwargs.get("stderr") is not None:
+            raise ValueError("stdout and stderr arguments may not be used with capture_output.")
+    as_text = bool(kwargs.get("text") or kwargs.get("universal_newlines")
+                   or kwargs.get("encoding") or kwargs.get("errors"))
+    given = kwargs.get("input")
+    if isinstance(given, str) and not as_text:
+        raise TypeError(f"a bytes-like object is required, not {type(given).__name__!r}")
+    if isinstance(given, (bytes, bytearray)) and as_text:
+        raise TypeError(f"write() argument must be str, not {type(given).__name__}")
+
 
 def _stub_output(kwargs: dict, stream: str, text: str, as_text: bool):
     """What `subprocess.run` hands back for one stream of a stub, and where else it goes: kept
@@ -388,6 +427,7 @@ def _stub_run(stubs: "dict[str, Stub]", real_run):
         stub = stubs.get(os.path.basename(argv[0])) if argv else None
         if stub is None:
             return real_run(args, *posargs, **kwargs)
+        _refuse_what_run_refuses(args, posargs, kwargs)
         as_text = bool(kwargs.get("text") or kwargs.get("universal_newlines")
                        or kwargs.get("encoding") or kwargs.get("errors"))
         if kwargs.get("stdin") not in (None, subprocess.DEVNULL):
@@ -407,6 +447,9 @@ def _stub_run(stubs: "dict[str, Stub]", real_run):
             raise subprocess.CalledProcessError(code, args, result.stdout, result.stderr)
         return result
 
+    # What this wrapper answers, and what any it wraps do: a later wrapper that would reason about
+    # an executable's existence must leave these alone, since a stub needs no file.
+    run.stubbed = frozenset(stubs) | getattr(real_run, "stubbed", frozenset())
     return run
 
 
@@ -419,6 +462,26 @@ def stub_children(monkeypatch, stubs: "dict[str, Stub]") -> None:
     gets it. Installed through ``monkeypatch``, all of them unwind in the order they were made;
     ``tests/test_hook_inproc.py`` refuses a fixture that enters the context manager instead."""
     monkeypatch.setattr(subprocess, "run", _stub_run(stubs, subprocess.run))
+
+
+def process_table(table: "dict[int, tuple[str, str]]") -> Stub:
+    """A `ps` stand-in answering the one question `lib.record_progress` asks of the process table,
+    `ps -o stat=,etime= -p PID`: the row for ``pid`` from ``table`` (``{pid: (stat, etime)}``), or
+    exit 1 with no output for a pid the table does not hold, as `ps` answers a pid no process has.
+    Any other `ps` argv is refused: a stand-in that answered a question it was never built for
+    would give a test a table no `ps` has. Install it with ``stub_children(monkeypatch,
+    {"ps": process_table({os.getpid(): ("S", "01:00")})})``. ``tests/test_hook_inproc.py`` checks
+    its rows against a real `ps`."""
+
+    def ps(argv: list[str], stdin: "str | None") -> "tuple[int, str, str]":
+        if argv[:3] != ["ps", "-o", "stat=,etime="] or len(argv) != 5 or argv[3] != "-p":
+            raise AssertionError(f"the ps stand-in answers `ps -o stat=,etime= -p PID`, not {argv}")
+        row = table.get(int(argv[4]))
+        if row is None:
+            return 1, "", ""
+        return 0, f"{row[0]:<4} {row[1]:>11}\n", ""
+
+    return ps
 
 
 #: The `subprocess.run` keywords a Python child twin models, and the stream values it models for
@@ -455,6 +518,29 @@ def _python_target(argv: list[str], cwd) -> "tuple[str, str, str, list[str]] | N
     if not os.path.isfile(resolved):
         return None
     return "path", argv[1], resolved, argv[2:]
+
+
+def _launch_failure(argv: list[str], kwargs: dict) -> "OSError | None":
+    """The error `Popen` raises when ``argv[0]`` cannot be started, or ``None`` when it can.
+
+    A recorder whose declared command names a missing or non-executable file exits 2 with a clean
+    message, and a test of that needs only the error `Popen` gives, not a child: a path with a
+    separator is the caller's ``cwd``'s, a bare name is looked up on the call's ``PATH``, and what
+    exists but cannot execute is a ``PermissionError`` ahead of the ``FileNotFoundError`` a name
+    found nowhere gets, as `Popen`'s own search orders them."""
+    name = argv[0]
+    if os.sep in name:
+        candidates = [os.path.join(os.fsdecode(kwargs.get("cwd") or os.getcwd()), name)]
+    else:
+        candidates = [os.path.join(d, name) for d in os.get_exec_path(kwargs.get("env"))]
+    denied = False
+    for candidate in candidates:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return None
+        if os.path.exists(candidate):
+            denied = True
+    code = errno.EACCES if denied else errno.ENOENT
+    return (PermissionError if denied else FileNotFoundError)(code, os.strerror(code), name)
 
 
 @contextmanager
@@ -563,6 +649,8 @@ def _python_children():
     def run(args, *posargs, **kwargs):
         argv = [os.fsdecode(a) for a in args] if isinstance(args, (list, tuple)) else None
         target = _python_target(argv, kwargs.get("cwd")) if argv else None
+        if target is not None:
+            _refuse_what_run_refuses(args, posargs, kwargs)
         modelled = (
             target is not None and not posargs
             and threading.current_thread() is threading.main_thread()
@@ -571,6 +659,13 @@ def _python_children():
             and kwargs.get("stdout") in _TWIN_STREAMS
             and kwargs.get("stderr") in (*_TWIN_STREAMS, subprocess.STDOUT)
         )
+        answered = getattr(real_run, "stubbed", frozenset())
+        if (target is None and argv and os.path.basename(argv[0]) not in answered
+                and not posargs and set(kwargs) <= _TWIN_KEYWORDS):
+            _refuse_what_run_refuses(args, posargs, kwargs)
+            failure = _launch_failure(argv, kwargs)
+            if failure is not None:
+                raise failure
         if not modelled:
             return real_run(args, *posargs, **kwargs)
         stdin = kwargs.get("input")
