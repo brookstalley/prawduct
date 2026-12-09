@@ -5896,7 +5896,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
       list-form, mandatory ``{junit_xml}``, no extra CLI args) with its own
       report; counts aggregate across all reports into ONE record, and any
       launch failure or unparseable report fails the whole record — no
-      partial multi-environment evidence. Mutually exclusive with
+      partial several-suite evidence. Mutually exclusive with
       ``test_command:``. A wrapper script emitting one merged JUnit report
       remains a fine alternative via ``test_command:``, and the single-run
       ingest path scales with the list: repeat ``--from-junit`` once per
@@ -6179,14 +6179,14 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         print(
             "error: project-state.yaml declares BOTH test_command and "
             "test_commands — declare exactly one (test_command for a single "
-            "canonical invocation; test_commands for a multi-environment "
-            "product's list, one command per environment).",
+            "canonical invocation; test_commands for a list of several "
+            "suites, one command per suite).",
             file=sys.stderr,
         )
         return 2
-    # The declared path, unified: a multi-environment product lists one command
-    # per environment (each emits its own JUnit; counts aggregate), a
-    # single-environment product declares the scalar. Empty = the interpreter
+    # The declared path, unified: a product with several suites lists one
+    # command per suite (each emits its own JUnit; counts aggregate), a
+    # single-suite product declares the scalar. Empty = the interpreter
     # fallback below, which is deprecated-by-nudge and false-red-guarded.
     declared_commands = test_commands or ([test_command] if test_command else [])
     selected_index = None
@@ -6539,7 +6539,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # Run the suite(s) — one JUnit XML report per command; pytest emits
         # JUnit natively (no plugin) and the XML attributes are parse-robust
         # where the terminal summary line is not (xdist, warnings, and "no
-        # tests ran" all perturb the summary). A multi-environment product's
+        # tests ran" all perturb the summary). A several-suite product's
         # test_commands each write their own report; counts aggregate below.
         if not declared_commands:
             print(
@@ -6548,7 +6548,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                 "pytest. This only works when the hook shares the project's "
                 "environment (a venv/pipenv/poetry/conda project's imports "
                 "won't resolve from it); declare the canonical invocation "
-                "(test_command, or test_commands one-per-environment) to make "
+                "(test_command, or test_commands one-per-suite) to make "
                 "the evidence environment-aware.",
                 file=sys.stderr,
             )
@@ -6620,7 +6620,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                     # OSError subclasses and both are launch failures that
                     # should take the clean exit-2 path, not traceback. Any
                     # command failing to launch fails the WHOLE record — no
-                    # partial multi-environment evidence.
+                    # partial several-suite evidence.
                     print(
                         f"error: could not launch test command executable "
                         f"{run_argv[0]!r} ({launch_error}) — check "
@@ -6691,7 +6691,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # runners (jest-junit, go-junit-report, merged CI reports) whose
         # <testsuites> roots carry many — reading only the first silently
         # undercounted the evidence the freshness and Critic gates trust.
-        # Multi-environment products contribute one root per declared command;
+        # Several-suite products contribute one root per declared command;
         # the sums span all of them.
         #
         # Counts come from LEAF <testcase> elements wherever a suite has them,
@@ -6862,8 +6862,8 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                 "project's packages). Declare the canonical, environment-aware "
                 "invocation in project-state.yaml and re-run, e.g.\n"
                 "  test_command: pipenv run pytest --junit-xml={junit_xml} -q\n"
-                "or, for a multi-environment product (backend + web + "
-                "mobile), one command per environment:\n"
+                "or, for several suites (backend + web + mobile, or a slow "
+                "suite beside a fast one), one command per suite:\n"
                 "  test_commands:\n"
                 "    - pipenv run pytest --junit-xml={junit_xml} -q\n"
                 "    - npm run test:ci -- --junit --outputFile={junit_xml}\n"

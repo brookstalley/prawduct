@@ -16,7 +16,7 @@ The Critic reviews changes against principles and specifications as a **separate
 
 **This file serves `final` and `cumulative`.** `chunk` and `verify-resolutions` read `goals-1-3.md`. Per-mode behavior: `review-cycle.md`.
 
-- **`cumulative`** — the same goals over the committed bundle. On `Span: bounded from <id>` your subject is the delta since that clean boundary review; on `Span: release from <commit>`, work merged since that release no boundary review read (`files_context`: below). Record-lint and `test-status` (a failure is BLOCKING, whatever file) still cover the whole bundle.
+- **`cumulative`** — every goal over the committed bundle. On `Span: bounded from <id>` your subject is the delta since that clean boundary review; on `Span: release from <commit>`, work merged since that release no boundary review read (`files_context`: below). Record-lint and `test-status` (a failure is BLOCKING, whatever file) still cover the whole bundle.
 
 **Chunk type axis.** Chunks declare `Type:`; it adjusts per-goal protocol (`cross-checks.md` "Per-Chunk Type Protocol Selector").
 
@@ -43,7 +43,7 @@ applicability is recorded, never assumed. Stale registry → an observation: `/p
 downgrade.
 
 ### 1. Nothing Is Broken
-- **Do not run tests.** Run `prawduct-hook test-status`: exit 0 = current; stale/missing → **WARNING** at `cumulative`; at `final` an observation that the suite is owed before the work lands — the *only* freshness signal; `running:` is a suite in flight, never a finding (`--wait`, or note it). A required suite `test_commands` lacks is missing: "no recorded evidence" (declare it), never "not run". Test failures in evidence → **BLOCKING** (none in `verify-resolutions` after `narrow-cleared:`), listing the failing ids (`.test-evidence.json` `failed_tests`) in the finding's `failed_tests`. A `flaky:` line tagged `flaky_policy: warn` → **WARNING** at the boundary, an observation inside.
+- **Do not run tests.** Run `prawduct-hook test-status`: exit 0 = current; stale/missing → **WARNING** at `cumulative`; at `final` an observation that the suite is owed before the work lands — the *only* freshness signal; `running:` is a suite in flight, never a finding (`--wait`, or note it). A suite the project's instructions require that `test_commands` lacks is missing: "no recorded evidence", never "not run"; if always owed, remedy: declare it, record it via `--command <n>`. Test failures in evidence → **BLOCKING** (none in `verify-resolutions` after `narrow-cleared:`), listing the failing ids (`.test-evidence.json` `failed_tests`) in the finding's `failed_tests`. A `flaky:` line tagged `flaky_policy: warn` → **WARNING** at the boundary, an observation inside.
 - No "pre-existing" exception — every finding is yours regardless of when introduced. RATE it regardless; the bound is on the BUILDER, whose obligation to FIX is limited to BLOCKING (below that a recorded accept discharges it). Never omit or downgrade a finding on this ground.
 - Tests deleted or assertions weakened without documented reason → **BLOCKING**. Removing a test whose every assertion another test makes at its level or a cheaper one is consolidation: the change record names that test.
 - Changed/added behavior has test coverage → **BLOCKING** if untested.

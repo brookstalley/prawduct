@@ -524,10 +524,13 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # every product whose language the floor verifier does not read.
     # -4 to every route on 2026-12-08 (cumulative-critic-gaps, #1305): SKILL.md's exit table, which
     # every route loads, cut two duplicated clauses while exit 2's row gained the new-chunk demotion.
-    # -1 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09): review-protocol.md's
-    # Goal 1 clause on an undeclared required suite, paid in place by cuts of what other payload
-    # files already state. Ceiling lowered with it.
-    "single-pass-full": 10587,
+    # +14 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09), DECLARED:
+    # review-protocol.md's Goal 1 clause on a required suite `test_commands` lacks ("no recorded
+    # evidence", never "not run"; only an always-owed one is remedied by declaring it). Paid in part
+    # by cutting the chunk-type default cross-checks.md states, the `final` bullet whose wall-clock
+    # is review-cycle.md's, and two signposts. Priced against the SUM: ~14 tokens per boundary review
+    # against a false "not run" finding a builder must argue with.
+    "single-pass-full": 10602,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -705,10 +708,13 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # `agents/critic-reviewer.md` no longer says consolidation refuses the review if anything
     # else changed (records-only drift now consolidates, recorded); its contract sentence got
     # shorter, not longer. Ceiling lowered with it.
-    # -1 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09): review-protocol.md's
-    # Goal 1 clause on an undeclared required suite, paid in place by cuts of what other payload
-    # files already state. Ceiling lowered with it.
-    "dispatched-reviewer": 9907,
+    # +14 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09), DECLARED:
+    # review-protocol.md's Goal 1 clause on a required suite `test_commands` lacks ("no recorded
+    # evidence", never "not run"; only an always-owed one is remedied by declaring it). Paid in part
+    # by cutting the chunk-type default cross-checks.md states, the `final` bullet whose wall-clock
+    # is review-cycle.md's, and two signposts. Priced against the SUM: ~14 tokens per boundary review
+    # against a false "not run" finding a builder must argue with.
+    "dispatched-reviewer": 9922,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -865,10 +871,13 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # every product whose language the floor verifier does not read.
     # -4 to every route on 2026-12-08 (cumulative-critic-gaps, #1305): SKILL.md's exit table, which
     # every route loads, cut two duplicated clauses while exit 2's row gained the new-chunk demotion.
-    # -1 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09): review-protocol.md's
-    # Goal 1 clause on an undeclared required suite, paid in place by cuts of what other payload
-    # files already state. Ceiling lowered with it.
-    "coordinator-fork": 11304,
+    # +14 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09), DECLARED:
+    # review-protocol.md's Goal 1 clause on a required suite `test_commands` lacks ("no recorded
+    # evidence", never "not run"; only an always-owed one is remedied by declaring it). Paid in part
+    # by cutting the chunk-type default cross-checks.md states, the `final` bullet whose wall-clock
+    # is review-cycle.md's, and two signposts. Priced against the SUM: ~14 tokens per boundary review
+    # against a false "not run" finding a builder must argue with.
+    "coordinator-fork": 11319,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -1033,9 +1042,9 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
 
 PAYLOAD_CEILINGS = {
     "single-pass-inner": 6200,
-    "single-pass-full": 10588,
-    "dispatched-reviewer": 9908,
-    "coordinator-fork": 11305,
+    "single-pass-full": 10603,
+    "dispatched-reviewer": 9923,
+    "coordinator-fork": 11320,
     "coordinator-fork-inner": 6917,
     "dispatched-reviewer-inner": 5520,
 }

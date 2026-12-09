@@ -246,7 +246,7 @@ coverage_required: false
 
 # The exact suite invocation, when it isn't `python -m pytest` over tests/.
 # test_command: uv run pytest --junit-xml={junit_xml} -q
-# test_commands:    (several environments; instead of test_command)
+# test_commands:    (several suites, each owed at every PR; instead of test_command)
 # tests_dirs: tests
 # test_rerun_command: pytest --junit-xml={junit_xml} {pytest_node_ids}
 # test_rerun_commands:    (one per test_commands)

@@ -102,7 +102,7 @@ Test each behaviour once, at the cheapest level that observes it (Test Disciplin
 
 **Verify.** Two layers:
 
-- *Code:* A chunk runs the ceiling above; record the declared suite once, at the boundary run — not again after committing. Record via `prawduct-hook test-evidence record`, or ingest an existing run — `--from-junit` (any full-suite JUnit report), `--from-counts` (only with no declared command), `--no-rerun` (restamp). A flaky failure: `--rerun-failed` retries only the failures. Non-default suites: `test_command:`/`tests_dirs:`; another always-owed suite: a `test_commands:` entry, recorded alone via `--command <n>`.
+- *Code:* A chunk runs the ceiling above; record the declared suite once, at the boundary run — not again after committing. Record via `prawduct-hook test-evidence record`, or ingest an existing run — `--from-junit` (any full-suite JUnit report), `--from-counts` (only with no declared command), `--no-rerun` (restamp). A flaky failure: `--rerun-failed` retries only the failures. Non-default suites: `test_command:`/`tests_dirs:`; several always-owed suites: `test_commands:`, one entry each (the existing suite too), recorded alone via `--command <n>`; a path-conditional one has no declaration yet.
 - *Product:* Launch it, call it, inspect output. If infrastructure dependencies are declared, verify against real instances — mocks are not verification.
 
 Scale to chunk significance. When you can't verify, say so (Principle 5).
