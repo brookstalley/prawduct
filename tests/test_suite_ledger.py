@@ -274,6 +274,9 @@ open(path, "w").write(f'<testsuite name="{name}">{cases}</testsuite>')
 
 
 class TestParallel:
+    @pytest.mark.uncacheable(
+        "its subject is the commands running side by side in worker threads, each a real child"
+    )
     def test_parallel_runs_every_command_and_records_each_with_its_wall_time(self, tmp_path):
         script = tmp_path / "writer.py"
         script.write_text(WRITER)

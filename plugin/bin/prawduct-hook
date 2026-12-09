@@ -59,7 +59,6 @@ import os
 import shlex
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -4962,12 +4961,12 @@ def _void_test_evidence(evidence_path: Path, attempt: str) -> dict:
     caller proceeds either way, because a void that could not be written leaves
     the reader exactly where it was before.
     """
-    # Two clocks, one per comparison. The record's `timestamp` is sorted against the store's
-    # test-run facts and `.session-start`, which the plugin's clock stamps. The in-progress
-    # stamp is the running recorder's start, on the real clock: `record_progress` compares it
-    # with the OS's own process start, and ages it on the plugin's clock like a file's mtime.
+    # One clock for both stamps. The record's `timestamp` is sorted against the store's test-run
+    # facts and `.session-start`, which the plugin's clock stamps. The in-progress stamp is the
+    # running recorder's start, aged on the same clock and compared with the OS's process age by
+    # `record_progress._probe` as an elapsed time, so it needs no clock of its own.
     now = _clock().now_iso()
-    started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    started = now
     void = f"record attempt at {now} ({attempt}) did not complete"
     prior, why_no_prior = None, "no record had landed in this worktree"
     if evidence_path.is_file():

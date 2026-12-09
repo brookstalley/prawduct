@@ -47,14 +47,24 @@ the same:
   name): for the call, a `subprocess.run` of that executable, by bare name or by any path, is
   answered by the stub rather than started, with the return code, the output streams, `check`
   and `text` handled as `subprocess.run` handles a child's. Every other `subprocess.run` (a real
-  `git`, which testament does vouch for) starts as before. The caller keeps the stub file on
-  PATH too, so a `shutil.which` still finds it, and owns a parity check that the two agree.
+  `git`, which testament does vouch for) starts as before. A call form `subprocess.run` itself
+  refuses (`input=` beside `stdin=`, `capture_output=` beside a stream, a keyword `Popen` does
+  not know) raises here too, so a production call that fails for real fails in the test
+  (:func:`_refuse_what_run_refuses`). The caller keeps the stub file on PATH too, so a
+  `shutil.which` still finds it, and owns a parity check that the two agree. A process table
+  (`ps -o stat=,etime= -p PID`, what `lib.record_progress` asks) is answered by
+  :func:`process_table`. A mock `git` (and `gh`) a fixture puts on PATH is built by
+  :func:`write_mock_git` from one answer table, as the script and as the stub, so a new argv the
+  hook asks is taught once; `tests/test_hook_inproc.py` holds the two equal.
 - **Python children.** The hook starts Python scripts of its own: the test-evidence recorder runs
   `bin/test-reference-verify`, and a declared test command such as `python3 runner.py`. Each would
   be a `python3` child, as opaque to testament as the hook's. So for the call a `subprocess.run`
   of an interpreter on a script file or on `-c` runs that script in this process instead
   (:func:`_python_children`), the way the hook runs; `-m` (a real pytest), a call off the main
-  thread, and any stream it does not model still start a real child.
+  thread, and any stream it does not model still start a real child. A command that cannot
+  launch (a name on no `PATH`, a file without the execute bit) raises the `FileNotFoundError` or
+  `PermissionError` `Popen` raises, without a child (:func:`_launch_failure`), unless a stub
+  answers to its name.
 
 What it cannot give: a timeout (nothing can stop a call in this process), and a different
 interpreter. A test whose subject is the process boundary itself (the entry point parsing on an
@@ -64,6 +74,8 @@ old interpreter, the exit status the OS reports) runs a real child and says so w
 
 from __future__ import annotations
 
+import errno
+import inspect
 import io
 import os
 import re
@@ -76,6 +88,7 @@ import threading
 import traceback
 import types
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -347,6 +360,64 @@ def _exit_code(exc: SystemExit) -> int:
 #: A stub executable: ``(argv, input) -> (returncode, stdout, stderr)``, all text.
 Stub = Callable[[list[str], "str | None"], "tuple[int, str, str]"]
 
+#: What `subprocess.run` takes besides what it hands to `Popen`.
+_RUN_ONLY = frozenset({"input", "capture_output", "timeout", "check"})
+
+
+def _refuse_what_run_refuses(args, posargs: tuple, kwargs: dict) -> None:
+    """Raise what `subprocess.run(args, *posargs, **kwargs)` raises before it starts anything.
+
+    A stand-in that answers a call in-process must not accept a form the real function rejects,
+    or a production call that fails for real passes in a test (#1320). The checks are the real
+    function's own, in its order, with `Popen`'s signature read live so a keyword it does not
+    know raises as it does: a positional beyond `Popen`'s, an unknown keyword, ``input`` beside a
+    ``stdin``, ``capture_output`` beside a ``stdout`` or ``stderr``, and an ``input`` of the type
+    the stream's mode cannot take (:func:`_input_type_error`)."""
+    popen_kwargs = {k: v for k, v in kwargs.items() if k not in _RUN_ONLY}
+    inspect.signature(subprocess.Popen).bind(args, *posargs, **popen_kwargs)
+    if kwargs.get("input") is not None:
+        if kwargs.get("stdin") is not None:
+            raise ValueError("stdin and input arguments may not both be used.")
+    if kwargs.get("capture_output"):
+        if kwargs.get("stdout") is not None or kwargs.get("stderr") is not None:
+            raise ValueError("stdout and stderr arguments may not be used with capture_output.")
+    failure = _input_type_error(kwargs)
+    if failure is not None:
+        raise failure
+
+
+def _input_type_error(kwargs: dict) -> "Exception | None":
+    """What `subprocess.run` raises for an ``input`` its stdin cannot take, or ``None``.
+
+    Which error, and whether one, depends on how `Popen.communicate` runs, so this follows it
+    (the same on 3.12, 3.13 and 3.14, `tests/test_hook_inproc.py` checks each form against the
+    real function). With stdin the only pipe and no timeout, the input is written as it is and
+    only when it is not empty: text for a binary pipe is a `TypeError`, bytes for a text pipe is
+    a `TypeError`, and an empty input of either type is never written. Otherwise the loop that
+    serves several pipes (or a timeout) takes it: a text pipe encodes the input first, so bytes,
+    empty or not, are an `AttributeError`, and a binary pipe sends it through a `memoryview`, so
+    a non-empty `str` is a `TypeError`. An ``input`` of any other type is not modelled."""
+    given = kwargs.get("input")
+    if not isinstance(given, (str, bytes, bytearray)):
+        return None
+    as_text = bool(kwargs.get("text") or kwargs.get("universal_newlines")
+                   or kwargs.get("encoding") or kwargs.get("errors"))
+    capture = bool(kwargs.get("capture_output"))
+    pipes = 1 + (capture or kwargs.get("stdout") == subprocess.PIPE) + (
+        capture or kwargs.get("stderr") == subprocess.PIPE)
+    wrong_type = isinstance(given, str) != as_text
+    if kwargs.get("timeout") is None and pipes == 1:
+        if given and wrong_type:
+            if as_text:
+                return TypeError(f"write() argument must be str, not {type(given).__name__}")
+            return TypeError("a bytes-like object is required, not 'str'")
+        return None
+    if as_text and not isinstance(given, str):
+        return AttributeError(f"'{type(given).__name__}' object has no attribute 'encode'")
+    if not as_text and isinstance(given, str) and given:
+        return TypeError("memoryview: a bytes-like object is required, not 'str'")
+    return None
+
 
 def _stub_output(kwargs: dict, stream: str, text: str, as_text: bool):
     """What `subprocess.run` hands back for one stream of a stub, and where else it goes: kept
@@ -365,18 +436,28 @@ def _stub_output(kwargs: dict, stream: str, text: str, as_text: bool):
     return None
 
 
+#: The executable names a stand-in answers right now, kept here and not on the `subprocess.run`
+#: that answers them: a test's own wrapper around `subprocess.run` (a spy that records calls and
+#: passes them on) drops an attribute, and the Python-child twin, which refuses a command that
+#: cannot launch, must still leave a stubbed name to its stub, since a stub needs no file.
+_stubbed_names: frozenset[str] = frozenset()
+
+
 @contextmanager
 def _stubbed_children(stubs: "dict[str, Stub]"):
     """`subprocess.run` answers a stubbed executable in-process, for the call; restored after."""
+    global _stubbed_names
     if not stubs:
         yield
         return
-    real_run = subprocess.run
+    real_run, saved = subprocess.run, _stubbed_names
     subprocess.run = _stub_run(stubs, real_run)
+    _stubbed_names = saved | frozenset(stubs)
     try:
         yield
     finally:
         subprocess.run = real_run
+        _stubbed_names = saved
 
 
 def _stub_run(stubs: "dict[str, Stub]", real_run):
@@ -388,6 +469,7 @@ def _stub_run(stubs: "dict[str, Stub]", real_run):
         stub = stubs.get(os.path.basename(argv[0])) if argv else None
         if stub is None:
             return real_run(args, *posargs, **kwargs)
+        _refuse_what_run_refuses(args, posargs, kwargs)
         as_text = bool(kwargs.get("text") or kwargs.get("universal_newlines")
                        or kwargs.get("encoding") or kwargs.get("errors"))
         if kwargs.get("stdin") not in (None, subprocess.DEVNULL):
@@ -419,6 +501,190 @@ def stub_children(monkeypatch, stubs: "dict[str, Stub]") -> None:
     gets it. Installed through ``monkeypatch``, all of them unwind in the order they were made;
     ``tests/test_hook_inproc.py`` refuses a fixture that enters the context manager instead."""
     monkeypatch.setattr(subprocess, "run", _stub_run(stubs, subprocess.run))
+    monkeypatch.setattr(sys.modules[__name__], "_stubbed_names", _stubbed_names | frozenset(stubs))
+
+
+def process_table(table: "dict[int, tuple[str, str]]") -> Stub:
+    """A `ps` stand-in answering the one question `lib.record_progress` asks of the process table,
+    `ps -o stat=,etime= -p PID`: the row for ``pid`` from ``table`` (``{pid: (stat, etime)}``), or
+    exit 1 with no output for a pid the table does not hold, as `ps` answers a pid no process has.
+    Any other `ps` argv is refused: a stand-in that answered a question it was never built for
+    would give a test a table no `ps` has. Install it with ``stub_children(monkeypatch,
+    {"ps": process_table({os.getpid(): ("S", "01:00")})})``. ``tests/test_hook_inproc.py`` checks
+    its rows against a real `ps`."""
+
+    def ps(argv: list[str], stdin: "str | None") -> "tuple[int, str, str]":
+        # `stub_children` routes a `ps` by any path to this stand-in, so a path is the program.
+        if (os.path.basename(argv[0]) != "ps" or argv[1:4] != ["-o", "stat=,etime=", "-p"]
+                or len(argv) != 5):
+            raise AssertionError(f"the ps stand-in answers `ps -o stat=,etime= -p PID`, not {argv}")
+        row = table.get(int(argv[4]))
+        if row is None:
+            return 1, "", ""
+        return 0, f"{row[0]:<4} {row[1]:>11}\n", ""
+
+    return ps
+
+
+def _sh(text: str) -> str:
+    """``text`` as one single-quoted shell word."""
+    return "'" + text.replace("'", "'\\''") + "'"
+
+
+@dataclass(frozen=True)
+class Answer:
+    """One row of a mock executable's answer table. The first row whose ``args`` are the call's
+    leading arguments (and whose ``last``, when given, is its final argument) answers it with
+    ``code`` and ``out``: stdout exactly as written, or a file whose content is the stdout, read
+    at each call (the way a script's `cat` reads it). A call no row matches exits 0 with nothing."""
+
+    args: tuple[str, ...] = ()
+    last: "str | None" = None
+    code: int = 0
+    out: "str | Path" = ""
+
+    def matches(self, args: list[str]) -> bool:
+        return (args[:len(self.args)] == list(self.args)
+                and (self.last is None or bool(args) and args[-1] == self.last))
+
+    def script_line(self) -> str:
+        tests = [f'"${n}" == {_sh(a)}' for n, a in enumerate(self.args, 1)]
+        if self.last is not None:
+            tests.append(f'"${{@: -1}}" == {_sh(self.last)}')
+        if isinstance(self.out, Path):
+            say = f"cat {_sh(str(self.out))}; "
+        else:
+            say = f"printf %s {_sh(self.out)}; " if self.out else ""
+        return f"if [[ {' && '.join(tests) or 'true'} ]]; then {say}exit {self.code}; fi"
+
+
+@dataclass(frozen=True)
+class MockExecutable:
+    """A fake executable as one answer table, rendered twice: :meth:`script` is the file a test
+    puts on PATH for a child (and for `shutil.which`), and :meth:`stub` answers the same argv in
+    this process through ``run_hook(stubs=...)``. Both come from ``answers``, so a row added to
+    the table is taught to both. ``log``, when set, takes one line per call: the arguments after
+    the executable's name, joined by spaces."""
+
+    name: str
+    answers: "tuple[Answer, ...]"
+    log: "Path | None" = None
+
+    def script(self) -> str:
+        lines = ["#!/bin/bash"]
+        if self.log is not None:
+            lines.append(f'echo "$@" >> {_sh(str(self.log))}')
+        lines += [answer.script_line() for answer in self.answers]
+        return "\n".join([*lines, "exit 0"]) + "\n"
+
+    def stub(self) -> Stub:
+        def answer(argv: list[str], _stdin: "str | None") -> "tuple[int, str, str]":
+            args = argv[1:]
+            if self.log is not None:
+                with self.log.open("a", encoding="utf-8") as handle:
+                    handle.write(" ".join(args) + "\n")
+            for row in self.answers:
+                if row.matches(args):
+                    out = row.out.read_text() if isinstance(row.out, Path) else row.out
+                    return row.code, out, ""
+            return 0, "", ""
+
+        return answer
+
+
+@dataclass(frozen=True)
+class MockTools:
+    """What :func:`write_mock_git` built: the executables, the directory holding their scripts,
+    and the git directory the mock git names."""
+
+    bin: Path
+    git_dir: Path
+    executables: "dict[str, MockExecutable]"
+
+    @property
+    def stubs(self) -> "dict[str, Stub]":
+        return {name: tool.stub() for name, tool in self.executables.items()}
+
+
+#: The `gh` of the stop-gate fixtures: every call answers an empty list.
+GH_EMPTY_LIST = (Answer(out="[]\n"),)
+
+
+def write_mock_git(
+    mock_bin: Path, *, status: str = "", branch: str = "main", head: str = "deadbeefdeadbeef",
+    symbolic_ref: "str | None" = None, gh: "tuple[Answer, ...] | None" = GH_EMPTY_LIST,
+    gh_log: "Path | None" = None,
+) -> MockTools:
+    """The mock `git` (and `gh`) the stop-gate fixtures put first on PATH, from one answer table.
+
+    Writes the scripts into ``mock_bin`` and returns them with their stubs, so a test hands
+    ``tools.stubs`` to ``run_hook`` and keeps ``mock_bin`` on PATH. The git's answers are the
+    fixture's own: ``status`` (kept in ``mock_bin/_status`` and read at each call), ``branch``,
+    ``head`` and ``symbolic_ref``, which answers `symbolic-ref ... HEAD`, the probe
+    `work_unit.resolve` reads (``None`` is ``branch``; empty is a detached HEAD, which fails and
+    arms no plan gate). Every other `symbolic-ref` fails and so does `ls-files`; `worktree` and
+    anything else answer nothing.
+
+    `rev-parse --absolute-git-dir` names a git directory of the mock's own, ``mock_bin/_git_dir``,
+    holding an index, because the hook copies the index to seed a capture: answering `.git` sent
+    it to read the index of whichever checkout the test ran in. Any other `rev-parse` answers
+    `.git`. ``gh`` is its own table (``None`` writes no `gh`), logging to ``gh_log``. Teach a new
+    argv here, once: `tests/test_hook_inproc.py` holds each script and its stub equal."""
+    mock_bin.mkdir(parents=True, exist_ok=True)
+    status_file = mock_bin / "_status"
+    status_file.write_text(status)
+    git_dir = mock_bin / "_git_dir"
+    git_dir.mkdir(exist_ok=True)
+    (git_dir / "index").write_bytes(b"DIRC")
+    probe = branch if symbolic_ref is None else symbolic_ref
+    git = (
+        Answer(("rev-parse", "HEAD"), out=f"{head}\n"),
+        Answer(("rev-parse", "--absolute-git-dir"), out=f"{git_dir}\n"),
+        Answer(("rev-parse",), out=".git\n"),
+        Answer(("status",), out=status_file),
+        Answer(("branch", "--show-current"), out=f"{branch}\n"),
+        *((Answer(("symbolic-ref",), last="HEAD", out=f"{probe}\n"),) if probe else ()),
+        Answer(("symbolic-ref",), code=1),
+        Answer(("worktree",)),
+        Answer(("ls-files",), code=1),
+    )
+    executables = {"git": MockExecutable("git", git)}
+    if gh is not None:
+        executables["gh"] = MockExecutable("gh", gh, log=gh_log)
+    for name, tool in executables.items():
+        (mock_bin / name).write_text(tool.script())
+        (mock_bin / name).chmod(0o755)
+    return MockTools(mock_bin, git_dir, executables)
+
+
+def mock_parity_mismatches(
+    tools: MockTools, argvs: "dict[str, list[list[str]]]", *, cwd: Path
+) -> dict:
+    """``{(name, argv): (stub's answer, script's answer)}`` for each argv, by executable name in
+    ``argvs``, where the script, run as a child, and the stub, run here, differ in code, stdout,
+    stderr or the line each logs; empty when they agree. An executable ``argvs`` names that
+    ``tools`` lacks is a mismatch of its own, so a stale list cannot pass. Starts real children,
+    so a test that calls it is uncacheable."""
+    mismatched = {(name, ()): "no such mock" for name in argvs if name not in tools.executables}
+    for name, tool in tools.executables.items():
+        stub = tool.stub()
+
+        def logged() -> str:
+            if tool.log is None or not tool.log.exists():
+                return ""
+            text = tool.log.read_text()
+            tool.log.unlink()
+            return text
+
+        for args in argvs.get(name, []):
+            logged()
+            proc = subprocess.run([str(tools.bin / name), *args], capture_output=True, text=True,
+                                  timeout=30, cwd=cwd)
+            script = (proc.returncode, proc.stdout, proc.stderr, logged())
+            stubbed = (*stub([name, *args], None), logged())
+            if stubbed != script:
+                mismatched[(name, tuple(args))] = (stubbed, script)
+    return mismatched
 
 
 #: The `subprocess.run` keywords a Python child twin models, and the stream values it models for
@@ -455,6 +721,35 @@ def _python_target(argv: list[str], cwd) -> "tuple[str, str, str, list[str]] | N
     if not os.path.isfile(resolved):
         return None
     return "path", argv[1], resolved, argv[2:]
+
+
+def _launch_failure(argv: list[str], kwargs: dict) -> "OSError | None":
+    """The error `Popen` raises when ``argv[0]`` cannot be started, or ``None`` when it can (or
+    when ``cwd`` cannot be entered, which is the real call's error to raise, not ``argv[0]``'s).
+
+    A recorder whose declared command names a missing or non-executable file exits 2 with a clean
+    message, and a test of that needs only the error `Popen` gives, not a child: a path with a
+    separator is the caller's ``cwd``'s, a bare name is looked up on the call's ``PATH``, and what
+    exists but cannot execute is a ``PermissionError`` ahead of the ``FileNotFoundError`` a name
+    found nowhere gets, as `Popen`'s own search orders them."""
+    name = argv[0]
+    cwd = kwargs.get("cwd")
+    if cwd is not None and not os.path.isdir(cwd):
+        # `Popen` enters ``cwd`` first, so it is the ``cwd`` that cannot be entered (a
+        # `FileNotFoundError` or `NotADirectoryError` of its own); the real call raises it.
+        return None
+    if os.sep in name:
+        candidates = [os.path.join(os.fsdecode(cwd or os.getcwd()), name)]
+    else:
+        candidates = [os.path.join(d, name) for d in os.get_exec_path(kwargs.get("env"))]
+    denied = False
+    for candidate in candidates:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return None
+        if os.path.exists(candidate):
+            denied = True
+    code = errno.EACCES if denied else errno.ENOENT
+    return (PermissionError if denied else FileNotFoundError)(code, os.strerror(code), name)
 
 
 @contextmanager
@@ -563,6 +858,8 @@ def _python_children():
     def run(args, *posargs, **kwargs):
         argv = [os.fsdecode(a) for a in args] if isinstance(args, (list, tuple)) else None
         target = _python_target(argv, kwargs.get("cwd")) if argv else None
+        if target is not None:
+            _refuse_what_run_refuses(args, posargs, kwargs)
         modelled = (
             target is not None and not posargs
             and threading.current_thread() is threading.main_thread()
@@ -571,6 +868,12 @@ def _python_children():
             and kwargs.get("stdout") in _TWIN_STREAMS
             and kwargs.get("stderr") in (*_TWIN_STREAMS, subprocess.STDOUT)
         )
+        if (target is None and argv and os.path.basename(argv[0]) not in _stubbed_names
+                and not posargs and set(kwargs) <= _TWIN_KEYWORDS):
+            _refuse_what_run_refuses(args, posargs, kwargs)
+            failure = _launch_failure(argv, kwargs)
+            if failure is not None:
+                raise failure
         if not modelled:
             return real_run(args, *posargs, **kwargs)
         stdin = kwargs.get("input")

@@ -23,6 +23,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,7 +35,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
 
 from test_plugin_runtime import HOOK, ROOT, _git, _run_in  # noqa: E402
 
-from lib import gates, record_progress  # noqa: E402
+from lib import clock, gates, record_progress  # noqa: E402
+from _hook_inproc import EXITED_PID, process_table, stub_children
 from conftest import TEST_NOW_EPOCH, scrubbed_env
 
 _GREEN = (
@@ -99,8 +101,8 @@ def _repo(tmp_path: Path, prior_time: str = "42.0") -> Path:
 
 
 def _until(predicate, timeout: float = 30.0, what: str = "condition") -> None:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         if predicate():
             return
         time.sleep(0.05)
@@ -121,6 +123,13 @@ def _stop_runner(repo: Path) -> None:
         pass
 
 
+#: What a test that starts a real recorder declares: a child that no in-process stand-in models,
+#: whose pid the gates probe through the process table.
+_REAL_RECORDER = pytest.mark.uncacheable(
+    "its subject is a real test-evidence recorder, run as a child and probed through the process table"
+)
+
+
 @pytest.fixture
 def running(tmp_path):
     repo = _repo(tmp_path)
@@ -137,6 +146,7 @@ def running(tmp_path):
 
 
 class TestThreeStates:
+    @_REAL_RECORDER
     def test_a_live_run_reads_as_running_not_stale(self, running):
         repo, recorder = running
         res = _run_in(repo, "test-status")
@@ -152,6 +162,7 @@ class TestThreeStates:
         assert "in_progress" not in landed and "void" not in landed
         assert _run_in(repo, "test-status").returncode == 0
 
+    @_REAL_RECORDER
     def test_a_killed_recorder_reads_as_interrupted(self, running):
         repo, recorder = running
         recorder.send_signal(signal.SIGKILL)
@@ -163,20 +174,22 @@ class TestThreeStates:
         assert first.startswith("stale (interrupted):"), first
         assert "no longer running" in first
 
-    def test_the_void_is_dated_on_the_plugins_clock_and_its_recorder_on_the_real_one(self, running):
+    @_REAL_RECORDER
+    def test_the_void_and_its_recorder_are_dated_on_the_plugins_clock(self, running):
         """The void's `timestamp` is sorted against the store's test-run facts and
         `.session-start`, which the plugin's clock stamps, so it reads that clock. The
-        in-progress stamp is aged against the OS's process start, so it reads the wall clock."""
+        in-progress stamp reads it too: `record_progress` ages it as an elapsed time against the
+        OS's process age, so no wall-clock instant of its own is needed (it was the one stamp
+        minted on the real clock, which made every in-process recorder test uncacheable)."""
         from conftest import suite_stamp
 
         repo, _ = running
         void = _evidence(repo)
         assert void["timestamp"] == suite_stamp()
         assert void["void"].startswith(f"record attempt at {suite_stamp()} ")
-        started = datetime.strptime(void["in_progress"]["started_at"], "%Y-%m-%dT%H:%M:%SZ")
-        age = time.time() - started.replace(tzinfo=timezone.utc).timestamp()
-        assert -5 <= age <= 120, void["in_progress"]
+        assert void["in_progress"]["started_at"] == suite_stamp(), void["in_progress"]
 
+    @_REAL_RECORDER
     def test_elapsed_and_the_estimate_are_shown(self, running):
         repo, _ = running
         first = _run_in(repo, "test-status").stdout.splitlines()[0]
@@ -185,6 +198,7 @@ class TestThreeStates:
         assert "%" not in first
 
 
+@_REAL_RECORDER
 def test_no_estimate_without_a_previous_duration(tmp_path):
     repo = _repo(tmp_path, prior_time="0")
     recorder = _start_run(repo)
@@ -208,6 +222,7 @@ class TestTheGatesSayWait:
     run in progress, and never tells the reader to run the suite.
     """
 
+    @_REAL_RECORDER
     def test_run_refusal_names_the_run_and_carries_no_remedy(self, running):
         repo, _ = running
         why = gates.run_refusal(_evidence(repo))
@@ -215,12 +230,14 @@ class TestTheGatesSayWait:
         assert "test-status --wait" not in why and "wait for it" not in why.lower()
         assert "Run the suite" not in why and "run the suite" not in why
 
+    @_REAL_RECORDER
     def test_tests_are_current_names_the_run_and_carries_no_remedy(self, running):
         repo, _ = running
         current, reason, _clause = gates.tests_are_current(repo)
         assert current is False
         assert "in progress" in reason and "test-status --wait" not in reason
 
+    @_REAL_RECORDER
     def test_suite_vouches_names_the_run_and_the_owner_says_wait(self, running):
         repo, _ = running
         vouches, reason = gates.suite_vouches_for_tree(repo)
@@ -228,6 +245,7 @@ class TestTheGatesSayWait:
         assert "test-status --wait" not in reason
         assert "test-status --wait" in gates.suite_remedy(repo).remedy
 
+    @_REAL_RECORDER
     def test_the_composed_transfer_note_says_wait_once(self, running):
         """The transfer note as the gates compose it — the vouching reason
         plus the owner's step — names the wait exactly once."""
@@ -238,6 +256,7 @@ class TestTheGatesSayWait:
         assert note.count("test-status --wait") == 1, note
         assert "in progress" in note and "Run the suite" not in note, note
 
+    @_REAL_RECORDER
     def test_test_status_says_wait_once(self, running):
         repo, _ = running
         first = _run_in(repo, "test-status").stdout.splitlines()[0]
@@ -256,6 +275,7 @@ class TestTheGatesSayWait:
 
 
 class TestWait:
+    @_REAL_RECORDER
     def test_wait_returns_when_the_record_lands(self, running):
         repo, _ = running
         waiter = _popen(repo, "test-status", "--wait", "--timeout", "120")
@@ -266,25 +286,27 @@ class TestWait:
         assert waiter.returncode == 0, out + err
         assert out.splitlines()[0].startswith("current"), out
 
+    @_REAL_RECORDER
     def test_wait_returns_when_the_recorder_dies(self, running):
         repo, recorder = running
         waiter = _popen(repo, "test-status", "--wait", "--timeout", "120")
         time.sleep(1.0)
-        started = time.time()
+        started = time.monotonic()
         recorder.send_signal(signal.SIGKILL)
         recorder.wait(timeout=30)
         _stop_runner(repo)
         out, err = waiter.communicate(timeout=60)
-        assert time.time() - started < 30, "--wait did not notice the recorder died"
+        assert time.monotonic() - started < 30, "--wait did not notice the recorder died"
         assert waiter.returncode == 1, out + err
         assert out.splitlines()[0].startswith("stale (interrupted):"), out
 
+    @_REAL_RECORDER
     def test_wait_honours_its_timeout(self, running):
         repo, _ = running
-        started = time.time()
+        started = time.monotonic()
         res = _run_in(repo, "test-status", "--wait", "--timeout", "2")
         assert res.returncode == 75, res.stdout + res.stderr
-        assert 1.5 <= time.time() - started < 30
+        assert 1.5 <= time.monotonic() - started < 30
         assert res.stdout.splitlines()[0].startswith("running:")
         assert "timed out" in res.stdout
 
@@ -307,6 +329,13 @@ class TestWait:
         assert res.returncode == 2, (args, res.stdout, res.stderr)
 
 
+#: What a test declares whose answer is the OS's own about a real child (alive, reused, zombie,
+#: dead): no stand-in has that subject, and the stand-in's rows are checked against it here.
+_REAL_PROCESS = pytest.mark.uncacheable(
+    "its subject is the process table's answer about a real child: alive, reused, zombie or dead"
+)
+
+
 class TestTheRecorderProbe:
     def _stamp(self, pid: int, started_at: str, host: str | None = None) -> dict:
         return {"pid": pid, "started_at": started_at, "command": "x",
@@ -314,8 +343,10 @@ class TestTheRecorderProbe:
 
     @staticmethod
     def _now() -> str:
-        return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        """The stamp a recorder starting now writes: on the plugin's clock, like the recorder's."""
+        return clock.now_iso()
 
+    @_REAL_PROCESS
     def test_a_live_process_is_running(self):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
         try:
@@ -326,6 +357,7 @@ class TestTheRecorderProbe:
             child.kill()
             child.wait()
 
+    @_REAL_PROCESS
     def test_a_reused_pid_is_not_the_recorder(self):
         """A live process that started AFTER the stamp cannot be the recorder
         that wrote it: the pid was reused."""
@@ -341,6 +373,7 @@ class TestTheRecorderProbe:
             child.kill()
             child.wait()
 
+    @_REAL_PROCESS
     def test_an_unreaped_zombie_is_gone(self):
         child = subprocess.Popen([sys.executable, "-c", "pass"])
         stamp = self._stamp(child.pid, self._now())
@@ -353,6 +386,7 @@ class TestTheRecorderProbe:
         finally:
             child.wait()
 
+    @_REAL_PROCESS
     def test_a_dead_pid_is_gone(self):
         child = subprocess.Popen([sys.executable, "-c", "pass"])
         child.wait()
@@ -380,20 +414,20 @@ def _ts(seconds_ago: float = 0.0) -> str:
 
 class TestAStampIsAgedOnThePluginsClock:
     """A recorder's stamp is dated by the plugin's clock, so its elapsed time and its bound read
-    from the same clock. A stamp the hook wrote during the run is dated by the wall clock, after
-    the pinned instant: its age is below zero and it reads as just begun."""
+    from the same clock. Under a pinned clock the hook's own stamp is the pinned instant and reads
+    as just begun; a stamp dated after the pinned instant has an age below zero and reads the same."""
 
     def test_elapsed_is_measured_from_the_suite_clock(self):
         assert record_progress.progress({"started_at": _ts(300)}, None) == "elapsed 5m00s"
 
     def test_a_stamp_dated_after_the_pinned_instant_has_elapsed_nothing(self):
-        assert record_progress.progress({"started_at": _AFTER_ANY_PROCESS_STARTED}, None) == "elapsed 0s"
+        assert record_progress.progress({"started_at": _AFTER_THE_PINNED_INSTANT}, None) == "elapsed 0s"
 
     def test_the_bound_is_measured_from_the_suite_clock(self):
         bound = record_progress.unverified_bound(None)
         past, _ = record_progress._past_bound({"started_at": _ts(bound + 60)}, None)
         inside, _ = record_progress._past_bound({"started_at": _ts(60)}, None)
-        after, _ = record_progress._past_bound({"started_at": _AFTER_ANY_PROCESS_STARTED}, None)
+        after, _ = record_progress._past_bound({"started_at": _AFTER_THE_PINNED_INSTANT}, None)
         assert (past, inside, after) == (True, False, False)
 
 
@@ -420,16 +454,25 @@ def _foreign(seconds_ago: float) -> dict:
             "started_at": _ts(seconds_ago), "command": "x"}
 
 
-#: A stamp no live process started after. The OS dates a process's start by the real clock, which
-#: the suite's clock is not, so a stamp for a process that is running now must not be dated from
-#: the suite clock (the pid would read as reused by a later process); this one reads as just begun.
-_AFTER_ANY_PROCESS_STARTED = "2999-01-01T00:00:00Z"
+#: A stamp dated after the suite's pinned instant, so its age on the plugin's clock is below zero.
+#: Nothing here needs it to be later than a live process's start: a stamp is compared with a
+#: process as two elapsed times, so the pinned instant (`_ts()`) is as safe as this one.
+_AFTER_THE_PINNED_INSTANT = "2999-01-01T00:00:00Z"
 
 
 def _local(pid: "int | None" = None) -> dict:
     return {"pid": pid or os.getpid(), "host": record_progress.this_host(),
-            "machine": record_progress.this_machine(), "started_at": _AFTER_ANY_PROCESS_STARTED,
+            "machine": record_progress.this_machine(), "started_at": _ts(),
             "command": "x"}
+
+
+def _live_in_the_process_table(monkeypatch) -> dict:
+    """This test process as the process table lists it, through the `ps` stand-in, so a stamp that
+    names it is probed without a `ps` child. The returned dict is the table: drop the pid from it
+    and the process reads as gone."""
+    table = {os.getpid(): ("S", "01:00")}
+    stub_children(monkeypatch, {"ps": process_table(table)})
+    return table
 
 
 @pytest.fixture(autouse=True)
@@ -495,9 +538,9 @@ class TestAForeignStampHasAnEnd:
     def test_test_status_and_wait_end_on_an_old_foreign_stamp(self, tmp_path):
         repo = _repo(tmp_path)
         _stamp_record(repo, _foreign(10 * 3600))
-        started = time.time()
+        started = time.monotonic()
         res = _run_in(repo, "test-status", "--wait", "--timeout", "20")
-        assert time.time() - started < 15, "--wait waited on a stamp past its bound"
+        assert time.monotonic() - started < 15, "--wait waited on a stamp past its bound"
         assert res.returncode == 1, res.stdout + res.stderr
         assert res.stdout.splitlines()[0].startswith("stale (interrupted):"), res.stdout
 
@@ -510,18 +553,17 @@ class TestTheMachineNotTheHostnameDecidesWhereARunIs:
         )
         assert record_progress.stamp("x", _ts())["machine"] == record_progress.this_machine()
 
-    def test_a_renamed_host_on_the_same_machine_is_checked_locally(self):
+    def test_a_renamed_host_on_the_same_machine_is_checked_locally(self, monkeypatch):
         """macOS renames the host with the network; the machine is the same,
         so the pid is checked here rather than read as another host's run."""
+        _live_in_the_process_table(monkeypatch)
         stamp = _local()
         stamp["host"] = "the-name-this-laptop-had-on-another-network"
         state, why = record_progress.recorder_state(stamp, 42.0)
         assert state == record_progress.RUNNING, why
 
     def test_a_dead_recorder_under_a_renamed_host_is_interrupted(self):
-        child = subprocess.Popen([sys.executable, "-c", "pass"])
-        child.wait()
-        stamp = _local(child.pid)
+        stamp = _local(EXITED_PID)  # no process holds this pid
         stamp["host"] = "renamed"
         assert record_progress.recorder_state(stamp, 42.0)[0] == record_progress.GONE
 
@@ -539,56 +581,44 @@ class TestOneProbePerVerdict:
         repo = _repo(tmp_path)
         _stamp_record(repo, _local())
         calls = []
-        real = record_progress.subprocess.run
+        answer = process_table({os.getpid(): ("S", "01:00")})
 
-        def counting(*args, **kwargs):
-            # `subprocess` is one module: git's calls come through here too.
-            argv = args[0] if args else kwargs.get("args")
-            if isinstance(argv, list) and argv and argv[0] == "ps":
-                calls.append(argv)
-            return real(*args, **kwargs)
+        def counting(argv, stdin):
+            calls.append(argv)
+            return answer(argv, stdin)
 
-        monkeypatch.setattr(record_progress.subprocess, "run", counting)
+        stub_children(monkeypatch, {"ps": counting})
         assert gates.tests_are_current(repo)[0] is False
         assert gates.suite_vouches_for_tree(repo)[0] is False
         assert gates.suite_remedy(repo).state == gates.SUITE_RUNNING
         assert len(calls) == 1, f"ps ran {len(calls)} times for one stamp"
 
-    def test_forgetting_reprobes_so_a_wait_sees_the_recorder_die(self):
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        try:
-            time.sleep(0.2)
-            stamp = _local(child.pid)
-            assert record_progress.recorder_state(stamp)[0] == record_progress.RUNNING
-        finally:
-            child.kill()
-            child.wait()
+    def test_forgetting_reprobes_so_a_wait_sees_the_recorder_die(self, monkeypatch):
+        table = _live_in_the_process_table(monkeypatch)
+        stamp = _local()
+        assert record_progress.recorder_state(stamp)[0] == record_progress.RUNNING
+        del table[os.getpid()]  # the recorder exits: the table no longer lists it
         assert record_progress.recorder_state(stamp)[0] == record_progress.RUNNING, (
             "control: within one verdict the memo answers"
         )
         record_progress.forget()
         assert record_progress.recorder_state(stamp)[0] == record_progress.GONE
 
-    def test_wait_reprobes_each_poll(self, tmp_path):
+    def test_wait_reprobes_each_poll(self, tmp_path, monkeypatch):
         repo = _repo(tmp_path)
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        table = _live_in_the_process_table(monkeypatch)
+        _stamp_record(repo, _local())
+        # The recorder exits 1.5 s into the wait. The memo would keep answering "running" for as
+        # long as the wait lasts, so only a probe asked again each poll sees the table change.
+        exits = threading.Timer(1.5, table.pop, args=(os.getpid(),))
+        exits.start()
+        started = time.monotonic()
         try:
-            time.sleep(0.2)
-            _stamp_record(repo, _local(child.pid))
-            killer = subprocess.Popen([
-                sys.executable, "-c",
-                f"import os, signal, time; time.sleep(1.5); os.kill({child.pid}, signal.SIGKILL)",
-            ])
-            started = time.time()
-            # Unreaped after the kill, the child is a zombie, which the probe
-            # reads as gone — but only if the wait asks the probe again.
             rc = gates.test_status(repo, wait=True, timeout=20)
-            killer.wait()
-            assert rc == 1
-            assert time.time() - started < 15, "--wait never re-probed the recorder"
         finally:
-            child.kill()
-            child.wait()
+            exits.cancel()
+        assert rc == 1
+        assert time.monotonic() - started < 15, "--wait never re-probed the recorder"
 
 
 class TestAFirstRunIsAnnounced:
@@ -609,6 +639,7 @@ class TestAFirstRunIsAnnounced:
         assert not (repo / ".prawduct" / ".test-evidence.json").exists()
         return repo
 
+    @_REAL_RECORDER
     def test_a_first_run_reads_as_running_and_never_vouches(self, tmp_path):
         repo = self._fresh(tmp_path)
         recorder = _start_run(repo)
@@ -633,6 +664,7 @@ class TestAFirstRunIsAnnounced:
         landed = _evidence(repo)
         assert "in_progress" not in landed and "void" not in landed and landed["passed"] == 1
 
+    @_REAL_RECORDER
     def test_a_killed_first_run_reads_as_interrupted(self, tmp_path):
         repo = self._fresh(tmp_path)
         recorder = _start_run(repo)
@@ -643,6 +675,7 @@ class TestAFirstRunIsAnnounced:
         assert first.startswith("stale (interrupted):"), first
 
     @pytest.mark.parametrize("prior", ["{not json", "[1, 2]", '{"timestamp": "x"}'])
+    @_REAL_RECORDER
     def test_an_unusable_prior_record_is_replaced_by_the_stub(self, tmp_path, prior):
         """Unreadable, not an object, or failing the schema: a void copied from
         any of them is refused before `in_progress` is read, so the run would be
@@ -663,16 +696,15 @@ class TestOneOwnerOfTheSuiteRemedy:
     """R-4: callers wrapped the verdict in their own 'run the suite', so a run
     in progress was told to start a second one."""
 
-    def test_the_states(self, tmp_path):
+    def test_the_states(self, tmp_path, monkeypatch):
+        _live_in_the_process_table(monkeypatch)
         repo = _repo(tmp_path)
         assert gates.suite_remedy(repo).state == gates.SUITE_NOT_CURRENT
         _stamp_record(repo, _local())
         step = gates.suite_remedy(repo)
         assert step.state == gates.SUITE_RUNNING
         assert "test-status --wait" in step.remedy and "test-evidence record" not in step.remedy
-        dead = subprocess.Popen([sys.executable, "-c", "pass"])
-        dead.wait()
-        _stamp_record(repo, _local(dead.pid))
+        _stamp_record(repo, _local(EXITED_PID))  # no process holds this pid
         step = gates.suite_remedy(repo)
         assert step.state == gates.SUITE_INTERRUPTED
         assert "test-evidence record" in step.remedy

@@ -1261,3 +1261,20 @@ COV-3M8Q (2026-07-29) stands. This adopts #895's design (`documentation/issues/8
 model-written draft never ruled before), closes #895 in the same change, and fixes #1304, where base
 merges sit inside the covered reviews' intervals. Sequencing, same day: "Let's get chunk 03 first,
 then push" — Chunk 03 is built on `fix/cumulative-critic-1305` before the branch is pushed.
+
+**2026-12-09 (test cacheability: which causes to fix).** "Yes to those three", answering the
+recommendation to fix testament's top three uncacheable-test causes: the recorder's in-progress stamp
+on the real clock (#1315), subprocess children escaping `tests/_hook_inproc.py` together with
+#1320 and #1317, and `evidence._seed_temp_index` reading the checkout's `.git/index`. Those three free
+344 of 467 uncacheable items (the snapshot of the full run at e461e9b4). My reading: the sweep stops
+there. The smaller subprocess sites, the research `compare.py` clock and entropy, and the tail of
+causes blocking 1–3 tests each are left for later, not dropped. #1318 and #1322 are outside this
+pass.
+
+**2026-12-09 (#1341: where a run's cache-served share comes from).** "Definitely A. Please message
+@testament to ask", answering: should prawduct's recorder learn the share of a run served from
+testament's cache (A) from properties testament adds to its JUnit report, beside `cache.judged` and
+`uncacheable`, or (B) by also reading testament's `--json` envelope (`report.cache.served`, `.ran`)?
+Ruled A. My reading: the count is testament's to publish in the report every reader already parses,
+and the recorder gains no testament-only path. prawduct's side waits on a testament release that
+writes it, and the request goes to the testament session.

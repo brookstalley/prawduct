@@ -10,6 +10,7 @@ under: its argv, environment, cwd, pid and library state.
 from __future__ import annotations
 
 import ast
+import itertools
 import json
 import os
 import re
@@ -308,7 +309,9 @@ class TestStubbedExecutables:
                 with pytest.raises(TypeError, match="stubbed executable"):
                     subprocess.run(["git", "a"], **kwargs)
             with _hook_inproc._stubbed_children({"gh": self._stub}):  # control: unstubbed git runs
-                assert subprocess.run(["git", "--version"], **{**kwargs, "stdin": None}).returncode == 0
+                assert subprocess.run(
+                    ["git", "--version"], cwd=tmp_path, **{**kwargs, "stdin": None}
+                ).returncode == 0
 
     def test_check_raises_on_a_non_zero_answer(self):
         with _hook_inproc._stubbed_children({"git": self._stub}):
@@ -687,3 +690,371 @@ class TestNoHookChildIsStartedWithAHandBuiltEnvironment:
             "build the child's environment with conftest.scrubbed_env, or call run_hook:\n  "
             + "\n  ".join(found)
         )
+
+
+# --- the stand-ins refuse the call forms `subprocess.run` refuses (#1320) ---------------------
+
+#: Call forms the real `subprocess.run` rejects, each with what it raises. A stand-in that
+#: answers one in-process would let a production call that fails for real pass in a test.
+_FORMS_RUN_REFUSES = [
+    pytest.param({"input": "x", "text": True, "stdin": subprocess.DEVNULL}, ValueError,
+                 id="input-beside-stdin"),
+    pytest.param({"capture_output": True, "stdout": subprocess.PIPE}, ValueError,
+                 id="capture-output-beside-stdout"),
+    pytest.param({"capture_output": True, "stderr": subprocess.STDOUT}, ValueError,
+                 id="capture-output-beside-stderr"),
+    pytest.param({"no_such_keyword": 1}, TypeError, id="unknown-keyword"),
+    pytest.param({"input": "text for a binary pipe"}, TypeError, id="text-input-binary-pipe"),
+    pytest.param({"input": b"bytes for a text pipe", "text": True}, TypeError,
+                 id="bytes-input-text-pipe"),
+    # With more than one pipe, or a timeout, `communicate` takes another path and raises another
+    # error: a text pipe encodes its input first, a binary pipe sends it through a memoryview.
+    pytest.param({"input": b"x", "text": True, "capture_output": True}, AttributeError,
+                 id="bytes-input-text-pipe-captured"),
+    pytest.param({"input": b"", "text": True, "capture_output": True}, AttributeError,
+                 id="empty-bytes-input-text-pipe-captured"),
+    pytest.param({"input": b"x", "text": True, "timeout": 30}, AttributeError,
+                 id="bytes-input-text-pipe-with-a-timeout"),
+    pytest.param({"input": "x", "capture_output": True}, TypeError,
+                 id="text-input-binary-pipe-captured"),
+]
+
+#: Call forms the real `subprocess.run` accepts that a stricter stand-in refused: an empty input
+#: is never written to a pipe that serves only stdin, whatever its type, and `str` is the input
+#: of a binary pipe only when it is empty.
+_FORMS_RUN_ACCEPTS = [
+    pytest.param({"input": ""}, id="empty-text-input-binary-pipe"),
+    pytest.param({"input": "", "capture_output": True}, id="empty-text-input-captured"),
+    pytest.param({"input": b"", "text": True}, id="empty-bytes-input-text-pipe"),
+    pytest.param({"input": b"x", "capture_output": True}, id="bytes-input-captured"),
+    pytest.param({"input": "x", "text": True, "capture_output": True}, id="text-input-captured"),
+]
+
+
+class TestTheStandInsRefuseWhatRunRefuses:
+    @pytest.mark.parametrize("kwargs, raises", _FORMS_RUN_REFUSES)
+    def test_a_stubbed_executable_raises_and_never_answers(self, kwargs, raises):
+        asked = []
+
+        def stub(argv, stdin):
+            asked.append(argv)
+            return 0, "", ""
+
+        with _hook_inproc._stubbed_children({"git": stub}):
+            with pytest.raises(raises):
+                subprocess.run(["git", "status"], **kwargs)
+        assert asked == [], "the stub was asked a question the real function would have refused"
+
+    @pytest.mark.parametrize("kwargs, raises", _FORMS_RUN_REFUSES)
+    def test_a_python_child_twin_raises_and_never_runs(self, tmp_path, kwargs, raises):
+        marker = tmp_path / "ran"
+        code = f"open({str(marker)!r}, 'w').close()"
+        with _hook_inproc._python_children():
+            with pytest.raises(raises):
+                subprocess.run([sys.executable, "-c", code], **kwargs)
+        assert not marker.exists(), "the script ran for a call the real function refuses"
+
+    @pytest.mark.parametrize("kwargs", _FORMS_RUN_ACCEPTS)
+    def test_a_stubbed_executable_answers_a_form_the_real_function_accepts(self, kwargs):
+        with _hook_inproc._stubbed_children({"git": lambda argv, stdin: (0, "ok\n", "")}):
+            answer = subprocess.run(["git", "status"], **kwargs)
+        assert answer.returncode == 0
+
+    @pytest.mark.parametrize("kwargs", _FORMS_RUN_ACCEPTS)
+    def test_a_python_child_twin_runs_a_form_the_real_function_accepts(self, tmp_path, kwargs):
+        marker = tmp_path / "ran"
+        code = f"open({str(marker)!r}, 'w').close()"
+        with _hook_inproc._python_children():
+            subprocess.run([sys.executable, "-c", code], **kwargs)
+        assert marker.exists()
+
+    def test_a_positional_beyond_popens_is_refused_too(self):
+        with _hook_inproc._stubbed_children({"git": lambda argv, stdin: (0, "", "")}):
+            with pytest.raises(TypeError):
+                subprocess.run(["git"], *range(40))
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `subprocess.run`, which these forms are checked against"
+    )
+    @pytest.mark.parametrize("kwargs, raises", _FORMS_RUN_REFUSES)
+    def test_the_real_function_refuses_each_form(self, kwargs, raises):
+        with pytest.raises(raises):
+            subprocess.run([sys.executable, "-c", "pass"], **kwargs)
+
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `subprocess.run`, which the stand-in's model is checked against"
+    )
+    @pytest.mark.parametrize("kwargs", _FORMS_RUN_ACCEPTS)
+    def test_the_real_function_accepts_each_accepted_form(self, kwargs):
+        subprocess.run([sys.executable, "-c", "pass"], **kwargs)
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `subprocess.run`, which the stand-in's model is checked against"
+    )
+    def test_the_input_model_agrees_with_the_real_function_over_every_combination(self):
+        """The model of which `input=` the real function takes is a function of stream, mode,
+        input and timeout; each combination is run for real, and what it raised is what the
+        stand-in says it raises."""
+        streams = [{}, {"stdout": subprocess.PIPE}, {"capture_output": True},
+                   {"stdout": subprocess.DEVNULL}, {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}]
+        modes = [{}, {"text": True}, {"encoding": "utf-8"}]
+        inputs = ["", "x", b"", b"x"]
+        ran = 0
+        for stream, mode, given, timeout in itertools.product(streams, modes, inputs, (None, 30)):
+            kwargs = {**stream, **mode, "input": given, "timeout": timeout}
+            try:
+                subprocess.run([sys.executable, "-c", "pass"], **kwargs)
+                raised = None
+            except (TypeError, AttributeError) as error:
+                raised = type(error)
+            modelled = _hook_inproc._input_type_error(kwargs)
+            assert (None if modelled is None else type(modelled)) is raised, kwargs
+            ran += 1
+        assert ran == 120, "the combinations the model was checked over"
+
+
+class TestTheProcessTableStandIn:
+    def test_it_answers_the_one_question_record_progress_asks(self):
+        ask = _hook_inproc.process_table({7: ("Ss", "01:02:03")})
+        assert ask(["ps", "-o", "stat=,etime=", "-p", "7"], None) == (0, "Ss      01:02:03\n", "")
+        assert ask(["ps", "-o", "stat=,etime=", "-p", "8"], None) == (1, "", "")
+
+    def test_a_ps_by_any_path_is_answered_as_stub_children_routes_it(self):
+        ask = _hook_inproc.process_table({7: ("Ss", "01:02:03")})
+        argv = ["/bin/ps", "-o", "stat=,etime=", "-p", "7"]
+        assert ask(argv, None) == (0, "Ss      01:02:03\n", "")
+        with _hook_inproc._stubbed_children({"ps": ask}):
+            routed = subprocess.run(argv, capture_output=True, text=True)
+        assert routed.stdout == "Ss      01:02:03\n"
+        with pytest.raises(AssertionError, match="answers"):  # control: the rest is still checked
+            ask(["/bin/ps", "-p", "7"], None)
+        with pytest.raises(AssertionError, match="answers"):
+            ask(["/bin/notps", "-o", "stat=,etime=", "-p", "7"], None)
+
+    @pytest.mark.parametrize("argv", [
+        ["ps"], ["ps", "-p", "7"], ["ps", "-o", "stat=", "-p", "7"],
+        ["ps", "-o", "stat=,etime=", "-p", "7", "-x"],
+    ])
+    def test_it_refuses_any_other_question(self, argv):
+        with pytest.raises(AssertionError, match="answers"):
+            _hook_inproc.process_table({7: ("S", "01:00")})(argv, None)
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `ps`, which the stand-in's rows are checked against"
+    )
+    def test_its_rows_read_as_a_real_ps_rows_do(self):
+        from lib import record_progress  # noqa: PLC0415
+
+        ask = _hook_inproc.process_table({os.getpid(): ("S", "01:00")})
+        argv = ["ps", "-o", "stat=,etime=", "-p", str(os.getpid())]
+        real = subprocess.run(argv, capture_output=True, text=True)
+        fake = ask(argv, None)
+        assert real.returncode == fake[0] == 0
+        assert len(real.stdout.split()) == len(fake[1].split()) == 2
+        for line in (real.stdout, fake[1]):
+            assert record_progress._etime_seconds(line.split()[-1]) is not None, line
+        gone = ["ps", "-o", "stat=,etime=", "-p", str(EXITED_PID)]
+        real_gone = subprocess.run(gone, capture_output=True, text=True)
+        assert (real_gone.returncode, real_gone.stdout) == ask(gone, None)[:2] == (1, "")
+
+
+class TestAChildThatCannotLaunchFailsAsPopenDoes:
+    """A declared command naming a missing or non-executable file is a launch failure in the
+    recorder's own handling; the twin raises what `Popen` raises rather than start anything."""
+
+    @pytest.fixture(autouse=True)
+    def _no_real_child(self, monkeypatch, request):
+        """The refusal is the twin's own: a call that reached the real `subprocess.run` would
+        have raised the same error from a real `Popen`, and cached nothing."""
+        if request.node.get_closest_marker("uncacheable"):
+            return
+
+        def reached(*args, **kwargs):
+            raise AssertionError(f"reached the real subprocess.run: {args}")
+
+        monkeypatch.setattr(subprocess, "run", reached)
+
+    @staticmethod
+    def _script(tmp_path, mode):
+        script = tmp_path / "tool.sh"
+        script.write_text("#!/bin/sh\necho hi\n")
+        script.chmod(mode)
+        return script
+
+    def test_a_name_found_nowhere_is_file_not_found(self, tmp_path):
+        with _hook_inproc._python_children():
+            with pytest.raises(FileNotFoundError) as raised:
+                subprocess.run(["no-such-binary-xyz", "--flag"], cwd=tmp_path)
+        assert raised.value.errno == 2 and raised.value.filename == "no-such-binary-xyz"
+
+    def test_a_path_is_the_calls_cwds_and_a_file_without_x_is_permission_denied(self, tmp_path):
+        self._script(tmp_path, 0o644)
+        with _hook_inproc._python_children():
+            with pytest.raises(PermissionError) as denied:
+                subprocess.run(["./tool.sh"], cwd=tmp_path)
+            with pytest.raises(FileNotFoundError):
+                subprocess.run(["./missing.sh"], cwd=tmp_path)
+        assert denied.value.errno == 13
+
+    def test_a_bare_name_is_looked_up_on_the_calls_path(self, tmp_path):
+        self._script(tmp_path, 0o755)
+        with _hook_inproc._python_children():
+            with pytest.raises(FileNotFoundError):
+                subprocess.run(["tool.sh"], cwd=tmp_path, env={"PATH": str(tmp_path / "elsewhere")})
+        # Control: found and executable on that PATH, nothing refuses it as a launch failure.
+        assert _hook_inproc._launch_failure(["tool.sh"], {"env": {"PATH": f"{tmp_path}:/bin"}}) is None
+
+    def test_a_cwd_that_does_not_exist_is_the_real_calls_error_not_the_commands(self, tmp_path):
+        """`Popen` enters ``cwd`` first, so a missing one is what fails, whatever the command is:
+        the twin lets the call through to raise it rather than blame `argv[0]`."""
+        missing = tmp_path / "no-such-directory"
+        assert _hook_inproc._launch_failure(["no-such-binary-xyz"], {"cwd": missing}) is None
+        assert _hook_inproc._launch_failure(["./tool.sh"], {"cwd": str(missing)}) is None
+        assert _hook_inproc._launch_failure(["no-such-binary-xyz"], {"cwd": tmp_path}) is not None
+        with _hook_inproc._python_children():
+            with pytest.raises(AssertionError, match="reached the real subprocess.run"):
+                subprocess.run(["no-such-binary-xyz"], cwd=missing)
+
+    def test_a_stubbed_executable_needs_no_file(self):
+        with _hook_inproc._stubbed_children({"no-such-binary-xyz": lambda argv, stdin: (0, "ok", "")}):
+            with _hook_inproc._python_children():
+                answer = subprocess.run(["no-such-binary-xyz"], capture_output=True, text=True)
+        assert answer.stdout == "ok"
+
+    def test_a_stub_under_a_tests_own_wrapper_of_run_still_needs_no_file(self, tmp_path, monkeypatch):
+        """A spy that wraps `subprocess.run` (recording calls, passing them on) carries none of
+        the stub's attributes; a name no PATH holds is still the stub's, not a launch failure."""
+        name, seen = "no-such-binary-xyz", []
+        stub = lambda argv, stdin: (0, "ok", "")  # noqa: E731
+        env = {"PATH": str(tmp_path)}
+        with _hook_inproc._stubbed_children({name: stub}):
+            answering = subprocess.run
+
+            def spy(*args, **kwargs):
+                seen.append(args[0])
+                return answering(*args, **kwargs)
+
+            monkeypatch.setattr(subprocess, "run", spy)
+            with _hook_inproc._python_children():
+                answer = subprocess.run([name], capture_output=True, text=True, env=env)
+                with pytest.raises(FileNotFoundError):  # control: the twin still checks the others
+                    subprocess.run(["no-such-other-xyz"], env=env)
+        assert answer.stdout == "ok" and seen == [[name]]
+
+    def test_a_fixtures_stub_under_a_wrapper_needs_no_file_either(self, tmp_path, monkeypatch):
+        name = "no-such-binary-xyz"
+        _hook_inproc.stub_children(monkeypatch, {name: lambda argv, stdin: (0, "ok", "")})
+        answering = subprocess.run
+        monkeypatch.setattr(subprocess, "run", lambda *a, **k: answering(*a, **k))
+        with _hook_inproc._python_children():
+            answer = subprocess.run([name], capture_output=True, text=True, env={"PATH": str(tmp_path)})
+        assert answer.stdout == "ok"
+
+    def test_the_stubbed_names_are_restored_after_each_form_of_stub(self):
+        assert _hook_inproc._stubbed_names == frozenset()
+        with _hook_inproc._stubbed_children({"a": lambda argv, stdin: (0, "", "")}):
+            assert _hook_inproc._stubbed_names == {"a"}
+        assert _hook_inproc._stubbed_names == frozenset()
+        mp = pytest.MonkeyPatch()
+        try:
+            _hook_inproc.stub_children(mp, {"b": lambda argv, stdin: (0, "", "")})
+            assert _hook_inproc._stubbed_names == {"b"}
+        finally:
+            mp.undo()
+        assert _hook_inproc._stubbed_names == frozenset()
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `Popen`, whose launch failures these are checked against"
+    )
+    def test_the_real_popen_fails_the_same_way(self, tmp_path):
+        script = self._script(tmp_path, 0o644)
+        with pytest.raises(FileNotFoundError) as missing:
+            subprocess.run(["no-such-binary-xyz"], cwd=tmp_path)
+        with pytest.raises(PermissionError) as denied:
+            subprocess.run([str(script)])
+        assert (missing.value.errno, denied.value.errno) == (2, 13)
+
+    @pytest.mark.uncacheable(
+        "its subject is the real `Popen`, which names the cwd when the cwd cannot be entered"
+    )
+    def test_the_real_popen_names_the_cwd_not_the_command(self, tmp_path):
+        gone = tmp_path / "no-such-directory"
+        with pytest.raises(FileNotFoundError) as raised:
+            subprocess.run(["no-such-binary-xyz"], cwd=gone)
+        assert os.fspath(raised.value.filename) == str(gone)
+
+
+# --- the mock git the stop-gate fixtures put on PATH: one table, two renderings ----------------
+
+#: Every argv any member's parity test once tried, so the table is held equal over all of them.
+_MOCK_GIT_ARGVS = [
+    ["rev-parse", "HEAD"], ["rev-parse", "--show-toplevel"], ["rev-parse", "--git-common-dir"],
+    ["rev-parse", "--absolute-git-dir"], ["status", "--porcelain"], ["branch", "--show-current"],
+    ["branch", "-a"], ["symbolic-ref", "--short", "HEAD"], ["symbolic-ref", "-q", "HEAD"],
+    ["symbolic-ref", "HEAD", "x"], ["symbolic-ref", "refs/remotes/origin/HEAD"],
+    ["worktree", "list"], ["ls-files"], ["log", "-1"], ["-C", "somewhere", "status"], [],
+]
+_MOCK_GH_ARGVS = [["pr", "list"], ["pr", "list", "--state", "open"], ["pr", "view"], []]
+
+
+class TestTheMockGit:
+    @pytest.mark.uncacheable("its subject is the shell scripts' answers, which run as children")
+    @pytest.mark.parametrize("build", [
+        pytest.param(lambda tmp: {}, id="defaults"),
+        pytest.param(lambda tmp: {
+            "status": " M src/app.py\n?? new.txt\n", "branch": "feature/x",
+            "symbolic_ref": "fix/mine", "head": "deadbeef" * 5}, id="the-fixtures-own-answers"),
+        pytest.param(lambda tmp: {"symbolic_ref": ""}, id="detached-head"),
+        pytest.param(lambda tmp: {"status": "\n", "gh": None}, id="no-gh"),
+        pytest.param(lambda tmp: {
+            "gh": (_hook_inproc.Answer(("pr", "list"), out='[{"number": 42}]\n'),),
+            "gh_log": tmp / "gh.log"}, id="a-gh-that-logs"),
+    ])
+    def test_the_scripts_and_the_stubs_answer_every_argv_alike(self, tmp_path, build):
+        tools = _hook_inproc.write_mock_git(tmp_path / "bin", **build(tmp_path))
+        argvs = {"git": _MOCK_GIT_ARGVS, "gh": _MOCK_GH_ARGVS}
+        assert set(tools.executables) <= set(argvs), "a mock this test holds no argvs for"
+        assert _hook_inproc.mock_parity_mismatches(
+            tools, {name: argvs[name] for name in tools.executables}, cwd=tmp_path) == {}
+
+    @pytest.mark.uncacheable("its subject is the shell scripts' answers, which run as children")
+    def test_the_parity_check_sees_a_script_and_a_stub_that_differ(self, tmp_path):
+        """Control: the check returns something when the two renderings disagree."""
+        tools = _hook_inproc.write_mock_git(tmp_path / "bin", gh=None)
+        script = tools.bin / "git"
+        script.write_text(script.read_text().replace(
+            "exit 0\n", "if [[ \"$1\" == 'fetch' ]]; then exit 7; fi\nexit 0\n"))
+        found = _hook_inproc.mock_parity_mismatches(
+            tools, {"git": [["fetch"], ["status"]]}, cwd=tmp_path)
+        assert list(found) == [("git", ("fetch",))]
+        assert found[("git", ("fetch",))][1][0] == 7
+
+    def test_the_git_dir_is_the_mocks_own_and_holds_an_index(self, tmp_path):
+        """What the hook copies to seed a capture is the mock's, not the checkout the test ran in."""
+        tools = _hook_inproc.write_mock_git(tmp_path / "bin")
+        asked = tools.stubs["git"](["git", "rev-parse", "--absolute-git-dir"], None)
+        assert asked == (0, f"{tools.git_dir}\n", "")
+        assert tools.git_dir.is_relative_to(tmp_path) and (tools.git_dir / "index").is_file()
+        assert tools.stubs["git"](["git", "rev-parse", "--show-toplevel"], None) == (0, ".git\n", "")
+
+    def test_the_status_is_read_at_each_call_and_a_detached_head_fails_its_probe(self, tmp_path):
+        tools = _hook_inproc.write_mock_git(tmp_path / "bin", status=" M a.py\n", symbolic_ref="")
+        git = tools.stubs["git"]
+        assert git(["git", "status", "--porcelain"], None)[1] == " M a.py\n"
+        (tools.bin / "_status").write_text("")
+        assert git(["git", "status", "--porcelain"], None)[1] == ""
+        assert git(["git", "symbolic-ref", "--short", "HEAD"], None)[0] == 1
+
+    def test_no_test_file_builds_a_mock_git_of_its_own(self):
+        """Each hand-built copy had to be taught every argv the hook began to ask, and one that
+        was not answered `.git` and read the developer's checkout. They are built there."""
+        shape = re.compile(r'echo "\.git"|"\.git\\n"')
+        assert shape.search('echo ".git"') and shape.search('return 0, ".git\\n", ""'), "control"
+        tests = Path(__file__).resolve().parent
+        assert shape.search((tests / "_hook_inproc.py").read_text(encoding="utf-8")), "the owner"
+        scanned = [p for p in tests.rglob("*.py") if p.name not in ("_hook_inproc.py", Path(__file__).name)]
+        assert any(p.name == "test_plugin_runtime.py" for p in scanned), "the scan reached the fixtures"
+        found = sorted(str(p.relative_to(tests)) for p in scanned
+                       if shape.search(p.read_text(encoding="utf-8")))
+        assert found == []

@@ -33,7 +33,7 @@ from pathlib import Path
 
 import pytest
 
-from _hook_inproc import run_hook
+from _hook_inproc import mock_parity_mismatches, run_hook, write_mock_git
 from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH, scrubbed_env, suite_now, suite_stamp
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
@@ -258,62 +258,6 @@ class TestPluginHookStructure:
 _MOCK_HEAD = "deadbeef" * 5
 
 
-def _write_mock_git(mock_bin: Path, *, status: str = "", branch: str = "main", head: str = _MOCK_HEAD):
-    mock_bin.mkdir(parents=True, exist_ok=True)
-    status_file = mock_bin / "_status"
-    status_file.write_text(status)
-    git = mock_bin / "git"
-    git.write_text(
-        "#!/bin/bash\n"
-        'if [[ "$1" == "rev-parse" && "$2" == "HEAD" ]]; then echo "%s"; exit 0; fi\n'
-        'if [[ "$1" == "rev-parse" ]]; then echo ".git"; exit 0; fi\n'
-        'if [[ "$1" == "status" ]]; then cat "%s"; exit 0; fi\n'
-        'if [[ "$1" == "branch" && "$2" == "--show-current" ]]; then echo "%s"; exit 0; fi\n'
-        # The branch probe `work_unit.resolve` reads: without it the checkout is
-        # a detached HEAD, which is unbound and arms no Critic gate.
-        'if [[ "$1" == "symbolic-ref" && "${@: -1}" == "HEAD" ]]; then echo "%s"; exit 0; fi\n'
-        'if [[ "$1" == "worktree" ]]; then exit 0; fi\n'
-        'if [[ "$1" == "ls-files" ]]; then exit 1; fi\n'
-        "exit 0\n" % (head, status_file, branch, branch)
-    )
-    git.chmod(0o755)
-    gh = mock_bin / "gh"
-    gh.write_text("#!/bin/bash\necho '[]'\nexit 0\n")
-    gh.chmod(0o755)
-
-
-def _mock_stubs(mock_bin: Path, *, branch: str = "main", head: str = _MOCK_HEAD) -> dict:
-    """The stubs `_write_mock_git` writes, as the in-process runner's ``stubs``: the same answer
-    for every argv, line for line (`TestMockGitParity` holds the two equal). The status is read
-    from the stub's own `_status` file at each call, as the script's `cat` read it."""
-    status_file = mock_bin / "_status"
-
-    def git(argv: list[str], _input):
-        args = argv[1:]
-        first = args[0] if args else ""
-        second = args[1] if len(args) > 1 else ""
-        if first == "rev-parse" and second == "HEAD":
-            return 0, f"{head}\n", ""
-        if first == "rev-parse":
-            return 0, ".git\n", ""
-        if first == "status":
-            return 0, status_file.read_text(), ""
-        if first == "branch" and second == "--show-current":
-            return 0, f"{branch}\n", ""
-        if first == "symbolic-ref" and args[-1] == "HEAD":
-            return 0, f"{branch}\n", ""
-        if first == "worktree":
-            return 0, "", ""
-        if first == "ls-files":
-            return 1, "", ""
-        return 0, "", ""
-
-    def gh(_argv: list[str], _input):
-        return 0, "[]\n", ""
-
-    return {"git": git, "gh": gh}
-
-
 def _mock_env(project_dir: Path, mock_bin: Path) -> dict[str, str]:
     # HOME outside project_dir so per-user caches don't land under the project
     # (would confound the §2 write-isolation snapshot). PYTHONDONTWRITEBYTECODE
@@ -350,7 +294,7 @@ def run_plugin_hook(
     callers keep their pre-STH-3W7F behavior.
 
     In-process (`tests/_hook_inproc.py`), with the mock git and gh answered by
-    :func:`_mock_stubs` rather than started, so the test's result is reusable;
+    :func:`write_mock_git`'s stubs rather than started, so the test's result is reusable;
     the cwd is the project's parent, a temp directory, rather than this
     checkout. A test whose subject is the entry point itself (the exit status
     the OS reports, stdin and stdout through real pipes) uses
@@ -358,13 +302,13 @@ def run_plugin_hook(
     """
     if mock_bin is None:
         mock_bin = project_dir.parent / "_mock_bin"
-    _write_mock_git(mock_bin, status=git_status, branch=branch)
+    mock = write_mock_git(mock_bin, status=git_status, branch=branch, head=_MOCK_HEAD)
     return run_hook(
         command, *args,
         cwd=project_dir.parent,
         env=_mock_env(project_dir, mock_bin),
         input=stdin,
-        stubs=_mock_stubs(mock_bin, branch=branch),
+        stubs=mock.stubs,
     )
 
 
@@ -382,7 +326,7 @@ def run_plugin_hook_child(
     marked so."""
     if mock_bin is None:
         mock_bin = project_dir.parent / "_mock_bin"
-    _write_mock_git(mock_bin, status=git_status, branch=branch)
+    write_mock_git(mock_bin, status=git_status, branch=branch, head=_MOCK_HEAD)
     return subprocess.run(
         [sys.executable, str(HOOK), command, *args],
         capture_output=True, text=True, env=_mock_env(project_dir, mock_bin), timeout=90,
@@ -392,37 +336,22 @@ def run_plugin_hook_child(
 
 @pytest.mark.uncacheable("its subject is the shell-script mock git, run as the child it is")
 class TestMockGitParity:
-    """`_mock_stubs` answers every git call the in-process runner stubs; `_write_mock_git`'s
-    script answers the real-child tests. Two copies of one fake: these hold them equal over
-    every branch of the script and over every argv the hook actually sends on the paths the
-    suite drives, recorded from a clear, a blocking stop and a deferred stop."""
+    """The mock git's script (the real-child tests) and its stub (the in-process runner) answer
+    every argv the hook actually sends on the paths the suite drives, recorded from a clear, a
+    blocking stop and a deferred stop. `test_hook_inproc.py` holds them equal over the argvs the
+    table names; this holds them equal over the ones the hook asks."""
 
-    _BRANCHES = [
-        ["rev-parse", "HEAD"], ["rev-parse", "--show-toplevel"], ["rev-parse", "--git-common-dir"],
-        ["status", "--porcelain"], ["branch", "--show-current"], ["branch", "-a"],
-        ["symbolic-ref", "--short", "HEAD"], ["symbolic-ref", "-q", "HEAD"],
-        ["symbolic-ref", "HEAD", "x"], ["worktree", "list"], ["ls-files"], ["log", "-1"],
-        ["-C", "somewhere", "status"], [],
-    ]
-
-    def _script(self, mock_bin: Path, args: list[str]) -> tuple[int, str, str]:
-        proc = subprocess.run(
-            [str(mock_bin / "git"), *args], capture_output=True, text=True, timeout=30,
-            cwd=mock_bin,
-        )
-        return proc.returncode, proc.stdout, proc.stderr
-
-    def _sent_by_the_hook(self, project: Path, mock_bin: Path) -> list[list[str]]:
-        sent: list[list[str]] = []
-        stubs = _mock_stubs(mock_bin, branch="feature/x")
+    def _sent_by_the_hook(self, project: Path, tools) -> dict[str, list[list[str]]]:
+        sent: dict[str, list[list[str]]] = {name: [] for name in tools.executables}
         recorded = {
-            name: (lambda argv, stdin, _stub=stub: (sent.append(argv[1:]), _stub(argv, stdin))[1])
-            for name, stub in stubs.items()
+            name: (lambda argv, stdin, _name=name, _stub=stub:
+                   (sent[_name].append(argv[1:]), _stub(argv, stdin))[1])
+            for name, stub in tools.stubs.items()
         }
         prawduct = project / ".prawduct"
         (prawduct / "artifacts").mkdir(parents=True)
         (prawduct / "artifacts" / "build-plan.md").write_text("# Build Plan\n\n## Status\n- [ ] Chunk 1\n")
-        env = _mock_env(project, mock_bin)
+        env = _mock_env(project, tools.bin)
         for command, stdin in (
             ("clear", ""),
             ("stop", ""),
@@ -437,26 +366,15 @@ class TestMockGitParity:
         # shared by every test whose project is its tmp_path.
         project = tmp_path / "project"
         project.mkdir()
-        mock_bin = tmp_path / "_mock_bin"
-        _write_mock_git(mock_bin, status=" M src/app.py\n?? new.txt\n", branch="feature/x")
-        sent = self._sent_by_the_hook(project, mock_bin)
-        assert any(args[:1] == ["status"] for args in sent), "the hook's calls were not recorded"
-        stub = _mock_stubs(mock_bin, branch="feature/x")["git"]
-        cases = {tuple(args) for args in self._BRANCHES + sent}
-        mismatched = {
-            args: (stub(["git", *args], None), self._script(mock_bin, list(args)))
-            for args in sorted(cases)
-            if stub(["git", *args], None) != self._script(mock_bin, list(args))
-        }
-        assert mismatched == {}
-
-    def test_the_gh_fakes_answer_alike(self, tmp_path):
-        mock_bin = tmp_path / "_mock_bin"
-        _write_mock_git(mock_bin)
-        proc = subprocess.run([str(mock_bin / "gh"), "pr", "list"], capture_output=True, text=True,
-                              timeout=30, cwd=mock_bin)
-        assert _mock_stubs(mock_bin)["gh"](["gh", "pr", "list"], None) == (
-            proc.returncode, proc.stdout, proc.stderr)
+        tools = write_mock_git(
+            tmp_path / "_mock_bin", status=" M src/app.py\n?? new.txt\n", branch="feature/x",
+            head=_MOCK_HEAD,
+        )
+        sent = self._sent_by_the_hook(project, tools)
+        assert any(args[:1] == ["status"] for args in sent["git"]), "the hook's calls were not recorded"
+        distinct = {name: [list(a) for a in sorted({tuple(a) for a in argvs})]
+                    for name, argvs in sent.items()}
+        assert mock_parity_mismatches(tools, distinct, cwd=tmp_path) == {}
 
 
 def _make_session_start(prawduct: Path, offset_seconds: int = -60) -> None:
@@ -1278,6 +1196,38 @@ def _run_in(repo: Path, *args: str) -> subprocess.CompletedProcess:
     )
 
 
+#: What a test declares whose subject is the recorder's own run: the default fallback or a declared
+#: `python -m pytest` command, a real pytest child. The in-process twin runs a script, not `-m`, and
+#: a pytest that ran in this process would read the clock; a stand-in runner would test the stand-in.
+#: Where the run only seeds a record some other behaviour is judged against, `_record_green` does.
+_REAL_PYTEST_RUN = pytest.mark.uncacheable(
+    "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+)
+
+
+#: A green one-test report for a repo whose suite is `test_app.py::test_ok`.
+_GREEN_SEED_REPORT = (
+    '<testsuites><testsuite name="pytest" tests="1" failures="0" errors="0" skipped="0" '
+    'time="0.01"><testcase classname="test_app" name="test_ok"/></testsuite></testsuites>'
+)
+
+#: 3000-01-01 UTC, the mtime a seed report carries. A report's run is judged to have started at
+#: its mtime less its duration, and an edit written after that is an edit during the run; the
+#: repo's files carry the real clock's ctimes, so only a date past any real one keeps the seed
+#: from reading as a run that overlapped its own setup.
+_AFTER_EVERY_WRITE = 32503680000
+
+
+def _record_green(repo: Path, *extra: str) -> subprocess.CompletedProcess:
+    """Seed a green record for ``repo`` by ingesting a report, where the test's subject is what
+    the record is later judged against and not the run that produced it. The recorder's own run
+    (`python -m pytest`, a real pytest child) is exercised where it is the subject."""
+    report = repo.parent / f"{repo.name}.seed-report.xml"
+    report.write_text(_GREEN_SEED_REPORT)
+    os.utime(report, (_AFTER_EVERY_WRITE, _AFTER_EVERY_WRITE))
+    return _run_in(repo, "test-evidence", "record", "--from-junit", str(report), *extra)
+
+
 @pytest.fixture
 def gitflow_repo(tmp_path):
     """A gitflow topology where develop..main diverges from the feature branch:
@@ -1830,6 +1780,7 @@ class TestTestEvidenceRecord:
         _git(repo, "commit", "-m", "c1")
         return repo
 
+    @_REAL_PYTEST_RUN
     def test_passing_suite_writes_schema_valid_evidence(self, tmp_path):
         repo = self._repo_with_test(tmp_path, "def test_ok():\n    assert True\n")
         res = _run_in(repo, "test-evidence", "record")
@@ -1848,6 +1799,7 @@ class TestTestEvidenceRecord:
         # the plugin's own validator accepts what the plugin produced
         assert _run_in(repo, "validate-evidence").returncode == 0
 
+    @_REAL_PYTEST_RUN
     def test_failing_suite_exits_nonzero_but_still_writes(self, tmp_path):
         # A mixed run (some pass, some fail): at least one pass proves the
         # suite launched in a working environment, so the failure is real
@@ -1866,6 +1818,7 @@ class TestTestEvidenceRecord:
         # evidence is still schema-valid (a failing run is recorded, not dropped)
         assert _run_in(repo, "validate-evidence").returncode == 0
 
+    @_REAL_PYTEST_RUN
     def test_skipped_tests_are_counted(self, tmp_path):
         body = (
             "import pytest\n"
@@ -1879,6 +1832,7 @@ class TestTestEvidenceRecord:
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert ev["passed"] == 1 and ev["skipped"] == 1
 
+    @_REAL_PYTEST_RUN
     def test_record_makes_test_status_current(self, tmp_path):
         repo = self._repo_with_test(tmp_path, "def test_ok():\n    assert True\n")
         _make_session_start(repo / ".prawduct", offset_seconds=-120)
@@ -2837,7 +2791,7 @@ class TestDegradedEvidence:
         shape every pre-existing reader sees.
         """
         repo = self._repo(tmp_path)
-        assert _run_in(repo, "test-evidence", "record").returncode == 0
+        assert _record_green(repo).returncode == 0
         assert "degraded" not in self._record(repo)
         assert _run_in(repo, "test-status").returncode == 0
 
@@ -2848,7 +2802,7 @@ class TestDegradedEvidence:
         any of the other clauses.
         """
         repo = self._repo(tmp_path)
-        res = _run_in(repo, "test-evidence", "record", "--degraded", self.REASON)
+        res = _record_green(repo, "--degraded", self.REASON)
         assert res.returncode == 0, res.stderr
         record = self._record(repo)
         assert record["degraded"] == self.REASON
@@ -2867,7 +2821,7 @@ class TestDegradedEvidence:
         provenance marker exists for the same reason).
         """
         repo = self._repo(tmp_path)
-        res = _run_in(repo, "test-evidence", "record", "--degraded", self.REASON)
+        res = _record_green(repo, "--degraded", self.REASON)
         assert "DEGRADED" in res.stdout and self.REASON in res.stdout
         # And the remedy, because a builder who reads this needs to know the
         # gates will now refuse the record.
@@ -2897,7 +2851,7 @@ class TestDegradedEvidence:
         runner as a stray argument.
         """
         repo = self._repo(tmp_path)
-        assert _run_in(repo, "test-evidence", "record").returncode == 0
+        assert _record_green(repo).returncode == 0
         before = self._record(repo)
         res = _run_in(repo, "test-evidence", "record", *argv)
         assert res.returncode == 2, f"{case} was accepted: {res.stdout}"
@@ -2927,9 +2881,7 @@ class TestDegradedEvidence:
         one — a laundry, and the cheapest possible way around the gate.
         """
         repo = self._repo(tmp_path)
-        assert _run_in(
-            repo, "test-evidence", "record", "--degraded", self.REASON
-        ).returncode == 0
+        assert _record_green(repo, "--degraded", self.REASON).returncode == 0
         res = _run_in(repo, "test-evidence", "record", "--no-rerun")
         assert res.returncode == 0, res.stderr
         assert self._record(repo)["degraded"] == self.REASON
@@ -2941,10 +2893,8 @@ class TestDegradedEvidence:
         out would be hand-editing the record the gates trust.
         """
         repo = self._repo(tmp_path)
-        assert _run_in(
-            repo, "test-evidence", "record", "--degraded", self.REASON
-        ).returncode == 0
-        assert _run_in(repo, "test-evidence", "record").returncode == 0
+        assert _record_green(repo, "--degraded", self.REASON).returncode == 0
+        assert _record_green(repo).returncode == 0
         assert "degraded" not in self._record(repo)
         assert _run_in(repo, "test-status").returncode == 0
 
@@ -2991,13 +2941,13 @@ class TestTreeValidatedFreshness:
         _git(repo, "add", "-A")
         _git(repo, "commit", "-m", "c1")
         _make_session_start(repo / ".prawduct", offset_seconds=-60)
-        assert _run_in(repo, "test-evidence", "record").returncode == 0, "seed record"
+        assert _record_green(repo).returncode == 0, "seed record"
         ev_path = repo / ".prawduct" / ".test-evidence.json"
         ev = json.loads(ev_path.read_text())
-        # End-to-end: a real run captures evidence_tree AND the F4a overlay's
+        # End to end: ingesting a report captures evidence_tree AND the F4a overlay's
         # existing.update() preserves it.
         assert isinstance(ev.get("evidence_tree"), str) and ev["evidence_tree"], \
-            "a real run must persist evidence_tree through the F4a overlay"
+            "an ingested report must persist evidence_tree through the F4a overlay"
         ev["timestamp"] = "2000-01-01T00:00:00Z"  # predate the session
         ev_path.write_text(json.dumps(ev))
         return repo
@@ -3164,6 +3114,7 @@ class TestEditDuringTheRun:
         ev["timestamp"] = "2000-01-01T00:00:00Z"
         path.write_text(json.dumps(ev))
 
+    @_REAL_PYTEST_RUN
     def test_an_edit_made_during_the_run_is_vouched_for_by_no_tree(self, tmp_path):
         repo = self._repo(tmp_path, self._suite_writing("src/app.py", "\n# edited mid-run\n"))
 
@@ -3183,6 +3134,7 @@ class TestEditDuringTheRun:
             "a later session must not reuse the run for an edit it may never have loaded"
         )
 
+    @_REAL_PYTEST_RUN
     def test_a_quiet_run_keeps_its_tree(self, tmp_path):
         """The control, and the relax-only direction held: nothing about a run
         that changed nothing judgeable reads differently than before."""
@@ -3195,6 +3147,7 @@ class TestEditDuringTheRun:
         self._as_if_a_later_session(repo)
         assert _run_in(repo, "test-status").returncode == 0
 
+    @_REAL_PYTEST_RUN
     def test_a_suite_writing_a_non_judgeable_file_keeps_its_tree(self, tmp_path):
         """The run's own untracked output reaches the comparison here (neither the
         fixture's environment nor a .gitignore hides it) and, being a path no
@@ -3206,6 +3159,7 @@ class TestEditDuringTheRun:
         assert (repo / "run-notes.md").exists(), "precondition: the write reached the tree"
         assert self._evidence(repo).get("evidence_tree")
 
+    @_REAL_PYTEST_RUN
     def test_a_suite_writing_a_judgeable_file_withholds_the_tree(self, tmp_path):
         """A new judgeable file mid-run (a first snapshot, say) is a tree the run
         did not start on. The cost is one run that vouches only for its session;
@@ -3223,6 +3177,7 @@ class TestEditDuringTheRun:
         _run_in(repo, "test-evidence", "record")
         assert self._evidence(repo).get("evidence_tree"), "same bytes rewritten: the tree held"
 
+    @_REAL_PYTEST_RUN
     def test_no_tree_when_the_tree_cannot_be_captured(self, tmp_path):
         """A failed capture before the run must not fall back to stamping whatever
         the end of the run looked like — that is the original defect by another
@@ -3285,7 +3240,7 @@ class TestTestStatusNamesWhichClauseAnswered:
         _git(repo, "add", "-A")
         _git(repo, "commit", "-m", "c1")
         _make_session_start(repo / ".prawduct", offset_seconds=-60)
-        assert _run_in(repo, "test-evidence", "record").returncode == 0, "seed record"
+        assert _record_green(repo).returncode == 0, "seed record"
         if backdate:
             ev_path = repo / ".prawduct" / ".test-evidence.json"
             ev = json.loads(ev_path.read_text())
@@ -3436,7 +3391,7 @@ class TestUnanchoredFreshnessFailsClosed:
             assert _run_in(repo, "test-evidence", "record", "--from-counts",
                            "passed=1", "failed=0").returncode == 0
         else:
-            assert _run_in(repo, "test-evidence", "record").returncode == 0
+            assert _record_green(repo).returncode == 0
         ev_path = repo / ".prawduct" / ".test-evidence.json"
         ev = json.loads(ev_path.read_text())
         ev["timestamp"] = "2000-01-01T00:00:00Z"
@@ -4008,7 +3963,7 @@ class TestStaticContentKeepsEvidenceCurrent:
         _git(repo, "add", "-A")
         _git(repo, "commit", "-m", "c1")
         _make_session_start(repo / ".prawduct", offset_seconds=-60)
-        assert _run_in(repo, "test-evidence", "record").returncode == 0, "seed record"
+        assert _record_green(repo).returncode == 0, "seed record"
         ev_path = repo / ".prawduct" / ".test-evidence.json"
         ev = json.loads(ev_path.read_text())
         assert isinstance(ev.get("evidence_tree"), str) and ev["evidence_tree"], "seed tree"
@@ -4114,6 +4069,7 @@ class TestTestEvidenceKnobs:
         _git(repo, "commit", "-m", "c1")
         return repo
 
+    @_REAL_PYTEST_RUN
     def test_declared_test_command_is_run(self, tmp_path):
         """The declared command runs (shlex-split list-form — never a shell —
         from the repo root) and its JUnit output feeds the evidence counts,
@@ -4200,6 +4156,7 @@ class TestTestEvidenceKnobs:
         assert "not_executable.sh" in res.stderr
         assert "Traceback" not in res.stderr
 
+    @_REAL_PYTEST_RUN
     def test_tests_dirs_forwarded_to_coverage_overlay(self, tmp_path):
         """A monorepo shape: tests live in component trees, not root `tests/`.
         With `tests_dirs:` declared, the F4a overlay discovers them and the
@@ -4226,6 +4183,7 @@ class TestTestEvidenceKnobs:
         assert "engine/tests/test_core.py" in executed
         assert "server/tests/test_api.py" in executed
 
+    @_REAL_PYTEST_RUN
     def test_absent_knobs_keep_default_behavior(self, tmp_path):
         """No knobs declared: the recorder behaves exactly as before."""
         repo = self._repo(tmp_path, "coverage_required: false\n")
@@ -4428,7 +4386,7 @@ class TestGreenIsEvidenceDelivery:
         """
         repo = self._repo(tmp_path)
         self._non_python_change(repo)
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert not ev["changes_referenced"], (
@@ -4447,7 +4405,7 @@ class TestGreenIsEvidenceDelivery:
         the record, a green here would prove nothing about the new clause."""
         repo = self._repo(tmp_path)
         (repo / "orphan.py").write_text("def lonely_untested_fn():\n    return 1\n")
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert not ev["changes_referenced"]
@@ -4459,7 +4417,7 @@ class TestGreenIsEvidenceDelivery:
     def test_directive_reaches_stdout_when_judged_code_changed(self, tmp_path):
         repo = self._repo(tmp_path)
         self._judged_change(repo)
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert ev["changes_referenced"], (
@@ -4472,7 +4430,7 @@ class TestGreenIsEvidenceDelivery:
     def test_directive_absent_on_a_docs_only_cycle(self, tmp_path):
         repo = self._repo(tmp_path)
         self._docs_only_change(repo)
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert not ev["changes_referenced"]
@@ -4490,8 +4448,8 @@ class TestGreenIsEvidenceDelivery:
         self._judged_change(fired)
         silent = self._repo(tmp_path / "b")
         self._docs_only_change(silent)
-        a = _run_in(fired, "test-evidence", "record")
-        b = _run_in(silent, "test-evidence", "record")
+        a = _record_green(fired)
+        b = _record_green(silent)
         hook = _load_hook_module()
         assert hook._GREEN_IS_EVIDENCE_DIRECTIVE in a.stdout
         assert hook._GREEN_IS_EVIDENCE_DIRECTIVE not in b.stdout
@@ -4520,7 +4478,7 @@ class TestUntrackedFilesWarning:
     def test_warns_naming_an_untracked_judgeable_file(self, tmp_path):
         repo = self._repo(tmp_path)
         (repo / "newmod.py").write_text("def fresh():\n    return 1\n")
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         line = next(
             (ln for ln in res.stderr.splitlines() if self.WARNING in ln), ""
@@ -4534,7 +4492,7 @@ class TestUntrackedFilesWarning:
         (repo / "tests" / "test_baseline.py").write_text(
             "def test_ok():\n    assert 1\n"
         )  # tracked, modified
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         assert "recorded:" in res.stdout
         assert self.WARNING not in res.stderr
@@ -4542,7 +4500,7 @@ class TestUntrackedFilesWarning:
     def test_untracked_prose_stays_quiet(self, tmp_path):
         repo = self._repo(tmp_path)
         (repo / "NOTES.md").write_text("prose\n")
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         assert self.WARNING not in res.stderr
 
@@ -4886,6 +4844,7 @@ class TestDeclaredCommandEnvironments:
         )
         return f"python3 {script} {{junit_xml}}"
 
+    @_REAL_PYTEST_RUN
     def test_fallback_false_red_refused_nothing_persisted(self, tmp_path):
         # The upstream discodon signature: every test dies at collection under
         # the hook's interpreter (module not importable) -> 0 passed, errors>0.
@@ -4900,6 +4859,7 @@ class TestDeclaredCommandEnvironments:
         assert "test_command" in r.stderr  # the migration guidance names the knob
         _assert_only_the_attempts_stub(repo)  # a wrong-environment run persists no evidence
 
+    @_REAL_PYTEST_RUN
     def test_fallback_pass_records_and_nudges(self, tmp_path):
         repo = self._repo(tmp_path, "fallbackok")
         (repo / "tests").mkdir()
@@ -4981,6 +4941,7 @@ class TestDeclaredCommandEnvironments:
         assert "refusing to record" in r.stderr
         _assert_only_the_attempts_stub(repo)
 
+    @_REAL_PYTEST_RUN
     def test_fallback_run_that_collected_nothing_is_refused(self, tmp_path):
         # No declared command, so the hook runs pytest itself, and the repo has
         # no tests: pytest exits 5 with an empty report. That used to record a
