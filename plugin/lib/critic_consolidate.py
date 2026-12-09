@@ -1793,7 +1793,9 @@ def _new_chunk_refusal(
     The interval is everything the pass grades, committed or not: ``delta`` is
     its changed paths and ``graded_tree`` the tree it reads them at. Work that
     reaches a pass uncommitted, or under a subject naming no chunk, is found by
-    the plan's Deliverables; commit subjects find the rest.
+    the plan's Deliverables; commit subjects find the rest. A path the prior
+    review read is a fix to what it saw, whichever chunk lists it, so only
+    paths outside its ``files_reviewed`` are asked about.
 
     A verify pass is trusted to carry only fixes (owner ruling 2026-11-24): it
     rates its delta at BLOCKING only, and the PR gate composes it as covered.
@@ -1820,9 +1822,10 @@ def _new_chunk_refusal(
         if isinstance(fact, dict) and fact.get("kind") == "review"
         and mode_token_of((fact.get("body") or {}).get("mode")) in FULL_ROUND_MODES
     ]
+    read_before = set(prior_body.get("files_reviewed") or [])
     answer = plan_status.chunks_first_built_in(
         plan, project_dir, since=since, head=dispatch_commit, full_reviews=full_reviews,
-        paths=delta, at=graded_tree,
+        paths=[p for p in delta if p not in read_before], at=graded_tree,
     )
     if isinstance(answer, str):
         return None, (
