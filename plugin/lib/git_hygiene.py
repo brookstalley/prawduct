@@ -19,7 +19,9 @@ Its readers:
   a fingerprint of the set. ``--apply <fingerprint>`` removes exactly that set.
 * ``git-tidy --after-merge <branch>`` — ``/prawduct:pr`` merge's cleanup step —
   and ``git-tidy --reap <worktree>``, delegate reaping. The caller names the
-  object, so the week-idle wait is waived; every proof still applies.
+  object, so the week-idle wait is waived; every proof still applies, except
+  that finishing a removal that stopped partway rests on the proof its marker
+  recorded (:func:`_finish_removal`).
 * The ``tidy-available`` advisory, which proposes that dry run at session start,
   offline.
 * The stranded-branch scan shares ``gitstate.held_branches``, so "checked out"
@@ -44,10 +46,18 @@ delete itself is conditional on the ref still naming the proven commit:
 remote delete. ``git branch -d`` is not used, because it asks whether the branch
 is merged into HEAD or its upstream — not into the long-lived branch that is the
 proof — and so refuses a branch merged into ``main`` while ``develop`` is checked
-out. Nothing here passes ``-D``. ``--force`` is passed only to remove a worktree
-that holds submodules, which git refuses unforced whatever its state, and only
-after proving each submodule clean and every commit it reaches published
-(:func:`_submodule_hold`), because a forced removal deletes their repositories.
+out. Nothing here passes ``-D``. ``--force`` is passed in two cases only. One is
+removing a worktree that holds submodules, which git refuses unforced whatever its
+state, and only after proving each submodule clean and every commit it reaches
+published (:func:`_submodule_hold`), because a forced removal deletes their
+repositories. The other is finishing a removal of this module's own that stopped
+partway (:func:`_finish_removal`), whose tracked files are missing and nothing else.
+
+**A removal is never killed partway, and one that stops is finished.** The removal
+runs with no time limit, since a kill mid-delete leaves a half-deleted tree still
+registered. It first writes a marker into the worktree's administrative directory,
+which git deletes last. ``--reap`` finishes a tree that marker vouches for, and only
+such a tree: missing files without it are somebody's uncommitted deletions.
 
 **Network.** The online dry run and ``--apply`` run ``git fetch --prune`` first
 (a proof against stale refs is not a proof), one ``gh pr list`` of open pull
@@ -166,12 +176,14 @@ def _git(cwd: Path, *args: str) -> str | None:
     return out if rc == 0 else None
 
 
-def _git_write(cwd: Path, *args: str) -> tuple[bool, str]:
+def _git_write(cwd: Path, *args: str, bounded: bool = True) -> tuple[bool, str]:
     """``(ok, detail)``. The detail is git's own message, scrubbed: a remote URL
-    can carry a token, and the detail reaches stdout and the ``--json`` payload."""
+    can carry a token, and the detail reaches stdout and the ``--json`` payload.
+    ``bounded=False`` is :func:`evidence.run_git`'s, for a write never killed
+    partway."""
     from .backlog.transport import scrub_secrets  # noqa: PLC0415 — the one credential denylist
 
-    rc, out, err = evidence.run_git(cwd, *args)
+    rc, out, err = evidence.run_git(cwd, *args, bounded=bounded)
     return rc == 0, scrub_secrets((err or out).strip())
 
 
@@ -652,16 +664,23 @@ def _submodule_hold(worktree: Path) -> tuple[str | None, bool]:
         return None, False
     # `--ignore-submodules=none`: a repo or user `submodule.*.ignore` setting would
     # otherwise hide the very changes a forced removal deletes.
-    status = _git(worktree, "status", "--porcelain", "--ignore-submodules=none")
+    status = _status(worktree, "--ignore-submodules=none")
     if status is None:
         return "could not read its submodules' status", True
     if status.strip():
         return "a submodule has uncommitted or untracked files; integrate or discard them first", True
+    return _unpublished_hold(worktree, repos), True
+
+
+def _unpublished_hold(worktree: Path, repos: dict[Path, str]) -> str | None:
+    """Why the submodule repositories in ``repos`` (resolved path → name) must be
+    kept, or None: any commit one of their refs reaches that no remote-tracking
+    branch does, or a repository git cannot read."""
     unpublished: list[str] = []
     for repo, name in sorted(repos.items(), key=lambda item: item[1]):
-        out = _git(worktree, "--git-dir", str(repo), "rev-list", "--max-count=1", "--all", "--not", "--remotes")
+        out = _git(worktree.parent, "--git-dir", str(repo), "rev-list", "--max-count=1", "--all", "--not", "--remotes")
         if out is None:
-            return f"could not read submodule {name}'s commits", True
+            return f"could not read submodule {name}'s commits"
         if out.strip():
             unpublished.append(name)
     if unpublished:
@@ -672,17 +691,131 @@ def _submodule_hold(worktree: Path) -> tuple[str | None, bool]:
             f"submodule {', '.join(unpublished)} holds commits none of its remote-tracking "
             "branches reach (on a branch, a tag or its stash), and removing the worktree deletes "
             "them: push or drop them from the submodule, or, if they are already published "
-            f"(a release tag), remove it yourself with `git worktree remove --force {shlex.quote(str(worktree))}`",
-            True,
+            f"(a release tag), remove it yourself with `git worktree remove --force {shlex.quote(str(worktree))}`"
         )
-    return None, True
+    return None
 
 
-def _remove_worktree_command(path: str, has_submodules: bool) -> tuple[str, ...]:
-    """``--force`` only for submodules, and only after :func:`_submodule_hold` has
-    cleared them: without submodules, git's own refusal of a dirty worktree is a
-    second guard worth keeping against an edit that lands after the checks."""
-    return ("git", "worktree", "remove", *(("--force",) if has_submodules else ()), path)
+def _remove_worktree_command(path: str, force: bool) -> tuple[str, ...]:
+    """``--force`` only for submodules, once :func:`_submodule_hold` has cleared
+    them, or to finish a removal its marker vouches for (:func:`_finish_removal`): otherwise
+    git's own refusal of a dirty worktree is a second guard worth keeping against
+    an edit that lands after the checks."""
+    return ("git", "worktree", "remove", *(("--force",) if force else ()), path)
+
+
+def _status(worktree: Path, *extra: str, bounded: bool = True) -> str | None:
+    """``git status --porcelain`` verbatim, or None when git cannot answer: the
+    one status every check before a removal reads. Untracked files are listed
+    whatever the configuration says, because a ``status.showUntrackedFiles=no``
+    would hide the very files a forced removal deletes. Unstripped, because an
+    entry's status code can open with a space. None as well when the worktree's
+    ``.git`` file is gone, since git would then walk up and answer for whatever
+    repository encloses the directory."""
+    if not (worktree / ".git").exists():
+        return None
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+    rc, out, _err = evidence.run_git(
+        worktree, "status", "--porcelain", "--untracked-files=normal", *extra,
+        env=env, strip=False, bounded=bounded,
+    )
+    return out if rc == 0 else None
+
+
+def _missing(status: str) -> int:
+    """How many tracked files a worktree's status shows deleted from its tree."""
+    return sum(1 for line in status.split("\n") if line.startswith(" D "))
+
+
+def _deletions_only(status: str) -> bool:
+    """Whether tracked files missing from the tree is ALL the status shows, the
+    shape a removal that stopped partway leaves. A first column of space means
+    the index still matches HEAD, so every missing file's content is in HEAD."""
+    lines = [line for line in status.split("\n") if line]
+    return bool(lines) and all(line.startswith(" D ") for line in lines)
+
+
+#: What a removal writes into the worktree's administrative directory before it
+#: starts deleting: the commit it removes and what proved that commit
+#: integrated. git deletes that directory last, so the marker outlives a removal
+#: that stopped partway and goes with one that finished. It is the positive
+#: evidence a re-run needs: a tree missing tracked files looks the same whether
+#: a removal stopped partway or someone deleted files and never committed, and
+#: only the first may be finished by force.
+_REMOVAL_MARKER = "prawduct-removal.json"
+
+
+def _admin_dir(project_dir: Path, path: str) -> Path | None:
+    """The administrative directory git keeps for the linked worktree at
+    ``path`` (``<common dir>/worktrees/<id>``), found by the ``gitdir`` file
+    that points back at the worktree, or None."""
+    common = gitstate.git_common_dir(project_dir)
+    if common is None:
+        return None
+    try:
+        entries = sorted((common / "worktrees").iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        try:
+            gitdir = (entry / "gitdir").read_text(encoding="utf-8", errors="surrogateescape").strip()
+        except OSError:
+            continue
+        if gitdir and str(stranded_work._resolve(Path(gitdir).parent)) == path:
+            return entry
+    return None
+
+
+def _read_marker(admin: Path | None) -> dict | None:
+    if admin is None:
+        return None
+    try:
+        marker = json.loads((admin / _REMOVAL_MARKER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return marker if isinstance(marker, dict) and isinstance(marker.get("head"), str) else None
+
+
+def _remove_worktree(
+    project_dir: Path, path: str, *, force: bool, sha: str, proof: str, finishing: bool = False,
+) -> tuple[bool, str]:
+    """Remove the worktree at ``path``: the one removal ``--apply`` and
+    ``--reap`` share, after their proofs. It runs with no time limit, because a
+    large tree on a slow mount can outlast any per-call budget and a kill partway
+    leaves it half-deleted and still registered. It marks the removal first
+    (:data:`_REMOVAL_MARKER`), so whatever stops it partway, a reap can tell the
+    tree is an unfinished removal and finish it. A failure says whether the tree
+    is partly deleted, from its state afterwards, and names what finishes it."""
+    tree = Path(path)
+    admin = _admin_dir(project_dir, path)
+    marked = False
+    if admin is not None:
+        try:
+            (admin / _REMOVAL_MARKER).write_text(json.dumps({"head": sha, "proof": proof}), encoding="utf-8")
+            marked = True
+        except OSError:
+            pass  # unmarked, the removal is as before; a failure then names the hand removal
+    ok, detail = _git_write(project_dir, *_remove_worktree_command(path, force)[1:], bounded=False)
+    if ok:
+        return True, ""
+    if not tree.is_dir():
+        return False, detail
+    status = _status(tree, bounded=False)
+    if status is not None and not _missing(status) and not finishing:
+        # git refused before deleting anything, so there is nothing to finish.
+        if marked:
+            (admin / _REMOVAL_MARKER).unlink(missing_ok=True)
+        return False, detail
+    state = "it is partly deleted" if status is not None or not (tree / ".git").exists() \
+        else "it may be partly deleted (its status could not be read)"
+    quoted = shlex.quote(path)
+    if finishing:
+        remedy = f"`prawduct-hook git-tidy --reap {quoted}` finishes it once the error above is fixed"
+    elif marked:
+        remedy = f"`prawduct-hook git-tidy --reap {quoted}` finishes it"
+    else:
+        remedy = f"`git worktree remove --force {quoted}` finishes it"
+    return False, f"{detail}; {state}, still registered as a worktree, and {remedy}"
 
 
 def _sibling_removal(record, index, rows, local, proven_by, names) -> Action | None:
@@ -753,7 +886,7 @@ def _reprove(project_dir: Path, action: Action, remote: str) -> str | None:
             return "it was removed or locked since the dry run"
         if record.get("HEAD") != action.sha:
             return "it moved to another commit since the dry run"
-        status = _git(Path(action.target), "status", "--porcelain")
+        status = _status(Path(action.target))
         if status is None or status.strip():
             return "it has uncommitted or untracked files now"
         hold, _has_submodules = _submodule_hold(Path(action.target))
@@ -813,6 +946,9 @@ def apply(
                 ok, detail = True, ""
         elif action.kind == DELETE_BRANCH:
             ok, detail = _delete_local_branch(project_dir, action.target, action.sha)
+        elif action.kind == REMOVE_WORKTREE:
+            ok, detail = _remove_worktree(project_dir, action.target, force="--force" in action.command,
+                                          sha=action.sha, proof=action.proven_by or "")
         else:
             ok, detail = _git_write(project_dir, *action.command[1:])
         outcomes.append(Outcome(action.kind, action.target, REMOVED if ok else FAILED, "" if ok else detail))
@@ -1007,33 +1143,111 @@ def reap(project_dir: Path, worktree: str) -> list[Step]:
         return [Step(name, KEPT, "it is the worktree this command runs in")]
     if "locked" in record:
         return [Step(name, KEPT, "it is locked; the harness holds a running agent's worktree that way")]
-    status = _git(Path(path), "status", "--porcelain")
+    marker = _read_marker(_admin_dir(project_dir, path))
+    if marker is not None and marker["head"] == record.get("HEAD"):
+        return _finish_removal(project_dir, path, record, marker)
+    status = _status(Path(path))
     if status is None:
         return [Step(name, FAILED, "could not read its status")]
+    if _deletions_only(status):
+        # Without a marker, missing files are somebody's uncommitted deletions as
+        # far as anything here can tell; forcing would discard them.
+        return [Step(name, KEPT, "only tracked files are missing, and no removal by git-tidy stopped "
+                                 "partway here: commit the deletions if they are wanted, or restore them "
+                                 f"with `git -C {shlex.quote(path)} checkout -- .`; if an older git-tidy's "
+                                 f"removal stopped partway, `git worktree remove --force {shlex.quote(path)}` "
+                                 "finishes it")]
     if status.strip():
         return [Step(name, KEPT, "it has uncommitted or untracked files; integrate or discard them first")]
     sha = record.get("HEAD", "")
     branch = gitstate.record_branch(record)
     remote = gitstate.push_remote(project_dir)
     names = long_lived_names(project_dir, remote)
-    proof = "HEAD" if _ancestor(project_dir, sha, "HEAD") else None
-    if proof is None:
-        refs = _refs(project_dir, "refs/heads/", f"refs/remotes/{remote}/")
-        if refs is None:
-            return [Step(name, FAILED, "could not list branches, so whether its work is integrated is unknown")]
-        proof = next((_shown(r) for r in refs if is_long_lived(_short(r, remote), names)
-                      and _ancestor(project_dir, sha, r)), None)
+    proof, unknown = _integration_proof(project_dir, sha, remote, names)
+    if unknown:
+        return [Step(name, FAILED, "could not list branches, so whether its work is integrated is unknown")]
     if proof is None:
         return [Step(name, KEPT, "its work is not integrated: merge it into this branch first, or abandon "
                                  "it deliberately with `git worktree remove` and say why")]
     hold, has_submodules = _submodule_hold(Path(path))
     if hold is not None:
         return [Step(name, KEPT, hold)]
-    ok, detail = _git_write(project_dir, *_remove_worktree_command(path, has_submodules)[1:])
-    steps = [Step(name, REMOVED if ok else FAILED, "" if ok else detail)]
+    ok, detail = _remove_worktree(project_dir, path, force=has_submodules, sha=sha, proof=proof)
+    steps = [Step(name, REMOVED if ok else FAILED, detail)]
     if ok and branch and not is_long_lived(branch, names):
         ok, detail = _delete_local_branch(project_dir, branch, sha)
         steps.append(Step(f"delete {branch}", REMOVED if ok else FAILED, "" if ok else detail))
+    return steps
+
+
+def _integration_proof(project_dir: Path, sha: str, remote: str, names) -> tuple[str | None, bool]:
+    """``(what carries sha, whether that could not be known)``: this worktree's
+    HEAD or a long-lived branch, local or remote-tracking, or None when nothing
+    does. Unknown when the branches could not be listed."""
+    if _ancestor(project_dir, sha, "HEAD"):
+        return "HEAD", False
+    refs = _refs(project_dir, "refs/heads/", f"refs/remotes/{remote}/")
+    if refs is None:
+        return None, True
+    return next((_shown(r) for r in refs if is_long_lived(_short(r, remote), names)
+                 and _ancestor(project_dir, sha, r)), None), False
+
+
+def _finish_removal(project_dir: Path, path: str, record: dict, marker: dict) -> list[Step]:
+    """Finish a removal that stopped partway, on its marker's evidence.
+
+    The marker was written after every proof held: the tree was clean, its
+    commit integrated, its submodules published. What a re-run checks again is
+    what could have changed since in a tree nobody works in: no file added or
+    edited beside the deletions, and no submodule commit made that no remote
+    has. Integration is not proven again, because a proof by a merged pull
+    request (which ``--apply`` accepts and this module's ancestry checks do not)
+    stays true, and removing the tree loses no commit: the branch still holds
+    it. The branch is deleted only when it is proven integrated now."""
+    name = f"remove worktree {path}"
+    tree = Path(path)
+    admin = _admin_dir(project_dir, path)
+    if admin is None:
+        return [Step(name, FAILED, "could not find its administrative directory")]
+    if not tree.is_dir():
+        return [Step(name, KEPT, "an earlier removal stopped partway and its directory is gone; "
+                                 "`git worktree prune` drops what is left of it")]
+    if not (tree / ".git").exists():
+        # git deletes the tree in directory order, and the `.git` file can go
+        # early; without it no git command recognises the worktree. Its content
+        # is fixed, a pointer to the administrative directory, so put it back.
+        try:
+            (tree / ".git").write_text(f"gitdir: {admin}\n", encoding="utf-8", errors="surrogateescape")
+        except OSError as exc:
+            return [Step(name, FAILED, f"could not restore its .git file: {exc}")]
+    # Submodule checkouts an earlier removal emptied partway show as changed;
+    # their repositories are checked below instead.
+    status = _status(tree, "--ignore-submodules=all")
+    if status is None:
+        return [Step(name, FAILED, "could not read its status")]
+    if status.strip() and not _deletions_only(status):
+        return [Step(name, KEPT, "an earlier removal stopped partway, but files were added or edited in it "
+                                 "since: integrate or discard them, then reap again")]
+    modules = admin / "modules"
+    hold = _unpublished_hold(tree, {r.resolve(): r.relative_to(modules).as_posix() for r in _module_repos(modules)})
+    if hold is not None:
+        return [Step(name, KEPT, hold)]
+    sha = record.get("HEAD", "")
+    ok, detail = _remove_worktree(project_dir, path, force=True, sha=sha, proof=str(marker.get("proof", "")),
+                                  finishing=True)
+    if not ok:
+        return [Step(name, FAILED, detail)]
+    steps = [Step(name, REMOVED, "finished an earlier removal that had stopped partway")]
+    branch = gitstate.record_branch(record)
+    remote = gitstate.push_remote(project_dir)
+    names = long_lived_names(project_dir, remote)
+    if branch and not is_long_lived(branch, names):
+        if _integration_proof(project_dir, sha, remote, names)[0] is None:
+            steps.append(Step(f"delete {branch}", KEPT, "it is not integrated here now; the branch keeps its "
+                                                         "commits, and `git-tidy` proposes it once proven"))
+        else:
+            ok, detail = _delete_local_branch(project_dir, branch, sha)
+            steps.append(Step(f"delete {branch}", REMOVED if ok else FAILED, "" if ok else detail))
     return steps
 
 

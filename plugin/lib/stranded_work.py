@@ -260,8 +260,10 @@ def _git(cwd: Path, *args: str, strip: bool = True) -> str | None:
 def dirty_signal(worktree: Path) -> tuple[int | None, Signal | None]:
     """``(dirty file count, newest edit)``. The count is None when git could not
     be asked; the signal is None when nothing is dirty or nothing could be
-    stat'd (a deleted file has no mtime)."""
-    out = _git(worktree, "status", "--porcelain", "-z", strip=False)
+    stat'd (a deleted file has no mtime). Untracked files count whatever the
+    configuration says: a ``status.showUntrackedFiles=no`` would otherwise make a
+    tree holding new work read clean to the cleanup that removes it."""
+    out = _git(worktree, "status", "--porcelain", "-z", "--untracked-files=normal", strip=False)
     if out is None:
         return None, None
     paths: list[str] = []

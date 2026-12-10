@@ -292,7 +292,9 @@ class TestWorktrees:
     @pytest.mark.parametrize("make_dirty", [
         lambda wt: (wt / "a.txt").write_text("edited"),
         lambda wt: (wt / "new-untracked.txt").write_text("u"),
-    ], ids=["tracked-change", "untracked-file"])
+        lambda wt: (git(wt, "config", "status.showUntrackedFiles", "no"),
+                    (wt / "new-untracked.txt").write_text("u")),
+    ], ids=["tracked-change", "untracked-file", "untracked-hidden-by-config"])
     def test_a_dirty_sibling_is_kept(self, clone, tmp_path, make_dirty):
         dirty = self._finished_worktree(clone, tmp_path, "dirty")
         make_dirty(dirty)
