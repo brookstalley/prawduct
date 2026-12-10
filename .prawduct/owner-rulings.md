@@ -27,12 +27,32 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-09 (#1350, what the stage-line check does on a mismatch).** "c -- we will debut this but must not
+block or slow down development at all", answering: when the stated stage and what the Stop hook observed
+disagree, should the hook (A) block once on building or testing it saw that the line omitted, (B) block once
+on any observed stage the line omitted, or (C) never block, recording both the stated and the observed stages
+for readers such as Draupnir to use instead of the turn text? Ruled C. Reading: the check never blocks a turn
+and adds no step or wait a developer notices. It is a record the Stop hook writes beside the work it already
+does, and a reader takes the stage from that record. This settles item (3) of the entry below. Lands in #1350.
+
 **2026-12-09 (#1349's removal budget, the test-cache sweep, and checking the stage line).** "yes to all
 recommendations", answering three asks:
 (1) #1349: the worktree removal that `git-tidy --reap` and `--apply` share runs with no time limit, rather
 than a longer one. The clean and integration proofs before it stay time-limited. A timed-out or
 interrupted removal says the worktree may be partly deleted, and a re-run finishes a removal whose only
 changes are deletions of tracked files at a HEAD already proven integrated. Lands in #1349.
+  Correction the same day, during review (agent's, not the owner's): deletions alone cannot tell an
+  interrupted removal from a delegate that deleted files and never committed, and forcing the second
+  discards its work. So a re-run finishes only a tree whose removal marked itself before deleting
+  (a marker in the worktree's administrative directory, recording the commit and its proof). Missing
+  files with no marker are kept, and the output names both readings. This departs from the ruling's
+  words, so it went back to the owner.
+  **Ruled (owner, 2026-12-09): "Yes to your recommendations"**, answering: should a re-run of `--reap`
+  finish a half-deleted worktree that carries no removal marker? Ruled no: marker only. An unmarked tree
+  missing only tracked files is kept, and the output names committing the deletions, restoring them, and
+  `git worktree remove --force` for a tree an older version left half-deleted. The same answer settles
+  #1350's open question: the next Draupnir session asks aidc how it will carry a per-turn record, and
+  prawduct's side of option C waits on that answer.
 (2) The twenty causes the `testament-cache` advisory lists go through the janitor's test check as one
 sweep, each fixed or declared expected, with a before-and-after measurement. This carries out the
 2026-12-07 ruling (4) now that v3.12.0 has shipped.

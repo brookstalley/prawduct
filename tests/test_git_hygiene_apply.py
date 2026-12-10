@@ -427,16 +427,27 @@ class TestApply:
         _, outcomes = gh.apply(clone, p.fingerprint, roots=[], now=later)
         [w] = [o for o in outcomes if o.kind == REMOVE_WORKTREE]
         assert seen == [{"bounded": False}]
-        assert "partly deleted (1 tracked file(s)" in w.detail and f"--reap {wt.resolve()}" in w.detail
+        assert "partly deleted, still registered" in w.detail and f"--reap {wt.resolve()}" in w.detail
+        # The finish rests on the proof the removal recorded, not on reap's own,
+        # which a pull-request proof never satisfies: undo the merge here and the
+        # half-deleted tree is still finished, while the branch, no longer
+        # proven, keeps its commits.
+        git(clone, "reset", "-q", "--hard", "HEAD~1")
         monkeypatch.setattr(gh, "_git_write", real)
-        assert [s.result for s in gh.reap(clone, str(wt))] == [REMOVED, REMOVED]
-        assert not wt.exists()
+        steps = gh.reap(clone, str(wt))
+        assert [s.result for s in steps] == [REMOVED, KEPT], steps
+        assert not wt.exists() and "feat/side" in git(clone, "branch", "--list", "feat/side")
 
-    def test_a_sibling_that_gets_dirty_after_the_plan_is_kept(self, clone, tmp_path, fake_gh, monkeypatch):
+    @pytest.mark.parametrize("hide_untracked", [False, True], ids=["plain", "untracked-hidden-by-config"])
+    def test_a_sibling_that_gets_dirty_after_the_plan_is_kept(
+        self, clone, tmp_path, fake_gh, monkeypatch, hide_untracked
+    ):
         wt = tmp_path / "side"
         git(clone, "worktree", "add", "-q", "-b", "feat/side", str(wt))
         commit(wt, "side.txt")
         merge(clone, "feat/side")
+        if hide_untracked:
+            git(wt, "config", "status.showUntrackedFiles", "no")
         later = TEST_NOW_EPOCH + 3650 * DAY  # past every file the test just wrote
         approved = gh.plan(clone, roots=[], offline=False, now=later).fingerprint
         real_plan = gh.plan
