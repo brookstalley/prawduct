@@ -312,9 +312,11 @@ def _marker_age_seconds(marker: Path) -> float | None:
         # Corrupt/old-format marker — fall back to mtime so a marker without a
         # parseable timestamp still expires rather than blocking forever.
         try:
-            # An mtime is dated by the filesystem, so it ages against the real clock.
+            # A filesystem age is measured from lib.clock like every other read. Unpinned that is
+            # the instant the filesystem dated the write by; under a pinned clock a marker written
+            # during the run has a negative age, which the TTL check reads as fresh.
             mtime = datetime.fromtimestamp(marker.stat().st_mtime, tz=timezone.utc)
-            return (datetime.now(timezone.utc) - mtime).total_seconds()
+            return (clock.now() - mtime).total_seconds()
         except OSError:
             return None
 
