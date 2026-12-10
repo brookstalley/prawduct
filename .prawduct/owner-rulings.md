@@ -27,6 +27,21 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-09 (#1349's removal budget, the test-cache sweep, and checking the stage line).** "yes to all
+recommendations", answering three asks:
+(1) #1349: the worktree removal that `git-tidy --reap` and `--apply` share runs with no time limit, rather
+than a longer one. The clean and integration proofs before it stay time-limited. A timed-out or
+interrupted removal says the worktree may be partly deleted, and a re-run finishes a removal whose only
+changes are deletions of tracked files at a HEAD already proven integrated. Lands in #1349.
+(2) The twenty causes the `testament-cache` advisory lists go through the janitor's test check as one
+sweep, each fixed or declared expected, with a before-and-after measurement. This carries out the
+2026-12-07 ruling (4) now that v3.12.0 has shipped.
+(3) The stage line: the self-report alone is not reliable enough (the 3.12 sample: 30 of 100 compared
+turns had a stage the Stop hook saw and the turn did not state). The Stop hook checks the stated stage
+against what it observes. This meets the condition the 2026-12-04 ruling (1) set for adding a check. What
+the check does on a mismatch (block, warn, or correct the record) is not yet decided and goes back to the
+owner with the design.
+
 **2026-12-07 (who runs CI on the ranch).** "yes, those pushes should run ci on ranch": branch pushes from
 collaborators with write access to prawduct run CI on the ranch, as the owner's own do. The trust boundary is
 unchanged: their pushes already reached the testament pool through GitHub Actions. Also "yes fix the pin test":
