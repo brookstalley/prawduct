@@ -584,27 +584,63 @@ def _governed_repo(tmp_path: Path) -> Path:
     return repo
 
 
-def _run(argv: list[str], repo: Path, tmp_path: Path, host_value: str | None, stdin: str = "{}"):
+def _overlay(repo: Path, tmp_path: Path, host_value: str | None) -> dict[str, str]:
+    """What a hook child's environment carried: its own home, the plugin and project roots,
+    and the host name when one is given."""
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    env = scrubbed_env(
-        home,
-        PATH=os.environ.get("PATH", "/usr/bin:/bin"),
-        CLAUDE_PLUGIN_ROOT=str(PLUGIN),
-        CLAUDE_PROJECT_DIR=str(repo),
-    )
+    env = {
+        "HOME": str(home),
+        "CLAUDE_PLUGIN_ROOT": str(PLUGIN),
+        "CLAUDE_PROJECT_DIR": str(repo),
+    }
     if host_value is not None:
         env["PRAWDUCT_HOST"] = host_value
-    return subprocess.run(
-        [sys.executable, *argv], input=stdin, capture_output=True, text=True,
-        env=env, cwd=str(repo), timeout=120,
+    return env
+
+
+def _run(argv: list[str], repo: Path, tmp_path: Path, host_value: str | None, stdin: str = "{}"):
+    """`prawduct-hook <argv>` run in this process, as a child under `host_value` ran it. The
+    host is read from the environment at each call, so the overlay is what the hook sees."""
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
+    return run_hook(
+        *argv, cwd=repo, env=_overlay(repo, tmp_path, host_value), input=stdin,
     )
+
+
+def _load_script(script: Path):
+    """The script's module, executed fresh and not as `__main__`."""
+    spec = importlib.util.spec_from_file_location(f"_host_seam_test_{script.stem}", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _run_script(script: Path, repo: Path, tmp_path: Path, host_value: str | None,
+                monkeypatch, capfd):
+    """A SessionStart script (`hooks/banner.py`, `hooks/digest.py`) run in this process as a
+    scrubbed child ran it: the host's and CI's ambient variables cleared, the child's overlay
+    applied, `repo` as the working directory, streams read at the file descriptors. Every
+    change is the test's `monkeypatch`, so it is undone after."""
+    from _hook_inproc import STRIPPED_ENV  # noqa: PLC0415
+
+    module = _load_script(script)
+    for name in STRIPPED_ENV:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in _overlay(repo, tmp_path, host_value).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.chdir(repo)
+    capfd.readouterr()
+    returncode = module.main()
+    out, err = capfd.readouterr()
+    return subprocess.CompletedProcess([str(script)], returncode, out, err)
 
 
 class TestUnknownHost:
     def test_stop_blocks_naming_the_variable(self, tmp_path):
         repo = _governed_repo(tmp_path)
-        result = _run([str(HOOK), "stop"], repo, tmp_path, "bogus")
+        result = _run(["stop"], repo, tmp_path, "bogus")
         assert result.returncode == 2
         assert "PRAWDUCT_HOST='bogus'" in result.stderr
 
@@ -613,7 +649,7 @@ class TestUnknownHost:
         from test_stop_verdict_defer import assert_block_says_how_to_answer
 
         repo = _governed_repo(tmp_path)
-        result = _run([str(HOOK), "stop"], repo, tmp_path, "bogus")
+        result = _run(["stop"], repo, tmp_path, "bogus")
         assert result.returncode == 2
         assert_block_says_how_to_answer(result.stderr)
 
@@ -623,7 +659,7 @@ class TestUnknownHost:
         from lib import evidence
 
         repo = _governed_repo(tmp_path)
-        result = _run([str(HOOK), "stop"], repo, tmp_path, "bogus")
+        result = _run(["stop"], repo, tmp_path, "bogus")
         assert result.returncode == 2
         # The stamp gains "· NEW this release (vX)" while the running version is the
         # gate's `since`, so it must match before and after the release that ships it.
@@ -637,14 +673,14 @@ class TestUnknownHost:
         nothing else."""
         repo = _governed_repo(tmp_path)
         for value in (None, "", "claude", "Claude", " CLAUDE "):
-            result = _run([str(HOOK), "stop"], repo, tmp_path, value)
+            result = _run(["stop"], repo, tmp_path, value)
             assert result.returncode == 0, result.stderr
             assert "PRAWDUCT_HOST" not in result.stderr
 
     def test_stop_outside_a_governed_repo_stays_silent(self, tmp_path):
         plain = tmp_path / "plain"
         plain.mkdir()
-        result = _run([str(HOOK), "stop"], plain, tmp_path, "bogus")
+        result = _run(["stop"], plain, tmp_path, "bogus")
         assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
     @pytest.mark.parametrize(
@@ -658,7 +694,7 @@ class TestUnknownHost:
     def test_hooks_that_cannot_block_note_it_and_do_nothing(self, tmp_path, argv):
         repo = _governed_repo(tmp_path)
         before = sorted(p.name for p in (repo / ".prawduct").iterdir())
-        result = _run([str(HOOK), *argv], repo, tmp_path, "bogus")
+        result = _run(argv, repo, tmp_path, "bogus")
         assert result.returncode == 0
         assert result.stdout == ""
         assert "PRAWDUCT_HOST='bogus'" in result.stderr
@@ -666,42 +702,70 @@ class TestUnknownHost:
 
     def test_session_start_control_writes_state_as_claude(self, tmp_path):
         repo = _governed_repo(tmp_path)
-        result = _run([str(HOOK), "clear", "--session-start"], repo, tmp_path, None)
+        result = _run(["clear", "--session-start"], repo, tmp_path, None)
         assert result.returncode == 0
         assert any((repo / ".prawduct").iterdir())
 
-    def test_digest_outside_a_governed_repo_stays_silent(self, tmp_path):
+    def test_digest_outside_a_governed_repo_stays_silent(self, tmp_path, monkeypatch, capfd):
         """The digest speaks only in a governed repo, so an unknown host has
         nothing to refuse there either."""
         plain = tmp_path / "plain"
         plain.mkdir()
-        result = _run([str(PLUGIN / "hooks" / "digest.py")], plain, tmp_path, "bogus")
+        result = _run_script(
+            PLUGIN / "hooks" / "digest.py", plain, tmp_path, "bogus", monkeypatch, capfd
+        )
         assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
-    def test_digest_names_an_unresolvable_project_dir_as_that(self, tmp_path):
+    def test_digest_names_an_unresolvable_project_dir_as_that(self, tmp_path, monkeypatch, capfd):
         """With no project variable and a deleted working directory, the
         digest says the project directory could not be located — not that its
         host seam failed to load, which would send the reader the wrong way."""
         gone = tmp_path / "gone"
         gone.mkdir()
-        env = scrubbed_env(tmp_path, PATH=os.environ.get("PATH", "/usr/bin:/bin"))
-        script = (
-            f'cd "{gone}" && rmdir "{gone}" && '
-            f'exec "{sys.executable}" "{PLUGIN / "hooks" / "digest.py"}"'
-        )
-        result = subprocess.run(["/bin/sh", "-c", script], capture_output=True, text=True,
-                                env=env, cwd=str(tmp_path), timeout=60)
+        module = _load_script(PLUGIN / "hooks" / "digest.py")
+        from _hook_inproc import STRIPPED_ENV  # noqa: PLC0415
+
+        for name in STRIPPED_ENV:
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.chdir(gone)
+        gone.rmdir()
+        capfd.readouterr()
+        returncode = module.main()
+        out, err = capfd.readouterr()
+        result = subprocess.CompletedProcess([], returncode, out, err)
         assert result.returncode == 0
         assert result.stdout == ""
         assert "could not locate the project directory" in result.stderr
         assert "host seam" not in result.stderr
 
     @pytest.mark.parametrize("script", ["banner.py", "digest.py"])
-    def test_session_start_scripts_note_it_and_print_nothing(self, tmp_path, script):
+    def test_session_start_scripts_note_it_and_print_nothing(
+        self, tmp_path, script, monkeypatch, capfd
+    ):
         repo = _governed_repo(tmp_path)
-        result = _run([str(PLUGIN / "hooks" / script)], repo, tmp_path, "bogus")
+        result = _run_script(PLUGIN / "hooks" / script, repo, tmp_path, "bogus", monkeypatch, capfd)
         assert result.returncode == 0
         assert result.stdout == ""
+        assert "PRAWDUCT_HOST='bogus'" in result.stderr
+
+
+class TestUnknownHostAsAChild:
+    """The in-process runs above give a script's code the environment a child had; this one
+    keeps the process boundary itself: the entry script, started by an interpreter, reads
+    `PRAWDUCT_HOST` from the environment it was launched with."""
+
+    @pytest.mark.uncacheable("its subject is the entry script started as its own interpreter child")
+    def test_a_launched_hook_script_refuses_an_unknown_host(self, tmp_path):
+        repo = _governed_repo(tmp_path)
+        env = scrubbed_env(
+            tmp_path / "home", CLAUDE_PLUGIN_ROOT=str(PLUGIN), CLAUDE_PROJECT_DIR=str(repo),
+            PRAWDUCT_HOST="bogus",
+        )
+        result = subprocess.run(
+            [sys.executable, str(HOOK), "stop"], input="{}", capture_output=True, text=True,
+            env=env, cwd=str(repo), timeout=120,
+        )
+        assert result.returncode == 2
         assert "PRAWDUCT_HOST='bogus'" in result.stderr
 
 
