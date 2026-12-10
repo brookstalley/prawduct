@@ -509,10 +509,12 @@ class TestReap:
         wt = self._delegate(repo, tmp_path)
         calls = []
         real = gh._git_write
-        monkeypatch.setattr(gh, "_git_write", lambda cwd, *a: (calls.append(a), real(cwd, *a))[1])
+        monkeypatch.setattr(gh, "_git_write", lambda cwd, *a, **k: (calls.append((a, k)), real(cwd, *a, **k))[1])
         assert [s.result for s in gh.reap(repo, str(wt))] == [REMOVED, REMOVED]
-        [removal] = [c for c in calls if c[:2] == ("worktree", "remove")]
+        [(removal, kwargs)] = [c for c in calls if c[0][:2] == ("worktree", "remove")]
         assert removal == ("worktree", "remove", str(wt.resolve())), removal
+        # And it is never killed partway: a timeout mid-delete half-deletes the tree.
+        assert kwargs == {"bounded": False}, kwargs
 
     @pytest.mark.parametrize("ignore, caught_by", [
         (None, "it has uncommitted"),  # the worktree's own status already sees it
@@ -529,6 +531,76 @@ class TestReap:
         [step] = gh.reap(repo, str(wt))
         assert step.result == KEPT and step.detail.startswith(caught_by), step
         assert (wt / "vendor" / "lib" / "scratch.txt").exists()
+
+    # --- an earlier removal that stopped partway --------------------------------
+    # What it leaves is tracked files missing and nothing else. Re-reaping it must
+    # finish the removal, never send the operator to commit those deletions.
+
+    @staticmethod
+    def _stopped_partway(wt):
+        (wt / "delegate.txt").unlink()
+        (wt / "a.txt").unlink()
+
+    def test_a_removal_that_stopped_partway_is_finished(self, repo, tmp_path):
+        wt = self._delegate(repo, tmp_path)
+        self._stopped_partway(wt)
+        steps = gh.reap(repo, str(wt))
+        assert [s.result for s in steps] == [REMOVED, REMOVED], steps
+        assert "stopped partway (2 tracked file(s)" in steps[0].detail
+        assert not wt.exists() and not has_branch(repo, "worktree-agent-1")
+
+    @pytest.mark.parametrize("more", [
+        lambda wt: (wt / "new.txt").write_text("u"),
+        lambda wt: (wt / "a.txt").write_text("edited") if (wt / "a.txt").exists() else None,
+        lambda wt: (git(wt, "config", "status.showUntrackedFiles", "no"), (wt / "new.txt").write_text("u")),
+    ], ids=["untracked", "modified", "untracked-hidden-by-config"])
+    def test_deletions_beside_other_work_keep_the_worktree(self, repo, tmp_path, more):
+        """A forced finish would delete that other work, so it is kept, even when
+        the configuration hides an untracked file from a plain status."""
+        wt = self._delegate(repo, tmp_path)
+        (wt / "delegate.txt").unlink()
+        more(wt)
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == KEPT and "uncommitted or untracked" in step.detail
+        assert wt.exists()
+
+    def test_an_unintegrated_tree_that_stopped_partway_is_kept(self, repo, tmp_path):
+        wt = self._delegate(repo, tmp_path, integrate=False)
+        self._stopped_partway(wt)
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == KEPT and "not integrated" in step.detail and wt.exists()
+
+    def test_a_partway_removal_that_took_gitmodules_is_kept_until_it_is_restored(self, repo, tmp_path):
+        wt = self._with_submodule(repo, tmp_path)
+        self._integrate(repo)
+        (wt / ".gitmodules").unlink()
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == KEPT and "checkout -- .gitmodules" in step.detail and wt.exists()
+        git(wt, "checkout", "--", ".gitmodules")
+        assert [s.result for s in gh.reap(repo, str(wt))] == [REMOVED, REMOVED]
+
+    def test_a_removal_that_fails_partway_says_so_and_a_reap_finishes_it(self, repo, tmp_path, monkeypatch):
+        wt = self._delegate(repo, tmp_path)
+        real = gh._git_write
+
+        def killed(cwd, *a, **k):
+            if a[:2] == ("worktree", "remove"):
+                self._stopped_partway(wt)
+                return False, "killed"
+            return real(cwd, *a, **k)
+
+        monkeypatch.setattr(gh, "_git_write", killed)
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == FAILED and step.detail.startswith("killed; it is partly deleted (2 tracked")
+        assert f"git-tidy --reap {wt.resolve()}" in step.detail
+        monkeypatch.setattr(gh, "_git_write", real)
+        assert [s.result for s in gh.reap(repo, str(wt))] == [REMOVED, REMOVED]
+
+    def test_a_removal_that_fails_before_deleting_says_only_why(self, repo, tmp_path, monkeypatch):
+        wt = self._delegate(repo, tmp_path)
+        monkeypatch.setattr(gh, "_git_write", lambda cwd, *a, **k: (False, "refused"))
+        [step] = gh.reap(repo, str(wt))
+        assert (step.result, step.detail) == (FAILED, "refused") and wt.exists()
 
     def test_the_main_worktree_cannot_be_reaped(self, repo, tmp_path):
         wt = self._delegate(repo, tmp_path)
@@ -687,8 +759,9 @@ class TestEveryFailureBranchKeepsTheWork:
 
     def test_reap_with_unreadable_status_fails(self, repo, tmp_path, monkeypatch):
         wt = TestReap()._delegate(repo, tmp_path)
-        real = gh._git
-        monkeypatch.setattr(gh, "_git", lambda cwd, *a: None if a[:1] == ("status",) else real(cwd, *a))
+        real = gh.evidence.run_git
+        monkeypatch.setattr(gh.evidence, "run_git",
+                            lambda cwd, *a, **k: (128, "", "") if a[:1] == ("status",) else real(cwd, *a, **k))
         [step] = gh.reap(repo, str(wt))
         assert step.result == FAILED and "could not read its status" in step.detail and wt.exists()
 

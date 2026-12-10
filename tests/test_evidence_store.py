@@ -743,6 +743,23 @@ class TestGitTimeoutBudget:
             evidence.run_git(repo, sub)
         assert seen == {"status": local, "fetch": network, "push": network, "ls-remote": network}
 
+    def test_an_unbounded_call_runs_with_no_time_limit_whatever_the_override(self, tmp_path, monkeypatch):
+        """A write that must not be killed partway takes no budget at all, so a
+        malformed override, which refuses a bounded call, does not refuse it."""
+        monkeypatch.setattr(evidence, "_ATTRIBUTED_BAD_TIMEOUTS", set())
+        monkeypatch.setenv(evidence._GIT_TIMEOUT_ENV, "1O")
+        seen = []
+
+        def spy(cmd, **kwargs):
+            seen.append(kwargs.get("timeout", "absent"))
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        monkeypatch.setattr(evidence.subprocess, "run", spy)
+        assert evidence.run_git(tmp_path, "worktree", "remove", "x", bounded=False)[0] == 0
+        assert seen == [None]
+        rc, _out, err = evidence.run_git(tmp_path, "worktree", "remove", "x")
+        assert rc == 1 and evidence._GIT_TIMEOUT_ENV in err and seen == [None], "control: bounded refuses"
+
     def test_a_network_timeout_blames_the_remote_not_the_disk(self, tmp_path, monkeypatch):
         """The local message tells the reader to suspect a mounted working tree;
         on a push that waited on the remote that sends them to the wrong place."""

@@ -1346,6 +1346,7 @@ def run_git(
     env: dict | None = None,
     strip: bool = True,
     input: str | None = None,
+    bounded: bool = True,
 ) -> tuple[int, str, str]:
     """One git call; (returncode, stdout, stderr). Never raises — converts
     subprocess failures to a nonzero returncode with the message in stderr.
@@ -1361,6 +1362,11 @@ def run_git(
     A subcommand that reaches a remote (fetch, push, ls-remote…) takes
     :func:`network_timeout` instead of the local budget.
 
+    ``bounded=False`` runs with no time limit at all, and is for a write that
+    must never be killed partway: a timeout that lands mid-``git worktree
+    remove`` leaves a half-deleted tree still registered as a worktree. Its
+    caller owns proving, under the budget, that the write is safe to start.
+
     Output decodes as UTF-8 with ``surrogateescape``, as every subprocess in
     the plugin does (``tests/test_text_codec_policy.py``): git hands back
     file content, commit messages and pathnames as raw bytes, so one byte of a
@@ -1368,9 +1374,12 @@ def run_git(
     not be read" — and a pathname must survive the round trip back into a git
     argument byte for byte."""
     network = bool(args) and args[0] in _NETWORK_SUBCOMMANDS
-    timeout, unusable = network_timeout() if network else _git_timeout()
-    if unusable is not None:
-        return 1, "", unusable
+    if bounded:
+        timeout, unusable = network_timeout() if network else _git_timeout()
+        if unusable is not None:
+            return 1, "", unusable
+    else:
+        timeout = None
     try:
         proc = subprocess.run(
             ["git", *args],

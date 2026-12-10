@@ -166,12 +166,14 @@ def _git(cwd: Path, *args: str) -> str | None:
     return out if rc == 0 else None
 
 
-def _git_write(cwd: Path, *args: str) -> tuple[bool, str]:
+def _git_write(cwd: Path, *args: str, bounded: bool = True) -> tuple[bool, str]:
     """``(ok, detail)``. The detail is git's own message, scrubbed: a remote URL
-    can carry a token, and the detail reaches stdout and the ``--json`` payload."""
+    can carry a token, and the detail reaches stdout and the ``--json`` payload.
+    ``bounded=False`` is :func:`evidence.run_git`'s, for a write never killed
+    partway."""
     from .backlog.transport import scrub_secrets  # noqa: PLC0415 — the one credential denylist
 
-    rc, out, err = evidence.run_git(cwd, *args)
+    rc, out, err = evidence.run_git(cwd, *args, bounded=bounded)
     return rc == 0, scrub_secrets((err or out).strip())
 
 
@@ -678,11 +680,54 @@ def _submodule_hold(worktree: Path) -> tuple[str | None, bool]:
     return None, True
 
 
-def _remove_worktree_command(path: str, has_submodules: bool) -> tuple[str, ...]:
-    """``--force`` only for submodules, and only after :func:`_submodule_hold` has
-    cleared them: without submodules, git's own refusal of a dirty worktree is a
-    second guard worth keeping against an edit that lands after the checks."""
-    return ("git", "worktree", "remove", *(("--force",) if has_submodules else ()), path)
+def _remove_worktree_command(path: str, force: bool) -> tuple[str, ...]:
+    """``--force`` only for submodules, once :func:`_submodule_hold` has cleared
+    them, or to finish an interrupted removal (:func:`_deletions_only`): otherwise
+    git's own refusal of a dirty worktree is a second guard worth keeping against
+    an edit that lands after the checks."""
+    return ("git", "worktree", "remove", *(("--force",) if force else ()), path)
+
+
+def _status(worktree: Path) -> str | None:
+    """``git status --porcelain`` verbatim, untracked files listed whatever the
+    configuration says: a ``status.showUntrackedFiles=no`` would otherwise hide
+    the very files a forced removal deletes. Unstripped, because an entry's
+    status code can open with a space."""
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+    rc, out, _err = evidence.run_git(
+        worktree, "status", "--porcelain", "--untracked-files=normal", env=env, strip=False,
+    )
+    return out if rc == 0 else None
+
+
+def _deletions_only(status: str) -> int:
+    """How many tracked files are missing from the worktree when that is ALL its
+    status shows, else 0. This is the shape an interrupted ``git worktree
+    remove`` leaves: it deletes tracked files and changes nothing else. A first
+    status column of space means the index still matches HEAD, so every missing
+    file's content is in HEAD, and forcing the removal loses nothing once HEAD is
+    proven integrated."""
+    lines = [line for line in status.split("\n") if line]
+    return len(lines) if lines and all(line.startswith(" D ") for line in lines) else 0
+
+
+def _remove_worktree(project_dir: Path, path: str, force: bool) -> tuple[bool, str]:
+    """Remove the worktree at ``path``, the one step ``--apply`` and ``--reap``
+    share. It runs with no time limit: a large tree on a slow mount can take
+    longer than any per-call budget, and a kill partway leaves it half-deleted
+    and still registered. Whatever stops it partway, the failure says so, and
+    names the command that finishes it."""
+    ok, detail = _git_write(project_dir, *_remove_worktree_command(path, force)[1:], bounded=False)
+    if ok:
+        return True, ""
+    status = _status(Path(path)) if Path(path).is_dir() else None
+    missing = _deletions_only(status or "")
+    if missing:
+        detail = (
+            f"{detail}; it is partly deleted ({missing} tracked file(s) gone, still registered "
+            f"as a worktree), and `prawduct-hook git-tidy --reap {shlex.quote(path)}` finishes it"
+        )
+    return False, detail
 
 
 def _sibling_removal(record, index, rows, local, proven_by, names) -> Action | None:
@@ -813,6 +858,8 @@ def apply(
                 ok, detail = True, ""
         elif action.kind == DELETE_BRANCH:
             ok, detail = _delete_local_branch(project_dir, action.target, action.sha)
+        elif action.kind == REMOVE_WORKTREE:
+            ok, detail = _remove_worktree(project_dir, action.target, force="--force" in action.command)
         else:
             ok, detail = _git_write(project_dir, *action.command[1:])
         outcomes.append(Outcome(action.kind, action.target, REMOVED if ok else FAILED, "" if ok else detail))
@@ -1007,11 +1054,24 @@ def reap(project_dir: Path, worktree: str) -> list[Step]:
         return [Step(name, KEPT, "it is the worktree this command runs in")]
     if "locked" in record:
         return [Step(name, KEPT, "it is locked; the harness holds a running agent's worktree that way")]
-    status = _git(Path(path), "status", "--porcelain")
+    status = _status(Path(path))
     if status is None:
         return [Step(name, FAILED, "could not read its status")]
-    if status.strip():
+    # A worktree missing tracked files and nothing else is an earlier removal
+    # that stopped partway, not work to integrate: committing those deletions
+    # would be the harmful remedy. Every proof below still runs before it is
+    # finished.
+    interrupted = _deletions_only(status)
+    if status.strip() and not interrupted:
         return [Step(name, KEPT, "it has uncommitted or untracked files; integrate or discard them first")]
+    if interrupted and not (Path(path) / ".gitmodules").is_file() \
+            and _git(Path(path), "cat-file", "-e", "HEAD:.gitmodules") is not None:
+        # The submodule check below finds submodules through .gitmodules, and a
+        # forced removal deletes their repositories; with it gone, put it back
+        # rather than force past submodules nothing has checked.
+        return [Step(name, KEPT, "an earlier removal stopped partway and deleted its .gitmodules, so its "
+                                 "submodules cannot be checked: restore it with "
+                                 f"`git -C {shlex.quote(path)} checkout -- .gitmodules` and reap again")]
     sha = record.get("HEAD", "")
     branch = gitstate.record_branch(record)
     remote = gitstate.push_remote(project_dir)
@@ -1029,8 +1089,10 @@ def reap(project_dir: Path, worktree: str) -> list[Step]:
     hold, has_submodules = _submodule_hold(Path(path))
     if hold is not None:
         return [Step(name, KEPT, hold)]
-    ok, detail = _git_write(project_dir, *_remove_worktree_command(path, has_submodules)[1:])
-    steps = [Step(name, REMOVED if ok else FAILED, "" if ok else detail)]
+    ok, detail = _remove_worktree(project_dir, path, force=has_submodules or bool(interrupted))
+    if ok and interrupted:
+        detail = f"finished an earlier removal that had stopped partway ({interrupted} tracked file(s) already gone)"
+    steps = [Step(name, REMOVED if ok else FAILED, detail)]
     if ok and branch and not is_long_lived(branch, names):
         ok, detail = _delete_local_branch(project_dir, branch, sha)
         steps.append(Step(f"delete {branch}", REMOVED if ok else FAILED, "" if ok else detail))
