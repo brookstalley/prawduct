@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-import sys
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -92,7 +92,7 @@ class TestFires:
         merged(clone, "feat/a")
         gone = tmp_path / "gone"
         git(clone, "worktree", "add", "-q", "--detach", str(gone))
-        subprocess.run(["rm", "-rf", str(gone)], check=True)
+        shutil.rmtree(gone)
         (c,) = probe(clone)
         assert c.trigger_summary.startswith("1 dead worktree entry, 1 merged local branch can")
 
@@ -101,12 +101,12 @@ class TestFires:
         and find each proposed removal in its output, with the command to do it."""
         merged(clone, "feat/a")
         (c,) = probe(clone)
-        result = subprocess.run(
-            [sys.executable, str(HOOK), *c.recommended_action.split()[1:]], cwd=str(clone),
-            capture_output=True, text=True, timeout=60, env=scrubbed_env(
-                tmp_path / "h",
-                PATH="/usr/bin:/bin",
-            ),
+        from _hook_inproc import run_hook
+
+        # In process: a `python3` child would make this test uncacheable.
+        result = run_hook(
+            *c.recommended_action.split()[1:], cwd=clone,
+            env=scrubbed_env(tmp_path / "h", PATH="/usr/bin:/bin"),
         )
         assert result.returncode == 0, result.stderr
         for line in c.evidence:
