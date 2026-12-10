@@ -13,6 +13,10 @@ governed_by:
       - "local-first, no network, no daemon → conforms"
       - "the plugin writes nothing into a governed repo but its own state → conforms: test code, research and tools scripts, one production clock read"
       - "every fact has one home → conforms: the in-process runner stays `tests/_hook_inproc.py`, the clock stays `lib/clock.py`, randomness stays `lib/entropy.py`"
+      - "an independent reviewer never mutates the session it reviews → inapplicable, because no review machinery changes; one marker's age reads lib.clock"
+      - "Prawduct is written in Python and must never be specific to Python → inapplicable, because only this repo's own tests and research tools change, no gate"
+      - "Prawduct guides and reviews; it never implements → inapplicable, because nothing here reaches a governed product"
+      - "goals and verification bind; prescribed method is advice → conforms: every listed cause is fixed or declared, and each changed test names what turns it red"
 partition: "chunk 01 fans out to four worktree-isolated delegates by disjoint test files (groups A-D below); the lead owns plugin/, tests/test_clock.py and the critic-marker tests. Chunk 02's audit is one delegate that changes nothing; the lead applies what it finds. Chunk 03 is the lead's."
 ---
 
@@ -21,7 +25,8 @@ partition: "chunk 01 fans out to four worktree-isolated delegates by disjoint te
 ## Goals
 
 **Level:** Medium. The owner's ask (2026-12-09, `.prawduct/owner-rulings.md`, "#1349's removal
-budget, the test-cache sweep, and checking the stage line", item 2): the causes the
+budget, the test-cache sweep, and checking the stage line", item 2, recorded on
+`fix/1349-reap-interrupted-removal`, which owns that file and lands it in `develop`): the causes the
 `testament-cache` advisory lists go through as one sweep, each fixed or declared expected, measured
 before and after. It carries out the 2026-12-07 ruling (4) and closes #1340.
 

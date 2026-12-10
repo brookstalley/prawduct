@@ -681,18 +681,21 @@ class TestNoHookChildIsStartedWithAHandBuiltEnvironment:
         tests_dir = Path(__file__).resolve().parent
         found: list[str] = []
         scanned: set[str] = set()
-        hook_children = 0
+        with_hook_children: set[str] = set()
         for path in sorted(tests_dir.rglob("*.py")):
             source = path.read_text(encoding="utf-8")
             rel = str(path.relative_to(tests_dir))
             scanned.add(rel)
             found += _hand_built_hook_children(source, rel)
-            hook_children += len(re.findall(r"str\(_?HOOK(?:_PATH)?\)", source))
+            if re.search(r"str\(_?HOOK(?:_PATH)?\)", source):
+                with_hook_children.add(rel)
         # The scan reached the suite: its files, not a count of hook children, which falls each
-        # time a test moves its hook call in-process (what this file asks for). The real children
-        # left on purpose (goldens, the tripwire, the declared boundary tests) keep it above zero.
+        # time a test moves its hook call in-process (what this file asks for). The children kept
+        # on purpose, the host-seam goldens and the unknown host's child, must still be seen.
         assert len(scanned) > 250 and {"conftest.py", "test_hook_inproc.py"} <= scanned
-        assert hook_children > 0, "the scan must have reached the suite's hook children"
+        assert {"test_host_seam_golden.py", "test_host_seam.py"} <= with_hook_children, (
+            "the scan must reach the hook children the suite keeps on purpose"
+        )
         assert found == [], (
             "build the child's environment with conftest.scrubbed_env, or call run_hook:\n  "
             + "\n  ".join(found)

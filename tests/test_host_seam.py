@@ -609,32 +609,12 @@ def _run(argv: list[str], repo: Path, tmp_path: Path, host_value: str | None, st
     )
 
 
-def _load_script(script: Path):
-    """The script's module, executed fresh and not as `__main__`."""
-    spec = importlib.util.spec_from_file_location(f"_host_seam_test_{script.stem}", script)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _run_script(script: Path, repo: Path, tmp_path: Path, host_value: str | None,
-                monkeypatch, capfd):
+def _run_script(script: Path, repo: Path, tmp_path: Path, host_value: str | None):
     """A SessionStart script (`hooks/banner.py`, `hooks/digest.py`) run in this process as a
-    scrubbed child ran it: the host's and CI's ambient variables cleared, the child's overlay
-    applied, `repo` as the working directory, streams read at the file descriptors. Every
-    change is the test's `monkeypatch`, so it is undone after."""
-    from _hook_inproc import STRIPPED_ENV  # noqa: PLC0415
+    child under `host_value` ran it, from `repo`."""
+    from _hook_inproc import run_script  # noqa: PLC0415
 
-    module = _load_script(script)
-    for name in STRIPPED_ENV:
-        monkeypatch.delenv(name, raising=False)
-    for name, value in _overlay(repo, tmp_path, host_value).items():
-        monkeypatch.setenv(name, value)
-    monkeypatch.chdir(repo)
-    capfd.readouterr()
-    returncode = module.main()
-    out, err = capfd.readouterr()
-    return subprocess.CompletedProcess([str(script)], returncode, out, err)
+    return run_script(script, cwd=repo, env=_overlay(repo, tmp_path, host_value))
 
 
 class TestUnknownHost:
@@ -706,44 +686,34 @@ class TestUnknownHost:
         assert result.returncode == 0
         assert any((repo / ".prawduct").iterdir())
 
-    def test_digest_outside_a_governed_repo_stays_silent(self, tmp_path, monkeypatch, capfd):
+    def test_digest_outside_a_governed_repo_stays_silent(self, tmp_path):
         """The digest speaks only in a governed repo, so an unknown host has
         nothing to refuse there either."""
         plain = tmp_path / "plain"
         plain.mkdir()
-        result = _run_script(
-            PLUGIN / "hooks" / "digest.py", plain, tmp_path, "bogus", monkeypatch, capfd
-        )
+        result = _run_script(PLUGIN / "hooks" / "digest.py", plain, tmp_path, "bogus")
         assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
-    def test_digest_names_an_unresolvable_project_dir_as_that(self, tmp_path, monkeypatch, capfd):
+    def test_digest_names_an_unresolvable_project_dir_as_that(self, tmp_path, monkeypatch):
         """With no project variable and a deleted working directory, the
         digest says the project directory could not be located — not that its
         host seam failed to load, which would send the reader the wrong way."""
+        from _hook_inproc import run_script  # noqa: PLC0415
+
         gone = tmp_path / "gone"
         gone.mkdir()
-        module = _load_script(PLUGIN / "hooks" / "digest.py")
-        from _hook_inproc import STRIPPED_ENV  # noqa: PLC0415
-
-        for name in STRIPPED_ENV:
-            monkeypatch.delenv(name, raising=False)
         monkeypatch.chdir(gone)
         gone.rmdir()
-        capfd.readouterr()
-        returncode = module.main()
-        out, err = capfd.readouterr()
-        result = subprocess.CompletedProcess([], returncode, out, err)
+        result = run_script(PLUGIN / "hooks" / "digest.py")
         assert result.returncode == 0
         assert result.stdout == ""
         assert "could not locate the project directory" in result.stderr
         assert "host seam" not in result.stderr
 
     @pytest.mark.parametrize("script", ["banner.py", "digest.py"])
-    def test_session_start_scripts_note_it_and_print_nothing(
-        self, tmp_path, script, monkeypatch, capfd
-    ):
+    def test_session_start_scripts_note_it_and_print_nothing(self, tmp_path, script):
         repo = _governed_repo(tmp_path)
-        result = _run_script(PLUGIN / "hooks" / script, repo, tmp_path, "bogus", monkeypatch, capfd)
+        result = _run_script(PLUGIN / "hooks" / script, repo, tmp_path, "bogus")
         assert result.returncode == 0
         assert result.stdout == ""
         assert "PRAWDUCT_HOST='bogus'" in result.stderr
@@ -767,6 +737,24 @@ class TestUnknownHostAsAChild:
         )
         assert result.returncode == 2
         assert "PRAWDUCT_HOST='bogus'" in result.stderr
+
+    @pytest.mark.uncacheable("its subject is an interpreter started in a deleted directory")
+    def test_the_digest_started_in_a_deleted_directory_names_the_project_dir(self, tmp_path):
+        """An interpreter started with no working directory resolves its own paths before the
+        digest's code runs; the digest still names the project directory, not the seam."""
+        gone = tmp_path / "gone"
+        gone.mkdir()
+        env = scrubbed_env(tmp_path, PATH=os.environ.get("PATH", "/usr/bin:/bin"))
+        script = (
+            f'cd "{gone}" && rmdir "{gone}" && '
+            f'exec "{sys.executable}" "{PLUGIN / "hooks" / "digest.py"}"'
+        )
+        result = subprocess.run(["/bin/sh", "-c", script], capture_output=True, text=True,
+                                env=env, cwd=str(tmp_path), timeout=60)
+        assert result.returncode == 0
+        assert result.stdout == ""
+        assert "could not locate the project directory" in result.stderr
+        assert "host seam" not in result.stderr
 
 
 class TestSeamLoaders:

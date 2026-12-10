@@ -14,20 +14,16 @@ These enforce the load-bearing invariants of the guidance layer (design §4):
 """
 from __future__ import annotations
 
-import contextlib
-import importlib.util
-import io
 import json
 import re
 import os
 import subprocess
 import sys
 from pathlib import Path
-from unittest import mock
 
 import pytest
 
-from _hook_inproc import STRIPPED_ENV
+from _hook_inproc import STRIPPED_ENV, run_script
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -159,19 +155,8 @@ def _run_digest(
            "CLAUDE_PROJECT_DIR": str(project_dir if project_dir is not None else REPO_ROOT)}
     if plugin_root is not None:
         env["CLAUDE_PLUGIN_ROOT"] = str(plugin_root)
-    # In this process, as a fresh child would run it: the entry point's own module is loaded
-    # anew, and the host's and CI's ambient variables (`STRIPPED_ENV`) are absent for the call.
-    spec = importlib.util.spec_from_file_location("digest_hook", DIGEST_HOOK)
-    hook = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hook)
-    out, err = io.StringIO(), io.StringIO()
-    with mock.patch.dict(os.environ), contextlib.redirect_stdout(out), \
-            contextlib.redirect_stderr(err):
-        for name in STRIPPED_ENV:
-            os.environ.pop(name, None)
-        os.environ.update(env)
-        code = hook.main()
-    return subprocess.CompletedProcess([str(DIGEST_HOOK)], code, out.getvalue(), err.getvalue())
+    # In this process, as a fresh child would run it (`_hook_inproc.run_script`).
+    return run_script(DIGEST_HOOK, env=env)
 
 
 class TestDigestSource:

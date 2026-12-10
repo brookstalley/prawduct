@@ -455,9 +455,12 @@ def test_a_corrupt_baseline_file_is_an_error_not_an_overwrite(tmp_path, capsys):
     store = tmp_path / "baselines.json"
     store.write_text("{not json", encoding="utf-8")
     glob = str(tmp_path / "projects" / "*" / "*.jsonl")
-    rc = tool.main(["--glob", glob, "--json", "--until", "2026-10-09", "--baseline-file", str(store),
-                    "--save-baseline"])
+    # A read date after the window closes it, so the refusal is the corrupt file's, not the
+    # open window's (which also exits 2 and writes nothing).
+    rc = tool.main(["--glob", glob, "--json", "--until", "2026-10-09", "--read-date", "2026-10-10",
+                    "--baseline-file", str(store), "--save-baseline"])
     assert rc == 2
+    assert "baseline file unusable, nothing written" in capsys.readouterr().err
     assert store.read_text(encoding="utf-8") == "{not json"
 
 

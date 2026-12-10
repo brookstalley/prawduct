@@ -645,27 +645,24 @@ def _finished(repo: Path, branch: str, *, age_days: float = 3) -> None:
 
 @pytest.fixture
 def fake_gh(monkeypatch):
-    """Answers `gh pr list` as Python through the one `subprocess.run` door git_hygiene's
-    `_gh_json` uses, so its parsing and failure handling run for real and no `gh` child
-    starts. Answers are per branch asked about (`--head`); every call is logged."""
-    from lib import git_hygiene
+    """Answers `gh pr list` through the suite's child stand-in (`_hook_inproc.stub_children`),
+    so `_gh_json`'s parsing and failure handling run for real and no `gh` child starts. Answers
+    are per branch asked about (`--head`); every call is logged."""
+    from _hook_inproc import stub_children
 
     served: dict[str, list] = {}
     failing: set[str] = set()
     calls: list[list[str]] = []
-    real_run = subprocess.run
 
-    def run(cmd, *args, **kwargs):
-        if not cmd or cmd[0] != "gh":
-            return real_run(cmd, *args, **kwargs)
-        gh_args = list(cmd[1:])
+    def gh(argv: list[str], stdin: "str | None") -> "tuple[int, str, str]":
+        gh_args = list(argv[1:])
         calls.append(gh_args)
         head = gh_args[gh_args.index("--head") + 1] if "--head" in gh_args else ""
         if head in failing:
-            return subprocess.CompletedProcess(cmd, 1, "", "")
-        return subprocess.CompletedProcess(cmd, 0, json.dumps(served.get(head, [])), "")
+            return 1, "", ""
+        return 0, json.dumps(served.get(head, [])), ""
 
-    monkeypatch.setattr(git_hygiene.subprocess, "run", run)
+    stub_children(monkeypatch, {"gh": gh})
 
     class Fake:
         def serve(self, branch, prs):

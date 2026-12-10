@@ -843,7 +843,11 @@ class TestConfigureClaimsTheRunIncomplete:
         config = self._config(tmp_path, str(report))
 
         conftest = self._conftest()
+        observer = os.chmod
         conftest.pytest_configure(config)
+        # A second copy of the module configured here keeps the observer this run installed:
+        # wrapped in its twin, it would credit every later mode change to the tests.
+        assert os.chmod is observer
 
         record = Path(str(report) + conftest.SCOPE_RECORD_SUFFIX)
         assert record.is_file(), (

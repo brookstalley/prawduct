@@ -7,7 +7,8 @@ closes: [brookstalley/prawduct#1340]
 title: Every test testament could not cache is fixed or declared, and a declared test that ran on every run is cheaper
 ---
 The sweep the owner asked for on 2026-12-09 (`.prawduct/owner-rulings.md`, "#1349's removal
-budget, the test-cache sweep, and checking the stage line", item 2): each cause testament's
+budget, the test-cache sweep, and checking the stage line", item 2, recorded on
+`fix/1349-reap-interrupted-removal`, which owns that file): each cause testament's
 cacheability report listed is fixed or declared expected, measured before and after. It carries out
 the 2026-12-07 ruling (4) and follows the three causes fixed in `.prawduct/changes/test-cacheability.md`.
 
@@ -58,8 +59,23 @@ about 8 s to under 0.1 s.
 
 ### Tests changed, and what turns each red
 - The hook-child scan in `test_hook_inproc.py` proves its reach by the files it read (more than
-  250, conftest and itself among them) and at least one hook child: its old floor, more than 50
-  hook children, fell to 50 as this change moved children in-process. Red if the scan reads nothing.
+  250, conftest and itself among them) and by the hook children kept on purpose (the host-seam
+  goldens and the unknown host's child): its old floor, more than 50 hook children, fell to 50 as
+  this change moved children in-process. Red if the scan reads nothing or its pattern stops
+  matching a real hook child.
+- The corrupt-baseline test in `test_measure_alignment_yield.py` closes its window with a read date
+  and asserts the corrupt file's refusal: with the read date now the pinned clock's, it had passed
+  on the open-window refusal without reaching the file. Red if a corrupt baseline is overwritten.
+- The SessionStart scripts run in-process through one runner, `_hook_inproc.run_script`, beside
+  `run_hook` (the host-seam, digest and banner tests had three of their own), and `fake_gh` answers
+  through `stub_children`. A digest started in a deleted directory keeps a real interpreter child,
+  declared. Red as before, and the child red if the interpreter's start in a deleted directory
+  breaks the digest's message.
+- The conftest's mode-change observer is installed once per process. A test that configures a
+  second copy of the conftest (`import tests.conftest`) had wrapped the observer in its twin, so a
+  later test in the same worker had a product's mode change credited to it; a local run of the
+  whole suite failed `test_conftest_guards.py` that way. `test_test_report_scope.py` now asserts
+  the configure leaves the observer in place: red if the configure installs it again.
 - Every converted test keeps its assertions; each goes red on the production change it pinned
   before (an unknown-host block dropped from `stop`, `clear`, `subagent-stop`, `banner.py` or
   `digest.py`; `_gh_json` no longer mapping a failed `gh`; `_saved_blob` no longer catching a git

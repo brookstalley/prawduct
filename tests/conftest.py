@@ -520,6 +520,9 @@ def _observed_chmod(path, mode, *args, **kwargs):
     return _real_chmod(path, mode, *args, **kwargs)
 
 
+_observed_chmod.observes_access_drops = True
+
+
 def access_drop_failure(item, drops: "list[str]") -> "str | None":
     """The failure for a test that dropped its own access unmarked, or None."""
     if not drops or item.get_closest_marker("non_root") is not None:
@@ -574,7 +577,11 @@ def pytest_configure(config):
     if xmlpath and not os.path.isabs(xmlpath):
         config.option.xmlpath = str(Path(config.rootpath) / xmlpath)
     write_scope_record(config, PARTIAL, "the run did not finish")
-    os.chmod = _observed_chmod
+    # Installed once per process. A second copy of this module (`import tests.conftest`, whose
+    # configure a test calls) would wrap the observer in itself, and from then on every mode
+    # change, a product's included, would be called from this file and credited to the tests.
+    if not getattr(os.chmod, "observes_access_drops", False):
+        os.chmod = _observed_chmod
 
 
 def pytest_sessionfinish(session, exitstatus):

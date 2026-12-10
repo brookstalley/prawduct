@@ -489,8 +489,10 @@ class TestCollectorFetch:
         def refused(self, *_a, **_k):
             raise urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
 
-        # The transport fails as a closed port does; the real refused connection is the
-        # subject of tests/preferences/test_stats_contribution_consent.py.
+        # The opener `_get` builds fails as urllib fails on a closed port, with a URLError
+        # around the refusal; `_get`'s handling of it runs for real. A real refused connection
+        # is tested on the upload's transport (tests/preferences/test_stats_contribution_consent.py),
+        # not on this one.
         monkeypatch.setattr(urllib.request.OpenerDirector, "open", refused)
         code, out, err = _run(["--collector"], capsys)
         assert code == 1 and out == ""

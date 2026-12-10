@@ -16,11 +16,8 @@ because the plugin auto-updates, every version move must be VISIBLE.
 """
 from __future__ import annotations
 
-import contextlib
 import importlib.util
-import io
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -31,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from _hook_inproc import STRIPPED_ENV
+from _hook_inproc import run_script
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 BANNER = ROOT / "hooks" / "banner.py"
@@ -96,25 +93,10 @@ def hook_mod():
 
 
 def _banner_inproc(overlay: dict[str, str]) -> subprocess.CompletedProcess:
-    """`hooks/banner.py` run in this process as `python3 banner.py` would run it: a fresh module,
-    ``overlay`` over this process's environment (less the host's ambient variables and the
-    project dir, which the overlay alone names), the streams captured, `main()`'s return the
-    exit status."""
-    spec = importlib.util.spec_from_file_location("prawduct_banner_run", BANNER)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    saved = dict(os.environ)
-    out, err = io.StringIO(), io.StringIO()
-    try:
-        for name in STRIPPED_ENV | {"CLAUDE_PROJECT_DIR"}:
-            os.environ.pop(name, None)
-        os.environ.update(overlay)
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = mod.main()
-    finally:
-        os.environ.clear()
-        os.environ.update(saved)
-    return subprocess.CompletedProcess([str(BANNER)], code, out.getvalue(), err.getvalue())
+    """`hooks/banner.py` run in this process as `python3 banner.py` would run it
+    (`_hook_inproc.run_script`): ``overlay`` over this process's environment, less the host's
+    ambient variables and the project dir, which the overlay alone names."""
+    return run_script(BANNER, env=overlay)
 
 
 def _run_banner(plugin_root: Path, project_dir: Path | None) -> subprocess.CompletedProcess:
