@@ -27,6 +27,14 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-09 (landing #1349 and the test-cache sweep).** "Yes to all", answering five asks:
+(1) Open the #1349 PR (fix/1349-reap-interrupted-removal) into develop.
+(2) Merge #1351 (the test-cache sweep) once its CI is green, after #1349 merges, because #1351 cites a
+ruling only #1349 carries; then close #1340. Reading: #1349 is merged too, first.
+(3) Report testament's near-zero cache serving on a rerun right after a run to testament.
+(4) File splitting the 13.5k-line `bin/prawduct-hook` as a backlog item at the design stage.
+(5) Discard the sweep's leftover delegate worktree (`agent-aa01ce1a1fd808d4b`), after checking its edits.
+
 **2026-12-09 (#1350, what the stage-line check does on a mismatch).** "c -- we will debut this but must not
 block or slow down development at all", answering: when the stated stage and what the Stop hook observed
 disagree, should the hook (A) block once on building or testing it saw that the line omitted, (B) block once
