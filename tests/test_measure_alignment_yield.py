@@ -13,8 +13,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _TOOL = REPO_ROOT / "tools" / "measure-alignment-yield.py"
@@ -172,7 +175,7 @@ def test_the_marker_is_the_digest_the_plugin_injects():
 def test_cli_json_reports_the_window_and_totals(tmp_path, capsys):
     _session(tmp_path, "p", [_owner(LONG, cwd="/work/app"), _calls("AskUserQuestion"), _calls("Edit")])
     rc = tool.main(["--glob", str(tmp_path / "projects" / "*" / "*.jsonl"), "--json",
-                    "--until", "2026-10-09"])
+                    "--until", "2026-10-09", "--baseline-file", ""])
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
     assert out["transcripts"] == 1
@@ -503,7 +506,12 @@ def test_a_shortfall_from_a_different_script_is_not_attributed_to_pruning(tmp_pa
     assert "different version of this script" in out
 
 
-def test_a_saved_basis_that_resolves_to_nothing_is_unknown_not_same_or_different(tmp_path, capsys):
+def test_a_saved_basis_that_resolves_to_nothing_is_unknown_not_same_or_different(
+        tmp_path, capsys, monkeypatch):
+    def _no_such_commit(spec):
+        raise subprocess.CalledProcessError(128, ["git", "rev-parse", spec])
+
+    monkeypatch.setattr(tool, "_git_rev_parse", _no_such_commit)
     for basis in ("commit:0000000000000000", None, "garbage"):
         assert tool._instrument(basis) == "unknown"
     saved = _shortfall(tmp_path, capsys, "commit:0000000000000000")["saved_baseline"]
@@ -513,6 +521,8 @@ def test_a_saved_basis_that_resolves_to_nothing_is_unknown_not_same_or_different
     assert "cannot be resolved" in out and "transcripts were pruned" not in out
 
 
+@pytest.mark.uncacheable("resolves the committed baseline's commit: basis in this checkout's own "
+                         "git history, which is the subject")
 def test_the_committed_baseline_is_a_different_instrument_not_pruning():
     entry = tool.load_baselines(tool.DEFAULT_BASELINES)["windows"][tool.window_key(None, "2026-10-09")]
     assert tool._instrument(entry["tool_basis"]) in ("different", "unknown")
