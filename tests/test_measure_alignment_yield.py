@@ -172,10 +172,18 @@ def test_the_marker_is_the_digest_the_plugin_injects():
     assert digest.startswith(tool.DIGEST_MARKER)
 
 
-def test_cli_json_reports_the_window_and_totals(tmp_path, capsys):
+def _no_such_commit(spec):
+    """``tool._git_rev_parse`` as git answers a commit this history does not hold."""
+    raise subprocess.CalledProcessError(128, ["git", "rev-parse", spec])
+
+
+def test_cli_json_reports_the_window_and_totals(tmp_path, capsys, monkeypatch):
+    # The committed baseline names its basis by commit, which only this checkout's history
+    # resolves; the window and totals do not depend on that answer.
+    monkeypatch.setattr(tool, "_git_rev_parse", _no_such_commit)
     _session(tmp_path, "p", [_owner(LONG, cwd="/work/app"), _calls("AskUserQuestion"), _calls("Edit")])
     rc = tool.main(["--glob", str(tmp_path / "projects" / "*" / "*.jsonl"), "--json",
-                    "--until", "2026-10-09", "--baseline-file", ""])
+                    "--until", "2026-10-09"])
     assert rc == 0
     out = json.loads(capsys.readouterr().out)
     assert out["transcripts"] == 1
@@ -508,9 +516,6 @@ def test_a_shortfall_from_a_different_script_is_not_attributed_to_pruning(tmp_pa
 
 def test_a_saved_basis_that_resolves_to_nothing_is_unknown_not_same_or_different(
         tmp_path, capsys, monkeypatch):
-    def _no_such_commit(spec):
-        raise subprocess.CalledProcessError(128, ["git", "rev-parse", spec])
-
     monkeypatch.setattr(tool, "_git_rev_parse", _no_such_commit)
     for basis in ("commit:0000000000000000", None, "garbage"):
         assert tool._instrument(basis) == "unknown"

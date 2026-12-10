@@ -19,8 +19,6 @@ from lib.advisory_store import (
 )
 from conftest import scrubbed_env, set_suite_clock
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-HOOK = REPO_ROOT / "plugin" / "bin" / "prawduct-hook"
 DAY = 86400
 
 

@@ -19,7 +19,6 @@ from lib import git_hygiene as gh
 from lib.git_hygiene import DELETE_BRANCH, DELETE_REMOTE_BRANCH, PRUNE_WORKTREE, REMOVE_WORKTREE
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-HOOK = REPO_ROOT / "plugin" / "bin" / "prawduct-hook"
 DAY = 86400
 #: An instant past every file a test just wrote (their mtimes are real, after the suite clock's
 #: instant), so each worktree reads idle at it. The suite's own instant is "now".
