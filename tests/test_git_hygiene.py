@@ -7,8 +7,8 @@ implementation that proposes nothing cannot pass a keep test.
 from __future__ import annotations
 
 import json
-import sys
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -356,7 +356,8 @@ class TestWorktrees:
         git(clone, "worktree", "add", "-q", "-b", "feat/gone", str(gone))
         git(clone, "worktree", "add", "-q", "-b", "feat/away", str(away))
         git(clone, "worktree", "lock", "--reason", "on a usb stick", str(away))
-        subprocess.run(["rm", "-rf", str(gone), str(away)], check=True)
+        for path in (gone, away):
+            shutil.rmtree(path)
         p = plan(clone)
         pruned = targets(p, PRUNE_WORKTREE)
         assert len(pruned) == 1 and next(iter(pruned)).endswith("gone")
@@ -418,12 +419,11 @@ class TestNotes:
 
 
 def run_hook(cwd: Path, *args: str, home: Path) -> subprocess.CompletedProcess:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
-    env["HOME"] = str(home)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "git-tidy", *args], cwd=str(cwd),
-        capture_output=True, text=True, env=env, timeout=60,
-    )
+    """`prawduct-hook git-tidy <args>` run in this process (a `python3` child would make
+    every caller uncacheable); `home` is the HOME the command sees."""
+    from _hook_inproc import run_hook as run_in_process
+
+    return run_in_process("git-tidy", *args, cwd=cwd, env={"HOME": str(home)})
 
 
 class TestCommand:
@@ -454,10 +454,10 @@ class TestCommand:
 
     def test_git_unreadable_exits_3_and_never_says_tidy(self, clone, monkeypatch, capsys):
         from lib import gitstate
-        assert gh.git_tidy_cmd(clone, []) == 0, "control: the same repo readable exits 0"
+        assert gh.git_tidy_cmd(clone, ["--offline"]) == 0, "control: the same repo readable exits 0"
         capsys.readouterr()
         monkeypatch.setattr(gitstate, "worktree_records", lambda _d: None)
-        assert gh.git_tidy_cmd(clone, []) == 3
+        assert gh.git_tidy_cmd(clone, ["--offline"]) == 3
         out = capsys.readouterr().out
         assert "Nothing to tidy." not in out and "could not list worktrees" in out
 

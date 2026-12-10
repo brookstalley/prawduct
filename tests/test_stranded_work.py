@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -196,7 +197,7 @@ class TestStrandedBranches:
         wt = tmp_path / "wt"
         git(clone, "worktree", "add", "-q", "-b", "fix/abandoned", str(wt))
         commit(wt, "b.txt")
-        subprocess.run(["rm", "-rf", str(wt)], check=True)
+        shutil.rmtree(wt)
         assert [b.name for b in _scan(clone).branches] == ["fix/abandoned"]
 
     def test_a_fresh_branch_is_stranded_too(self, clone):
@@ -237,7 +238,7 @@ class TestStrandedBranches:
         commit(wt, "b.txt")
         git(clone, "tag", "v1", "main")
         assert _scan(clone).branches == []
-        subprocess.run(["rm", "-rf", str(wt)], check=True)
+        shutil.rmtree(wt)
         assert [b.name for b in _scan(clone).branches] == ["v1"], (
             "positive control: once nobody holds it, the same branch is stranded, by its plain name"
         )
@@ -376,7 +377,7 @@ class TestWorktrees:
     def test_a_deleted_worktree_is_missing_not_idle(self, clone, tmp_path):
         wt = tmp_path / "wt"
         git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
-        subprocess.run(["rm", "-rf", str(wt)], check=True)
+        shutil.rmtree(wt)
         states = {w.state for w in _scan(clone).worktrees if not w.is_current}
         assert states == {MISSING}
 
@@ -642,43 +643,39 @@ def _finished(repo: Path, branch: str, *, age_days: float = 3) -> None:
     )
 
 
-# Answers are files named by the branch asked about; every call is logged.
-FAKE_GH = r'''#!PYTHON
-import json, os, sys
-d = os.environ["FAKE_GH_DIR"]
-args = sys.argv[1:]
-with open(os.path.join(d, "calls.log"), "a") as f:
-    f.write(json.dumps(args) + "\n")
-head = args[args.index("--head") + 1].replace("/", "--") if "--head" in args else ""
-if os.path.exists(os.path.join(d, "fail-" + head)):
-    sys.exit(1)
-path = os.path.join(d, head + ".json")
-print(open(path).read() if os.path.exists(path) else "[]")
-'''
-
-
 @pytest.fixture
-def fake_gh(tmp_path, monkeypatch):
-    import stat
-    import sys
-    d = tmp_path / "fakegh"
-    (d / "bin").mkdir(parents=True)
-    exe = d / "bin" / "gh"
-    exe.write_text(FAKE_GH.replace("#!PYTHON", f"#!{sys.executable}"))
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("FAKE_GH_DIR", str(d))
-    monkeypatch.setenv("PATH", f"{d / 'bin'}{os.pathsep}{os.environ['PATH']}")
+def fake_gh(monkeypatch):
+    """Answers `gh pr list` as Python through the one `subprocess.run` door git_hygiene's
+    `_gh_json` uses, so its parsing and failure handling run for real and no `gh` child
+    starts. Answers are per branch asked about (`--head`); every call is logged."""
+    from lib import git_hygiene
+
+    served: dict[str, list] = {}
+    failing: set[str] = set()
+    calls: list[list[str]] = []
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        if not cmd or cmd[0] != "gh":
+            return real_run(cmd, *args, **kwargs)
+        gh_args = list(cmd[1:])
+        calls.append(gh_args)
+        head = gh_args[gh_args.index("--head") + 1] if "--head" in gh_args else ""
+        if head in failing:
+            return subprocess.CompletedProcess(cmd, 1, "", "")
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(served.get(head, [])), "")
+
+    monkeypatch.setattr(git_hygiene.subprocess, "run", run)
 
     class Fake:
         def serve(self, branch, prs):
-            (d / f"{branch.replace('/', '--')}.json").write_text(json.dumps(prs))
+            served[branch] = prs
 
         def fails(self, branch):
-            (d / f"fail-{branch.replace('/', '--')}").write_text("")
+            failing.add(branch)
 
         def calls(self):
-            log = d / "calls.log"
-            return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+            return list(calls)
     return Fake()
 
 
@@ -804,7 +801,7 @@ class TestRecordHelpers:
         git(clone, "worktree", "add", "-q", "-b", "fix/on-usb", str(wt))
         commit(wt, "b.txt")
         git(clone, "worktree", "lock", "--reason", "usb", str(wt))
-        subprocess.run(["rm", "-rf", str(wt)], check=True)
+        shutil.rmtree(wt)
         assert _scan(clone).branches == []
 
 
