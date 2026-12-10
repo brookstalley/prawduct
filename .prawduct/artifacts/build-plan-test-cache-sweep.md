@@ -51,7 +51,23 @@ whose read was fixed is served again.
   ids instead of a `random.Random` draw: as deterministic per seed as before, and no draw for the
   runner to count.
 
-**Decisions made mid-build:** (recorded as they are made)
+**Decisions made mid-build:**
+- Declared, because this checkout or a real child is the subject: the onboarding probes on this
+  repo, the active plan read through this checkout's `.git/HEAD`, this checkout's origin remote,
+  its git toplevel, the no-git and caller's-git-config gitignore cases, the committed alignment
+  baseline's commit basis, the hook child stamping the session in `test_clock.py`, and one real
+  `prawduct-hook` child under an unknown host (the host-seam file kept none otherwise).
+- `git-tidy`'s unreadable-git test passes `--offline`: `gh` is not its subject, and without it the
+  library started a real `gh`.
+- The hook-child scan in `test_hook_inproc.py` proves its reach by the files it read: its floor
+  was a count of hook children, which falls each time a test moves in-process.
+- Chunk 02's audit lifted every declaration for one pool run. Nothing is removed: the 14
+  `test_path_reference_resolution.py` tests that came back cacheable read the tracked set through
+  a per-process memo (`_tracked`), so whichever runs first carries the read and the others look
+  clean; four `test_hook_inproc.py` parameters that refuse before any launch share a marker with
+  six that launch, and their time is a millisecond. The input-model test, declared and so run on
+  every run, starts `true` instead of an interpreter for its 120 combinations (outcomes checked
+  identical to the interpreter's).
 
 ## Build Chunks
 
