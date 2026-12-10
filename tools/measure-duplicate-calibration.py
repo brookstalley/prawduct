@@ -39,7 +39,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
-import random
+import hashlib
 import subprocess
 import sys
 from pathlib import Path
@@ -182,8 +182,9 @@ def main(argv: "list[str] | None" = None) -> int:
         added = sorted(_added(pairs, route, args.show), key=lambda p: p[score])
         edge = [p for p in added if p[score] < args.show + 0.005]
         rest = [p for p in added if p[score] >= args.show + 0.005]
-        rng = random.Random(args.seed)
-        sample = rng.sample(rest, min(args.sample, len(rest)))
+        # Ranked by a hash of the seed and the pair's own ids, so a seed names one sample.
+        sample = sorted(rest, key=lambda p: hashlib.sha256(
+            f"{args.seed}|{p['review']}|{'/'.join(p['fids'])}".encode()).digest())[:args.sample]
         print(f"route {route} at {args.show}: {len(added)} added; showing all "
               f"{len(edge)} below {args.show + 0.005:.3f} and {len(sample)} sampled above")
         for p in edge + sample:
