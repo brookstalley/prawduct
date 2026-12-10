@@ -14,6 +14,7 @@ import itertools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -679,13 +680,19 @@ class TestNoHookChildIsStartedWithAHandBuiltEnvironment:
     def test_no_test_starts_one(self):
         tests_dir = Path(__file__).resolve().parent
         found: list[str] = []
+        scanned: set[str] = set()
         hook_children = 0
         for path in sorted(tests_dir.rglob("*.py")):
             source = path.read_text(encoding="utf-8")
             rel = str(path.relative_to(tests_dir))
+            scanned.add(rel)
             found += _hand_built_hook_children(source, rel)
             hook_children += len(re.findall(r"str\(_?HOOK(?:_PATH)?\)", source))
-        assert hook_children > 50, "the scan must have reached the suite's hook children"
+        # The scan reached the suite: its files, not a count of hook children, which falls each
+        # time a test moves its hook call in-process (what this file asks for). The real children
+        # left on purpose (goldens, the tripwire, the declared boundary tests) keep it above zero.
+        assert len(scanned) > 250 and {"conftest.py", "test_hook_inproc.py"} <= scanned
+        assert hook_children > 0, "the scan must have reached the suite's hook children"
         assert found == [], (
             "build the child's environment with conftest.scrubbed_env, or call run_hook:\n  "
             + "\n  ".join(found)
@@ -800,11 +807,14 @@ class TestTheStandInsRefuseWhatRunRefuses:
                    {"stdout": subprocess.DEVNULL}, {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}]
         modes = [{}, {"text": True}, {"encoding": "utf-8"}]
         inputs = ["", "x", b"", b"x"]
+        # What is checked is the parent's handling of `input=`, so the child is the cheapest one
+        # that exits at once: 120 interpreter starts were most of this test's time.
+        child = [shutil.which("true")] if shutil.which("true") else [sys.executable, "-c", "pass"]
         ran = 0
         for stream, mode, given, timeout in itertools.product(streams, modes, inputs, (None, 30)):
             kwargs = {**stream, **mode, "input": given, "timeout": timeout}
             try:
-                subprocess.run([sys.executable, "-c", "pass"], **kwargs)
+                subprocess.run(child, **kwargs)
                 raised = None
             except (TypeError, AttributeError) as error:
                 raised = type(error)
