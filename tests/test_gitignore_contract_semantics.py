@@ -472,6 +472,7 @@ def test_a_nested_gitignore_in_the_repo_counts(tmp_path):
 # --- git unavailable: the boundary is stated, not hidden --------------------------
 
 
+@pytest.mark.uncacheable("its subject is a machine with no installed git: PATH holds none")
 def test_without_git_the_comparison_falls_back_to_literal_lines_and_says_so(tmp_path, monkeypatch):
     empty = tmp_path / "empty-bin"
     empty.mkdir()
@@ -516,6 +517,7 @@ def test_a_parent_gits_repository_location_does_not_reach_the_scratch_repo(tmp_p
     assert not elsewhere.exists(), "the scratch repo's git acted on the inherited GIT_DIR"
 
 
+@pytest.mark.uncacheable("its subject is the caller's own git configuration reaching the scratch repo")
 @pytest.mark.parametrize("ignore_case", ["true", "false"])
 def test_the_scratch_repo_keeps_the_callers_git_configuration(tmp_path, monkeypatch, ignore_case):
     """Config given in the environment still applies. Both values, because the scratch repo's

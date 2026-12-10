@@ -575,6 +575,12 @@ class TestTheDeferralAsksTheGatesCount:
     (T0→T1) clean and certifying chunk 04, and a pass (T1→T2) verifying
     R-anchor; chunk 05 is still to build, so a later review is owed."""
 
+    @pytest.fixture(autouse=True)
+    def _away_from_the_checkout(self, tmp_path, monkeypatch):
+        """The deferral is asked of the working directory (`Path(".")`); started in the
+        checkout, it would read this repository's git state, not the stubbed store."""
+        monkeypatch.chdir(tmp_path)
+
     @staticmethod
     def _facts(*, blocker: bool, anchor_blocker: bool = False) -> list:
         earlier = _review("rev-earlier", CHUNK, OTHER_BASE, T1,

@@ -1767,8 +1767,8 @@ class TestMigrateCli:
         assert code == 0
         assert (out_dir / "export-manifest.json").exists()
 
-    def test_import_requires_from(self, fake):
-        code = cli.run("/nowhere", ["import", "--repo", SCOPE], transport=fake)
+    def test_import_requires_from(self, fake, tmp_path):
+        code = cli.run(str(tmp_path), ["import", "--repo", SCOPE], transport=fake)
         assert code == 2  # validation
 
     def test_import_bad_path_is_validation(self, fake, tmp_path):
@@ -1779,10 +1779,10 @@ class TestMigrateCli:
         )
         assert code == 2
 
-    def test_merge_cli(self, fake):
+    def test_merge_cli(self, fake, tmp_path):
         a = _file(fake, title="merge: the dup item under test")
         b = _file(fake, title="merge: the keep item under test")
-        code = cli.run("/x", ["merge", a, "--into", b, "--json"], transport=fake)
+        code = cli.run(str(tmp_path), ["merge", a, "--into", b, "--json"], transport=fake)
         assert code == 0
 
     def test_import_and_merge_are_writes_export_is_not(self):
@@ -1824,10 +1824,10 @@ class TestMigrateCli:
         # The per-item audit line still names WHICH item, on stderr as before.
         assert "status reconcile deferred" in captured.err
 
-    def test_merge_human_mode_output(self, fake, capsys):
+    def test_merge_human_mode_output(self, fake, capsys, tmp_path):
         a = _file(fake, title="merge: the dup item under test")
         b = _file(fake, title="merge: the keep item under test")
-        assert cli.run("/x", ["merge", a, "--into", b], transport=fake) == 0
+        assert cli.run(str(tmp_path), ["merge", a, "--into", b], transport=fake) == 0
         assert "superseded-by" in capsys.readouterr().out
 
 
