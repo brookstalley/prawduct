@@ -187,6 +187,7 @@ def _raise_import_error():
     raise ImportError("no module named 'lib'")
 
 
+@pytest.mark.uncacheable("its subject is this checkout: its git toplevel resolves to itself")
 def test_get_project_dir_self_check_this_checkout(monkeypatch):
     """Don't-saw-your-own-branch: from this very checkout the session-governing
     runtime must resolve to this checkout (a wrong signal silently disables the

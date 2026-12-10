@@ -483,11 +483,17 @@ class TestCollectorFetch:
         assert "larger than 200 bytes" in err
 
     def test_an_unreachable_collector_exits_1(self, monkeypatch, capsys):
-        probe = socket.socket()
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-        probe.close()
-        monkeypatch.setattr(contribution, "COLLECTOR_ENDPOINT", f"http://127.0.0.1:{port}/v1/report")
+        import urllib.error
+        import urllib.request
+
+        def refused(self, *_a, **_k):
+            raise urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
+
+        # The opener `_get` builds fails as urllib fails on a closed port, with a URLError
+        # around the refusal; `_get`'s handling of it runs for real. A real refused connection
+        # is tested on the upload's transport (tests/preferences/test_stats_contribution_consent.py),
+        # not on this one.
+        monkeypatch.setattr(urllib.request.OpenerDirector, "open", refused)
         code, out, err = _run(["--collector"], capsys)
         assert code == 1 and out == ""
         assert "could not be fetched" in err

@@ -18,7 +18,12 @@ governed_by:
       - "goals and verification bind; prescribed method is advice → conforms: each chunk's Done when binds; its named files are a starting guess"
       - "every fact has one home → conforms: the in-process runner stays `tests/_hook_inproc.py`, the clock stays `lib/clock.py`"
 partition: "chunk 01, 04 and 05 are the lead's; chunks 02 and 03 fan out to six worktree-isolated delegates by disjoint test files (groups A-F below); the lead owns tests/conftest.py, tests/_hook_inproc.py, tests/test_hook_inproc.py, .testament.toml, plugin/ and the test files coupled to the clock chunk"
+lifecycle: completed
+archived: 2026-12-09
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: test efficiency, proportionality and cacheability
 

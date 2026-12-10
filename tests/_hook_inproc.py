@@ -929,3 +929,43 @@ def run_hook(
     return subprocess.CompletedProcess(
         argv, returncode, _text(captured["stdout"]), _text(captured["stderr"])
     )
+
+
+def _fresh_script(script: Path) -> types.ModuleType:
+    """A new module executing ``script``. Not named `__main__`, so its own `sys.exit(main())`
+    does not run."""
+    module = types.ModuleType(f"prawduct_script_inproc_{script.stem}")
+    module.__file__ = str(script)
+    exec(compile(script.read_text(encoding="utf-8"), str(script), "exec"), module.__dict__)
+    return module
+
+
+def run_script(
+    script: Path | str,
+    *,
+    cwd: Path | str | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
+    """Run a plugin script whose entry is `main()` (the SessionStart hooks, `hooks/banner.py`
+    and `hooks/digest.py`) in this process; return what `subprocess.run([python3, script],
+    capture_output=True, text=True)` of a fresh child would have.
+
+    What :func:`run_hook` gives the hook, for a fresh copy of the script's module: ``env`` over
+    the suite's environment less :data:`STRIPPED_ENV` and git's repository-locating variables,
+    ``cwd`` entered (``None`` keeps the current one, even a deleted one), argv, process state as a
+    new process has it, an empty stdin and the streams captured at the file descriptors."""
+    script = Path(script)
+    argv = [str(script)]
+    with ExitStack() as stack:
+        stack.enter_context(_environment(env or {}))
+        stack.enter_context(_cwd(cwd))
+        stack.enter_context(_argv(argv))
+        stack.enter_context(_fresh_process_state())
+        captured = stack.enter_context(_captured_fds(""))
+        try:
+            returncode = _fresh_script(script).main()
+        except SystemExit as exc:
+            returncode = _exit_code(exc)
+    return subprocess.CompletedProcess(
+        argv, returncode, _text(captured["stdout"]), _text(captured["stderr"])
+    )

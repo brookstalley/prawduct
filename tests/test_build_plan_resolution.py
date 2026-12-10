@@ -998,6 +998,7 @@ class TestActiveBuildPlanChunkHeadingsParse:
     plan once merged).
     """
 
+    @pytest.mark.uncacheable("its subject is this checkout's own active build plan, via its .git/HEAD")
     def test_active_plan_status_chunks_have_parseable_headings(self):
         # The repo's own `.prawduct/`: `_ROOT` is `plugin/`, and resolving under
         # it found no plan in any state, so this guard skipped unconditionally.
