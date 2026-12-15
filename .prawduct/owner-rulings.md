@@ -27,6 +27,54 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, after the #1356 PR opened (merge; git tidy; stage-line advisory).** Answering three asks:
+(1) "yes": merge #1357, and confirm the agent's choice that a product with no test suite (no record,
+no run in the store) owes no run at the PR. That choice now stands as ruled, in
+`plugin/lib/pr_gate.py` and the `stale-evidence-pr-gate` fragment.
+(2) "yes": tidy the one merged local branch the git-hygiene advisory named.
+(3) "dismiss": the stage-line sample advisory for plugin 3.12. The model's own stage line stays a
+self-report, and the Stop hook does not check it against what it observes.
+
+**2026-12-15, last (#1356 PR; #1355's four design decisions).** "yes to all recommendations",
+answering five asks:
+(1) Open the #1356 PR (fix/1356-stale-evidence-pr-gate) into develop. Its description names the
+agent's choice for the owner to confirm or veto: a product with no test suite owes no run at the PR.
+(2) #1355 decision 1: in unchunked work's first boundary round, the shape and correctness gates run
+side by side, and shape is closed before any correctness fix is made.
+(3) #1355 decision 2: option (a), a small rating step at consolidation dedupes the native review's
+findings against the Critic's and rates them on the inner BLOCKING set, calibrated by #1130's final
+blind comparison (still owed).
+(4) #1355 decision 3: amend the "Review rigor is stage-keyed" norm so boundary rigor applies once per
+gate per bundle, and fix deltas after a gate passes are read at inner rigor. This entry is the owner's
+confirmation that the amendment needs. The amendment lands with #1355's build, beside this evidence,
+not as a quiet edit.
+(5) #1355 decision 4: a passed shape gate reopens on a new module or package, a changed contract in
+`boundary-patterns.md`, a declared risk surface, or a new dependency. Reopen yield is measured after.
+All four land in `documentation/issues/1355-design.md` (docs/1355-review-gates), now accepted.
+
+**2026-12-15, later (review lanes, stale evidence, #1354).** Answering three asks:
+(1) Filing "correctness loops, judgment runs once" as a design-stage item and writing its design:
+"yes, but make sure it considers arch and maintainability ... it makes no sense to loop on correctness
+only to reject architecture. We need to really think about this, and have gates that are final when they
+pass (barring huge surprises)." Reading: architecture and maintainability are judged before the
+correctness loop spends anything, not after it. A gate that passes stays passed, and only a surprise the
+design names explicitly reopens it. Replaces the agent's earlier ordering (all lanes together in round 1).
+(2) "yes": stale or missing test evidence at a cumulative review becomes an observation, and the PR
+hygiene check refuses stale evidence. Red evidence stays BLOCKING.
+(3) "yes": triage upstream report #1354.
+
+**2026-12-15 (discodon's review/test loop on 3.12.1-dev).** Answering three asks:
+(2) "yes definitely": discodon opts into `boundary_review: per_release` (#1223), so a fix tail after a
+blocker-free review defers to its release check. The setting is discodon's to land, through its
+integration branch (a branch may add it only to be judged by it after merge). The discodon session
+carries it, with this entry cited in discodon's own rulings file.
+(3) "yes check": check whether the PR flow already refuses stale test evidence before stale evidence
+at a cumulative review stops being a WARNING. Not yet a ruling on the severity.
+(1) Ending the #1130 native-review pairing: not ruled. The owner's words: "it has found legitimate,
+important things, right? Is there something more creative we can do, like pair it with
+critic/correctness, loop those two until some satisfaction, then do the other critics? ... Really
+think about how we might be able to keep the benefits but reduce the tax". A design answer is owed.
+
 **2026-12-09 (landing #1349 and the test-cache sweep).** "Yes to all", answering five asks:
 (1) Open the #1349 PR (fix/1349-reap-interrupted-removal) into develop.
 (2) Merge #1351 (the test-cache sweep) once its CI is green, after #1349 merges, because #1351 cites a
