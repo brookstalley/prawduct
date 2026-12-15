@@ -1325,12 +1325,14 @@ LAST_MEASURED_TOKENS = {
     # "unchanged at both ends", `files_carried` and the edge that counts it, the unpaired native
     # review), compressed in place first. No reviewer route loads this file; priced against maintainer reads only, against the
     # whole-bundle re-read every base sync bought (the design's decision 6).
-    # +5 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355), DECLARED: "the tables stand as
+    # +7 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355), DECLARED: "the tables stand as
     # written" at the boundary now says once per file, and the verify section's "only
     # `verify-resolutions` reviews a delta the framework asked for" no longer says a repeat
     # cumulative rates its whole span. Both were false after the narrowing; the amendment's date (the
-    # norm owns it) paid a word. Priced against maintainer reads only.
-    "skills/critic/review-cycle.md": 8494,
+    # norm owns it) paid a word. Then the boundary review's fix round: what sends a bounded repeat to
+    # the full span is a file still owed a read, not only a never-read one. Priced against
+    # maintainer reads only.
+    "skills/critic/review-cycle.md": 8496,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -7244,8 +7246,8 @@ class TestReviewCycle:
         # LOWERED 8239 -> 8196 (cumulative-critic-gaps, #1305, 2026-12-08) — see LAST_MEASURED_TOKENS.
         # RAISED 8196 -> 8365 (review-gates-repeat-rounds Chunk 02, #1355) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 8365 -> 8490 (review-gates-repeat-rounds Chunk 03, #1355) — see LAST_MEASURED_TOKENS. Declared.
-        # RAISED 8490 -> 8495 (review-gates-repeat-rounds Chunk 05, #1355) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 8495, f"review-cycle.md is ~{tokens} tokens, should be <8495"
+        # RAISED 8490 -> 8497 (review-gates-repeat-rounds Chunk 05, #1355) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 8497, f"review-cycle.md is ~{tokens} tokens, should be <8497"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to

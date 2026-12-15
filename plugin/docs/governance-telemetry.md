@@ -391,9 +391,9 @@ so why a repeat ran full is a query. Other modes carry no span and are not group
 the key. This is the bounded-cumulative lever's yield, read against its falsifier
 (`.prawduct/artifacts/bounded-cumulative-design.md`).
 
-`read_sort` sums how repeat cumulatives' bundles sorted (#1355): each judgeable file is
+`read_sort` sums how repeat cumulatives' bundles sorted (#1355): each judgeable subject file is
 `never_read` (no boundary review on the branch rated it on every goal), `changed` (rated, and
-differing from every rating) or `unchanged` (byte-identical to one), per the record's `read_sort`
+differing from every rating) or `unchanged` (byte-identical to one that did not fail it), per the record's `read_sort`
 (`gates.read_sort`). `reviews` counts the cumulatives that recorded a sort; `unsorted` the rest: a
 first review, a sort that could not be derived, a release batch review (which never sorts), an
 event from before the key. Schema 16 added it.

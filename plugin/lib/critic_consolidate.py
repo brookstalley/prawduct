@@ -1885,7 +1885,7 @@ def _new_chunk_refusal(
         if isinstance(fact, dict) and fact.get("kind") == "review"
         and mode_token_of((fact.get("body") or {}).get("mode")) in FULL_ROUND_MODES
     ]
-    read_before = set(prior_body.get("files_reviewed") or [])
+    read_before = set(coverage_algebra.reviewed_surface(prior_body))
     answer = plan_status.chunks_first_built_in(
         plan, project_dir, since=since, head=dispatch_commit, full_reviews=full_reviews,
         paths=[p for p in delta if p not in read_before], at=graded_tree,
@@ -4274,28 +4274,30 @@ def _read_sort_for_dispatch(
         return None, f"no read sort for this cumulative: {answer['reason']}"
     sort = answer["sort"]
     return sort, (
-        f"read sort (recorded as `{gates.READ_SORT_KEY}`): of the bundle's judgeable files, "
+        f"read sort (recorded as `{gates.READ_SORT_KEY}`): of the bundle's judgeable subject files, "
         f"{len(sort[gates.READ_NEVER])} "
         f"never read by this branch's boundary reviews, {len(sort[gates.READ_CHANGED])} "
         f"changed since rated, {len(sort[gates.READ_UNCHANGED])} unchanged since rated"
     )
 
 
-def never_read_outside_delta(
+def unread_outside_delta(
     project_dir: Path, frontier_tree: str, head_tree: str, sort: dict
 ) -> "list[str]":
-    """The never-read bundle files a bounded repeat's delta (``frontier_tree`` →
-    ``head_tree``) leaves out, in bundle order. Such a file is one no boundary
-    review on this branch rated on every goal and that has not changed since
-    the frontier — in practice, what was read before the read record existed.
-    A delta git cannot diff leaves every never-read file out, so the caller
-    reads the whole bundle."""
-    never = sort[gates.READ_NEVER]
+    """The bundle files a bounded repeat's delta (``frontier_tree`` →
+    ``head_tree``) leaves out that the sort says are still owed a read, in
+    bundle order: never read (no boundary review on this branch rated the file
+    on every goal: in practice, what was read before the read record existed),
+    or changed since every rating that vouches for it (in practice, bytes back
+    at ones a review failed with a BLOCKING finding, after a reverted fix).
+    Outside the delta, nothing else would read them. A delta git cannot diff
+    leaves every such file out, so the caller reads the whole bundle."""
+    owed = [f for f in sort[gates.READ_NEVER] + sort[gates.READ_CHANGED]]
     delta = evidence.tree_diff(project_dir, frontier_tree, head_tree)
     if delta is None:
-        return list(never)
+        return owed
     inside = set(delta)
-    return [f for f in never if f not in inside]
+    return [f for f in owed if f not in inside]
 
 
 def carries_anything(sort: "dict | None") -> bool:
@@ -4977,10 +4979,10 @@ def begin_review(
         else:
             frontier = gates.boundary_frontier(project_dir, read=read_store())
             if frontier["status"] == "bounded" and sorted_reads is not None:
-                # A bounded subject is the delta, so a never-read file outside it
-                # would stay unread. The whole bundle reads it once, with its
+                # A bounded subject is the delta, so a file still owed a read
+                # outside it would stay unread. The whole bundle reads it, with its
                 # whole change in view; the next repeat is bounded again.
-                unread = never_read_outside_delta(
+                unread = unread_outside_delta(
                     project_dir, frontier["head_tree"], head_tree, sorted_reads
                 )
                 if unread:
@@ -4990,8 +4992,8 @@ def begin_review(
                         "reason": (
                             f"{len(unread)} bundle file(s) outside the delta since boundary "
                             f"review {frontier['fact_id']} were never read by a boundary review "
-                            f"on this branch that recorded what it read ({shown}), so this "
-                            "review reads them once, with the whole bundle"
+                            "on this branch that recorded what it read, or are back at bytes one "
+                            f"failed ({shown}), so this review reads them, with the whole bundle"
                         ),
                     }
             if frontier["status"] == "bounded":
@@ -5169,10 +5171,8 @@ def begin_review(
                 f"cannot diff prior reviewed tree {base_tree[:12]} against "
                 "the current tree (rewritten history?) — anchor unreliable",
             )
-        prior_files = [
-            f for f in (prior_body.get("files_reviewed") or []) if isinstance(f, str)
-        ]
         from . import coverage_algebra as _ca  # noqa: PLC0415 — lazy; import graph
+        prior_files = _ca.reviewed_surface(prior_body)
         # `judgeable_files` directly, NOT through `split_subject_oracle`: that
         # function's all-prose FLOOR returns the whole list, which exists only so
         # `validate_manifest`'s non-empty `files_reviewed` is satisfiable. Counting
@@ -5182,7 +5182,8 @@ def begin_review(
         # identical bound the same way; two implementations of one threshold have
         # to agree on the edge case or the bound is not one threshold.
         # BOTH sides re-narrowed here, and `prior_files` is NOT already narrow
-        # enough to skip: it is the fact's subject set, which since the
+        # enough to skip: it is what the fact vouched for (its subject set and any
+        # carried files), which since the
         # eligibility classifier admits deliverables and behaviour-governing
         # prose that this cost-based threshold must not count. Dropping either
         # call inflates `prior_priced` and LOOSENS the widening bound, which
@@ -7432,15 +7433,21 @@ def promote_rated_observations(
 _LINE_SUFFIX = re.compile(r":\d+(?:-\d+)?$")
 
 
-def names_only(entry: dict, files: "set[str]") -> bool:
-    """True when ``entry`` (a finding or an observation) names at least one file
-    and every file it names is in ``files``, a line reference stripped."""
-    named = [
+def named_files(entry: dict) -> "set[str]":
+    """The files ``entry`` (a finding or an observation) names, a line reference
+    stripped."""
+    return {
         _LINE_SUFFIX.sub("", x.strip())
         for x in ((entry.get("files") or []) if isinstance(entry, dict) else [])
         if isinstance(x, str) and x.strip()
-    ]
-    return bool(named) and set(named) <= files
+    }
+
+
+def names_only(entry: dict, files: "set[str]") -> bool:
+    """True when ``entry`` (a finding or an observation) names at least one file
+    and every file it names is in ``files``, a line reference stripped."""
+    named = named_files(entry)
+    return bool(named) and named <= files
 
 
 def narrow_blocking_only_findings(
@@ -8509,6 +8516,9 @@ def fact_to_cache_record(
         "commit_reviewed": body.get("dispatch_commit"),
         "base_reviewed": body.get("base_reviewed"),
         "files_reviewed": list(body.get("files_reviewed") or []),
+        # Beside it, for `critic_mode`'s post-fix rules, which price a fix against
+        # what the prior review vouched for (`coverage_algebra.reviewed_surface`).
+        coverage_algebra.FILES_CARRIED_KEY: list(body.get(coverage_algebra.FILES_CARRIED_KEY) or []),
         "findings": findings,
         "observations": observations,
         "summary": (

@@ -216,12 +216,15 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   `files_shape_reopened` (those on a declared risk surface or a dependency manifest), the dispatch
   directives name them, and the fact records `files_shape_reopened` and `findings_narrowed` (the
   findings below BLOCKING consolidation recorded as observations because they name only those
-  files; 0 when it narrowed and demoted none). A never-read file outside the delta makes the span
-  `full` with `span_reason: never-read`. A repeat whose base moved is carried when the last
+  files; 0 when it narrowed and demoted none). A file outside the delta still owed a read (never
+  read, or changed since every rating that vouches for it; a rating never vouches for bytes its own
+  review's BLOCKING finding named) makes the span `full` with `span_reason: never-read`. The sort
+  covers judgeable review subjects only, the population `read_full` is written from. A repeat whose base moved is carried when the last
   boundary review on the branch has a clean path, a suite run met HEAD's tree and the sort was
   derived (added 2026-12-15, #1355, `gates.carry_verdict`): the span stays `full` with
   `span_reason: carried`, the files the sort calls unchanged leave `files_reviewed` for
-  `files_carried` (manifest and fact; `files_context` too), changed files are narrowed as on a
+  `files_carried` (manifest, fact and findings cache; `files_context` too; a later fix is priced
+  against both, `coverage_algebra.reviewed_surface`), changed files are narrowed as on a
   bounded repeat, no native review is paired, and the fact is a coverage edge when every
   judgeable changed file is in `files_reviewed` or `files_carried`, so a plugin without the key
   reads it as no edge. A failed condition keeps `span_reason: base-moved` and the note names it.

@@ -1114,10 +1114,7 @@ def _rule_verify_resolutions_fires(
     if not actionable:
         return False
 
-    prior_files = data.get("files_reviewed")
-    if not isinstance(prior_files, list) or not prior_files:
-        return False
-    prior_set = {f for f in prior_files if isinstance(f, str) and f.strip()}
+    prior_set = {f for f in coverage_algebra.reviewed_surface(data) if f.strip()}
     if not prior_set:
         return False
 
@@ -1223,10 +1220,7 @@ def _rule_postfix_fix_fires(
     # delta, and `_committed_files_since` below would take exactly that diff.
     if not _commit_is_ancestor(project_dir, commit_reviewed):
         return ""
-    prior_files = data.get("files_reviewed")
-    if not isinstance(prior_files, list) or not prior_files:
-        return ""
-    prior_set = {f for f in prior_files if isinstance(f, str) and f.strip()}
+    prior_set = {f for f in coverage_algebra.reviewed_surface(data) if f.strip()}
     if not prior_set:
         return ""
     delta = {

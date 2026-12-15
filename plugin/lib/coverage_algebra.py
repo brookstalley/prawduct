@@ -745,6 +745,26 @@ def reviews_linked_from(reviews: list[dict], root_tree: str) -> list[dict]:
 FILES_CARRIED_KEY = "files_carried"
 
 
+def reviewed_surface(body: dict) -> "list[str]":
+    """The files a review fact vouches for: the ones it rated (``files_reviewed``)
+    and the ones it carried (:data:`FILES_CARRIED_KEY`), in that order, once each.
+
+    Every reader asking what a prior review covered (an edge's validity, a
+    release entry's crediting, a later fix's scope against the review it fixes)
+    asks this, never ``files_reviewed`` alone: a carried review rates few files
+    and vouches for the bundle, and reading only what it rated would price the
+    next fix against a fraction of what the review stood for."""
+    seen: "set[str]" = set()
+    out: "list[str]" = []
+    for key in ("files_reviewed", FILES_CARRIED_KEY):
+        value = body.get(key) if isinstance(body, dict) else None
+        for f in value if isinstance(value, list) else []:
+            if isinstance(f, str) and f not in seen:
+                seen.add(f)
+                out.append(f)
+    return out
+
+
 def review_edges(facts: list[dict]) -> list[dict]:
     """Valid edges from ``review`` facts:
     ``{"src", "dst", "fact"}``. Validity — the fact recorded both trees as
@@ -783,10 +803,7 @@ def review_edges(facts: list[dict]) -> list[dict]:
             and isinstance(files_reviewed, list)
         ):
             continue
-        reviewed = {f for f in files_reviewed if isinstance(f, str)}
-        carried = body.get(FILES_CARRIED_KEY)
-        if isinstance(carried, list):
-            reviewed |= {f for f in carried if isinstance(f, str)}
+        reviewed = set(reviewed_surface(body))
         changed = [f for f in files_changed if isinstance(f, str)]
         if any(f not in reviewed for f in judgeable_files(changed)):
             continue  # under-reviewed interval — not an edge
@@ -1522,7 +1539,7 @@ def batch_review_covers(
         # Unread is never "changed nothing": that would credit any commit.
         return {"status": "not", "reason": "the commit's changed files could not be read"}
     in_interval = {f for f in changed if isinstance(f, str)} | set(ships or ())
-    rated = {f for f in reviewed if isinstance(f, str)}
+    rated = set(reviewed_surface(body))
     outside = [f for f in judgeable_files([f for f in entry_files if isinstance(f, str)])
                if f in in_interval and f not in rated]
     if outside:

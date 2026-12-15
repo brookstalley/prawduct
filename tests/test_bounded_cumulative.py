@@ -244,6 +244,16 @@ class TestFrontier:
         _commit(repo, "src/c.py", "c = 1\n", "c")
         assert _frontier(repo)["fact_id"] == fid
 
+    def test_a_release_batch_review_is_never_the_frontier(self, tmp_path):
+        # It rated the base's merges, not this branch, and is never an edge; the
+        # read sort already skipped it, and the frontier walks the same reviews.
+        repo = _repo(tmp_path)
+        fid = _frontier_fact(repo)
+        _commit(repo, "src/c.py", "c = 1\n", "c")
+        _frontier_fact(repo, extra={"span": coverage_algebra.RELEASE_SPAN})
+        _commit(repo, "src/d.py", "d = 1\n", "d")
+        assert _frontier(repo)["fact_id"] == fid
+
     def test_a_blocked_newest_review_forces_full_not_an_older_frontier(self, tmp_path):
         # Falling back to the older clean review would bound the interval
         # around the newer one's blocker; only a full span may do that.
@@ -711,6 +721,27 @@ class TestReadSort:
         _rated(repo, full=["src/b.py"], extra={"span": "release"})
         assert gates.read_sort(repo, _tree(repo))["status"] == gates.READ_SORT_FIRST
 
+    def test_a_judgeable_record_is_never_sorted(self, tmp_path):
+        # Judgeable (not markdown) but a record, so no review rates it and no read
+        # record can name it: sorted, it would stay never read and send every
+        # repeat on this branch to the full span.
+        repo = _three_files(tmp_path)
+        record = ".claude/rules/learnings/index.json"
+        assert coverage_algebra.is_judgeable_path(record)
+        assert not coverage_algebra.is_review_subject(record)
+        _commit(repo, record, "{}\n", "a record")
+        assert _sort(repo) == _classes(unchanged=["src/b.py", "src/c.py", "src/d.py"])
+
+    def test_a_rating_never_vouches_for_bytes_its_own_blocker_failed(self, tmp_path):
+        # A fix reverted after its resolution was recorded puts back the bytes the
+        # review failed. The rating still names them; it must not vouch for them.
+        repo = _repo(tmp_path)
+        _commit(repo, "src/c.py", "c = 1\n", "c")
+        _rated(repo, full=["src/b.py", "src/c.py"], findings=[_finding("blocking", "src/c.py:1")])
+        _commit(repo, "src/c.py", "c = 2\n", "fix c")
+        _commit(repo, "src/c.py", "c = 1\n", "revert the fix")
+        assert _sort(repo) == _classes(changed=["src/c.py"], unchanged=["src/b.py"])
+
     def test_an_inner_stage_review_never_counts(self, tmp_path):
         repo = _repo(tmp_path)
         _rated(repo, full=["src/b.py"], mode=CHUNK, stage="inner")
@@ -1069,6 +1100,33 @@ class TestNarrowedRepeat:
         again = _manifest(repo)
         assert (again["span"], again[cc.FILES_BLOCKING_ONLY_KEY]) == ("bounded", ["src/c.py"])
 
+    def test_a_reverted_fix_outside_the_delta_reads_the_whole_bundle(self, tmp_path):
+        # The review that failed src/c.py is the frontier and its blocker is
+        # resolved; the revert puts its failed bytes back outside the delta since
+        # it, where a bounded subject would never read them.
+        repo = _repo(tmp_path)
+        _commit(repo, "src/c.py", "c = 1\n", "c")
+        assert cc.begin_review(
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+        )["status"] == "ok"
+        fact = _consolidate_with(repo, [_finding("blocking", "src/c.py")])
+        _commit(repo, "src/c.py", "c = 2\n", "fix c")
+        res = evidence.append_fact(
+            repo, "resolution", "res-bc-revert",
+            {"finding": {"review_id": fact["id"], "fid": fact["body"]["findings"][0]["fid"]},
+             "disposition": "fixed"},
+        )
+        assert res["status"] == "appended", res
+        _commit(repo, "src/c.py", "c = 1\n", "revert the fix")
+        _commit(repo, "src/e.py", "e = 1\n", "and new work")
+        assert _frontier(repo)["fact_id"] == fact["id"]
+        result = cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)
+        assert result["status"] == "ok", result
+        m = _manifest(repo)
+        assert (m["span"], m["span_reason"]) == ("full", gates.SPAN_FULL_NEVER_READ)
+        assert "src/c.py" in m["files_reviewed"]
+        assert any("src/c.py" in n and "failed" in n for n in result["notes"]), result["notes"]
+
     def test_a_full_override_or_an_underivable_sort_narrows_nothing(self, tmp_path, monkeypatch):
         repo = _reviewed_then_two_fixes(tmp_path)
         assert cc.begin_review(
@@ -1309,6 +1367,32 @@ class TestCarriedRepeat:
         assert m[coverage_algebra.FILES_CARRIED_KEY] == ["src/b.py", "src/c.py"]
         assert m[cc.FILES_BLOCKING_ONLY_KEY] == ["src/k.py"]
         assert m[gates.READ_FULL_KEY] == ["src/e.py"]
+
+    def test_a_fix_after_a_carried_review_is_priced_against_what_it_vouched_for(self, tmp_path):
+        # The carried review rated src/k.py and carried src/b.py and src/c.py. A
+        # fix touching a carried file is still a fix of that review, and one of
+        # eight judgeable files is within 2 x 3 + 5 of what it vouched for, though
+        # past 2 x 1 + 5 of what it rated.
+        repo = _reviewed_then_base_merged(tmp_path)
+        _suite_met(repo)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        assert _manifest(repo)["span_reason"] == gates.SPAN_FULL_CARRIED
+        _consolidate_with(repo, [_finding("blocking", "src/k.py")])
+        cache = json.loads((repo / ".prawduct" / ".critic-findings.json").read_text())
+        assert cache[coverage_algebra.FILES_CARRIED_KEY] == ["src/b.py", "src/c.py"]
+        (repo / "src" / "b.py").write_text("b = 9\n")
+        assert critic_mode._rule_verify_resolutions_fires(
+            repo / ".prawduct", repo, prior_record=cache
+        )
+        (repo / "src" / "c.py").write_text("c = 9\n")
+        (repo / "src" / "k.py").write_text(K_REVIEWED + "k6 = 6\n")
+        for i in range(5):
+            (repo / "src" / f"n{i}.py").write_text(f"n = {i}\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "fix k, touching what was carried")
+        # `force` passes the suite precondition only; the scope check still runs.
+        result = cc.begin_review(repo, "verify-resolutions", force=True)
+        assert result["status"] == "ok", result
 
     def test_with_nothing_left_to_rate_it_reads_the_whole_span(self, tmp_path):
         # The base touched no branch file: every file would be carried and the
