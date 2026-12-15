@@ -26,7 +26,7 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 
 sys.path.insert(0, str(ROOT))
 from lib import critic_consolidate as cc  # noqa: E402
-from lib import critic_mode, evidence, gates  # noqa: E402
+from lib import coverage_algebra, critic_mode, evidence, gates  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 from _hook_inproc import run_hook  # noqa: E402
 
@@ -339,8 +339,11 @@ def _consolidate(repo: Path) -> None:
 
 
 def _bounded_repo(tmp_path: Path) -> "tuple[Path, str, str]":
+    """A frontier that recorded what it read, as a review from this code does;
+    one from before the read record makes the next repeat read the whole
+    bundle (`TestNarrowedRepeat`)."""
     repo = _repo(tmp_path)
-    fid = _frontier_fact(repo)
+    fid = _rated(repo, full=["src/b.py"])
     t1 = _tree(repo)
     _commit(repo, "src/c.py", "c = 1\n", "c")
     return repo, fid, t1
@@ -782,9 +785,10 @@ class TestReadRecordOnDispatch:
         assert gates.READ_SORT_KEY not in body
 
     def test_a_repeat_sorts_the_fix_and_reads_what_it_read_before(self, tmp_path, monkeypatch):
-        # The acceptance criterion: the fixed file is changed, the added one
-        # never read, the rest unchanged, and the reviewer's sets and roster
-        # are what a dispatch without the sort would give.
+        # The fixed file is changed, the added one never read, the rest
+        # unchanged. The reviewer's subject, oracle and context sets are what a
+        # dispatch without the sort gives; what the sort moves is the rigor,
+        # recorded as what was read in full and what for BLOCKING only.
         repo = _reviewed_then_fixed(tmp_path)
         result = cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)
         assert result["status"] == "ok", result
@@ -801,9 +805,10 @@ class TestReadRecordOnDispatch:
         without = _manifest(repo)
         assert gates.READ_SORT_KEY not in without
         for key in ("span", "base_tree", "files_reviewed", "files_oracle", "files_context",
-                    "roster", gates.READ_FULL_KEY):
+                    "roster"):
             assert m[key] == without[key], key
-        assert m[gates.READ_FULL_KEY] == ["src/c.py", "src/e.py"]  # the bounded subject
+        assert without[gates.READ_FULL_KEY] == ["src/c.py", "src/e.py"]  # the bounded subject
+        assert (m[gates.READ_FULL_KEY], m[gates.READ_BLOCKING_KEY]) == (["src/e.py"], ["src/c.py"])
 
     def test_the_sort_reaches_the_fact_the_cache_and_the_ledger(self, tmp_path):
         repo = _reviewed_then_fixed(tmp_path)
@@ -866,6 +871,278 @@ class TestReadRecordValidation:
 
     def test_a_manifest_without_the_keys_still_validates(self, tmp_path):
         m = self._valid(tmp_path)
-        for key in (gates.READ_FULL_KEY, gates.READ_BLOCKING_KEY, gates.READ_SORT_KEY):
-            m.pop(key)
+        for key in (gates.READ_FULL_KEY, gates.READ_BLOCKING_KEY, gates.READ_SORT_KEY,
+                    cc.FILES_BLOCKING_ONLY_KEY, cc.FILES_SHAPE_REOPENED_KEY):
+            m.pop(key, None)
         assert cc.validate_manifest(m) == (True, "")
+
+
+# ---------------------------------------------------------------------------
+# A bounded repeat reads a changed file for BLOCKING only and a new file in
+# full (decision 5): the subject is still the delta, so the coverage edge is
+# unchanged, and what moves is the rigor per file and the roster.
+# ---------------------------------------------------------------------------
+
+
+def _consolidate_with(repo: Path, findings: "list[dict]") -> dict:
+    """Consolidate the live dispatch with one partial carrying ``findings``, and
+    return the fact it appends."""
+    manifest = _manifest(repo)
+    partial = {
+        "role": "reviewer", "goals": "1-7", "dispatch_id": manifest["id"],
+        "commit_reviewed": manifest["commit_reviewed"], "model": "opus",
+        "duration_seconds": 60, "findings": findings, "summary": "reviewed",
+    }
+    path = Path(manifest["rendezvous"]["reviewer"]["partial"])
+    if not path.is_absolute():
+        path = repo / path
+    path.write_text(json.dumps(partial))
+    proc = run_hook(
+        "critic-consolidate", cwd=repo, env={**_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)},
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return [f for f in evidence.read_facts(repo)["facts"] if f.get("kind") == "review"][-1]
+
+
+def _finding(severity: str, *files: str, name: str = "a name") -> dict:
+    return {"name": name, "goal": "6", "severity": severity,
+            "recommendation": "rename it", "files": list(files)}
+
+
+def _reviewed_then_two_fixes(tmp_path: Path, *, add: "str | None" = None) -> Path:
+    """feat/bc reviewed by a real cumulative over src/b.py and src/c.py, then one
+    commit fixing both (two warnings' fixes), optionally adding a new file."""
+    repo = _repo(tmp_path)
+    _commit(repo, "src/c.py", "c = 1\n", "c")
+    assert cc.begin_review(
+        repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+    )["status"] == "ok"
+    _consolidate(repo)
+    (repo / "src" / "b.py").write_text("b = 2\n")
+    if add:
+        (repo / add).parent.mkdir(parents=True, exist_ok=True)
+        (repo / add).write_text("new = 1\n")
+    _commit(repo, "src/c.py", "c = 2\n", "fix two warnings")
+    return repo
+
+
+class TestNarrowedRepeat:
+    def test_two_fixed_warnings_get_a_single_blocking_only_pass_and_the_gate_passes(self, tmp_path):
+        # The acceptance criterion's first half.
+        repo = _reviewed_then_two_fixes(tmp_path)
+        result = cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)
+        assert result["status"] == "ok", result
+        m = _manifest(repo)
+        assert m["span"] == "bounded"
+        assert m["files_reviewed"] == ["src/b.py", "src/c.py"]  # the subject is still the delta
+        assert m[cc.FILES_BLOCKING_ONLY_KEY] == ["src/b.py", "src/c.py"]
+        assert m[cc.FILES_SHAPE_REOPENED_KEY] == []
+        assert (m[gates.READ_FULL_KEY], m[gates.READ_BLOCKING_KEY]) == ([], ["src/b.py", "src/c.py"])
+        assert m["roster"] == list(cc.SINGLE_PASS_ROSTER)
+        directives = cc.dispatch_directives(m, [])
+        assert directives == [cc.narrowed_cumulative_directive(["src/b.py", "src/c.py"], [])]
+        assert any("0 file(s) in full" in n and "2 for BLOCKING only" in n
+                   and "cumulative full" in n for n in result["notes"]), result["notes"]
+        fact = _consolidate_with(repo, [_finding("warning", "src/b.py:3")])
+        body = fact["body"]
+        assert body["findings"] == []
+        assert [o["title"] for o in body["observations"]] == ["a name"]
+        assert body[cc.FINDINGS_NARROWED_KEY] == 1
+        assert body[gates.READ_BLOCKING_KEY] == ["src/b.py", "src/c.py"]
+        assert gates.check_cumulative_critic(repo) == 0
+
+    def test_a_new_file_brings_the_full_read_back_for_that_file_alone(self, tmp_path, monkeypatch):
+        # The acceptance criterion's second half: and only the new file counts
+        # toward the roster.
+        repo = _reviewed_then_two_fixes(tmp_path, add="src/e.py")
+        seen = []
+        real = cc._derive_roster
+
+        def spy(mode_token, files_changed, prawduct_dir, **kwargs):
+            seen.append(list(files_changed))
+            return real(mode_token, files_changed, prawduct_dir, **kwargs)
+
+        monkeypatch.setattr(cc, "_derive_roster", spy)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert m[cc.FILES_BLOCKING_ONLY_KEY] == ["src/b.py", "src/c.py"]
+        assert (m[gates.READ_FULL_KEY], m[gates.READ_BLOCKING_KEY]) == (["src/e.py"], ["src/b.py", "src/c.py"])
+        assert [coverage_algebra.judgeable_files(files) for files in seen] == [["src/e.py"]]
+        assert "2 file(s) read for BLOCKING only, not counted" in m["roster_chosen_by"]
+
+    def test_with_no_never_read_file_a_coordinator_sized_delta_is_one_pass(self, tmp_path):
+        # Red against develop: there, twelve judgeable files buy the coordinator.
+        repo = _repo(tmp_path)
+        names = [f"src/m{i:02d}.py" for i in range(cc.COORDINATOR_JUDGEABLE_THRESHOLD)]
+        for n in names:
+            (repo / n).write_text("x = 1\n")
+        _commit(repo, "src/b.py", "b = 1\n", "twelve modules")
+        assert cc.begin_review(
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+        )["status"] == "ok"
+        assert _manifest(repo)["roster"] == list(cc.COORDINATOR_ROSTER)
+        _abandon(repo)
+        _rated(repo, full=["src/b.py", *names])
+        for n in names:
+            (repo / n).write_text("x = 2\n")
+        _commit(repo, "src/b.py", "b = 2\n", "fix them all")
+        result = cc.begin_review(
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+        )
+        assert result["status"] == "ok", result
+        m = _manifest(repo)
+        assert m["roster"] == list(cc.SINGLE_PASS_ROSTER), m["roster_chosen_by"]
+        assert len(m[cc.FILES_BLOCKING_ONLY_KEY]) == len(names) + 1
+
+    def test_a_three_reviewer_narrowed_repeat_hands_its_rule_through_the_manifest(self, tmp_path):
+        # Twelve new files buy the coordinator; with no reviewer model the three
+        # reviewers read the manifest, never the fork's printed directives.
+        repo = _reviewed_then_two_fixes(tmp_path)
+        names = [f"src/n{i:02d}.py" for i in range(cc.COORDINATOR_JUDGEABLE_THRESHOLD)]
+        for n in names:
+            (repo / n).write_text("x = 1\n")
+        _commit(repo, "src/b.py", "b = 3\n", "new modules")
+        assert cc.begin_review(
+            repo, "cumulative", chosen_by="rule-2", force=True,
+            session_model="claude-opus-4-8[1m]",
+        )["status"] == "ok"
+        m = _manifest(repo)
+        assert (m["reviewer_model"], m["roster"]) == (None, list(cc.COORDINATOR_ROSTER))
+        assert m["dispatch_directives"] == [
+            cc.narrowed_cumulative_directive(m[cc.FILES_BLOCKING_ONLY_KEY], [])
+        ]
+
+    def test_a_risk_surface_or_a_dependency_manifest_reopens_shape(self, tmp_path):
+        repo = _repo(tmp_path)
+        _git(repo, "checkout", "-q", "main")
+        _commit(repo, ".prawduct/project-state.yaml",
+                "project_name: t\nrisk_surfaces:\n  - src/c.py\n", "declare a risk surface")
+        _git(repo, "checkout", "-q", "feat/bc")
+        _git(repo, "merge", "-q", "--no-edit", "main")
+        _commit(repo, "src/c.py", "c = 1\n", "c")
+        _commit(repo, "pyproject.toml", "[project]\nname = 't'\n", "a manifest")
+        _rated(repo, full=["src/b.py", "src/c.py", "pyproject.toml"])
+        (repo / "src" / "b.py").write_text("b = 2\n")
+        (repo / "src" / "c.py").write_text("c = 2\n")
+        _commit(repo, "pyproject.toml", "[project]\nname = 't'\ndependencies = ['x']\n", "fixes")
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert m[cc.FILES_BLOCKING_ONLY_KEY] == ["pyproject.toml", "src/b.py", "src/c.py"]
+        assert m[cc.FILES_SHAPE_REOPENED_KEY] == ["pyproject.toml", "src/c.py"]
+        # A reopened file buys no roster of its own.
+        assert m["roster"] == list(cc.SINGLE_PASS_ROSTER), m["roster_chosen_by"]
+        (directive,) = cc.dispatch_directives(m, [])
+        assert "except of the change to pyproject.toml, src/c.py" in directive
+        # A shape WARNING on a reopened file is still an observation.
+        fact = _consolidate_with(repo, [_finding("warning", "src/c.py")])
+        assert fact["body"]["findings"] == [] and fact["body"][cc.FINDINGS_NARROWED_KEY] == 1
+        assert fact["body"][cc.FILES_SHAPE_REOPENED_KEY] == ["pyproject.toml", "src/c.py"]
+
+    def test_an_unparseable_risk_declaration_reopens_every_file(self, tmp_path):
+        repo = tmp_path / "r"
+        (repo / ".prawduct").mkdir(parents=True)
+        (repo / ".prawduct" / "project-state.yaml").write_text("risk_surfaces: [src/\n")
+        sort = _classes(changed=["src/b.py"])
+        assert cc.narrowed_subject(repo / ".prawduct", ["src/b.py"], sort) == (["src/b.py"], ["src/b.py"])
+
+    def test_never_read_files_outside_the_delta_read_the_whole_bundle_once(self, tmp_path):
+        # Right after this ships, the frontier is a fact without the keys: every
+        # bundle file is never read, and a bounded subject would leave the ones
+        # outside the delta unread. The next repeat is bounded and narrowed.
+        repo = _repo(tmp_path)
+        _commit(repo, "src/c.py", "c = 1\n", "c")
+        fid = _frontier_fact(repo)  # written as a fact from before the keys
+        _commit(repo, "src/c.py", "c = 2\n", "fix c")
+        result = cc.begin_review(
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+        )
+        m = _manifest(repo)
+        assert (m["span"], m["span_reason"]) == ("full", gates.SPAN_FULL_NEVER_READ)
+        assert m["base_tree"] == _tree(repo, _merge_base(repo))
+        assert cc.FILES_BLOCKING_ONLY_KEY not in m
+        assert m[gates.READ_FULL_KEY] == ["src/b.py", "src/c.py"]
+        assert any(fid in n and "src/b.py" in n and "never read" in n for n in result["notes"])
+        _consolidate(repo)
+        _commit(repo, "src/c.py", "c = 3\n", "fix c again")
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        again = _manifest(repo)
+        assert (again["span"], again[cc.FILES_BLOCKING_ONLY_KEY]) == ("bounded", ["src/c.py"])
+
+    def test_a_full_override_or_an_underivable_sort_narrows_nothing(self, tmp_path, monkeypatch):
+        repo = _reviewed_then_two_fixes(tmp_path)
+        assert cc.begin_review(
+            repo, "cumulative", chosen_by=critic_mode.FULL_SPAN_RATIONALE, force=True
+        )["status"] == "ok"
+        m = _manifest(repo)
+        assert cc.FILES_BLOCKING_ONLY_KEY not in m and m[gates.READ_BLOCKING_KEY] == []
+        assert cc.dispatch_directives(m, []) == []
+        _abandon(repo)
+        monkeypatch.setattr(gates, "read_sort", lambda *_a, **_k: {
+            "status": gates.READ_SORT_UNAVAILABLE, "reason": "x"})
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert m["span"] == "bounded" and cc.FILES_BLOCKING_ONLY_KEY not in m
+        assert m[gates.READ_FULL_KEY] == ["src/b.py", "src/c.py"]
+
+    def test_a_review_that_narrowed_nothing_records_none_and_counts_zero(self, tmp_path):
+        repo = _reviewed_then_two_fixes(tmp_path)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        assert _consolidate_with(repo, [])["body"][cc.FINDINGS_NARROWED_KEY] == 0
+        (tmp_path / "first").mkdir()
+        repo2 = _repo(tmp_path / "first")
+        assert cc.begin_review(
+            repo2, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+        )["status"] == "ok"
+        assert cc.FINDINGS_NARROWED_KEY not in _consolidate_with(repo2, [])["body"]
+
+
+class TestNarrowingEnforcement:
+    """Consolidation holds a finding on a BLOCKING-only file to BLOCKING."""
+
+    NARROWED = ["src/b.py", "src/c.py"]
+
+    def _run(self, *findings: dict) -> "tuple[list[dict], list[dict], int]":
+        partials = [{"role": "reviewer", "findings": list(findings), "observations": []}]
+        out, moved = cc.narrow_blocking_only_findings(partials, self.NARROWED)
+        return out[0]["findings"], out[0]["observations"], moved
+
+    def test_a_warning_on_a_changed_file_is_an_observation(self):
+        kept, observed, moved = self._run(_finding("warning", "src/b.py"))
+        assert (kept, moved) == ([], 1)
+        assert observed == [{k: v for k, v in _finding("warning", "src/b.py").items() if k != "severity"}]
+
+    def test_a_blocking_finding_stands(self):
+        assert self._run(_finding("blocking", "src/b.py"))[2] == 0
+
+    def test_a_warning_on_a_never_read_file_stands(self):
+        assert self._run(_finding("warning", "src/e.py"))[2] == 0
+
+    def test_a_warning_naming_a_changed_and_a_never_read_file_stands(self):
+        assert self._run(_finding("warning", "src/b.py", "src/e.py"))[2] == 0
+
+    def test_a_warning_naming_no_file_stands(self):
+        assert self._run(_finding("warning"))[2] == 0
+
+    def test_a_line_reference_names_the_same_file(self):
+        assert self._run(_finding("warning", "src/b.py:12", "src/c.py:3-9"))[2] == 1
+
+
+class TestNarrowingValidation:
+    def _valid(self, tmp_path) -> dict:
+        repo = _reviewed_then_two_fixes(tmp_path)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert cc.validate_manifest(m) == (True, "")
+        return m
+
+    def test_malformed_or_inconsistent_narrowing_is_refused(self, tmp_path):
+        m = self._valid(tmp_path)
+        bad = [
+            {cc.FILES_BLOCKING_ONLY_KEY: "src/b.py"},
+            {cc.FILES_SHAPE_REOPENED_KEY: [""]},
+            {cc.FILES_BLOCKING_ONLY_KEY: ["src/b.py"]},  # not what read_blocking records
+            {cc.FILES_SHAPE_REOPENED_KEY: ["src/e.py"]},  # not read BLOCKING-only
+        ]
+        for patch in bad:
+            ok, reason = cc.validate_manifest({**m, **patch})
+            assert not ok and reason, patch

@@ -2717,12 +2717,18 @@ class TestVerifyRatesBlockingOnlyDirective:
         811 -> 807: "record-lint entries included" went, because no reviewer
         rates a record-lint result any more — consolidation records each. The
         ceiling came down by the same amount.
+
+        807 -> 806 on 2026-12-15 (review-gates-repeat-rounds, #1355): "the
+        boundary review re-reads this delta at full severity" became false when
+        a boundary repeat started asking only BLOCKING of a file it had read,
+        and its replacement says the boundary reads unread files in full. The
+        set now renders from `cc.INNER_BLOCKING_SET`, word for word.
         """
         tokens = int(len(cc.VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE.split()) * 1.3)
 
-        assert tokens == 807, (
+        assert tokens == 806, (
             f"VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE is ~{tokens} tokens; this pin "
-            f"says 807. Update it to {tokens} and say in the docstring what paid "
+            f"says 806. Update it to {tokens} and say in the docstring what paid "
             f"for the change — the ceiling below is not a budget to spend."
         )
         assert tokens < 861, (

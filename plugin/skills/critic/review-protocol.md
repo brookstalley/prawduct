@@ -16,7 +16,7 @@ The Critic reviews changes against principles and specifications as a **separate
 
 **This file serves `final` and `cumulative`.** `chunk` and `verify-resolutions` read `goals-1-3.md`. Per-mode behavior: `review-cycle.md`.
 
-- **`cumulative`** — every goal over the committed bundle. On `Span: bounded from <id>` your subject is the delta since that clean boundary review; on `Span: release from <commit>`, work merged since that release no boundary review read (`files_context`: below). Record-lint and `test-status` (a failure is BLOCKING, whatever file) still cover the whole bundle.
+- **`cumulative`** — every goal over the committed bundle. On `Span: bounded from <id>`, the delta since that review, BLOCKING-only where a directive says; on `Span: release from <commit>`, work merged since that release no boundary review read (`files_context`: below). Record-lint and `test-status` (a failure is BLOCKING, whatever file) still cover the whole bundle.
 
 **Chunk type axis.** Chunks declare `Type:`; it adjusts per-goal protocol (`cross-checks.md` "Per-Chunk Type Protocol Selector").
 

@@ -1311,7 +1311,14 @@ LAST_MEASURED_TOKENS = {
     # -43 on 2026-12-08 (cumulative-critic-gaps, #1305): the demotion table gains the new-chunk row
     # (+~70), paid by cutting the anchoring paragraph's restatement of the derivation
     # `critic_consolidate.begin_review` carries (the paragraph said so itself). Ceiling lowered with it.
-    "skills/critic/review-cycle.md": 8195,
+    # +169 on 2026-12-15 (review-gates-repeat-rounds Chunk 02, #1355), DECLARED: "A bounded repeat
+    # reads a file once", the maintainer's one home for what a narrowed repeat cumulative reads (the
+    # BLOCKING-only and reopened sets, the enforcement, the roster, the never-read full span), and the
+    # manifest key list naming the two new keys; compressed in place first, and the verify section's
+    # "the boundary review re-reads that delta" corrected in fewer words. No reviewer route loads this
+    # file, so it is priced against maintainer reads only, against a repeat round whose warnings on
+    # files already read restarted the loop (`documentation/issues/1355-design.md`).
+    "skills/critic/review-cycle.md": 8364,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -7212,7 +7219,8 @@ class TestReviewCycle:
         # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
         # LOWERED 8241 -> 8239 (principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
         # LOWERED 8239 -> 8196 (cumulative-critic-gaps, #1305, 2026-12-08) — see LAST_MEASURED_TOKENS.
-        assert tokens < 8196, f"review-cycle.md is ~{tokens} tokens, should be <8196"
+        # RAISED 8196 -> 8365 (review-gates-repeat-rounds Chunk 02, #1355) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 8365, f"review-cycle.md is ~{tokens} tokens, should be <8365"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to
@@ -7810,17 +7818,22 @@ class TestInnerBlockingSetIsOneSentence:
             f"{rel} states the set more than once — one statement per surface"
         )
 
-    def test_the_verify_dispatch_directive_carries_the_same_sentence(self):
-        """The fourth carrier is CODE: `VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE`
-        is printed at every verify-resolutions dispatch, and it used to rate
-        against "everything the protocol rates BLOCKING" — a second bar this
-        chunk's own review caught. Pinned here, beside the prose carriers, so
-        a re-worded set in either kind of home fails the same module."""
+    def test_the_dispatch_directives_carry_the_same_sentence(self):
+        """The fourth carrier is CODE: `INNER_BLOCKING_SET`, which both
+        narrowing directives embed — the verify pass's, printed at every
+        verify-resolutions dispatch, which used to rate against "everything the
+        protocol rates BLOCKING" (a second bar its chunk's own review caught),
+        and a narrowed repeat cumulative's. Pinned here, beside the prose
+        carriers, so a re-worded set in either kind of home fails the same
+        module."""
         import sys
         sys.path.insert(0, str(ROOT))
         from lib import critic_consolidate as cc
+        assert " ".join(cc.INNER_BLOCKING_SET.split()) == self.SET
         directive = " ".join(cc.VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE.split())
         assert directive.count(self.SET) == 1
+        narrowed = " ".join(cc.narrowed_cumulative_directive(["a.py"], ["a.py"]).split())
+        assert narrowed.count(self.SET) == 1
         for stale in ("no list to check", "never membership in any list", "whatever they are rated elsewhere"):
             assert stale not in directive, f"the directive still carries the pre-norm clause {stale!r}"
 

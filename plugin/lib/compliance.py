@@ -14,8 +14,10 @@ The hook calls ``compliance_canary`` lazily via ``_compliance()``, keeping its
 top level lib-free; the ``cmd_stop`` call site wraps it in a broad catch so a
 canary failure can never block session end.
 
-The file classifiers (``_is_source_file`` / ``_is_dependency_file``) move with
-the canary — it is their only caller.
+The file classifiers move with the canary. ``is_dependency_file`` is public
+because a narrowed repeat review reads it too (``critic_consolidate.narrowed_subject``):
+a dependency manifest's change reopens the shape goals there, and one list of
+manifests keeps the canary and the review agreeing on what one is.
 
 There is no code-without-tests check. It fired on every session that changed
 code without a test file, including throwaway research scripts, and could not
@@ -67,7 +69,7 @@ _DEPENDENCY_FILENAMES = frozenset({
 _DEPENDENCY_SUFFIXES = (".csproj", ".sln")   # .NET / C#
 
 
-def _is_dependency_file(filepath: str) -> bool:
+def is_dependency_file(filepath: str) -> bool:
     """Check if a filepath is a dependency declaration file."""
     name = Path(filepath).name
     return name in _DEPENDENCY_FILENAMES or name.endswith(_DEPENDENCY_SUFFIXES)
@@ -175,7 +177,7 @@ def compliance_canary(project_dir: Path) -> list[str]:
         return findings
 
     source_changed = [f for f in changed if _is_source_file(f)]
-    dep_changed = [f for f in changed if _is_dependency_file(f)]
+    dep_changed = [f for f in changed if is_dependency_file(f)]
 
     # Dependency file changed without manifest update
     if dep_changed:

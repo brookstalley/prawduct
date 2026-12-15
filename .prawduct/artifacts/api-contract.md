@@ -210,7 +210,15 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   BLOCKING-only rigor. A fact without them records nothing as read. On a repeat, where a boundary
   review on the branch's history already exists, it also records `read_sort`
   (`{never_read, changed, unchanged}`, `gates.read_sort`) and prints the three counts in a note; a
-  sort that cannot be derived is a note and no key, and the dispatch is otherwise unchanged),
+  sort that cannot be derived is a note and no key, and the dispatch is otherwise unchanged. A
+  bounded repeat with a sort is narrowed (added 2026-12-15, #1355): its subject files a review
+  already rated go on the manifest as `files_blocking_only` (exactly its `read_blocking`) with
+  `files_shape_reopened` (those on a declared risk surface or a dependency manifest), the dispatch
+  directives name them, and the fact records `files_shape_reopened` and `findings_narrowed` (the
+  findings below BLOCKING consolidation recorded as observations because they name only those
+  files; 0 when it narrowed and demoted none). A never-read file outside the delta makes the span
+  `full` with `span_reason: never-read`. `dispatch_directives` is on the manifest when a reviewer
+  model is set or the roster has three reviewers),
   `critic-consolidate`
   (merge partials → evidence fact, mutating; reads the Critic's dispatch mark WITHOUT consuming it
   and writes the optional `dispatched_at` review-fact body key when the mark is this review's —

@@ -2968,6 +2968,11 @@ SPAN_FULL_UNREADABLE = "unreadable"
 #: Not a decline: the dispatcher asked for the whole bundle
 #: (`/prawduct:critic cumulative full`, :data:`critic_mode.FULL_SPAN_RATIONALE`).
 SPAN_FULL_OVERRIDE = "override"
+#: A frontier was found, but :func:`read_sort` names a file outside the delta
+#: that no boundary review on this branch rated on every goal: what was read
+#: before the read record existed, which each live branch reads once. The
+#: whole bundle is the span that reads it with its whole change in view.
+SPAN_FULL_NEVER_READ = "never-read"
 
 
 def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:

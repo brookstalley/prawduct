@@ -1437,6 +1437,20 @@ def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
     return line
 
 
+#: The inner BLOCKING set, in the stage-keyed rigor norm's own sentence
+#: (`.prawduct/artifacts/nonfunctional-requirements.md`, "Review rigor is
+#: stage-keyed"). One home in code for every directive that narrows a review
+#: to it — a verify pass, and a boundary repeat's files already read — so the
+#: two cannot come to name two sets. `tests/test_v5_methodology.py` pins it to
+#: the norm and to the prose carriers.
+INNER_BLOCKING_SET = (
+    "a test failure in the evidence; a test deleted or weakened; changed behavior with no"
+    " test at all; a silently dropped requirement; exploitable security in changed code; a"
+    " cross-component contract break; a norm departure without a recorded decision; an"
+    " unlisted dependency"
+)
+
+
 #: Delivered at `verify-resolutions` DISPATCH, before
 #: :data:`RESOLUTION_IS_A_CLAIM_DIRECTIVE` — same reader, same moment, and the
 #: other half of what makes a re-review terminate. That one governs the
@@ -1503,7 +1517,7 @@ def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
 VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     "PRAWDUCT: this pass answers one question — were the prior findings"
     " resolved? A NEW finding here is one of the inner BLOCKING set, or it is"
-    " not a finding: a test failure in the evidence; a test deleted or weakened; changed behavior with no test at all; a silently dropped requirement; exploitable security in changed code; a cross-component contract break; a norm departure without a recorded decision; an unlisted dependency."
+    f" not a finding: {INNER_BLOCKING_SET}."
     " **The test is membership in that set, never the severity a table"
     " prints** — a `→ BLOCKING` outside it (a learnings budget row, an"
     " undocumented decision that departs from no norm) is an observation here,"
@@ -1515,8 +1529,8 @@ VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     " `{name, goal, recommendation, about: {review_id, fid}}`, `about` naming"
     " the prior finding or observation whose fix it judges; one without it is"
     " dropped. A name, tighter prose, another test shape: leave it, because the"
-    " boundary review re-reads this delta at full severity, and your note would"
-    " buy a round to fix it now. An entry you rate"
+    " boundary review reads unread files in full, and your note would buy a"
+    " round to fix it now. An entry you rate"
     " `blocking` is refused there: a BLOCKING item is a finding."
     " The set is the norm's and it is exact — it neither adds a class the norm"
     " does not name nor drops one it does. Five shapes a fix delta actually"
@@ -1631,6 +1645,49 @@ FINDING_SCOPE_DIRECTIVE = (
 )
 
 
+#: The manifest and fact keys of a narrowed repeat ``cumulative``: the subject
+#: files a boundary review on this branch already rated, rated now for BLOCKING
+#: only (:func:`narrowed_subject`), and those of them whose change crossed a
+#: structural signal, so Goals 5-7 are asked of that change too, still for
+#: BLOCKING only.
+FILES_BLOCKING_ONLY_KEY = "files_blocking_only"
+FILES_SHAPE_REOPENED_KEY = "files_shape_reopened"
+#: The fact key counting the findings consolidation recorded as observations
+#: because every file they name is in :data:`FILES_BLOCKING_ONLY_KEY`.
+FINDINGS_NARROWED_KEY = "findings_narrowed"
+
+
+def narrowed_cumulative_directive(blocking_only: "list[str]", reopened: "list[str]") -> str:
+    """The rule a narrowed repeat ``cumulative``'s reviewer reads: which subject
+    files it rates for BLOCKING only, which of them reopen the shape goals, and
+    that everything else in its subject gets the full read. Rendered by
+    :func:`dispatch_directives` when the manifest narrows anything; the inner
+    BLOCKING set is :data:`INNER_BLOCKING_SET`, the sentence the verify
+    directive embeds too. Consolidation enforces the rule
+    (:func:`narrow_blocking_only_findings`), so this is how the reviewer knows
+    it, not what makes it hold."""
+    text = (
+        "PRAWDUCT: a boundary review on this branch already rated each of these files on every"
+        f" goal, and each has changed since: {', '.join(blocking_only)}. Ask of each only"
+        " whether its change ships something broken: a finding on them is one of the inner"
+        f" BLOCKING set — {INNER_BLOCKING_SET} — found by Goals 1-3, Goal 4's BLOCKING class,"
+        " the Records Pass and the framework checks. Whatever you would rate lower there is an"
+        " observation (your report's `### Observations` and your partial's `observations`"
+        " array), never a finding. Goals 5-7 are not asked of them"
+    )
+    if reopened:
+        text += (
+            f", except of the change to {', '.join(reopened)}, which touches a declared risk"
+            " surface or a dependency manifest: ask Goals 5-7 of that change too, and report"
+            " only what is BLOCKING"
+        )
+    return text + (
+        ". Every other file in `files_reviewed` no boundary review on this branch has read:"
+        " rate it on every goal at full severity. Consolidation records a finding below"
+        " BLOCKING whose files are all in the list above as an observation."
+    )
+
+
 def dispatch_directives(
     manifest: dict,
     facts: list[dict],
@@ -1666,7 +1723,9 @@ def dispatch_directives(
     :data:`FINDING_SCOPE_DIRECTIVE` is owed to whichever modes read
     ``goals-1-3.md``, which has no room for it, and ``verify-resolutions`` is in
     both sets — so it renders outside the verify-only branch while keeping its
-    place in the order. ``final`` and ``cumulative`` are owed none.
+    place in the order. ``final`` is owed none, and ``cumulative`` only
+    :func:`narrowed_cumulative_directive`, when it narrows anything: a severity
+    narrowing, so it renders where the verify pass's does.
 
     ``counted`` is :func:`gate_counted_blockers`' answer at the manifest's
     ``base_tree``: the roll-call names every blocker the gate still counts
@@ -1680,6 +1739,10 @@ def dispatch_directives(
         directives.append(VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE)
         if manifest.get("narrow_cleared"):
             directives.append(NARROW_CLEARED_DIRECTIVE)
+    if manifest.get(FILES_BLOCKING_ONLY_KEY):
+        directives.append(narrowed_cumulative_directive(
+            manifest[FILES_BLOCKING_ONLY_KEY], manifest.get(FILES_SHAPE_REOPENED_KEY) or []
+        ))
     if verbose_mode in {MODE_TOKEN_TO_VERBOSE[token] for token in GOALS_1_3_MODES}:
         directives.append(FINDING_SCOPE_DIRECTIVE)
     if is_verify:
@@ -4208,10 +4271,84 @@ def _read_sort_for_dispatch(
         return None, f"no read sort for this cumulative: {answer['reason']}"
     sort = answer["sort"]
     return sort, (
-        f"read sort (recorded as `{gates.READ_SORT_KEY}`; this review still reads what it "
-        f"would without it): of the bundle's judgeable files, {len(sort[gates.READ_NEVER])} "
+        f"read sort (recorded as `{gates.READ_SORT_KEY}`): of the bundle's judgeable files, "
+        f"{len(sort[gates.READ_NEVER])} "
         f"never read by this branch's boundary reviews, {len(sort[gates.READ_CHANGED])} "
         f"changed since rated, {len(sort[gates.READ_UNCHANGED])} unchanged since rated"
+    )
+
+
+def never_read_outside_delta(
+    project_dir: Path, frontier_tree: str, head_tree: str, sort: dict
+) -> "list[str]":
+    """The never-read bundle files a bounded repeat's delta (``frontier_tree`` →
+    ``head_tree``) leaves out, in bundle order. Such a file is one no boundary
+    review on this branch rated on every goal and that has not changed since
+    the frontier — in practice, what was read before the read record existed.
+    A delta git cannot diff leaves every never-read file out, so the caller
+    reads the whole bundle."""
+    never = sort[gates.READ_NEVER]
+    delta = evidence.tree_diff(project_dir, frontier_tree, head_tree)
+    if delta is None:
+        return list(never)
+    inside = set(delta)
+    return [f for f in never if f not in inside]
+
+
+def narrowed_subject(
+    prawduct_dir: Path, subject: "list[str]", sort: dict
+) -> "tuple[list[str], list[str]]":
+    """A bounded repeat's ``(files_blocking_only, files_shape_reopened)``.
+
+    BLOCKING-only is every judgeable subject file :func:`gates.read_sort` does
+    not name as never read: one a boundary review on this branch rated on every
+    goal and that has changed since; one the delta brought back to bytes a
+    review rated; and one the bundle no longer holds (deleted, or back at the
+    base), where what a change can still break is a test or a requirement it
+    took with it. A never-read file, and a subject file that is not judgeable,
+    keep the full read.
+
+    Reopened is the BLOCKING-only files that are themselves a structural
+    signal: on a declared risk surface, or a dependency manifest
+    (:func:`compliance.is_dependency_file`). A risk declaration that does not
+    parse reopens every one: a signal nobody can read is not known not to fire.
+    """
+    from . import compliance, risk  # noqa: PLC0415 — lazy; keeps the import graph flat
+
+    never = set(sort[gates.READ_NEVER])
+    blocking_only = [f for f in coverage_algebra.judgeable_files(subject) if f not in never]
+    if not blocking_only:
+        return [], []
+    surfaces, source = risk.resolve_surfaces(prawduct_dir)
+    if source == risk.SOURCE_UNPARSEABLE:
+        on_surface = set(blocking_only)
+    else:
+        on_surface = {path for path, _surface in risk.surface_matches(blocking_only, surfaces)}
+    reopened = [f for f in blocking_only if f in on_surface or compliance.is_dependency_file(f)]
+    return blocking_only, reopened
+
+
+def narrowed_dispatch_line(
+    subject: "list[str]", blocking_only: "list[str]", reopened: "list[str]", context: "list[str]"
+) -> str:
+    """What a bounded repeat reads, in the builder's words: the files read in
+    full, those read for BLOCKING only (and which of them reopen the shape
+    goals), how many are not rated, and how to buy the whole re-read."""
+    full = [f for f in subject if f not in set(blocking_only)]
+
+    def _names(paths: "list[str]") -> str:
+        return ", ".join(paths) if paths else "none"
+
+    line = (
+        f"this cumulative reads {len(full)} file(s) in full, never read by a boundary review "
+        f"on this branch ({_names(full)}); {len(blocking_only)} for BLOCKING only, read before "
+        f"and changed since ({_names(blocking_only)})"
+    )
+    if reopened:
+        line += f", the shape goals reopened for BLOCKING only on {_names(reopened)}"
+    return line + (
+        f"; and rates none of the other {len(context)} bundle file(s), already read. "
+        "`/prawduct:critic cumulative full` re-reads everything"
     )
 
 
@@ -4662,8 +4799,8 @@ def begin_review(
     bundle_base_commit: "str | None" = None
     bundle_base_tree: "str | None" = None
     # A repeat cumulative's bundle files sorted by what this branch's boundary
-    # reviews rated (`gates.read_sort`), recorded so the classes can be read on
-    # real dispatches. It changes nothing this review reads.
+    # reviews rated (`gates.read_sort`). On a bounded span it decides the rigor
+    # per subject file (`narrowed_subject`); on a full one it is recorded only.
     sorted_reads: "dict | None" = None
     # Where a `chunk`/`final` interval started, read at the empty-interval check
     # below: an empty interval whose start is HEAD_COVERED is "the last review
@@ -4807,6 +4944,7 @@ def begin_review(
 
         bundle_base_commit, bundle_base_tree = base_commit, base_tree
         span = SPAN_FULL
+        sorted_reads, sort_note = _read_sort_for_dispatch(project_dir, head_tree, read_store())
         if (chosen_by or "").strip() == critic_mode.FULL_SPAN_RATIONALE:
             span_reason = gates.SPAN_FULL_OVERRIDE
             notes.append(
@@ -4815,6 +4953,24 @@ def begin_review(
             )
         else:
             frontier = gates.boundary_frontier(project_dir, read=read_store())
+            if frontier["status"] == "bounded" and sorted_reads is not None:
+                # A bounded subject is the delta, so a never-read file outside it
+                # would stay unread. The whole bundle reads it once, with its
+                # whole change in view; the next repeat is bounded again.
+                unread = never_read_outside_delta(
+                    project_dir, frontier["head_tree"], head_tree, sorted_reads
+                )
+                if unread:
+                    shown = ", ".join(unread[:5]) + (f" (+{len(unread) - 5} more)" if len(unread) > 5 else "")
+                    frontier = {
+                        "status": "full", "code": gates.SPAN_FULL_NEVER_READ,
+                        "reason": (
+                            f"{len(unread)} bundle file(s) outside the delta since boundary "
+                            f"review {frontier['fact_id']} were never read by a boundary review "
+                            f"on this branch that recorded what it read ({shown}), so this "
+                            "review reads them once, with the whole bundle"
+                        ),
+                    }
             if frontier["status"] == "bounded":
                 span, bounded_from = SPAN_BOUNDED, frontier["fact_id"]
                 base_commit, base_tree = frontier["head_commit"], frontier["head_tree"]
@@ -4831,7 +4987,6 @@ def begin_review(
                     f"this cumulative reviews the whole bundle (merge-base → HEAD): "
                     f"{frontier['reason']}"
                 )
-        sorted_reads, sort_note = _read_sort_for_dispatch(project_dir, head_tree, read_store())
         if sort_note:
             notes.append(sort_note)
     else:  # verify-resolutions
@@ -5352,11 +5507,35 @@ def begin_review(
             f for f in files_changed if f not in files_reviewed and f not in files_oracle
         ]
 
+    # A bounded repeat rates a subject file a boundary review already read for
+    # BLOCKING only (decision 5 of documentation/issues/1355-design.md). A full
+    # span narrows nothing: it is a first review, an override, a HEAD already
+    # reviewed, or a path only a review spanning the bundle may clear. An
+    # underivable sort narrows nothing either, so the review reads as it would
+    # have without one.
+    files_blocking_only: "list[str]" = []
+    files_shape_reopened: "list[str]" = []
+    if span == SPAN_BOUNDED and sorted_reads is not None:
+        files_blocking_only, files_shape_reopened = narrowed_subject(
+            prawduct_dir, files_reviewed, sorted_reads
+        )
+        notes.append(narrowed_dispatch_line(
+            files_reviewed, files_blocking_only, files_shape_reopened, files_context
+        ))
+
     # `judged`: a release subject file owed only against the anchor is rated, so it
     # counts toward the roster (a risk surface among them buys the coordinator).
+    # A file read for BLOCKING only escalates nothing: the depth the roster buys
+    # is for a first read, and a reopened file's shape goals go to whichever
+    # reviewer holds them, for BLOCKING only.
     roster, roster_chosen_by = _derive_roster(
-        mode_token, judged, prawduct_dir, project_dir=project_dir, head_tree=head_tree
+        mode_token, [f for f in judged if f not in set(files_blocking_only)], prawduct_dir,
+        project_dir=project_dir, head_tree=head_tree,
     )
+    if files_blocking_only:
+        roster_chosen_by += (
+            f"; {len(files_blocking_only)} file(s) read for BLOCKING only, not counted"
+        )
     review_id = mint_review_id()
 
     # ST8: the code-derived proposal from THIS interval, then the declared set
@@ -5591,11 +5770,19 @@ def begin_review(
         manifest["files_context"] = files_context
     if span in (SPAN_FULL, SPAN_BOUNDED):
         # What this boundary review rates, the record a later repeat's sort reads
-        # (`gates.read_sort`). Every judgeable subject file is rated on every
-        # goal; nothing is rated at BLOCKING-only rigor. A release batch review
-        # writes neither, because it rates the base's merges, not a branch.
-        manifest[gates.READ_FULL_KEY] = coverage_algebra.judgeable_files(files_reviewed)
-        manifest[gates.READ_BLOCKING_KEY] = []
+        # (`gates.read_sort`): every judgeable subject file, on every goal unless
+        # this review reads it for BLOCKING only. A release batch review writes
+        # neither, because it rates the base's merges, not a branch.
+        manifest[gates.READ_FULL_KEY] = [
+            f for f in coverage_algebra.judgeable_files(files_reviewed)
+            if f not in set(files_blocking_only)
+        ]
+        manifest[gates.READ_BLOCKING_KEY] = list(files_blocking_only)
+    if files_blocking_only:
+        # Read by the reviewer's directive (`narrowed_cumulative_directive`) and
+        # by consolidation, which holds a finding on these files to BLOCKING.
+        manifest[FILES_BLOCKING_ONLY_KEY] = list(files_blocking_only)
+        manifest[FILES_SHAPE_REOPENED_KEY] = list(files_shape_reopened)
     if sorted_reads is not None:
         manifest[gates.READ_SORT_KEY] = sorted_reads
     if since_anchor:
@@ -5663,13 +5850,15 @@ def begin_review(
             notes.append(f"native review not paired: {pairing_reason}")
     # Rendered once: the CLI prints this list to the fork, and a reviewer the
     # fork hands the review to reads the same list here, since it never sees
-    # the fork's tool output. Absent when no reviewer model is set, because then
-    # the fork reviews inline and its copy is the printed one.
+    # the fork's tool output — one dispatched on a reviewer model, and each of a
+    # three-reviewer roster, which a narrowed repeat cumulative can carry. Absent
+    # otherwise, because then the fork reviews inline and its copy is the
+    # printed one.
     directives = dispatch_directives(
         manifest, read_store().get("facts") or [], counted_blockers,
         anchor_id=verify_prior_id,
     )
-    if manifest["reviewer_model"] is not None:
+    if manifest["reviewer_model"] is not None or roster != list(SINGLE_PASS_ROSTER):
         manifest["dispatch_directives"] = directives
     if not _nonempty_str(session_model):
         notes.append(model_tier.session_model_missing_note("critic-begin"))
@@ -6096,8 +6285,9 @@ def _validate_read_record(data: dict) -> tuple[bool, str]:
     """The read record's keys on a manifest: ``read_full`` and ``read_blocking``
     (what this review rates, each a list of paths, no path in both, written only
     at the boundary stage, because only a boundary review's ratings are sorted
-    by) and ``read_sort`` (an object holding exactly the three class lists,
-    pairwise disjoint)."""
+    by), ``files_blocking_only`` (exactly ``read_blocking``'s files) with
+    ``files_shape_reopened`` (a subset of it), and ``read_sort`` (an object
+    holding exactly the three class lists, pairwise disjoint)."""
     full, blocking = data.get(gates.READ_FULL_KEY), data.get(gates.READ_BLOCKING_KEY)
     for key, value in ((gates.READ_FULL_KEY, full), (gates.READ_BLOCKING_KEY, blocking)):
         if value is not None and not _str_list(value):
@@ -6114,6 +6304,25 @@ def _validate_read_record(data: dict) -> tuple[bool, str]:
                 f"{sorted(both)} rated both on every goal and BLOCKING-only: "
                 f"'{gates.READ_FULL_KEY}' and '{gates.READ_BLOCKING_KEY}' must be disjoint"
             )
+    blocking_only = data.get(FILES_BLOCKING_ONLY_KEY)
+    reopened = data.get(FILES_SHAPE_REOPENED_KEY)
+    for key, value in ((FILES_BLOCKING_ONLY_KEY, blocking_only), (FILES_SHAPE_REOPENED_KEY, reopened)):
+        if value is not None and not _str_list(value):
+            return False, f"'{key}' must be a list of non-empty strings or null"
+    if blocking_only is not None:
+        # Consolidation holds a finding on these files to BLOCKING, so a file
+        # here that this review does not record as read BLOCKING-only would be
+        # narrowed with nothing on the record to say so.
+        if sorted(blocking_only) != sorted(blocking or []):
+            return False, (
+                f"'{FILES_BLOCKING_ONLY_KEY}' must name exactly the files "
+                f"'{gates.READ_BLOCKING_KEY}' records"
+            )
+    if reopened is not None and not set(reopened) <= set(blocking_only or []):
+        return False, (
+            f"'{FILES_SHAPE_REOPENED_KEY}' names {sorted(set(reopened) - set(blocking_only or []))}, "
+            f"which '{FILES_BLOCKING_ONLY_KEY}' does not: only a file read for BLOCKING only reopens"
+        )
     sort = data.get(gates.READ_SORT_KEY)
     if sort is None:
         return True, ""
@@ -7106,6 +7315,55 @@ def promote_rated_observations(partials: list[dict]) -> "tuple[list[dict], int]"
     return out, moved
 
 
+#: A path with a reviewer's line reference on it (``src/x.py:42``,
+#: ``src/x.py:42-50``), which names the same file for
+#: :func:`narrow_blocking_only_findings`.
+_LINE_SUFFIX = re.compile(r":\d+(?:-\d+)?$")
+
+
+def narrow_blocking_only_findings(
+    partials: list[dict], blocking_only: "list[str]"
+) -> "tuple[list[dict], int]":
+    """``partials`` with every finding rated below BLOCKING whose files are all
+    in ``blocking_only`` moved into its partial's ``observations`` (the same
+    entry minus ``severity``), and how many moved.
+
+    A narrowed repeat ``cumulative`` asks of a file a boundary review already
+    read only whether its change ships something broken
+    (:func:`narrowed_cumulative_directive`). The directive alone is the weakest
+    form of that rule, so it is enforced here. A BLOCKING finding stands on any
+    file; a finding naming a file outside the list, or no file at all, stands
+    at its rating, because nothing says it is about the narrowed files alone.
+    """
+    narrowed = set(blocking_only)
+    out: list[dict] = []
+    moved = 0
+    for partial in partials:
+        keep, drop = [], []
+        for f in partial.get("findings") or []:
+            files = [
+                _LINE_SUFFIX.sub("", x.strip())
+                for x in ((f.get("files") or []) if isinstance(f, dict) else [])
+                if isinstance(x, str) and x.strip()
+            ]
+            if (
+                isinstance(f, dict) and f.get("severity") != "blocking"
+                and files and set(files) <= narrowed
+            ):
+                drop.append({k: v for k, v in f.items() if k != "severity"})
+            else:
+                keep.append(f)
+        if drop:
+            moved += len(drop)
+            partial = {
+                **partial,
+                "findings": keep,
+                "observations": list(partial.get("observations") or []) + drop,
+            }
+        out.append(partial)
+    return out, moved
+
+
 def observation_about(observation: dict) -> "tuple[str, str] | None":
     """The ``(review_id, fid)`` an observation says it judges the fix of, or
     ``None`` when it names none usable. ``fid`` may be a finding's ``R-n`` or an
@@ -7128,9 +7386,10 @@ def scope_verify_observations(partials: list[dict], store: dict) -> "tuple[list[
     shape) is what the builder then fixes, which moves the tree and buys the
     next verify round: measured on sibling repos on 3.7.x, about a third of the
     verify rounds with nothing open to verify followed another verify pass.
-    The boundary review re-reads the delta at full severity, so nothing is lost
-    for good. Dropping, not refusing, because an observation is advice: a
-    malformed one must never cost the round that carried it.
+    The boundary review still reads in full a file no boundary review on the
+    branch has read, and asks BLOCKING of one it has. Dropping, not refusing,
+    because an observation is advice: a malformed one must never cost the
+    round that carried it.
 
     Kept: an observation whose ``about`` names a finding or an observation the
     store records.
@@ -7630,7 +7889,10 @@ def build_fact_body(
     # What a boundary review rated and, on a repeat, how the bundle sorted
     # (`gates.read_sort`). Written only when the manifest carries them: an
     # absent key is "rated nothing", which a null or an empty list would not say.
-    for key in (gates.READ_FULL_KEY, gates.READ_BLOCKING_KEY, gates.READ_SORT_KEY):
+    # Which of the BLOCKING-only files reopened the shape goals rides too, so a
+    # reopen's yield is a store query; the BLOCKING-only set is `read_blocking`.
+    for key in (gates.READ_FULL_KEY, gates.READ_BLOCKING_KEY, gates.READ_SORT_KEY,
+                FILES_SHAPE_REOPENED_KEY):
         if manifest.get(key) is not None:
             body[key] = manifest[key]
     # The review a verify pass anchored to (``coverage_algebra.prior_review``
@@ -9350,6 +9612,21 @@ def _consolidate(
                 "finding, so the rating is kept rather than dropped.",
                 file=sys.stderr,
             )
+    # After the promotion, which would otherwise lift a narrowed WARNING the
+    # reviewer parked in `observations` straight back into `findings`.
+    narrowed_count: "int | None" = None
+    if manifest.get(FILES_BLOCKING_ONLY_KEY):
+        partials, narrowed_count = narrow_blocking_only_findings(
+            partials, manifest[FILES_BLOCKING_ONLY_KEY]
+        )
+        if narrowed_count:
+            print(
+                f"critic-consolidate: recorded {narrowed_count} finding(s) below BLOCKING "
+                "as observations — each names only files this review read for BLOCKING "
+                f"only (`{FILES_BLOCKING_ONLY_KEY}`), which a boundary review on this "
+                "branch already rated on every goal.",
+                file=sys.stderr,
+            )
 
     # A reviewer's resolutions may only arrive from a verify-resolutions
     # dispatch — they WEAKEN gates (they unblock findings), so off-protocol ones
@@ -9449,6 +9726,10 @@ def _consolidate(
             # nothing and one whose every observation was dropped read alike, and
             # the narrowing's own yield could not be measured.
             body["observations_dropped"] = dropped
+        if narrowed_count is not None:
+            # Zero included, for the same reason: a narrowed review that demoted
+            # nothing must read apart from one that was never narrowed.
+            body[FINDINGS_NARROWED_KEY] = narrowed_count
         tree_state, tree_detail = tree_changed_since_dispatch(project_dir, manifest)
         if (
             tree_state == "changed"

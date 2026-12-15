@@ -161,6 +161,31 @@ keys chunk 01 writes.
   this ships a bounded repeat's frontier is an older fact without the keys, so every bundle file sorts
   as never read while the bounded subject is only the delta; the Goals' "each live branch gets one
   full read" says never-read files outside the delta join the subject.
+- Chunk 02: never-read files outside a bounded delta join the subject by sending the repeat to the
+  full span (`span_reason: never-read`), not by adding them to a bounded subject: the reviewer then
+  sees each file's whole change, the native review's range still matches the subject, and the
+  next repeat is bounded and narrowed again. In steady state no file is outside the delta and
+  never read, so this fires once per live branch.
+- Chunk 02: BLOCKING-only is every judgeable subject file the sort does not call never read. That
+  includes a file the delta brought back to bytes already rated, and one the bundle no longer holds
+  (deleted, or back at the base): what such a change can still break is a test or a requirement it
+  took with it, which the inner BLOCKING set asks. A non-judgeable subject file keeps the full read.
+- Chunk 02: a reopen signal is per file. A BLOCKING-only file reopens when it is itself on a
+  declared risk surface or a dependency manifest (`compliance.is_dependency_file`, now public, so
+  the canary and the review share one list). An unparseable `risk_surfaces:` reopens every one.
+  Consolidation demotes a reopened file's findings below BLOCKING like any other: decision 9.
+- Chunk 02: a finding's file with a line reference (`src/x.py:42`) names that file for the
+  demotion; a finding naming no file stands at its rating.
+- Chunk 02: `dispatch_directives` is now written on the manifest for a three-reviewer roster as
+  well as on a reviewer model. A narrowed repeat whose never-read files buy the coordinator would
+  otherwise hand its reviewers no rule: they read the manifest, never the fork's printed output.
+- Chunk 02: not done, the inherited observation that `read_sort` and `boundary_frontier` each read
+  the merge-base and the lineage. It costs two git calls per cumulative dispatch (not measured),
+  and sharing it would widen both functions' signatures; chunk 03 touches the same path and can
+  take it if the carried span reads them a third time.
+- Chunk 02: the session digest's "the boundary review runs everything and is never skipped" became
+  "boundary reviews run everything once per file, never skipped", in this chunk rather than chunk
+  05, because the narrowing made the old sentence false (a correction is not deferred).
 
 **Level:** High for chunks 01 and 02, Medium for 03 and 04. The dispatch path was read before this
 plan was written: how `begin_review` picks a cumulative's span, what `gates.boundary_frontier`

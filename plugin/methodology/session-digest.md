@@ -41,8 +41,8 @@ coding without it is the most common governance failure.
   yourself — independence is its value. After a review run by subagents (three reviewers, or
   above the reviewer ceiling), run `prawduct-hook critic-consolidate` before reading findings
   (safe to re-run).
-- **Rigor is stage-keyed:** inner-loop reviews block only on ships-broken; the boundary review
-  runs everything and is never skipped. Unsure defaults to the cheaper inner review.
+- **Rigor is stage-keyed:** inner-loop reviews block only on ships-broken; boundary reviews run
+  everything once per file, never skipped. Unsure defaults to the cheaper inner review.
 - **Catch specific exceptions.** Waive a genuinely necessary broad catch with
   `# prawduct:allow prawduct/broad-except -- reason` (`docs/waivers.md`); never swallow errors
   silently.
