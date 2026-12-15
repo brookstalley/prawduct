@@ -297,9 +297,9 @@ asks ruled, and how the build is run").
    structural chunk (owner: "yes to the plan review"). One pass, questions for the owner, never
    repeated; the shape read that counts is the first boundary round's. The owner asked for the replay
    before it is built, and its result is above.
-8. **The plan review is built, as its own backlog item** outside this one, capped at five questions
-   with the ones rated blocking first. In the replay those matched later items 15 times in 24, against
-   14 in 37 for the rest.
+8. **The plan review is built, as its own backlog item** (#1358) outside this one, capped at five
+   questions with the ones rated blocking first. In the replay those matched later items 15 times in
+   24, against 14 in 37 for the rest.
 9. **A reopened shape read returns only BLOCKING.** The trigger stays as decision 4 has it, a delta
    that touches a declared risk surface included. This repo declares its skills, its gates module and
    its hook entry point, so every fix to one of them reopens shape; returning only BLOCKING is what
