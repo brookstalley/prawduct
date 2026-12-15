@@ -27,6 +27,23 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, last (#1356 PR; #1355's four design decisions).** "yes to all recommendations",
+answering five asks:
+(1) Open the #1356 PR (fix/1356-stale-evidence-pr-gate) into develop. Its description names the
+agent's choice for the owner to confirm or veto: a product with no test suite owes no run at the PR.
+(2) #1355 decision 1: in unchunked work's first boundary round, the shape and correctness gates run
+side by side, and shape is closed before any correctness fix is made.
+(3) #1355 decision 2: option (a), a small rating step at consolidation dedupes the native review's
+findings against the Critic's and rates them on the inner BLOCKING set, calibrated by #1130's final
+blind comparison (still owed).
+(4) #1355 decision 3: amend the "Review rigor is stage-keyed" norm so boundary rigor applies once per
+gate per bundle, and fix deltas after a gate passes are read at inner rigor. This entry is the owner's
+confirmation that the amendment needs. The amendment lands with #1355's build, beside this evidence,
+not as a quiet edit.
+(5) #1355 decision 4: a passed shape gate reopens on a new module or package, a changed contract in
+`boundary-patterns.md`, a declared risk surface, or a new dependency. Reopen yield is measured after.
+All four land in `documentation/issues/1355-design.md` (docs/1355-review-gates), now accepted.
+
 **2026-12-15, later (review lanes, stale evidence, #1354).** Answering three asks:
 (1) Filing "correctness loops, judgment runs once" as a design-stage item and writing its design:
 "yes, but make sure it considers arch and maintainability ... it makes no sense to loop on correctness
