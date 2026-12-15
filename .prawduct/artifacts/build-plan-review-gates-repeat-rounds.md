@@ -222,6 +222,13 @@ keys chunk 01 writes.
   base has not moved, so nothing changes there.
 - Chunk 03: the narrowed dispatch line said "never read" of a non-judgeable subject file, which
   the read record does not track; it now says "never read … or not judgeable" (bounded spans too).
+- Chunk 05: the product anchor's boundary clause is corrected (owner ruling 2026-12-15, "yes fix
+  governance language") and made load-bearing (`anchor_repair.BOUNDARY_PROBE`, "once per file"). Archiving the
+  v3.8.0-v3.12.x text alone would grade it `stale` while naming nothing it lacks, which falsifies
+  doctor's definition of `stale`; with the probe, the detail names the clause.
+- Chunk 05: the derive script's before/after split keys on `read_full` on a cumulative fact, not a
+  date, and an escape is a `fix(<scope>)` commit after a bundle's last review (a heuristic: only
+  plan-scoped bundles count). Positive-controlled on a synthetic store before trusting its zeros.
 
 **Level:** High for chunks 01 and 02, Medium for 03 and 04. The dispatch path was read before this
 plan was written: how `begin_review` picks a cumulative's span, what `gates.boundary_frontier`

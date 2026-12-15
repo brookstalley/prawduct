@@ -345,7 +345,12 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -4 on 2026-12-15 (review-gates-repeat-rounds, #1355): review-protocol.md's `files_context`
     # rule now covers every cumulative (a carried repeat's carried files are context too), and
     # SKILL.md's pointer to it says the same in fewer words. A READING; ceiling lowered with it.
-    "single-pass-inner": 6190,
+    # +4 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355), DECLARED: SKILL.md's per-mode
+    # scope (every route loads it) said a `cumulative` rates all seven goals over its span, false
+    # since a directive holds files a boundary review already read to BLOCKING only; the clause is
+    # shorter than its cut for "over the bundle" and the `Span:` pointer. Priced against the SUM:
+    # ~4 tokens per review against a coordinator that expects a narrowed repeat to rate everything.
+    "single-pass-inner": 6194,
     # RAISED +43 (reviewer-prompt-file-list, 2026-09-22), DECLARED: all of it the
     # `review-protocol.md` template change that sends coordinator reviewers to the
     # manifest for their file sets; see the dispatched-reviewer entry for the price.
@@ -542,7 +547,12 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -17 on 2026-12-15 (review-gates-repeat-rounds, #1355): review-protocol.md's `files_context`
     # rule now covers every cumulative (a carried repeat's carried files are context too), and
     # SKILL.md's pointer to it says the same in fewer words. A READING; ceiling lowered with it.
-    "single-pass-full": 10580,
+    # +4 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355), DECLARED: SKILL.md's per-mode
+    # scope (every route loads it) said a `cumulative` rates all seven goals over its span, false
+    # since a directive holds files a boundary review already read to BLOCKING only; the clause is
+    # shorter than its cut for "over the bundle" and the `Span:` pointer. Priced against the SUM:
+    # ~4 tokens per review against a coordinator that expects a narrowed repeat to rate everything.
+    "single-pass-full": 10584,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -901,7 +911,12 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -17 on 2026-12-15 (review-gates-repeat-rounds, #1355): review-protocol.md's `files_context`
     # rule now covers every cumulative (a carried repeat's carried files are context too), and
     # SKILL.md's pointer to it says the same in fewer words. A READING; ceiling lowered with it.
-    "coordinator-fork": 11297,
+    # +4 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355), DECLARED: SKILL.md's per-mode
+    # scope (every route loads it) said a `cumulative` rates all seven goals over its span, false
+    # since a directive holds files a boundary review already read to BLOCKING only; the clause is
+    # shorter than its cut for "over the bundle" and the `Span:` pointer. Priced against the SUM:
+    # ~4 tokens per review against a coordinator that expects a narrowed repeat to rate everything.
+    "coordinator-fork": 11301,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -997,7 +1012,12 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -4 on 2026-12-15 (review-gates-repeat-rounds, #1355): review-protocol.md's `files_context`
     # rule now covers every cumulative (a carried repeat's carried files are context too), and
     # SKILL.md's pointer to it says the same in fewer words. A READING; ceiling lowered with it.
-    "coordinator-fork-inner": 6907,
+    # +4 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355), DECLARED: SKILL.md's per-mode
+    # scope (every route loads it) said a `cumulative` rates all seven goals over its span, false
+    # since a directive holds files a boundary review already read to BLOCKING only; the clause is
+    # shorter than its cut for "over the bundle" and the `Span:` pointer. Priced against the SUM:
+    # ~4 tokens per review against a coordinator that expects a narrowed repeat to rate everything.
+    "coordinator-fork-inner": 6911,
     # +23 on 2026-11-11 (bounded-cumulative review round), DECLARED: the reviewer contract's pointer and `Span` field. Priced against the SUM: tens of
     # tokens per review against reviewers dropping, or double-rating, the stale prose a bounded delta leaves behind.
     # +50 on 2026-11-11 (review-round-cost Chunk 01, #961), DECLARED: the same agent-definition edit as `dispatched-reviewer`. Priced against
@@ -1074,11 +1094,11 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
 }
 
 PAYLOAD_CEILINGS = {
-    "single-pass-inner": 6191,
-    "single-pass-full": 10581,
+    "single-pass-inner": 6195,
+    "single-pass-full": 10585,
     "dispatched-reviewer": 9905,
-    "coordinator-fork": 11298,
-    "coordinator-fork-inner": 6908,
+    "coordinator-fork": 11302,
+    "coordinator-fork-inner": 6912,
     "dispatched-reviewer-inner": 5515,
 }
 

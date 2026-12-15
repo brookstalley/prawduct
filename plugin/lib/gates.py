@@ -2982,8 +2982,8 @@ SPAN_FULL_CARRIED = "carried"
 def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
     """The boundary review a repeat ``cumulative`` can be bounded from.
 
-    A ``cumulative`` re-reviewing a long branch re-rates every file an earlier
-    boundary review already rated at full rigor. When that review still stands
+    Over the whole span, a ``cumulative`` re-reviewing a long branch would re-rate
+    every file an earlier boundary review already rated. When that review still stands
     for the bundle — same base, on this lineage, a clean path to it — the
     interval from its tree to HEAD is the only unrated work, and a fact over
     it composes with the earlier one to the same PR-gate verdict the whole
@@ -5249,7 +5249,7 @@ def _cumulative_critic_verdict(project_dir: Path, read: dict, cache) -> int:
     # this carrier once restated which tree a verify pass anchored, and #722's
     # wrong reading of that shipped here and in the PR skill at once (#723).
     print(
-        lead + "/prawduct:critic cumulative — it reviews the whole span and records "
+        lead + "/prawduct:critic cumulative — it covers the whole span and records "
         "the fact composition needs. When the gap follows a review of uncommitted "
         "work, a narrower route closes it: " + POST_FIX_COVERAGE,
         file=sys.stderr,

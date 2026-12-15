@@ -78,7 +78,7 @@ stage** is any review of an uncommitted or delta interval (`chunk`, `final`, `ve
 the **boundary stage** is the committed bundle (`cumulative`). At the inner stage a
 finding is one of the **inner BLOCKING set** — a test failure in the evidence; a test deleted or weakened; changed behavior with no test at all; a silently dropped requirement; exploitable security in changed code; a cross-component contract break; a norm departure without a recorded decision; an unlisted dependency — and every other verdict the tables rate is an
 observation: reported, recorded in the partial's `observations` array, owed no disposition,
-never a `findings` entry. At the boundary the tables stand as written; at neither stage is `note` a
+never a `findings` entry. At the boundary the tables stand as written, once per file; at neither stage is `note` a
 finding severity. `critic-begin` derives `stage` from the mode (one home: `critic_consolidate.stage_of`), writes it
 on the manifest with `judgeable_files`, `chunk_type` and the code-rendered `signals` line every
 reviewer is handed, and it rides the review fact, the findings cache and the
@@ -105,7 +105,7 @@ Every consolidated review appends a **fact** to the shared evidence store (`<git
 
 **A repeat cumulative is bounded.** When an earlier `cumulative` on this branch reviewed the same base, sits on HEAD's history and has a clean path from the merge-base (`gates.boundary_frontier`), the interval starts at its tree instead (`span: bounded`, `bounded_from` its fact id). The fact composes with that review's to the same PR-gate verdict. The rest of the bundle reaches the reviewer as `files_context`, never rated on its own merits (`review-protocol.md` "Subject and oracle"), while record-lint and the chunk proposal still grade the whole bundle. Any failed condition falls back to the full span, and the dispatch says why (`span_reason`). A blocker on the path to that review is one of those conditions, so it forces the full span; one recorded after that review lies inside the bounded interval, which spans it. `/prawduct:critic cumulative full` asks for the whole bundle.
 
-**A bounded repeat reads a file once** (the stage-keyed norm's 2026-12-15 amendment). It sorts the bundle by what boundary reviews on this branch rated (`gates.read_sort`): a subject file none rated on every goal gets the full read; one rated and changed since (`files_blocking_only`) gets the inner BLOCKING set only, and Goals 5–7 for BLOCKING only on a risk surface or dependency manifest (`files_shape_reopened`). A directive names them, consolidation holds them to it (`findings_narrowed`), and they buy no roster. A never-read file outside the delta sends the repeat to the full span once (`never-read`).
+**A bounded repeat reads a file once** (the stage-keyed norm's amendment). It sorts the bundle by what boundary reviews on this branch rated (`gates.read_sort`): a subject file none rated on every goal gets the full read; one rated and changed since (`files_blocking_only`) gets the inner BLOCKING set only, and Goals 5–7 for BLOCKING only on a risk surface or dependency manifest (`files_shape_reopened`). A directive names them, consolidation holds them to it (`findings_narrowed`), and they buy no roster. A never-read file outside the delta sends the repeat to the full span once (`never-read`).
 
 **A moved base carries what was read.** A `base-moved` repeat still spans the whole bundle from the new merge-base, but when the last boundary review here has a clean path, a suite run met HEAD's tree and the sort exists (`gates.carry_verdict`), each file rated and unchanged since at both ends is `files_carried`: context, not rated (`span_reason: carried`); the rest is rated as above. Its edge counts `files_carried` with `files_reviewed`, which an older plugin does not. A failed condition reads everything and says why; no native review pairs; a rebase forgets every read.
 
@@ -196,7 +196,7 @@ norm above generalizes the demotion to every inner-stage mode; this section keep
 *Why this mode and not the others.* A verify pass exists to answer one question — were the named
 findings resolved? Walking the fix delta at full severity on top of that turns round N's fix into
 round N+1's findings: the builder fixes a WARNING, the fix moves the tree, the moved tree reopens
-coverage, and the next pass reviews the prose the last fix wrote. `chunk`, `final` and `cumulative` review work the builder *chose* to do; only
+coverage, and the next pass reviews the prose the last fix wrote. `chunk`, `final` and a `cumulative`'s first read review work the builder *chose* to do;
 `verify-resolutions` reviews a delta the framework asked for.
 
 *What it does not cost.* Unresolved BLOCKING findings are the only severity any gate reads, so nothing
