@@ -28,6 +28,8 @@ governed_by:
       - "whole-surface semantic versioning → conforms: new manifest and fact keys are additive; no schema version moves"
       - "exit codes are the contract → conforms: no exit code changes meaning; a narrowed cumulative still exits as a cumulative"
       - "additive-first evolution → conforms: no flag, key or exit code is repurposed; `cumulative full` keeps its meaning and `files_reviewed` keeps meaning rated by this review"
+dropped:
+  - 04: "waits on #1130's final blind comparison, which calibrates the rater and was not recorded on #1130 when chunk 03 closed (2026-12-15); it stays with #1355"
 partition: "serial — every chunk edits the dispatch path in plugin/lib/critic_consolidate.py, and 02 to 04 each build on the record 01 writes"
 ---
 
