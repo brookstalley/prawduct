@@ -27,6 +27,23 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, after the replay (#1355: five asks ruled, and how the build is run).** "yes agreed on
+all. Please get a build plan together for all chunks, and we'll /clear and use an opus agent to
+build", answering five asks, each with a recommendation the ruling accepts:
+(1) Build the plan review, given that the replay shows it settles decisions early and does not reduce
+review rounds? Yes, as its own backlog item outside #1355, capped at five questions with the ones
+rated blocking first.
+(2) Is "this file was already read" remembered by the branch's history or by file content? By the
+branch's history: a rebase forgets what was read and the next review reads everything, and another
+branch's review never counts.
+(3) What reopens the architecture read on a fix to a declared risk surface? The trigger stays as
+decision 4 ruled it (a delta touching a declared risk surface), and a reopened read can return only
+BLOCKING.
+(4) Start chunk 01 (record what each review read, no review's behaviour changed)? Yes.
+(5) Push `feat/1355-repeat-rounds`? Yes.
+The owner's own instruction on how: the build plan covers all chunks, the session is cleared, and an
+Opus agent builds.
+
 **2026-12-15, late night (#1355: the plan review, its replay test, the first build plan, the push).**
 Answering four asks:
 (1) "yes to the plan review, using an opus/high subagent for the blind replay test since that's the most
