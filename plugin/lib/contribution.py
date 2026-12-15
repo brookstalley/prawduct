@@ -572,7 +572,7 @@ def _acquire_send_lock(project_dir: Path) -> "Path | str":
             return lock
         except FileExistsError:
             try:
-                age = datetime.now(timezone.utc).timestamp() - lock.stat().st_mtime
+                age = clock.now().timestamp() - lock.stat().st_mtime
             except FileNotFoundError:
                 continue  # released between the two calls; try again
             if age < STALE_LOCK_SECONDS:

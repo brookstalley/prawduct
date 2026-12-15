@@ -572,6 +572,7 @@ class TestQueueEncodingRoundTrip:
         "PYTHONCOERCECLOCALE": "0",
     }
 
+    @pytest.mark.uncacheable("its subject is a fresh interpreter under a C locale")
     def test_non_ascii_survives_write_then_read_under_c_locale(self, tmp_path):
         import os
 
@@ -1644,6 +1645,7 @@ def test_off_gate_undecodable_queue_note_carries_no_blocking_voice(tmp_path):
     assert control.returncode == 3 and "NOT a clear queue" in control.stderr
 
 
+@pytest.mark.uncacheable("its subject is a fresh interpreter importing a copied plugin tree missing a module")
 def test_a_gate_that_cannot_load_its_lib_fails_open_by_contract(tmp_path):
     """Renegotiated: a coherence pass moved this arm to exit 3, and the Critic held
     it against the recorded contract — api-contract § Error Model, "Unevaluable

@@ -46,6 +46,7 @@ from lib import critic_consolidate as cc  # noqa: E402
 from lib import learnings_files as lf  # noqa: E402
 from lib import ledger  # noqa: E402
 from lib import telemetry  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 from conftest import SHAPED_REFLECTION, scrubbed_env  # noqa: E402 — one home for the shape
 
 HOOK = _ROOT / "bin" / "prawduct-hook"
@@ -318,11 +319,7 @@ def _consolidate_env(repo: Path) -> dict[str, str]:
 
 
 def _run_consolidate(repo: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "critic-consolidate"],
-        cwd=str(repo), capture_output=True, text=True,
-        env=_consolidate_env(repo), timeout=60,
-    )
+    return run_hook("critic-consolidate", cwd=repo, env=_consolidate_env(repo))
 
 
 def _dispatch(repo: Path, findings: list[dict]) -> None:

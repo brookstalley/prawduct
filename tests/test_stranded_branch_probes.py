@@ -277,6 +277,9 @@ class TestPushedArmFires:
         assert c.recommended_action == "prawduct-hook worktrees --prs"
         assert c.priority == "info"
 
+    @pytest.mark.uncacheable(
+        "its control runs the fake gh as a real child, proving the PATH reaches it"
+    )
     def test_it_asks_no_network_at_session_start(self, clone, gh_log):
         finished_branch(clone, "fix/x")
         plan(clone, "fix/x")

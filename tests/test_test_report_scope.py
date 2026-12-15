@@ -22,6 +22,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,6 +36,7 @@ sys.path.insert(0, str(PLUGIN_ROOT))
 
 from lib import evidence, report_scope  # noqa: E402
 
+from _hook_inproc import run_hook  # noqa: E402
 from conftest import (  # noqa: E402
     FULL,
     PARTIAL,
@@ -42,7 +44,6 @@ from conftest import (  # noqa: E402
     TEST_NOW_EPOCH,
     classify_invocation,
     pre_session_git_env,
-    scrubbed_env,
     write_scope_record,
 )
 
@@ -185,15 +186,19 @@ def _run_hook(repo: Path, *args: str, **env_extra: str) -> subprocess.CompletedP
     globbed this process's temp dir, found nothing either way, and passed with
     the cleanup deleted.
     """
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        capture_output=True, text=True, timeout=90,
-        env=scrubbed_env(
-            repo.parent / "_home", CLAUDE_PROJECT_DIR=str(repo),
-            CLAUDE_PLUGIN_ROOT=str(PLUGIN_ROOT),
-            PATH=os.environ.get("PATH", "/usr/bin:/bin"), **env_extra,
-        ),
-    )
+    home = repo.parent / "_home"
+    home.mkdir(parents=True, exist_ok=True)
+    env = {"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo),
+           "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT), "PYTHONDONTWRITEBYTECODE": "1", **env_extra}
+    # `tempfile` caches its directory at first use, so TMPDIR set for the call needs the cache
+    # pointed at it too, and put back after.
+    saved_tempdir = tempfile.tempdir
+    if "TMPDIR" in env_extra:
+        tempfile.tempdir = env_extra["TMPDIR"]
+    try:
+        return run_hook(*args, cwd=repo, env=env)
+    finally:
+        tempfile.tempdir = saved_tempdir
 
 
 @pytest.fixture
@@ -358,6 +363,9 @@ class TestTheUndeclaredRunPath:
             subprocess.run(["git", *cmd], cwd=repo, capture_output=True, check=True)
         return repo
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_full_fallback_run_records(self, undeclared_repo):
         """The control. Without it the refusal below could be any failure of the
         fallback path rather than the guard doing its job."""
@@ -368,6 +376,9 @@ class TestTheUndeclaredRunPath:
         )
         assert evidence["passed"] == 2
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_narrowed_fallback_run_is_refused(self, undeclared_repo):
         res = _run_hook(undeclared_repo, "test-evidence", "record", "-k", "test_a")
         assert res.returncode == 2, res.stdout + res.stderr
@@ -422,7 +433,7 @@ class TestTheRunPathCleansUpAfterItself:
         left = sorted(tmpdir.glob("prawduct-junit-*"))
         assert not left, f"the recorded run left temp files behind: {left}"
 
-    def test_the_stand_in_runner_really_does_write_both_files(self, tmp_path):
+    def test_the_stand_in_runner_really_does_write_both_files(self, tmp_path, monkeypatch):
         """The positive control for the test above. Its subject is an ABSENCE,
         and an absence is what a fixture that never reached the subject also
         produces — so the runner is driven once on its own and both files are
@@ -430,7 +441,8 @@ class TestTheRunPathCleansUpAfterItself:
         report = tmp_path / "r.xml"
         runner = tmp_path / "fake_runner.py"
         runner.write_text(_FAKE_RUNNER)
-        subprocess.run([sys.executable, str(runner), str(report)], check=True)
+        monkeypatch.setattr(sys, "argv", [str(runner), str(report)])
+        exec(compile(_FAKE_RUNNER, str(runner), "exec"), {"__name__": "__main__"})
         assert report.is_file()
         assert report_scope.record_path(report).is_file()
 
@@ -687,6 +699,7 @@ def test_the_two_surfaces_spell_the_vocabulary_the_same_way():
 # =============================================================================
 
 
+@pytest.mark.uncacheable("its subject is the wiring under a real pytest child process")
 class TestUnderRealPytest:
     """A fake config asserts what I believe pytest passes. This asserts what it
     does — and, because the scratch project runs a COPY of `tests/conftest.py`
@@ -830,7 +843,11 @@ class TestConfigureClaimsTheRunIncomplete:
         config = self._config(tmp_path, str(report))
 
         conftest = self._conftest()
+        observer = os.chmod
         conftest.pytest_configure(config)
+        # A second copy of the module configured here keeps the observer this run installed:
+        # wrapped in its twin, it would credit every later mode change to the tests.
+        assert os.chmod is observer
 
         record = Path(str(report) + conftest.SCOPE_RECORD_SUFFIX)
         assert record.is_file(), (
@@ -1045,6 +1062,7 @@ class TestIngestStampsATreeOnlyWhenTheReportIsNewer:
         record = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert "evidence_tree" in record, res.stderr
 
+    @pytest.mark.uncacheable("its subject is this repo's producer under a real pytest child")
     def test_the_real_producers_flow_still_stamps_the_tree(self, tmp_path):
         """Drives real pytest with this repo's own producer, writing the
         conventional `.prawduct/.test-report.xml`, then ingests it — nothing
@@ -1232,12 +1250,18 @@ class TestTheFallbacksRemedyWorksFromTheFallback:
         _git_in(repo, "commit", "-m", "c1")
         return repo
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_the_fixture_records_a_full_run(self, fallback_repo):
         """The control: every refusal below is the mode it names, not a
         fallback that cannot run here at all."""
         res = _run_hook(fallback_repo, "test-evidence", "record", PRODUCER_MODE="full")
         assert res.returncode == 0, res.stdout + res.stderr
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_narrowing_argument_is_named_and_dropping_it_is_the_way_forward(self, fallback_repo):
         res = _run_hook(fallback_repo, "test-evidence", "record", "-k", "test_a",
                         PRODUCER_MODE="narrowed-by-args")
@@ -1249,6 +1273,9 @@ class TestTheFallbacksRemedyWorksFromTheFallback:
             "the ingest-site advice was printed at the site that just refused"
         )
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_partial_record_with_no_narrowing_argument_is_not_told_to_drop_one(
         self, fallback_repo
     ):
@@ -1260,6 +1287,9 @@ class TestTheFallbacksRemedyWorksFromTheFallback:
         assert "prawduct-hook test-evidence record\n" not in remedy
 
     @pytest.mark.parametrize("mode", ["malformed", "mismatch"])
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_record_defect_offers_no_recorder_command(self, fallback_repo, mode):
         res = _run_hook(fallback_repo, "test-evidence", "record", PRODUCER_MODE=mode)
         assert res.returncode == 2, res.stdout + res.stderr

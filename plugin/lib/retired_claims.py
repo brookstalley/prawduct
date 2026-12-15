@@ -19,12 +19,12 @@ places:
 insensitively, with the phrase's words allowed to wrap across a line break and
 a line-leading comment or quote marker. Prose here is hard-wrapped, so a
 fixed-string, per-line match misses exactly the survivor that wrapped. Open
-backlog issues are searched too, from the local cache, when
-``backlog_service_repo`` names the backlog.
+backlog issues are searched too, from the local cache, when the backlog is on
+Issues; a backlog in an external tracker is not searched, and the check says so.
 
 **Not survivors:** a ``Retires:`` field anywhere (a declaration, not an
 assertion); history (archives, ``.prawduct/changes/``, change-logs, and
-``.prawduct/backlog.md`` once ``backlog_service_repo`` freezes it); and any line
+``.prawduct/backlog.md`` once it is not the live backlog); and any line
 acknowledged with ``prawduct:allow prawduct/retired-claim-survives -- <reason>``
 on it or the line above, for a site that quotes the claim as its subject, such
 as an absence test. Files the current change edits are **not** exempt: they
@@ -58,10 +58,9 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import clock
+from . import backlog_selector, clock
 from . import consumer_digest
 from . import waivers
-from .core import read_str_yaml_key
 
 CHECK = "retired-claim-survives"
 WAIVER_REF = f"prawduct/{CHECK}"
@@ -476,13 +475,22 @@ def check(project_dir: Path, prawduct_dir: Path) -> "tuple[list[dict], list[str]
         declarations.append(decl)
 
     if declarations:
-        scope = read_str_yaml_key(project_dir / _STATE_REL, "backlog_service_repo")
+        state_path = project_dir / _STATE_REL
+        scope = backlog_selector.issues_repo_at(state_path)
+        live = backlog_selector.backend_at(state_path)
         file_findings, file_gap = _search_files(
-            project_dir, declarations, state_lines, backlog_frozen=bool(scope)
+            project_dir, declarations, state_lines,
+            backlog_frozen=live != backlog_selector.MARKDOWN,
         )
         findings.extend(file_findings)
         if file_gap:
             unchecked.append(file_gap)
+        if live == backlog_selector.EXTERNAL:
+            tracker = backlog_selector.external_tracker_at(state_path) or "an external tracker"
+            unchecked.append(
+                f"{CHECK} unchecked on the backlog — it lives in {tracker}, which prawduct "
+                "cannot read, so its items were not searched"
+            )
         if scope:
             backlog_findings, backlog_gap = _search_backlog(project_dir, scope, declarations)
             findings.extend(backlog_findings)

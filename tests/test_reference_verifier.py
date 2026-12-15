@@ -14,10 +14,11 @@ import importlib.util
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+
+from _hook_inproc import run_hook
 
 REPO_ROOT = Path(__file__).resolve().parent.parent / "plugin"
 VERIFIER_PATH = REPO_ROOT / "bin" / "test-reference-verify"
@@ -727,12 +728,10 @@ class TestSelfCompat:
         prawduct.mkdir(exist_ok=True)
         (prawduct / ".test-evidence.json").write_text(json.dumps(evidence))
 
-        result = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "bin" / "prawduct-hook"), "validate-evidence"],
-            capture_output=True,
-            text=True,
+        result = run_hook(
+            "validate-evidence",
+            cwd=mini_repo,
             env={
-                **os.environ,
                 "CLAUDE_PROJECT_DIR": str(mini_repo),
                 "CLAUDE_PLUGIN_ROOT": str(REPO_ROOT),
             },

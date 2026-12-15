@@ -268,15 +268,17 @@ declared command that runs an in-repo shell script which runs `testament run` co
 `{junit_xml}` argument to pass on. Where no declared command runs testament, as far as prawduct can
 read, the session-start advisory `testament-evidence:declared-command-skips-testament` says so.
 
-**`test_commands:`** — the multi-environment form (backend + web + mobile): one canonical
-invocation per environment, each run under the same rules as `test_command:` (shlex-split,
+**`test_commands:`** — the several-suites form: one canonical invocation per suite (backend + web +
+mobile, or a slow suite beside a fast one), each run under the same rules as `test_command:` (shlex-split,
 mandatory `{junit_xml}`, an unquoted ` #` begins a comment); counts aggregate across all reports into ONE evidence
 record, and any launch failure or unparseable report fails the whole record. Declare it ONLY as
 this block-sequence-of-strings shape (flow style `[a, b]` and nested mappings are refused, not
 silently ignored). Mutually exclusive with `test_command:`. Ingest path: repeat `--from-junit` once
 per report, in declaration order. Each command is also recorded on its own, with its per-test
 results: `record --command <n>` runs or ingests one alone, and `record --parallel` runs them side
-by side (opt-in: commands sharing one machine contend).
+by side (opt-in: commands sharing one machine contend). The PR gate wants a current record of every
+declared command, so a suite owed only when some paths change has no declaration yet: declared, it
+runs on every PR.
 
 ```yaml
 test_commands:
@@ -309,7 +311,12 @@ decided then and printed with the flake: `accept` notes it; `warn` has the bound
 `block` leaves it failed, so the record stays red. A flake outside the branch's diff is noted
 under every policy. An unknown value is refused. A test that failed in a whole run and then
 passed in a `record --narrow` rerun of the same tree is a flake too, judged when the gates compose
-the rerun: `block` keeps it failed; `warn` and `accept` let it pass, and `warn` names it.
+the rerun: `block` keeps it failed; `warn` and `accept` let it pass, and `warn` names it. Whatever
+the policy, a flake still in the tree that no backlog item names, in a test no branch touched,
+raises the session-start
+`unfiled-flaky-tests` advisory, whose action files one item per test (`Flaky test: <id>`); the
+policy decides what the flake does to this branch's record, the item gets it fixed. A test that
+fails on every attempt is not a flake: it is red, under every policy.
 
 **`tests_dirs:`** — whitespace-separated test trees for the coverage verifier (default: `tests`).
 One verifier run unions discovery across all of them. A fix round reads it too: a changed file
@@ -582,16 +589,40 @@ facts auto-resolve a teammate's advisory on next sync.
   `legacy-backlog-format` probe may nudge.
 - **`backlog_prefixes`** — OPTIONAL declared prefix vocabulary for /prawduct:backlog validation
   (e.g. [STH, CRT, SYN]). Emergent by default; declare only if you want validation.
-- **`backlog_backend`** — set to `markdown` to declare that this product is staying on the
-  markdown backlog PERMANENTLY: no GitHub remote, another forge, air-gapped, or an owner who does
-  not want an Issues tracker. It resolves `backlog-service-migration-required` and NOTHING else —
-  the format, schema and grooming nudges keep running, because a product staying on the file needs
-  its hygiene more, not less. Absent means undecided, which is the default and keeps the migration
-  nudge. `markdown` is the only defined value. Set it with
-  `/prawduct:backlog decline-migration <reason>`, which records the reason as a comment directly
-  above the field; unset it by deleting the line. An actual cutover (the backlog-service repo
-  scalar, written by `scrub`) wins outright if both are set — having migrated beats declaring you
-  never will.
+- **`backlog_backend`** — which backlog is live; one owner, `lib/backlog_selector.py`, answers it
+  for every reader. Absent, it is inferred: GitHub Issues when `backlog_service_repo` is set, the
+  markdown file otherwise — which is every product that has never set it. Values:
+  - `markdown` — the product is staying on the markdown backlog PERMANENTLY: no GitHub remote,
+    another forge, air-gapped, or an owner who does not want an Issues tracker. It resolves
+    `backlog-service-migration-required` and NOTHING else — the format, schema and grooming nudges
+    keep running, because a product staying on the file needs its hygiene more, not less. Set it
+    with `/prawduct:backlog decline-migration <reason>`, which records the reason as a comment
+    directly above the field; unset it by deleting the line. An actual cutover (the backlog-service
+    repo scalar, written by `scrub`) wins if both are set — having migrated beats declaring you
+    never will.
+  - `issues` — GitHub Issues, stated rather than inferred; `backlog_service_repo` names the repo.
+  - `external` — the backlog lives in a tracker prawduct cannot read, such as Jira, worked through
+    the agent's connector for it. It wins over a `backlog_service_repo` left from an earlier
+    cutover: prawduct then reads and writes neither GitHub Issues nor `.prawduct/backlog.md`, the
+    advisories that read either store go quiet (a stray `TODO.md` is offered to the tracker
+    instead of imported), the session briefing names the tracker instead of a count, and the
+    adapter refuses its ops (`external-backend`) except `file-upstream`, which reports bugs to
+    prawduct's own tracker. Name the tracker with `backlog_external_tracker`. How the tracker
+    carries prawduct's items is the product's own, written by its agent to
+    `.prawduct/backlog-tracker.md` from the questions in `docs/backlog-tracker-definitions.md`
+    (`/prawduct:backlog define`); until it exists, the `backlog-tracker-definitions` advisory
+    (`info`) says so.
+
+  The value is read case-insensitively. Any other value is read as `external` — prawduct then uses
+  neither of its own backlogs, so a typo cannot mean GitHub writes the owner asked to stop — and
+  raises the `backlog-backend-declaration` advisory at `warn`. `external` with no tracker named, or
+  `issues` with no repo, raises it at `info`. Either way it names what is wrong.
+- **`backlog_external_tracker`** — under `backlog_backend: external`, the tracker's name as the
+  owner says it (`Jira`, `Linear`); the briefing, the PR gate and `/prawduct:backlog` say it.
+  Ignored on the other backends.
+- **`backlog_external_item_url`** — OPTIONAL, under `backlog_backend: external`: a link template
+  for one item, with `{key}` where the key goes (`https://acme.atlassian.net/browse/{key}`). The PR
+  gate's `close-owed-at-merge` lines carry the link; without it they name the key alone.
 
 - **`backlog_archive_scope`** — set to `open` by hand at cutover (beside `backlog_service_repo`)
   when the import ran with `--archive-scope open`, so the closed/archived items stayed off the
@@ -609,6 +640,8 @@ Also read by the backlog probes:
 ```yaml
 backlog_format_version:
 backlog_backend:
+backlog_external_tracker:
+backlog_external_item_url:
 backlog_prefixes: []
 backlog_external_imports: []
 backlog_last_groomed_at:

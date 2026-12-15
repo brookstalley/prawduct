@@ -32,10 +32,9 @@ HARD_NAMES = [
 
 
 def git(repo: Path, *args: str, check: bool = True) -> str:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     return subprocess.run(
         ["git", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *args],
-        cwd=repo, capture_output=True, check=check, env=env,
+        cwd=repo, capture_output=True, check=check, env=os.environ.copy(),
         encoding="utf-8", errors="surrogateescape",
     ).stdout
 

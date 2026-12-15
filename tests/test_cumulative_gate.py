@@ -880,13 +880,16 @@ class TestBaseAdvanceTransfer:
         assert "a" * 12 in named and "b" * 12 in named
         assert "a" * 13 not in named  # shortened, not dumped
 
-    def test_a_stacked_branch_with_a_pruned_candidate_is_not_could_not_run(
+    def test_a_stacked_branch_with_a_pruned_candidate_still_transfers(
         self, tmp_path, capsys
     ):
         """The shape #956 reported: a stacked branch after its parent merged,
-        with an old review in the store whose tree git has since dropped. Its
-        reviews do not transfer (condition 1, the subject of #895), and the
-        pruned review must not turn that denial into "could not run"."""
+        with an old review in the store whose tree git has since dropped. The
+        pruned review must not read as "could not run", nor cost the grant: the
+        wide review's surplus (the parent's file) is the new base's own bytes,
+        so it transfers (owner ruling 2026-12-09). This test denied while
+        condition 1 demanded equal file sets; the denial-side twin of its
+        invariant is the pruned-candidate test above."""
         repo = tmp_path / "repo"
         repo.mkdir()
         _git(repo, "init", "-q", "-b", "main")
@@ -906,10 +909,9 @@ class TestBaseAdvanceTransfer:
         assert _tree(repo) == reviewed, "the sync must be content-free"
         _write_test_evidence(repo)
         rc, out, err = _run_gate(repo, capsys)
-        assert rc == 1
-        assert "transferred" not in out
-        assert "uncovered" in err
-        assert "could not run" not in err
+        assert rc == 0, err
+        assert "transferred across base advance" in out
+        assert "could not run" not in out + err
 
     def test_a_blocked_prior_span_transfers_nothing(self, tmp_path, capsys):
         repo = _branch_repo(tmp_path)
@@ -960,6 +962,183 @@ class TestBaseAdvanceTransfer:
         rc, out, err = _run_gate(repo, capsys)
         assert rc == 0, err
         assert "transferred across base advance" in out
+
+
+def _sync_base(repo: Path, rel: str, content: str, msg: str) -> None:
+    """Move ``main`` by one commit writing ``rel``, then merge it into the
+    branch with a plain ``--no-ff`` merge — the sync `/prawduct:pr` prescribes."""
+    branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, rel, content, msg)
+    _git(repo, "checkout", "-q", branch)
+    _git(repo, "merge", "-q", "--no-ff", "-m", f"sync {msg}", "main")
+
+
+def _review_span(repo: Path, base: str, head: str, mode: str) -> str:
+    """A review fact over ``base``→``head`` at HEAD, its ``files_changed`` from
+    the store's own diff the way `begin_review` snapshots it."""
+    return _fact(
+        repo, base, head, evidence.tree_diff(repo, base, head),
+        head_commit=_head(repo), mode=mode,
+    )
+
+
+class TestBaseMergesInsideTheReviewedSpan:
+    """#1304: a base sync that lands INSIDE a covered interval — a boundary
+    review taken after one sync, then a second sync and the fixes, verified by
+    one pass. Every covered interval then carries base files, so the reviewed
+    span changed more files than the branch's own diff. The transfer admits that
+    surplus only when the prior span's head already holds the current base's
+    bytes for every surplus file: the base arriving, not branch work (owner
+    ruling 2026-12-09). #895, a stacked branch after its parent merged, is the
+    same surplus reached by a different route.
+    """
+
+    @staticmethod
+    def _synced_inside(tmp_path: Path, *, conflict: bool = False) -> Path:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "main")
+        _commit(repo, "code.py", "x = 1\n", "c1")
+        _git(repo, "checkout", "-q", "-b", "feature")
+        _commit(repo, "feature.py", "y = 2\n", "f1")
+        _commit(repo, "code.py", "x = 1\nbranch = 1\n", "f2")
+        first_base = _tree(repo, "main")
+        _sync_base(repo, "b2.py", "b = 2\n", "B2")
+        boundary = _tree(repo)
+        _review_span(repo, first_base, boundary, "cumulative")
+        if conflict:
+            _git(repo, "checkout", "-q", "main")
+            _commit(repo, "code.py", "x = 1\nbase = 3\n", "B3")
+            _git(repo, "checkout", "-q", "feature")
+            proc = subprocess.run(
+                ["git", "merge", "-q", "--no-ff", "-m", "sync B3", "main"],
+                cwd=str(repo), capture_output=True, text=True, timeout=15,
+            )
+            assert proc.returncode != 0, "the fixture must reach a real conflict"
+            (repo / "code.py").write_text("x = 1\nbranch = 1\nbase = 3\n")
+            _git(repo, "add", "code.py")
+            _git(repo, "commit", "-q", "--no-edit")
+        else:
+            _sync_base(repo, "b3.py", "b = 3\n", "B3")
+        # The fix touches ONE of the branch's two files, so the verify pass's
+        # interval (b3.py + feature.py) is neither inside nor around the branch's
+        # own diff (code.py + feature.py): only the branch's lineage reaches it.
+        _commit(repo, "feature.py", "y = 2\nz = 3\n", "fix")
+        _review_span(repo, boundary, _tree(repo), "verify-resolutions")
+        _write_test_evidence(repo)
+        return repo
+
+    def test_a_clean_sync_inside_a_verify_interval_transfers(self, tmp_path, capsys):
+        repo = self._synced_inside(tmp_path)
+        rc, out, err = _run_gate(repo, capsys)
+        assert rc == 0, err
+        assert "transferred across base advance" in out
+        assert "2 review fact(s)" in out
+        transfer = gates.branch_coverage_verdict(repo)["transfer"]
+        assert transfer["surplus_files"] == ["b2.py", "b3.py"]
+        # The grant sentence states only what was checked: the surplus is the
+        # base's own bytes, never that the advance touched "none of them".
+        assert "none of them yours" not in out
+        assert "2 surplus file(s)" in out
+        assert "byte-identical to the new base" in out
+
+    def test_a_conflict_resolution_on_a_branch_file_still_denies(self, tmp_path, capsys):
+        repo = self._synced_inside(tmp_path, conflict=True)
+        merge = _git(repo, "rev-parse", "HEAD~1")
+        rc, out, err = _run_gate(repo, capsys)
+        assert rc == 1
+        assert "transferred" not in out
+        cause = next(line for line in err.splitlines() if line.startswith("CAUSE:"))
+        # The gap is the merge inside the reviewed interval, named, not
+        # "earlier on the branch" — which sends the builder looking for an
+        # interval no review spans when every interval is spanned.
+        assert merge[:12] in cause, cause
+        assert "inside review" in cause, cause
+        assert "earlier on the branch" not in cause
+
+    def test_the_grant_keeps_an_unreadable_advance_beside_the_surplus(self):
+        # The surplus clause adds to what the advance clause says; it never
+        # hides that the advance's own diff could not be read.
+        clause = gates._transfer_advance_clause(
+            {"advance_files": None, "surplus_files": ["b2.py"]}
+        )
+        assert "unreadable" in clause and "1 surplus file(s)" in clause, clause
+        plain = gates._transfer_advance_clause({"advance_files": ["u.py"], "surplus_files": []})
+        assert plain.endswith("none of them yours"), plain
+
+    def test_the_suite_near_miss_names_the_surplus_it_checked(self):
+        transfer = {"prior_fact_id": "rev-x", "files": ["feature.py"],
+                    "surplus_files": ["b2.py", "b3.py"]}
+        text = gates.transfer_remedy(transfer, "no run met this tree")
+        assert "2 other file(s) are the new base's own bytes" in text, text
+        bare = gates.transfer_remedy({**transfer, "surplus_files": []}, "no run met this tree")
+        assert "other file(s)" not in bare, bare
+
+    def test_a_review_from_the_new_merge_base_is_not_blamed_on_the_merge(
+        self, tmp_path, capsys
+    ):
+        # The ordinary multi-chunk flow: a chunk review before the sync, then a
+        # cumulative dispatched FROM the new merge-base, then an unreviewed
+        # commit. A review does start at the merge-base, so the merge is not the
+        # gap and the CAUSE must say only what is: the head moved since.
+        repo = _branch_repo(tmp_path)
+        _review_span(repo, _tree(repo, "main"), _tree(repo), "chunk")
+        _sync_base(repo, "b2.py", "b = 2\n", "B2")
+        _review_span(repo, _tree(repo, "main"), _tree(repo), "cumulative")
+        _commit(repo, "feature.py", "y = 2\nz = 3\n", "unreviewed fix")
+        rc, _out, err = _run_gate(repo, capsys)
+        assert rc == 1
+        cause = next(line for line in err.splitlines() if line.startswith("CAUSE:"))
+        assert "committed head changed since review" in cause, cause
+        assert "inside review" not in cause, cause
+
+    def test_a_stacked_branch_after_its_parent_merges_transfers(self, tmp_path, capsys):
+        # #895. The child is reviewed from main, so its one fact's interval holds
+        # the parent's file too; the parent then merges into main and the child
+        # rebases — its commits are rewritten, so only the fact's CONTENT (a
+        # superset of the branch's own diff) can admit it.
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "main")
+        _commit(repo, "code.py", "x = 1\n", "c1")
+        _git(repo, "checkout", "-q", "-b", "parent")
+        _commit(repo, "parent.py", "p = 1\n", "p1")
+        _git(repo, "checkout", "-q", "-b", "child")
+        _commit(repo, "child.py", "c = 1\n", "ch1")
+        _review_span(repo, _tree(repo, "main"), _tree(repo), "cumulative")
+        _git(repo, "checkout", "-q", "main")
+        _git(repo, "merge", "-q", "--no-ff", "-m", "merge parent", "parent")
+        _git(repo, "checkout", "-q", "child")
+        _git(repo, "rebase", "-q", "main")
+        _write_test_evidence(repo)
+        rc, out, err = _run_gate(repo, capsys)
+        assert rc == 0, err
+        assert "transferred across base advance" in out
+        assert gates.branch_coverage_verdict(repo)["transfer"]["surplus_files"] == ["parent.py"]
+
+    def test_a_surplus_file_the_base_changed_after_review_denies(self, tmp_path, capsys):
+        # The surplus check's own denial: main edits the parent's file again
+        # after the child's review, so the reviewed head no longer holds the
+        # base's bytes there. Without the check the superset alone would grant.
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        _git(repo, "init", "-q", "-b", "main")
+        _commit(repo, "code.py", "x = 1\n", "c1")
+        _git(repo, "checkout", "-q", "-b", "parent")
+        _commit(repo, "parent.py", "p = 1\n", "p1")
+        _git(repo, "checkout", "-q", "-b", "child")
+        _commit(repo, "child.py", "c = 1\n", "ch1")
+        _review_span(repo, _tree(repo, "main"), _tree(repo), "cumulative")
+        _git(repo, "checkout", "-q", "main")
+        _git(repo, "merge", "-q", "--no-ff", "-m", "merge parent", "parent")
+        _commit(repo, "parent.py", "p = 2\n", "main edits the parent's file")
+        _git(repo, "checkout", "-q", "child")
+        _git(repo, "rebase", "-q", "main")
+        _write_test_evidence(repo)
+        rc, out, _err = _run_gate(repo, capsys)
+        assert rc == 1
+        assert "transferred" not in out
 
 
 def _guard_records(repo: Path) -> list[dict]:
@@ -1553,16 +1732,18 @@ class TestFixChurnDiagnosis:
 
         That is the shape Goal 1 names: a fixture that synthesizes the
         producer's signal proves the consumer reads it, never that the producer
-        emits it. Five sites in `diagnose_fix_churn` return
+        emits it. Several sites in `diagnose_fix_churn` return
         `{"status": "unavailable"}`, and the `None`-vs-`unavailable` split
         exists *because* a prior round found the function silent when it could
         not run. Without this, a refactor collapsing those returns to `None`
         keeps the whole suite green and restores that defect.
 
-        Driven through the real git failure rather than a patched return: a fact
-        whose `head_commit` names no object makes `merge-base --is-ancestor`
-        exit 128, which is neither the 0 ("ancestor") nor the 1 ("not an
-        ancestor") the loop treats as an answer.
+        Driven through the real git failure rather than a patched return: the
+        lineage (`rev-list --ancestry-path <merge-base>..<tip>`) is read once,
+        and a merge-base git does not hold makes that read fail. Before the
+        lineage was read once (#1287), the failure came from a per-fact
+        ancestry check on a commit git did not hold; that case is now a
+        non-candidate, pinned by the test after the next.
         """
         from lib import coverage
 
@@ -1591,7 +1772,7 @@ class TestFixChurnDiagnosis:
         assert "ancestry check failed" in out["reason"], out["reason"]
 
     def test_the_producer_returns_unavailable_on_missing_span_endpoints(self, tmp_path):
-        """The cheapest of the five `unavailable` sites, and the only one
+        """The cheapest of the `unavailable` sites, and the only one
         reachable without git failing — pinned here so the guard above is not
         the sole witness that this return shape exists at all."""
         from lib import coverage
@@ -1602,6 +1783,63 @@ class TestFixChurnDiagnosis:
             verdict_fn=lambda *a: {"status": "uncovered"},
         )
         assert out == {"status": "unavailable", "reason": "missing span endpoints"}
+
+    def test_a_review_of_a_commit_this_clone_lacks_is_no_candidate(self, tmp_path):
+        """A fact ingested from another clone can name a commit this clone does
+        not hold. Every commit on the lineage is held here, so it is provably
+        not on it: the diagnosis runs and finds nothing, rather than reporting
+        itself unable to run over a fact that was never this branch's."""
+        from lib import coverage
+
+        repo = _branch_repo(tmp_path)
+        foreign = {
+            "kind": "review", "id": "rev-foreign", "ts": "2026-08-04T00:00:00Z",
+            "body": {"head_tree": "0" * 40, "head_commit": "deadbeef" * 5, "findings": []},
+        }
+        out = coverage.diagnose_fix_churn(
+            repo, [foreign], _tree(repo, "HEAD"), _tree(repo, "main"),
+            _git(repo, "rev-parse", "main"),
+            verdict_fn=lambda *a: {"status": "uncovered"},
+        )
+        assert out is None, out
+
+    def test_the_store_size_does_not_multiply_git_spawns(self, tmp_path, monkeypatch):
+        """#1287: the diagnosis runs after the gate prints its verdict, and it
+        asked git two ancestry questions per review fact in the clone-shared
+        store — every worktree's and branch's — so a busy store read as the
+        gate hanging. The lineage is read once; off-lineage facts cost nothing."""
+        from lib import coverage, evidence as ev
+
+        repo = _branch_repo(tmp_path)
+        main = _git(repo, "rev-parse", "main")
+
+        def store(n: int) -> list[dict]:
+            # Reviews of `main` itself: at the merge-base, so off this branch's
+            # lineage, as a sibling branch's reviews are.
+            return [
+                {"kind": "review", "id": f"rev-sib-{i}", "ts": "2026-08-04T00:00:00Z",
+                 "body": {"head_tree": f"{i:040x}", "head_commit": main, "findings": []}}
+                for i in range(n)
+            ]
+
+        calls: list[tuple] = []
+        real = ev.run_git
+
+        def counting(project_dir, *args, **kw):
+            calls.append(args)
+            return real(project_dir, *args, **kw)
+
+        monkeypatch.setattr(ev, "run_git", counting)
+        spawns = []
+        for n in (3, 60):
+            calls.clear()
+            out = coverage.diagnose_fix_churn(
+                repo, store(n), _tree(repo, "HEAD"), _tree(repo, "main"), main,
+                verdict_fn=lambda *a: {"status": "uncovered"},
+            )
+            assert out is None, out
+            spawns.append(len(calls))
+        assert spawns[0] == spawns[1] == 1, spawns
 
 
 # ---------------------------------------------------------------------------

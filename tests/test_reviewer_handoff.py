@@ -32,6 +32,7 @@ if str(ROOT) not in sys.path:
 from lib import critic_consolidate as cc  # noqa: E402
 from lib import evidence  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 PARTIALS_REL = ".prawduct/.critic-partials"
 MANIFEST_REL = f"{PARTIALS_REL}/manifest.json"
@@ -54,10 +55,9 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _hook(repo: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(repo), capture_output=True, text=True, input=stdin,
-        env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)}, timeout=30,
+    return run_hook(
+        *args, cwd=repo, input=stdin,
+        env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)},
     )
 
 

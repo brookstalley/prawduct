@@ -285,7 +285,7 @@ def _branch_commits(project_dir: Path) -> dict:
     branch's first dirty-tree review anchors.
 
     ``{"status": "ok", "commits": set, "ordered": list}`` — ``ordered`` is the
-    same commits newest first (``rev-list`` order, the merge base last), for a
+    same commits newest first (children before parents, the merge base last), for a
     reader that must tell which of two reviews is further along the branch;
     ``{"status": "unbounded", "reason"}``
     when no merge base resolves; ``{"status": "error", "reason"}`` when the
@@ -296,10 +296,10 @@ def _branch_commits(project_dir: Path) -> dict:
     if base.get("status") != "ok":
         return {"status": "unbounded", "reason": base.get("reason")}
     merge_base = base["merge_base"]
-    rc, out, err = evidence.run_git(project_dir, "rev-list", f"{merge_base}..HEAD")
-    if rc != 0:
-        return {"status": "error", "reason": f"cannot list the branch's commits ({err or rc})"}
-    ordered = [*out.split(), merge_base]
+    commits, err = evidence.branch_lineage(project_dir, merge_base)
+    if commits is None:
+        return {"status": "error", "reason": f"cannot list the branch's commits ({err})"}
+    ordered = [*commits, merge_base]
     return {"status": "ok", "commits": set(ordered), "ordered": ordered}
 
 

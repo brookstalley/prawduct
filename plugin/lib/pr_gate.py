@@ -63,7 +63,7 @@ RESULT_MEANINGS = {
     ),
     "closes-unresolved": "ids in this branch's change-record `closes:` list the backlog does not resolve",
     "closes-still-open": "ids this branch's change record closes that the branch's own backlog still has open",
-    "close-owed-at-merge": "ids the PR description must carry a closing line for, so the merge closes them",
+    "close-owed-at-merge": "ids whose close the merge owes: a closing line in the PR description for an issue, the tracker's own transition for an external key",
     "chunks-open": "the bound build plan's chunks still open",
     "review-tree-changed": (
         "reviews this branch's coverage rests on that were consolidated over a tree "
@@ -73,6 +73,14 @@ RESULT_MEANINGS = {
     "cache-verdict": (
         "with `Test caching` on, whether the merge check could read the runner's cache verdict "
         "for this tree — when it could not, the PR description says the check did not run"
+    ),
+    "test-evidence": (
+        "the saved suite run does not vouch for this tree (`prawduct-hook test-status`); "
+        "recording a run moves no tree, so no review round follows it"
+    ),
+    "test-evidence-red": (
+        "the saved suite run is red on this tree; the review rated its failures BLOCKING, "
+        "so this names them for the description and refuses nothing itself"
     ),
 }
 
@@ -172,8 +180,9 @@ def _closure(project_dir: Path, base: str, merge_base: str) -> list[Result]:
     Read through ``change_fragments.branch_change_record`` — the one owner of
     "what change record did this branch add" — so a trunk branch that cut its
     own fragment is read through the archive entry it added instead.
-    Routed by ``backlog_service_repo`` (``backlog_probes.post_cutover``): once
-    set, the markdown file is frozen history and only the local cache answers.
+    Routed by ``backlog_selector.backend``: on the Issues backend the markdown
+    file is frozen history and only the local cache answers; with the backlog in
+    an external tracker neither does, and every key is owed at merge.
     """
     from . import change_fragments  # noqa: PLC0415 — lazy, like every reader here
 
@@ -193,14 +202,17 @@ def _closure(project_dir: Path, base: str, merge_base: str) -> list[Result]:
     if not ids:
         return []
 
-    from . import advisory_store, backlog_probes  # noqa: PLC0415
+    from . import advisory_store, backlog_selector  # noqa: PLC0415
 
     try:
         state = advisory_store.load_project_state(project_dir)
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- unreadable state must not read as reconciled; reported as unchecked
         return [_attributed("closes-unresolved", WARNING, "reading project-state.yaml", exc)]
-    if backlog_probes.post_cutover(state):
-        return _closure_issues(project_dir, str(state.get("backlog_service_repo")), ids)
+    if backlog_selector.backend(state) == backlog_selector.EXTERNAL:
+        return _closure_external(state, ids)
+    repo = backlog_selector.issues_repo(state)
+    if repo is not None:
+        return _closure_issues(project_dir, repo, ids)
     return _closure_markdown(project_dir, ids)
 
 
@@ -217,6 +229,36 @@ def _legacy_log_touched(project_dir: Path, merge_base: str) -> str | None:
             "(`prawduct-hook migrate-change-log`) or reconcile its closes by hand"
         )
     return None
+
+
+def _closure_external(state, ids: list[str]) -> list[Result]:
+    """External tracker (``backlog_backend: external``): prawduct cannot read it,
+    so a tracker key (``ABC-123``, the ``PFX`` shape) is never verified — each is
+    owed at merge, named with its link where ``backlog_external_item_url`` gives
+    one, for the Merge Flow to close through the tracker's connector. An
+    ``owner/repo#N`` id names a GitHub issue, and the GitHub tracker is not this
+    product's backlog: a finding, because closing it closes nothing that is live.
+    """
+    from . import backlog_selector  # noqa: PLC0415
+    from .backlog import ids as backlog_ids  # noqa: PLC0415
+
+    tracker = backlog_selector.external_tracker(state) or "the external tracker"
+    owed: list[str] = []
+    not_tracker: list[str] = []
+    for item_id in ids:
+        if backlog_ids.is_pfx(item_id):
+            url = backlog_selector.external_item_url(state, item_id)
+            owed.append(f"Close {item_id} in {tracker}" + (f" — {url}" if url else ""))
+        else:
+            not_tracker.append(
+                f"{item_id} [not a {tracker} key; this product's backlog lives there, not on GitHub]"
+            )
+    results = []
+    if not_tracker:
+        results.append(Result("closes-unresolved", WARNING, not_tracker))
+    if owed:
+        results.append(Result("close-owed-at-merge", INFO, owed))
+    return results
 
 
 def _closure_issues(project_dir: Path, scope: str, ids: list[str]) -> list[Result]:
@@ -453,12 +495,62 @@ def _cache_verdict(project_dir: Path) -> list[Result]:
     )]
 
 
+def _red_run_met_this_tree(project_dir: Path) -> bool:
+    """Whether this worktree's saved run is red AND ran on this tree, by the
+    comparison the freshness verdict trusts (``gates._test_evidence_tree_valid``).
+    A record with no ``evidence_tree``, or a tree that cannot be compared, did
+    not meet it: only a red run on the tree that ships is the review's to rate."""
+    from . import gates, gitstate  # noqa: PLC0415
+
+    record, _why = gates._parse_test_evidence(gitstate.get_prawduct_dir(project_dir))
+    if record is None or not record.get("failed"):
+        return False
+    tree = record.get("evidence_tree")
+    if not isinstance(tree, str) or not tree:
+        return False
+    met, _reason = gates._test_evidence_tree_valid(project_dir, tree)
+    return met
+
+
+def _test_evidence(project_dir: Path) -> list[Result]:
+    """Refuse a PR whose saved suite evidence does not vouch for this tree.
+
+    The PR is where the whole suite is owed: a review reports stale evidence only
+    as an observation, because recording a run writes nothing a review covers,
+    and a fix round cleared by narrow reruns (``gates.fix_round_clearance``)
+    leaves the whole run for here. Stale is the Critic's own reading
+    (``critic_consolidate._stale_test_evidence``): ``test-status``'s verdict, with
+    no evidence at all read as a product with no suite, which owes nothing. The
+    remedy is ``test-status``'s (``gates.suite_remedy``).
+
+    A doc-only branch owes no run: the flow skips the suite for it
+    (``coverage._pr_diff_is_doc_only``, the predicate ``check-pr-doc-only``
+    answers). A red run that met this tree is a warning, not a refusal: the
+    review rated its failures BLOCKING and owns the waiver for failures the base
+    already had, which this check cannot see. A red run on any other tree is
+    stale like any run and is refused.
+    """
+    from . import coverage, critic_consolidate, gates  # noqa: PLC0415
+
+    doc_only, _status = coverage._pr_diff_is_doc_only(project_dir)
+    if doc_only:
+        return []
+    reason = critic_consolidate._stale_test_evidence(project_dir)
+    if reason is None:
+        return []
+    if _red_run_met_this_tree(project_dir):
+        return [Result("test-evidence-red", WARNING, [reason])]
+    step = gates.suite_remedy(project_dir)
+    return [Result("test-evidence", REFUSE, [f"{reason} — {step.remedy}"])]
+
+
 def _checks(base: str, merge_base: str):
     """``(group name, severity if it raises, the check)`` in output order. The
     group is what the one-line clean answer says was checked; the severity is
     the check's own, so a refusing check that raised fails closed."""
     return (
         ("credential-shape", REFUSE, lambda d: _credential_shape(d, merge_base)),
+        ("test-evidence", REFUSE, _test_evidence),
         ("closes", WARNING, lambda d: _closure(d, base, merge_base)),
         ("chunks-open", INFO, _chunks_open),
         ("review-tree-changed", INFO, _review_tree_changed),

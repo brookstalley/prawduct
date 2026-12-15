@@ -30,7 +30,6 @@ changed paths, and the Stop harness's tree capture has to agree with them.
 from __future__ import annotations
 
 import json
-import sys
 import subprocess
 from datetime import timedelta
 from pathlib import Path
@@ -38,6 +37,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now
+from _hook_inproc import run_hook
 from lib import critic_mode, evidence, gates, plan_index, work_unit
 from lib.critic_mode import infer_mode
 from test_critic_mode_inference import (
@@ -365,10 +365,7 @@ class TestEligiblePlanDefers:
             CLAUDE_PLUGIN_ROOT=str(ROOT),
         )
         (tmp_path.parent / "_home").mkdir(exist_ok=True)
-        proc = subprocess.run(
-            [sys.executable, str(HOOK), "infer-critic-mode"],
-            capture_output=True, text=True, env=env, cwd=str(tmp_path), timeout=30,
-        )
+        proc = run_hook("infer-critic-mode", env=env, cwd=tmp_path)
         assert proc.returncode == 0, proc.stderr
         mode, _, rationale = proc.stdout.strip().partition("|")
         assert mode == "deferred"
@@ -481,11 +478,7 @@ def _run_stop(repo: Path) -> subprocess.CompletedProcess:
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
     env = scrubbed_env(home, CLAUDE_PROJECT_DIR=str(repo), CLAUDE_PLUGIN_ROOT=str(ROOT))
-    return subprocess.run(
-        [sys.executable, str(HOOK), "stop"],
-        capture_output=True, text=True, env=env, cwd=str(repo), timeout=30,
-        input="",
-    )
+    return run_hook("stop", env=env, cwd=repo, input="")
 
 
 class TestStopGateOnShortPlans:

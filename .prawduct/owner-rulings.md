@@ -27,6 +27,235 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, after chunk 03 (#1355: the product governance anchor).** "yes fix governance
+language", answering: the product governance anchor (`STATIC_ANCHOR` in
+`plugin/lib/migrate_plugin.py`) still says the merge-boundary review "runs everything", which the
+amended "Review rigor is stage-keyed" norm no longer says. Correct it in chunk 05, archiving the
+current text in `anchor_archive.py`, accepting that every onboarded product sees its anchor as stale
+until `/prawduct:doctor` refreshes it? Ruled yes. Lands in chunk 05 of
+`.prawduct/artifacts/build-plan-review-gates-repeat-rounds.md` on `feat/1355-repeat-rounds`.
+
+**2026-12-15, after chunk 02 (#1355: the norm amendment's wording).** "1 I read it, looks good",
+answering: does the amendment written beneath "Review rigor is stage-keyed"
+(`.prawduct/artifacts/nonfunctional-requirements.md`, the "Amended: 2026-12-15" line on
+`feat/1355-repeat-rounds`, fa5fbedb) say what the owner ruled? Ruled yes. This lifts the plan's
+hold on merging it (Governance Checkpoints, "After chunk 02").
+
+**2026-12-15, after chunk 01 (#1355: the hold before chunk 02).** "yes the scratch is fine, let's
+continue", answering: does reading chunk 01's recorded sort in a scratch clone of this repo (two real
+cumulatives with a fix and a new file between them; the sort matched `git diff HEAD~1` exactly)
+satisfy the build plan's Governance Checkpoint before chunk 02, or does the owner want it shown on one
+of their own branches? Ruled the scratch reading suffices. This lifts the hold before chunk 02.
+
+**2026-12-15, after the plan was rewritten (#1355: how a moved base carries files).** "1 yes that
+makes sense", answering: is the chunk 03 mechanism acceptable? After a base merge, the review lists
+unchanged files as carried and the coverage check accepts them, provided the suite has run on the
+merged tree and no earlier blocker is open; a plugin older than the change asks for more review
+instead of accepting them. Ruled yes. This lifts the hold the build plan placed before chunk 03.
+
+**2026-12-15, after the replay (#1355: five asks ruled, and how the build is run).** "yes agreed on
+all. Please get a build plan together for all chunks, and we'll /clear and use an opus agent to
+build", answering five asks, each with a recommendation the ruling accepts:
+(1) Build the plan review, given that the replay shows it settles decisions early and does not reduce
+review rounds? Yes, as its own backlog item outside #1355, capped at five questions with the ones
+rated blocking first.
+(2) Is "this file was already read" remembered by the branch's history or by file content? By the
+branch's history: a rebase forgets what was read and the next review reads everything, and another
+branch's review never counts.
+(3) What reopens the architecture read on a fix to a declared risk surface? The trigger stays as
+decision 4 ruled it (a delta touching a declared risk surface), and a reopened read can return only
+BLOCKING.
+(4) Start chunk 01 (record what each review read, no review's behaviour changed)? Yes.
+(5) Push `feat/1355-repeat-rounds`? Yes.
+The owner's own instruction on how: the build plan covers all chunks, the session is cleared, and an
+Opus agent builds.
+
+**2026-12-15, late night (#1355: the plan review, its replay test, the first build plan, the push).**
+Answering four asks:
+(1) "yes to the plan review, using an opus/high subagent for the blind replay test since that's the most
+common model/effort we use". The early gate for a chunked plan is a review of the plan before the first
+chunk, replacing the chunk-01 code read; the shape read that counts stays at the first boundary. This
+supersedes the chunked-plan half of decision 1 in the entry "#1356 PR; #1355's four design decisions"
+below, and answers the question left open in the entry beneath this one.
+(2) "Yep": run the replay test (past plans as first committed, reviewed blind, compared with what their
+boundary reviews later raised) before the plan review is built. The reviewer is Opus at high effort.
+(3) "yes": start the build plan for the repeat-round half now, apart from the chunked half: rated native
+findings, the norm amendment, per-file fix deltas and the base-advance rule.
+(4) "yes please push": push develop's rulings commits and the design branch.
+Lands in `documentation/issues/1355-design.md` (docs/1355-review-gates), the build plan, and the replay's
+record under `.prawduct/research/`.
+
+**2026-12-15, night (#1355 design review: evidence, fix deltas, base advances).** Answering four asks
+after the agent's review of the accepted design against five repos' evidence stores:
+(1) "yes please do. Please also uplevel the intro of 1355 to cover the goal: reduce endless code
+review / critic cycles, ensure decisions are final, etc." Correct the design's evidence (its point 2
+and its cost section) with the re-derived figures before a build plan cites them, and open the item and
+the design with the goal it serves.
+(2) "Yes": a fix delta is defined per file, by what the bundle's boundary reviews have already read. A
+file they read gets the BLOCKING-only pass; a file none of them read gets the full read, shape
+included, once. This replaces "anything after a passed gate is a fix".
+(3) The chunk-01 shape gate (final as accepted, or advisory with the whole-bundle shape read kept at the
+first boundary): "let's discuss". Not ruled. Decision 1's chunked-plan half stands as accepted until it is.
+(4) "yes after the check": a passed gate survives a base advance. The check was run the same night
+(`.prawduct/research/review-gates-1355/derive.py`): 130 of 146 full-span repeats across the five repos
+read mostly files an earlier boundary review of the same commits had read, so it joins the design's scope.
+The owner also asked, without ruling: "IS this also the time to have a pre-chunk 1 review to ensure
+requirements and arch are clear, rather than invented in chunk 1?" The agent's answer is in the design's
+open questions; nothing is decided.
+All of it lands in `documentation/issues/1355-design.md` (docs/1355-review-gates) and issue #1355.
+
+**2026-12-15, after the #1356 PR opened (merge; git tidy; stage-line advisory).** Answering three asks:
+(1) "yes": merge #1357, and confirm the agent's choice that a product with no test suite (no record,
+no run in the store) owes no run at the PR. That choice now stands as ruled, in
+`plugin/lib/pr_gate.py` and the `stale-evidence-pr-gate` fragment.
+(2) "yes": tidy the one merged local branch the git-hygiene advisory named.
+(3) "dismiss": the stage-line sample advisory for plugin 3.12. The model's own stage line stays a
+self-report, and the Stop hook does not check it against what it observes.
+
+**2026-12-15, last (#1356 PR; #1355's four design decisions).** "yes to all recommendations",
+answering five asks:
+(1) Open the #1356 PR (fix/1356-stale-evidence-pr-gate) into develop. Its description names the
+agent's choice for the owner to confirm or veto: a product with no test suite owes no run at the PR.
+(2) #1355 decision 1: in unchunked work's first boundary round, the shape and correctness gates run
+side by side, and shape is closed before any correctness fix is made.
+(3) #1355 decision 2: option (a), a small rating step at consolidation dedupes the native review's
+findings against the Critic's and rates them on the inner BLOCKING set, calibrated by #1130's final
+blind comparison (still owed).
+(4) #1355 decision 3: amend the "Review rigor is stage-keyed" norm so boundary rigor applies once per
+gate per bundle, and fix deltas after a gate passes are read at inner rigor. This entry is the owner's
+confirmation that the amendment needs. The amendment lands with #1355's build, beside this evidence,
+not as a quiet edit.
+(5) #1355 decision 4: a passed shape gate reopens on a new module or package, a changed contract in
+`boundary-patterns.md`, a declared risk surface, or a new dependency. Reopen yield is measured after.
+All four land in `documentation/issues/1355-design.md` (docs/1355-review-gates), now accepted.
+
+**2026-12-15, later (review lanes, stale evidence, #1354).** Answering three asks:
+(1) Filing "correctness loops, judgment runs once" as a design-stage item and writing its design:
+"yes, but make sure it considers arch and maintainability ... it makes no sense to loop on correctness
+only to reject architecture. We need to really think about this, and have gates that are final when they
+pass (barring huge surprises)." Reading: architecture and maintainability are judged before the
+correctness loop spends anything, not after it. A gate that passes stays passed, and only a surprise the
+design names explicitly reopens it. Replaces the agent's earlier ordering (all lanes together in round 1).
+(2) "yes": stale or missing test evidence at a cumulative review becomes an observation, and the PR
+hygiene check refuses stale evidence. Red evidence stays BLOCKING.
+(3) "yes": triage upstream report #1354.
+
+**2026-12-15 (discodon's review/test loop on 3.12.1-dev).** Answering three asks:
+(2) "yes definitely": discodon opts into `boundary_review: per_release` (#1223), so a fix tail after a
+blocker-free review defers to its release check. The setting is discodon's to land, through its
+integration branch (a branch may add it only to be judged by it after merge). The discodon session
+carries it, with this entry cited in discodon's own rulings file.
+(3) "yes check": check whether the PR flow already refuses stale test evidence before stale evidence
+at a cumulative review stops being a WARNING. Not yet a ruling on the severity.
+(1) Ending the #1130 native-review pairing: not ruled. The owner's words: "it has found legitimate,
+important things, right? Is there something more creative we can do, like pair it with
+critic/correctness, loop those two until some satisfaction, then do the other critics? ... Really
+think about how we might be able to keep the benefits but reduce the tax". A design answer is owed.
+
+**2026-12-09 (landing #1349 and the test-cache sweep).** "Yes to all", answering five asks:
+(1) Open the #1349 PR (fix/1349-reap-interrupted-removal) into develop.
+(2) Merge #1351 (the test-cache sweep) once its CI is green, after #1349 merges, because #1351 cites a
+ruling only #1349 carries; then close #1340. Reading: #1349 is merged too, first.
+(3) Report testament's near-zero cache serving on a rerun right after a run to testament.
+(4) File splitting the 13.5k-line `bin/prawduct-hook` as a backlog item at the design stage.
+(5) Discard the sweep's leftover delegate worktree (`agent-aa01ce1a1fd808d4b`), after checking its edits.
+
+**2026-12-09 (#1350, what the stage-line check does on a mismatch).** "c -- we will debut this but must not
+block or slow down development at all", answering: when the stated stage and what the Stop hook observed
+disagree, should the hook (A) block once on building or testing it saw that the line omitted, (B) block once
+on any observed stage the line omitted, or (C) never block, recording both the stated and the observed stages
+for readers such as Draupnir to use instead of the turn text? Ruled C. Reading: the check never blocks a turn
+and adds no step or wait a developer notices. It is a record the Stop hook writes beside the work it already
+does, and a reader takes the stage from that record. This settles item (3) of the entry below. Lands in #1350.
+
+**2026-12-09 (#1349's removal budget, the test-cache sweep, and checking the stage line).** "yes to all
+recommendations", answering three asks:
+(1) #1349: the worktree removal that `git-tidy --reap` and `--apply` share runs with no time limit, rather
+than a longer one. The clean and integration proofs before it stay time-limited. A timed-out or
+interrupted removal says the worktree may be partly deleted, and a re-run finishes a removal whose only
+changes are deletions of tracked files at a HEAD already proven integrated. Lands in #1349.
+  Correction the same day, during review (agent's, not the owner's): deletions alone cannot tell an
+  interrupted removal from a delegate that deleted files and never committed, and forcing the second
+  discards its work. So a re-run finishes only a tree whose removal marked itself before deleting
+  (a marker in the worktree's administrative directory, recording the commit and its proof). Missing
+  files with no marker are kept, and the output names both readings. This departs from the ruling's
+  words, so it went back to the owner.
+  **Ruled (owner, 2026-12-09): "Yes to your recommendations"**, answering: should a re-run of `--reap`
+  finish a half-deleted worktree that carries no removal marker? Ruled no: marker only. An unmarked tree
+  missing only tracked files is kept, and the output names committing the deletions, restoring them, and
+  `git worktree remove --force` for a tree an older version left half-deleted. The same answer settles
+  #1350's open question: the next Draupnir session asks aidc how it will carry a per-turn record, and
+  prawduct's side of option C waits on that answer.
+(2) The twenty causes the `testament-cache` advisory lists go through the janitor's test check as one
+sweep, each fixed or declared expected, with a before-and-after measurement. This carries out the
+2026-12-07 ruling (4) now that v3.12.0 has shipped.
+(3) The stage line: the self-report alone is not reliable enough (the 3.12 sample: 30 of 100 compared
+turns had a stage the Stop hook saw and the turn did not state). The Stop hook checks the stated stage
+against what it observes. This meets the condition the 2026-12-04 ruling (1) set for adding a check. What
+the check does on a mismatch (block, warn, or correct the record) is not yet decided and goes back to the
+owner with the design.
+
+**2026-12-07 (who runs CI on the ranch).** "yes, those pushes should run ci on ranch": branch pushes from
+collaborators with write access to prawduct run CI on the ranch, as the owner's own do. The trust boundary is
+unchanged: their pushes already reached the testament pool through GitHub Actions. Also "yes fix the pin test":
+the.ranch's failing Pin test, which predates the ranch CI work, is fixed in its own PR in `the.ranch`.
+
+**2026-12-07 (prawduct CI on the ranch, the design).** "yes", answering whether to build prawduct's CI on the
+ranch as proposed:
+- One ranch check: a pod with a full clone sends the suite to testament's pool and runs the local-only tests
+  (`requires_history`, `requires_local_cache`) beside it, plus the collector's node tests.
+- GitHub Actions is kept only for fork pull requests, which the ranch's sensor drops by design.
+- Its own testament client key, `ci-prawduct`, in its own Secret.
+- A nightly census like `heresay-census`, so the tier-2 grant always has a recent census.
+A delegate builds it as a PR in `the.ranch` and a PR in prawduct. The owner merges both, and creates the key and its
+Secret.
+
+**2026-12-07 (#1323's asks, and CI on the ranch).** Answering five asks:
+1. "yes": flakes seen only on CI's pool reach the advisory without a new egress site. Testament writes a
+   local flake snapshot after each run, as it does for cacheability, and prawduct reads it offline (#1322).
+   This is filed on testament's tracker.
+2. "wait why two ci jobs?": a question, not a ruling. Answered in the session.
+3. "yes": CI's public summary names no runner for a flake.
+4. "yes": `project-preferences.md`'s CI row is updated in #1323 to name the new jobs.
+5. "yes": #1323 merges once the row is updated.
+Plus: "but for ci, we can run it on the ranch rather than githib, following the patterns in ../discodon and
+../ranch.station". Reading: prawduct's CI moves to the ranch's Argo Workflows, as station's and scriob's did
+(the.ranch `apps/ci`). Its design comes back to the owner before it is built: prawduct is public, so fork pull
+requests must not reach the cluster.
+
+**2026-12-07 (flakes and tier 2).** Answering two asks:
+1. "backlog issue per test": a flaky test that no branch touched gets its own backlog item, one per test id,
+   filed through `/prawduct:backlog`. The alternatives were a session-start advisory listing the flakes (which
+   was recommended), or `flaky_policy: block`. Reading: a newly seen flake is filed once, not again on each
+   flip, and its item closes when the flake is fixed. Tests that already flip are filed now.
+2. "Yes lower target and turn on": prawduct's testament tier-2 gate target for suite `default` drops from the
+   1,000,000 default to 200,000 (`testament cache target`), and tier 2 serves it (`cache serve2 --on`). The
+   evidence: 203,644 results that could have come from cache, 0 contradicted. Turn it off at the first
+   contradiction `testament cache disagreements` shows.
+
+**2026-12-07 (test-efficiency sweep outcome, PR #1314).** Answering six asks:
+1. "yes that's better": filesystem ages read the plugin's one clock (`lib.clock`), as #1314 builds. That
+   closes the "left on the real clock" list in `tests/test_clock.py`. It is what the 2026-11-23 ruling (2)
+   asked for: one seam for production time reads.
+2. "yes merge": #1314 is merged into `develop` once CI is green.
+3. "Yes file": the sweep's six prawduct findings are filed as backlog items. Testament's findings are not
+   filed here.
+4. "yes": CI's pytest job runs beside the pool instead of after it.
+5. "flakes are a problem -- suggest using retry, which will mark flakes, then solving flakes versus
+   repeat-fails differently (but solve both)". Reading: turn on testament's retry (`[retry] failed = 1` /
+   `--retry-failed`), so a failure that passes on its retry is reported `flaky` and does not hold the run red.
+   A failure that fails again stays red and is fixed as a defect. A test marked flaky is also fixed, through
+   its own path (history, runner, load), not left to retry. This changes the old rule that a failed test is
+   never rerun, but only for the single retry testament reports as a flake. The flake still gets fixed.
+6. "Yes please enable, you can do it": turn on testament's tier-2 serving (`cache serve2 --on`) for prawduct.
+   Tried 2026-12-07: refused `gate_not_met`, 203,644 of 1,000,000 results that could have come from cache, 0
+   contradicted. Turning it on means lowering the gate's target. That goes back to the owner.
+
+**2026-12-07 (test-efficiency sweep).** "yes but in a new session after /clear" — answering whether to start
+the janitor's test-efficiency sweep (`janitor/test-efficiency-brief.md`) on the testament cacheability
+causes, mostly tests that run the hook as a subprocess. Start it in the next session, after a `/clear`,
+not in this one. The 2026-12-07 deferral below ("after v3.12.0 ships") is met.
+
 **2026-12-07 (landing, release and the stage-line sample).** "Yes to all recommendations", answering four asks:
 (1) Open a PR for `feat/stage-line-1309` (#1309) into `develop` through `/prawduct:pr` and merge it.
 (2) The stage line's reliability sample stays at 100 compared turns (`stage_line.SAMPLE_SIZE`, record cap 300);
@@ -1108,3 +1337,158 @@ Items 1, 3 and 4 land on their own branch for #1306.
 **2026-12-03 (land both branches).** "When done pleas push everything to main" then "Hang on I meant develop, not
 main" — when the work is done, land `feat/parallelize-cheap-work` and then `feat/principles-roster-1306` into
 `develop` through `/prawduct:pr` (merge commits); nothing goes to `main`.
+
+**2026-12-08 (#1327, external-tracker backlog).** "1. Yes this came from a product that already uses jira, so
+right now we're creating mixed tickets. 2. Yes I love the external approach 3. yes triage and reply with a
+comment" — (1) near-term work: a governed product already tracks its work in Jira, and the Issues backend is
+producing tickets on both trackers. (2) The approach: first one owner decides the backlog backend
+(`markdown | issues | external`) and every reader of `backlog_service_repo` routes through it; then a tracker-generic
+`external` backend (tracker name, key pattern, owed transition) that switches the GitHub readers off, rather than a
+Jira-named mode. Option B (agent-as-transport) is dropped; option C (a hook-side Jira backend) is a separate item,
+designed only when a product needs the hooks to run without an agent. (3) Triage #1327 and reply on it.
+
+**2026-12-08 (#1327, revised: one selector, the agent as transport, three waves).** "1. yes 2. for now,
+B. all real users have MCP configured. 3. Yes approved" — answering three asks after the owner asked
+whether two settings should jointly pick one of three backends, and whether the plan was the best way
+to make an external tracker easy and native (labels, priorities, assignment, parent/child, epics vs
+tasks). (1) `backlog_backend` is the one setting that picks the backend (`markdown | issues |
+external`, later `jira`); `backlog_service_repo` is the Issues backend's repo, not a selector, and
+`backlog_service_repo: external` is not adopted. With `backlog_backend` unset, the backend is inferred
+from today's keys exactly as now. (2) Transport for now is the agent's MCP connector: prawduct's code
+owns the meaning and the per-product mapping onto the tracker's native fields and renders each call;
+the agent carries it through the connector. This revises the earlier ruling's "option B dropped": the
+encode-in-code half of B is adopted; a record/digest step presented as verification is not. A
+credential path (acli or token) for the hook side is not pursued now. (3) Three waves, one plan each:
+wave 1 is the selector plus the generic `external` mode (stops the mixed tickets); wave 2 is a `jira`
+backend with a declared mapping, rendered for the connector (#1328, moved to research); wave 3, the
+hook-side readers restored, waits on a credential path, which (2) defers.
+
+**2026-12-08 (#1327 wave 1, inferred choices confirmed; PR approved).** "yes to all
+recommendations" — answering two asks at the end of the build. (1) Open the PR to `develop`.
+(2) The plan's inferred choices stand as built: the external backend is configured by two flat
+keys (`backlog_external_tracker`, `backlog_external_item_url`); wave 1 has no status map, so the
+agent picks the tracker's done transition at merge; under `external` the backlog adapter refuses
+every op but `file-upstream`, reads of the old GitHub cache included. The owner also had before
+them, as a decision already made, that an unknown `backlog_backend` value reads as `external` and
+raises `backlog-backend-declaration` at `warn`, replacing #197 TM1's "the migration nudge keeps
+firing for a typo" with "a typo is never silent"; and that wave 2 (#1328) adds Jira as settings
+under `external`, not a fourth selector answer.
+
+**2026-12-08 (#1328 wave 2, research: no per-repo design, say what we need).** "for 1 we can't
+require that -- there will be many. it uses MCP so we should focus on telling what we need, not
+designing for one repo. I think it's the official one." — answering two asks: the prompting product's
+Jira conventions, and which connector it uses. (1) Wave 2 is not designed around any one product's
+Jira conventions; many products will use it. Issue types, priority scheme, components vs labels,
+story-points field, workflow and link types are each product's own, so prawduct states what it needs
+expressed and each product's mapping supplies (or the agent discovers through its connector) how
+that lands on its site. (2) Because the transport is the agent's MCP connector, prawduct renders the
+outcome it needs, not one server's tool arguments; the agent carries it with whatever its connector
+offers. The official Atlassian Rovo MCP server is the likely connector, and is the one to name and
+check against, without making its argument names a contract.
+
+**2026-12-08 (#1328 wave 2: prawduct enables, the product's agent defines; no hidden blocks).**
+"1. going way back, we have a principle that prawduct enables, but does not specify. I think it's
+sufficient to encourage the agent using prawduct to create these definitinos based on how their repo
+and issue tracking works. Questions are good, but not so specific that they're aimed at Jira
+specifically. Its tricky but it's a good abstraction. 2. yes ordinary sections, no hidden blocks." —
+answering two asks: whether each product's tracker mapping is discovered once and stored or made
+per call, and where fields with no tracker home go. (1) prawduct does not ship or render a Jira
+mapping. It states what it needs an item to carry and asks tracker-agnostic questions; the agent in
+each product writes that product's definitions from how its repo and tracker work, and follows them.
+This applies the 2026-08-26 ruling ("We provide absolute business requirements, consuming repos
+decide the best way to implement for their project", `architecture.md` § Direction, *guides and
+reviews; never implements*) to the backlog, and revises the 2026-12-08 revised ruling's "prawduct's
+code owns ... the per-product mapping onto the tracker's native fields and renders each call": the
+meaning stays prawduct's; the mapping is the product's. Jira is the motivating case, not the scope.
+(2) Fields a tracker has no home for go into ordinary description sections; no hidden machine block
+or entity property.
+
+**2026-12-08 (#1328 wave 2: the questions approved).** "I love it, yes" — answering two asks: whether
+the eleven tracker-agnostic questions in `.prawduct/artifacts/tracker-definitions-discovery.md` are
+the right level, and whether to have a presence-only completeness check on a product's definitions
+file (offered as mine, recommended against). (1) The questions stand as written. (2) Inferred, not
+ruled: the "yes" is read as assent to the recommendations, so there is no completeness check; the
+plan carries this as an inference open to veto. (Settled by the owner below, "inferred choices
+confirmed".)
+
+**2026-12-08 (#1328 wave 2, inferred choices confirmed).** "yes to all" — answering one ask at the
+end of the build (Critic warning R-5 on rev-20261208T200527Z-15a6491f). The plan's three inferred
+choices stand as built: the product's tracker definitions live at the fixed path
+`.prawduct/backlog-tracker.md` (no project-state key); there is no completeness check on that file;
+the `backlog-tracker-definitions` advisory is `info`, for owner and agent both (the agent drafts,
+the owner confirms). This also settles the earlier "I love it, yes"
+that the plan had read as assent to "no completeness check".
+
+**2026-12-09 (#1304, #895: what "the branch's own diff" means across a base merge).** "Yes agreed" —
+answering one ask: whether the base-advance transfer may grant when the prior reviewed span changed
+MORE judgeable files than the required span. Ruled: yes, on one condition. Condition 1 becomes
+`required ⊆ judgeable(prior span)`, and every surplus file (in the prior span, not in the required
+one) must be byte-identical between the prior span's head and the CURRENT base: the surplus is the
+base arriving through a merge, not branch work. Every comparison stays git's exact bytes, so
+COV-3M8Q (2026-07-29) stands. This adopts #895's design (`documentation/issues/895-design.md`, a
+model-written draft never ruled before), closes #895 in the same change, and fixes #1304, where base
+merges sit inside the covered reviews' intervals. Sequencing, same day: "Let's get chunk 03 first,
+then push" — Chunk 03 is built on `fix/cumulative-critic-1305` before the branch is pushed.
+
+**2026-12-09 (test cacheability: which causes to fix).** "Yes to those three", answering the
+recommendation to fix testament's top three uncacheable-test causes: the recorder's in-progress stamp
+on the real clock (#1315), subprocess children escaping `tests/_hook_inproc.py` together with
+#1320 and #1317, and `evidence._seed_temp_index` reading the checkout's `.git/index`. Those three free
+344 of 467 uncacheable items (the snapshot of the full run at e461e9b4). My reading: the sweep stops
+there. The smaller subprocess sites, the research `compare.py` clock and entropy, and the tail of
+causes blocking 1–3 tests each are left for later, not dropped. #1318 and #1322 are outside this
+pass.
+
+**2026-12-09 (#1341: where a run's cache-served share comes from).** "Definitely A. Please message
+@testament to ask", answering: should prawduct's recorder learn the share of a run served from
+testament's cache (A) from properties testament adds to its JUnit report, beside `cache.judged` and
+`uncacheable`, or (B) by also reading testament's `--json` envelope (`report.cache.served`, `.ran`)?
+Ruled A. My reading: the count is testament's to publish in the report every reader already parses,
+and the recorder gains no testament-only path. prawduct's side waits on a testament release that
+writes it, and the request goes to the testament session.
+
+**2026-12-09 (#1341: what the recorded line shows; testament on this machine).** "Yes to both recs",
+answering two asks. (1) The recorded line shows the share a run served from testament's cache AND
+the test time the cache saved (`time.served`), e.g. `(83% from cache, saved 61 s of test time)`;
+neither is shown when any leaf suite lacks `cache.judged`, never 0%. (2) Upgrade this machine's
+testament client from 0.102.0 to 0.103.0, the release that writes the JUnit cache properties.
+
+**2026-12-09 (#1341: a partial share, and the `Test caching` switch).** Two answers, each choosing the
+recommended option. (1) "Labelled share": when only some of a record's declared commands' reports
+carry the runner's cache counts, the recorded line shows the share over the tests the runner judged
+and says so ("92% of the 14,922 tests the runner judged came from cache, saved 645 s of test time").
+This scopes the same day's "neither is shown when any leaf suite lacks `cache.judged`": that rule
+applies per command's report. A report with an unjudged suite contributes nothing, and with no
+report judged, nothing is shown. (2) "Show regardless": the share prints whether or not the `Test
+caching` row is on. This is a carve-out from the 2026-12-02 "Off is silent" ruling, which keeps
+governing the uncacheable-cause verdict, the briefing line and the merge check. The share reports what
+the run did, blocks nothing, and a product off testament never produces the data.
+
+**2026-12-09 (a dev build's version names its commit).** "yes to your recs, let's do it", answering:
+should a plugin running from a git checkout report its commit beside the version, as semver build
+metadata (`3.12.1-dev+d5cc86af`), in `prawduct-hook version`, the upstream bug report's `Found in`
+and the session banner? Ruled yes, built now as a small branch rather than filed. My reading of the
+recommendation it accepted: the commit is derived from git when the version is read, never written
+into `plugin.json`; a plugin that is not a git checkout (a marketplace install) reports the bare
+manifest version; build metadata after `+` takes no part in version comparison, so update checks are
+unchanged.
+  Correction the same hour, before any code (agent's, not the owner's): the recommendation's premise
+  was two-thirds wrong. The bug report's `Found in` already names the build on a dev build
+  (`prawduct v3.12.1-dev (plugin, build <sha>)`, #1141-R11) and the banner already shows the checkout
+  and commit. The one remaining surface, `prawduct-hook version`, is one of the two subcommands in the
+  api-contract's `stable` tier (ruling 2026-08-02: it "prints the bare plugin semver", and its output
+  is never repurposed), so changing its output departs from a norm. Put back to the owner.
+  **Ruled (owner, 2026-12-09): "c, that's good enough"**: drop it. `prawduct-hook version` keeps its
+  bare stable-tier output and gains no `--build`. The bug report's `Found in` and the banner already
+  carry the build; the migration scrub's recorded version stays bare.
+
+**2026-12-09 (make per-command test evidence findable; #1345).** "yes to all of your
+recommendations", answering: should three changes land now, on a branch with a Critic review —
+(1) `building.md`'s Verify line says a second always-required suite is a second `test_commands`
+entry recorded alone with `record --command`, and that a path-conditional suite is not yet supported
+(#1345); (2) `project-state-keys.md` frames `test_commands` as several suites, not only several
+environments, with the caveat that the PR gate requires every declared command; (3) a Critic
+reviewer that finds no evidence for a suite the project's instructions require says "no recorded
+evidence", not "was not run", and names the remedy (declare it, record it with `--command`).
+Ruled yes, built now. A session-start heuristic for undeclared suites was recommended against and
+is not built. #1345's design question (a suite required only when some paths change) stays open.

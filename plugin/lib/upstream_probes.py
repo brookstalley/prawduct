@@ -49,7 +49,7 @@ feature-agnostic — the same pattern as ``lib/backlog_probes.py``.
 from __future__ import annotations
 
 
-from . import clock
+from . import backlog_selector, clock
 from .advisory_store import AdvisoryCandidate, Codebase, ProjectState, register_probe
 from .backlog import cachequery, upstream
 
@@ -68,7 +68,7 @@ def _backlog_store(state: ProjectState) -> str:
     up a scope nothing wrote and find an empty store. Comparison and lookup want
     different forms of one string, and this is the lookup form.
     """
-    return str(state.get("backlog_service_repo") or "").strip()
+    return (backlog_selector.issues_repo(state) or "").strip()
 
 
 def _is_the_upstream_target(state: ProjectState) -> bool:
@@ -171,7 +171,11 @@ def _degraded_candidate() -> AdvisoryCandidate:
 def probe_untriaged_upstream_reports(state: ProjectState, codebase: Codebase):
     """Fire when ≥1 filed report is waiting, or when the count cannot be trusted.
 
-    Inert everywhere but the upstream target. There, three shapes — a count, a
+    Inert everywhere but the upstream target, and so inert under
+    ``backlog_backend: external`` even in a repo whose leftover
+    ``backlog_service_repo`` names the target: the intake cache is the Issues
+    backend's, and a product whose backlog moved elsewhere no longer receives
+    into it. There, three shapes — a count, a
     stalled feed, or a cache that could not be read at all — and the second is the
     one that has to exist for the first to mean anything. *Advice fails soft* is
     not *advice fails silent*, and a nudge that goes quiet because its data source

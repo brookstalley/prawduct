@@ -406,6 +406,7 @@ class TestNoSelfFile:
         git.mkdir(exist_ok=True)
         (git / "config").write_text(f'[remote "origin"]\n\turl = {url}\n', encoding="utf-8")
 
+    @pytest.mark.uncacheable("its subject is this checkout's own origin remote in .git/config")
     def test_THIS_repo_refuses_to_self_file(self):
         """The live case, asserted against the real checkout rather than a fixture.
 

@@ -62,7 +62,18 @@ PINS: dict[tuple[str, str], tuple[int, tuple[str, ...]]] = {
 #: data by nature, as `stranded-branch` already did — a new candidate, not a literal moved.
 #: 23 since #1309: `stage-line-sample-complete` names the plugin version it measured,
 #: because each version's sample is a new question — a new candidate, not a literal moved.
-DYNAMIC_EVIDENCE_CANDIDATES = 23
+#: 24 since the flaky-test advisory: `unfiled-flaky-tests` names each unfiled test's id, live
+#: data by nature, so filing one test's item changes the set — a new candidate, not a literal moved.
+#: 25 since #1327: `backlog-backend-declaration` names what the declaration is missing, from
+#: ``backlog_selector.problems`` — a new candidate, not a literal moved.
+#: 26 since #1327 too: `external-backlog-detected` gained a second construction site, the copy
+#: for a backlog in an external tracker, with the same live evidence (the files found).
+#: 27: `backlog-backend-declaration` gained a second site, the `warn` copy for an unknown
+#: value, with the same live evidence (the selector's problems).
+#: 28 since #1328: `backlog-tracker-definitions` names the definitions path from
+#: ``backlog_selector.DEFINITIONS_PATH``, the one module allowed to spell it — a new
+#: candidate, not a literal moved.
+DYNAMIC_EVIDENCE_CANDIDATES = 28
 
 
 def _digest(lines: list[str]) -> str:

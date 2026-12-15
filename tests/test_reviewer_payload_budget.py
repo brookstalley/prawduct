@@ -337,7 +337,12 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # could record unread files as covered. Cut to its shortest form first; nothing else in the
     # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
     # every product whose language the floor verifier does not read.
-    "single-pass-inner": 6203,
+    # -4 to every route on 2026-12-08 (cumulative-critic-gaps, #1305): SKILL.md's exit table, which
+    # every route loads, cut two duplicated clauses while exit 2's row gained the new-chunk demotion.
+    # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
+    # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
+    # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
+    "single-pass-inner": 6194,
     # RAISED +43 (reviewer-prompt-file-list, 2026-09-22), DECLARED: all of it the
     # `review-protocol.md` template change that sends coordinator reviewers to the
     # manifest for their file sets; see the dispatched-reviewer entry for the price.
@@ -520,7 +525,18 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # could record unread files as covered. Cut to its shortest form first; nothing else in the
     # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
     # every product whose language the floor verifier does not read.
-    "single-pass-full": 10592,
+    # -4 to every route on 2026-12-08 (cumulative-critic-gaps, #1305): SKILL.md's exit table, which
+    # every route loads, cut two duplicated clauses while exit 2's row gained the new-chunk demotion.
+    # +14 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09), DECLARED:
+    # review-protocol.md's Goal 1 clause on a required suite `test_commands` lacks ("no recorded
+    # evidence", never "not run"; only an always-owed one is remedied by declaring it). Paid in part
+    # by cutting the chunk-type default cross-checks.md states, the `final` bullet whose wall-clock
+    # is review-cycle.md's, and two signposts. Priced against the SUM: ~14 tokens per boundary review
+    # against a false "not run" finding a builder must argue with.
+    # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
+    # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
+    # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
+    "single-pass-full": 10597,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -698,7 +714,16 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # `agents/critic-reviewer.md` no longer says consolidation refuses the review if anything
     # else changed (records-only drift now consolidates, recorded); its contract sentence got
     # shorter, not longer. Ceiling lowered with it.
-    "dispatched-reviewer": 9908,
+    # +14 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09), DECLARED:
+    # review-protocol.md's Goal 1 clause on a required suite `test_commands` lacks ("no recorded
+    # evidence", never "not run"; only an always-owed one is remedied by declaring it). Paid in part
+    # by cutting the chunk-type default cross-checks.md states, the `final` bullet whose wall-clock
+    # is review-cycle.md's, and two signposts. Priced against the SUM: ~14 tokens per boundary review
+    # against a false "not run" finding a builder must argue with.
+    # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
+    # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
+    # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
+    "dispatched-reviewer": 9917,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -853,7 +878,18 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # could record unread files as covered. Cut to its shortest form first; nothing else in the
     # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
     # every product whose language the floor verifier does not read.
-    "coordinator-fork": 11309,
+    # -4 to every route on 2026-12-08 (cumulative-critic-gaps, #1305): SKILL.md's exit table, which
+    # every route loads, cut two duplicated clauses while exit 2's row gained the new-chunk demotion.
+    # +14 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09), DECLARED:
+    # review-protocol.md's Goal 1 clause on a required suite `test_commands` lacks ("no recorded
+    # evidence", never "not run"; only an always-owed one is remedied by declaring it). Paid in part
+    # by cutting the chunk-type default cross-checks.md states, the `final` bullet whose wall-clock
+    # is review-cycle.md's, and two signposts. Priced against the SUM: ~14 tokens per boundary review
+    # against a false "not run" finding a builder must argue with.
+    # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
+    # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
+    # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
+    "coordinator-fork": 11314,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -941,7 +977,12 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # could record unread files as covered. Cut to its shortest form first; nothing else in the
     # row duplicates it. Priced against the SUM: ~14 tokens per review against a false pass on
     # every product whose language the floor verifier does not read.
-    "coordinator-fork-inner": 6920,
+    # -4 to every route on 2026-12-08 (cumulative-critic-gaps, #1305): SKILL.md's exit table, which
+    # every route loads, cut two duplicated clauses while exit 2's row gained the new-chunk demotion.
+    # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
+    # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
+    # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
+    "coordinator-fork-inner": 6911,
     # +23 on 2026-11-11 (bounded-cumulative review round), DECLARED: the reviewer contract's pointer and `Span` field. Priced against the SUM: tens of
     # tokens per review against reviewers dropping, or double-rating, the stale prose a bounded delta leaves behind.
     # +50 on 2026-11-11 (review-round-cost Chunk 01, #961), DECLARED: the same agent-definition edit as `dispatched-reviewer`. Priced against
@@ -1011,16 +1052,19 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # `agents/critic-reviewer.md` no longer says consolidation refuses the review if anything
     # else changed (records-only drift now consolidates, recorded); its contract sentence got
     # shorter, not longer. Ceiling lowered with it.
-    "dispatched-reviewer-inner": 5519,
+    # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
+    # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
+    # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
+    "dispatched-reviewer-inner": 5514,
 }
 
 PAYLOAD_CEILINGS = {
-    "single-pass-inner": 6204,
-    "single-pass-full": 10593,
-    "dispatched-reviewer": 9909,
-    "coordinator-fork": 11310,
-    "coordinator-fork-inner": 6921,
-    "dispatched-reviewer-inner": 5520,
+    "single-pass-inner": 6195,
+    "single-pass-full": 10598,
+    "dispatched-reviewer": 9918,
+    "coordinator-fork": 11315,
+    "coordinator-fork-inner": 6912,
+    "dispatched-reviewer-inner": 5515,
 }
 
 

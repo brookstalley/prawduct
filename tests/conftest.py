@@ -69,6 +69,11 @@ if str(_PLUGIN_ROOT) not in sys.path:
 #:   is the same day in every zone from UTC-11 to UTC+11; not epoch 0, which reads as "no
 #:   timestamp" to a truthiness check.
 #: - `GIT_ALLOW_PROTOCOL=file`: a clone or fetch reaches only local repositories.
+#: - `HOME`: an empty directory of its own, made like `XDG_CONFIG_HOME`'s. The plugin looks for
+#:   the host's configuration homes under it (`lib.host.config_roots` globs `~/.claude-*`), so a
+#:   test run on a machine whose user has Claude profiles read them, and its result depended on
+#:   that machine. `CLAUDE_CONFIG_DIR`, the host's own override of that search, is removed for the
+#:   same reason; a test about either sets its own.
 #: - The author and committer identity, which the global config used to supply on a developer's
 #:   machine: a test making a commit needs one, and the runner never had one to give. It
 #:   outranks any `user.*` config, so a test needs no `-c user.email=...` of its own.
@@ -87,6 +92,8 @@ ENTROPY_SEED_ENV = "PRAWDUCT_TEST_ONLY_ENTROPY_SEED"
 TEST_ENTROPY_SEED = "prawduct-tests"
 _GIT_XDG_CONFIG_HOME = Path(tempfile.mkdtemp(prefix="prawduct-tests-empty-xdg-config-"))
 atexit.register(shutil.rmtree, _GIT_XDG_CONFIG_HOME, ignore_errors=True)
+_EMPTY_HOME = Path(tempfile.mkdtemp(prefix="prawduct-tests-empty-home-"))
+atexit.register(shutil.rmtree, _EMPTY_HOME, ignore_errors=True)
 try:
     from lib import clock as _clock  # noqa: E402 — needs the plugin root on sys.path, set above
 except ModuleNotFoundError:
@@ -99,6 +106,7 @@ TEST_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_ATTR_NOSYSTEM": "1",
     "XDG_CONFIG_HOME": str(_GIT_XDG_CONFIG_HOME),
+    "HOME": str(_EMPTY_HOME),
     # git discovery stops at the parent of the temp base: a test repository's search for a repository
     # otherwise climbs through directories above temp (a `.git` there is read, and answers),
     # outside the checkout and the test's own temp, which testament cannot vouch for.
@@ -121,7 +129,19 @@ TEST_ENV[ENTROPY_SEED_ENV] = TEST_ENTROPY_SEED
 #: they are spelled here and held to those names by `test_pinned_suite_identity.py`).
 TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_PLUGIN_BUILD"] = "0123456789ab"
 TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_CODE_IDENTITY"] = "pinned-by-the-suite"
+#: This machine's managed-settings directory belongs to whoever administers it; the suite reads
+#: an empty one of its own (`lib.plugin_activation.PINNED_MANAGED_DIR_ENV`).
+TEST_ENV["PRAWDUCT_TEST_ONLY_MANAGED_SETTINGS_DIR"] = str(_EMPTY_HOME / "managed-settings")
+#: The hostname and the machine scope (boot id, pid namespace), pinned: a stamp the recorder
+#: writes and the liveness check that reads it ask the OS for both (`socket.gethostname`, a
+#: `sysctl` subprocess, `/proc`), so an unpinned test's result moves with the machine and
+#: testament cannot reuse it. The names are `lib.record_progress.PINNED_HOST_ENV` and
+#: `PINNED_MACHINE_ENV`, held to them by `test_pinned_suite_identity.py`. A test whose subject
+#: is the host or machine distinction removes the variable or patches the function.
+TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_HOST"] = "pinned-host.suite.invalid"
+TEST_ENV["PRAWDUCT_TEST_ONLY_PINNED_MACHINE"] = "pinned-machine-of-the-suite"
 os.environ.update(TEST_ENV)
+os.environ.pop("CLAUDE_CONFIG_DIR", None)
 
 #: The PATH a scrubbed child gets: the system tools and git, wherever the machine keeps them.
 SCRUBBED_PATH = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
@@ -251,8 +271,9 @@ def pytest_make_parametrize_id(config, val, argname):
 def pytest_collection_modifyitems(config, items):
     """Skip `non_root` tests under root, then auto-assign xdist_group marks by test directory.
 
-    `@pytest.mark.non_root` marks a test whose fixture removes its own access (`chmod(0o000)`):
-    root walks through the mode, so the refusal the test asserts never happens (#860).
+    `@pytest.mark.non_root` marks a test whose fixture removes its own access (`0o000`, a
+    read-only `0o500` directory): root walks through the mode, so the refusal the test asserts
+    never happens (#860). Which tests need it is observed as they run (`_observed_chmod`).
 
     Auto-assign xdist_group marks by test directory.
 
@@ -449,6 +470,86 @@ def venv_warning(prefix: str, executable: str, repo: Path, env: dict[str, str]) 
     )
 
 
+# --- #860: a test that removes its own access must say so -----------------------
+#
+# Root walks through any mode, so a test asserting that an unreadable or
+# read-only fixture refuses passes only for an ordinary user. Such a test carries
+# `@pytest.mark.non_root`, which the hook above skips under root. Which tests
+# need it is OBSERVED, not parsed: a scan of the source misses every route but
+# the ones it was written for (a fixture, a helper calling a helper, a mode held
+# in a variable), and the ranch runners run the suite as root.
+
+#: The drops made by test code during the current test (setup, call, teardown).
+_ACCESS_DROPS: "list[str]" = []
+_TESTS_DIR = str(Path(__file__).resolve().parent)
+_STDLIB_DIR = os.path.dirname(os.__file__)
+_real_chmod = os.chmod
+
+
+def drops_owner_access(path, mode: int) -> bool:
+    """Would ``mode`` take the owner's own access away from ``path``?
+
+    A directory needs read, write and search to be listed, changed and entered;
+    a file needs read and write. Asked before the mode changes, of the path as
+    it is.
+    """
+    try:
+        is_dir = os.path.isdir(path)
+    except (OSError, TypeError, ValueError):
+        return False
+    needed = 0o700 if is_dir else 0o600
+    return (mode & needed) != needed
+
+
+def _called_from_test_code() -> bool:
+    """Is the nearest caller outside the standard library a file under
+    `tests/`? Product code a test runs may change modes for its own reasons;
+    only a test's own fixture is the test's claim."""
+    frame = sys._getframe(2)
+    while frame is not None:
+        filename = frame.f_code.co_filename
+        if not filename.startswith(_STDLIB_DIR):
+            return filename.startswith(_TESTS_DIR)
+        frame = frame.f_back
+    return False
+
+
+def _observed_chmod(path, mode, *args, **kwargs):
+    if _called_from_test_code() and drops_owner_access(path, mode):
+        _ACCESS_DROPS.append(f"{os.fspath(path) if not isinstance(path, int) else path} -> {oct(mode)}")
+    return _real_chmod(path, mode, *args, **kwargs)
+
+
+_observed_chmod.observes_access_drops = True
+
+
+def access_drop_failure(item, drops: "list[str]") -> "str | None":
+    """The failure for a test that dropped its own access unmarked, or None."""
+    if not drops or item.get_closest_marker("non_root") is not None:
+        return None
+    return (
+        f"{item.nodeid} takes its own access away ({drops[0]}) and carries no "
+        "@pytest.mark.non_root. Root walks through that mode, so under root the refusal this "
+        "test relies on never happens; mark it so the shared hook skips it there."
+    )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_setup(item):
+    _ACCESS_DROPS.clear()
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item, nextitem):
+    result = yield
+    failure = access_drop_failure(item, list(_ACCESS_DROPS))
+    _ACCESS_DROPS.clear()
+    if failure:
+        pytest.fail(failure, pytrace=False)
+    return result
+
+
 def pytest_configure(config):
     """Anchor the report to the project root, then claim it as incomplete.
 
@@ -476,6 +577,11 @@ def pytest_configure(config):
     if xmlpath and not os.path.isabs(xmlpath):
         config.option.xmlpath = str(Path(config.rootpath) / xmlpath)
     write_scope_record(config, PARTIAL, "the run did not finish")
+    # Installed once per process. A second copy of this module (`import tests.conftest`, whose
+    # configure a test calls) would wrap the observer in itself, and from then on every mode
+    # change, a product's included, would be called from this file and credited to the tests.
+    if not getattr(os.chmod, "observes_access_drops", False):
+        os.chmod = _observed_chmod
 
 
 def pytest_sessionfinish(session, exitstatus):

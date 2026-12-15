@@ -625,7 +625,16 @@ LAST_MEASURED_TOKENS = {
     # clause the relaxed drift check made false. Ceiling lowered with it. Then -1 in its Critic
     # round: the test-and-review paragraph says an edit the suite reads waits for an overlapping
     # record, paid by compressing that paragraph's own clauses.
-    "methodology/building.md": 5817,
+    # +48 on 2026-12-07 (ci-retry, owner ruling "flakes and tier 2"): Test Discipline says a flake
+    # gets a backlog item of its own and a repeat failure is a defect, the split the ruling asks a
+    # builder to make; no clause here restates it elsewhere, so nothing was cut to fund it. Declared.
+    # +13 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09), DECLARED: Verify says
+    # several always-owed suites are `test_commands:` entries, the existing suite listed too (else the
+    # default pytest run silently stops being owed), each recorded alone via `--command`, and that a
+    # path-conditional suite has no declaration yet. Paid in part in place by dropping two mechanism
+    # glosses (why a commit doesn't stale evidence, what the store holds) whose instructions stand
+    # without them; the rest is the rule, which no other file a builder reads at Verify states.
+    "methodology/building.md": 5878,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -857,7 +866,16 @@ LAST_MEASURED_TOKENS = {
     # Symbol coverage row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.",
     # pinned in both carriers by test_verify_coverage_gate.py. Priced in the reviewer payload
     # test against the SUM.
-    "skills/critic/review-protocol.md": 4335,
+    # +14 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09), DECLARED: Goal 1 says
+    # a suite the project's instructions require that `test_commands` lacks is "no recorded evidence",
+    # never "not run", and only an always-owed one is remedied by declaring it. A rule that removes
+    # review work: a false "not run" finding cost a builder an argument. Paid in part in place by
+    # cutting the `final` bullet (its wall-clock target is review-cycle.md's table; the roster comes
+    # from the manifest), the chunk-type axis's restated default (cross-checks.md, same payload) and two
+    # signposts to the next heading.
+    # -5 on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing evidence is an
+    # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
+    "skills/critic/review-protocol.md": 4344,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -1006,7 +1024,9 @@ LAST_MEASURED_TOKENS = {
     # Symbol coverage row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.",
     # pinned in both carriers by test_verify_coverage_gate.py. Priced in the reviewer payload
     # test against the SUM.
-    "skills/critic/goals-1-3.md": 2762,
+    # -5 on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing evidence is an
+    # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
+    "skills/critic/goals-1-3.md": 2757,
     # +9 on 2026-08-13: the PR-gate section gained the base-advance transfer —
     # a computed pass the gate can now print, which a reader who only knows
     # "uncovered means run a cumulative" will otherwise re-review straight
@@ -1288,7 +1308,10 @@ LAST_MEASURED_TOKENS = {
     # -1 on 2026-12-03 (principles-roster, carrying parallelize-cheap-work's last review
     # observation): the prep paragraph names `drift_needing_attestation` instead of calling every
     # non-judgeable write free. Ceiling lowered with it.
-    "skills/critic/review-cycle.md": 8238,
+    # -43 on 2026-12-08 (cumulative-critic-gaps, #1305): the demotion table gains the new-chunk row
+    # (+~70), paid by cutting the anchoring paragraph's restatement of the derivation
+    # `critic_consolidate.begin_review` carries (the paragraph said so itself). Ceiling lowered with it.
+    "skills/critic/review-cycle.md": 8195,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -1523,7 +1546,10 @@ LAST_MEASURED_TOKENS = {
     # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
     # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
     # against archived plans whose reviewed work reads unbuilt because no review named it.
-    "skills/critic/SKILL.md": 3441,
+    # -4 on 2026-12-08 (cumulative-critic-gaps, #1305): exit 2's row also names a chunk no full
+    # review saw and its `--chunks`, paid by cutting that row's `verify-resolutions` qualifier (the
+    # demotion property states it) and exit 4's `--force` clause (step 4 states the rule). Lowered.
+    "skills/critic/SKILL.md": 3437,
     # -8 on 2026-09-28 (opus-55-w3), C-24: the dangling S1/S2/S6 ids cut per the Opus 5.5
     # prompt audit's slice C; the ceiling lowered with it.
     "skills/critic/framework-checks.md": 1108,
@@ -4350,7 +4376,9 @@ class TestBuildingMethodology:
         # RAISED 5688 -> 5715 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 5715 -> 5821 (test-proportionality Chunk 01) — see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 5821 -> 5818 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
-        assert tokens < 5818, f"building.md is ~{tokens} tokens, should be <5818"
+        # RAISED 5818 -> 5866 (ci-retry, 2026-12-07) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 5866 -> 5879 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 5879, f"building.md is ~{tokens} tokens, should be <5879"
 
 
 # =============================================================================
@@ -6230,7 +6258,8 @@ class TestCriticSkill:
         # RAISED 4223 -> 4229 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 4229 -> 4322 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 4322 -> 4336 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 4336, f"review-protocol.md is ~{tokens} tokens, should be <4336"
+        # RAISED 4336 -> 4350 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 4345, f"review-protocol.md is ~{tokens} tokens, should be <4345"
 
 
 # =============================================================================
@@ -6548,7 +6577,7 @@ class TestCriticGoals13:
         # RAISED 2650 -> 2656 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 2656 -> 2749 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 2749 -> 2763 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 2763, f"goals-1-3.md is ~{tokens} tokens, should be <2763"
+        assert tokens < 2758, f"goals-1-3.md is ~{tokens} tokens, should be <2758"
 
     def test_is_self_contained(self):
         """No follow-the-pointer reads at review time — the acceptance criterion
@@ -6826,7 +6855,8 @@ class TestCriticSkillRoutesByMode:
         # RAISED 3266 -> 3374 (fork-project-dir, #1253): `git -C` and `--project-dir` grants — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 3374 -> 3408 (fork-project-dir Critic round, R-1) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 3408 -> 3442 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 3442, f"SKILL.md is ~{tokens} tokens, should be <3442"
+        # LOWERED 3442 -> 3438 (cumulative-critic-gaps, #1305) with the reading — see LAST_MEASURED_TOKENS.
+        assert tokens < 3438, f"SKILL.md is ~{tokens} tokens, should be <3438"
 
     def test_step_2_names_both_payloads(self):
         line = next(ln for ln in self.content.split("\n") if ln.startswith("2. "))
@@ -7181,7 +7211,8 @@ class TestReviewCycle:
         # LOWERED 8261 -> 8258 (live-review-writes, 2026-11-24) — see LAST_MEASURED_TOKENS.
         # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
         # LOWERED 8241 -> 8239 (principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
-        assert tokens < 8239, f"review-cycle.md is ~{tokens} tokens, should be <8239"
+        # LOWERED 8239 -> 8196 (cumulative-critic-gaps, #1305, 2026-12-08) — see LAST_MEASURED_TOKENS.
+        assert tokens < 8196, f"review-cycle.md is ~{tokens} tokens, should be <8196"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to

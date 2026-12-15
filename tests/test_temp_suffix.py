@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import re
+import shutil
 import subprocess
 import textwrap
 from pathlib import Path
@@ -382,13 +383,18 @@ class TestTheContractCoversTheSuffix:
         product's `.gitignore` already satisfies it (test_gitignore_contract_semantics)."""
         assert ".prawduct/**/*" + core.TEMP_SUFFIX in core.GITIGNORE_ENTRIES
 
-    def test_this_repos_gitignore_ignores_temp_files_under_prawduct(self):
+    def test_this_repos_gitignore_ignores_temp_files_under_prawduct(self, tmp_path):
         """The real ignore file, read by git: a temp directly under `.prawduct/` and
-        one beside a plan are ignored; a bare `.tmp` (a product's own name) is not."""
+        one beside a plan are ignored; a bare `.tmp` (a product's own name) is not.
+        The file is copied into a scratch repository, so git reads it from there."""
+        scratch = tmp_path / "scratch"
+        scratch.mkdir()
+        shutil.copy2(ROOT / ".gitignore", scratch / ".gitignore")
+        subprocess.run(["git", "init", "-q"], cwd=scratch, check=True)
 
         def ignored(rel: str) -> bool:
             return subprocess.run(
-                ["git", "check-ignore", "-q", "--no-index", rel], cwd=ROOT
+                ["git", "check-ignore", "-q", "--no-index", rel], cwd=scratch
             ).returncode == 0
 
         assert ignored(".prawduct/.critic-findings.json" + core.TEMP_SUFFIX)

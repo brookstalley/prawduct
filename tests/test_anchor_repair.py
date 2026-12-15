@@ -453,6 +453,7 @@ def test_a_crlf_repo_is_repaired_without_reformatting_the_file(tmp_path: Path):
     assert raw == expected.encode("utf-8")
 
 
+@pytest.mark.non_root
 @pytest.mark.parametrize("start", ["legacy-layout", "absent"])
 def test_an_unwritable_repo_is_reported_not_raised(tmp_path: Path, start):
     """This command is offered BY doctor by name, so a failed write is a report.
@@ -461,8 +462,6 @@ def test_an_unwritable_repo_is_reported_not_raised(tmp_path: Path, start):
     Parametrized over both kinds of write, because guarding one was once the
     defect: the swap of a shipped anchor, and the insertion `absent` delegates.
     """
-    if os.geteuid() == 0:
-        pytest.skip("root writes into a mode-555 dir, so the fixture cannot refuse")
     anchor = ar.ANCHOR_V2 if start == "legacy-layout" else None
     root = _write_claude(tmp_path / f"readonly-{start}", anchor)
     root.chmod(0o555)  # the DIRECTORY: atomic_write_text needs to create a sibling
@@ -568,7 +567,7 @@ def test_undecodable_agents_md_is_ungraded_not_healthy(tmp_path: Path):
     assert result["path"] == ar.AGENTS_REL
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-000 file")
+@pytest.mark.non_root
 def test_an_unreadable_claude_md_names_its_cause_not_an_encoding(tmp_path: Path):
     """"Not decodable" sends the owner to fix an encoding; a permission problem
     is a different remedy, and doctor relays this detail verbatim."""

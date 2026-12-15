@@ -59,7 +59,6 @@ import os
 import shlex
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -652,7 +651,7 @@ def _is_usable_review_id(review_id: str) -> bool:
     site: both surfaces that interpolate an id have to make the same call, and a
     notice that renders `critic-restore (id unavailable — …)` hands an operator
     a line that cannot run while the two handles that DO work — bare
-    `critic-restore`, which lists the archive, and the `unmanifested-<ts>` name
+    `critic-restore`, which lists the archive, and the `unmanifested-<ts>-<token>` name
     the next dispatch prints — go unmentioned. The partials then age out of the
     archive ring unread, which is the harm the preservation clause exists to
     prevent.
@@ -2679,7 +2678,9 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
         print(f"critic-begin: {result['reason']}", file=sys.stderr)
         # Exit codes are registered in `api-contract.md`'s Error Model, which
         # also records why 5 is left unclaimed.
-        return {"scope-widened": 2, "store-unusable": 6}.get(result.get("kind"), 1)
+        return {
+            "scope-widened": 2, consolidate.NEW_CHUNK_KIND: 2, "store-unusable": 6,
+        }.get(result.get("kind"), 1)
 
     if result.get("archived_leftovers"):
         archived_name = Path(result["archived_leftovers"]).name
@@ -4960,12 +4961,12 @@ def _void_test_evidence(evidence_path: Path, attempt: str) -> dict:
     caller proceeds either way, because a void that could not be written leaves
     the reader exactly where it was before.
     """
-    # Two clocks, one per comparison. The record's `timestamp` is sorted against the store's
-    # test-run facts and `.session-start`, which the plugin's clock stamps. The in-progress
-    # stamp is the running recorder's start, which `record_progress` ages against the wall
-    # clock and the OS's own process start time.
+    # One clock for both stamps. The record's `timestamp` is sorted against the store's test-run
+    # facts and `.session-start`, which the plugin's clock stamps. The in-progress stamp is the
+    # running recorder's start, aged on the same clock and compared with the OS's process age by
+    # `record_progress._probe` as an elapsed time, so it needs no clock of its own.
     now = _clock().now_iso()
-    started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    started = now
     void = f"record attempt at {now} ({attempt}) did not complete"
     prior, why_no_prior = None, "no record had landed in this worktree"
     if evidence_path.is_file():
@@ -5562,6 +5563,14 @@ def _scratch_worktree_kind(project_dir: Path) -> "str | None":
         return None
 
 
+def _caching_clause(roots: list, degraded_reason: "str | None") -> str:
+    """The runner's cache clause for a recorded line: every line that prints a run's counts
+    calls this one owner, so none of them prints counts without it."""
+    from lib import caching_switch  # noqa: PLC0415 — lazy keeps top-level cheap
+
+    return caching_switch.share_clause(roots, degraded=bool(degraded_reason))
+
+
 def _record_narrowed_run(
     project_dir: Path,
     scratch_kind: "str | None",
@@ -5574,6 +5583,7 @@ def _record_narrowed_run(
     policy_red: bool = False,
     cleared: "list[str] | None" = None,
     ran_at: "str | None" = None,
+    served: str = "",
 ) -> int:
     """DG2: record a scratch worktree's run into the shared store only — and,
     with ``scratch_kind`` None, a ``--narrow`` report from any worktree (#1277).
@@ -5589,7 +5599,11 @@ def _record_narrowed_run(
     "recorded". Exit status mirrors the suite, as ``record``'s does.
     """
     passed, failed, skipped = record["passed"], record["failed"], record["skipped"]
-    counts = f"{passed} passed, {failed} failed, {skipped} skipped in {record['duration_seconds']}s"
+    # ``served`` is the runner's cache clause (``caching_switch.share_clause``), beside the counts.
+    counts = (
+        f"{passed} passed, {failed} failed, {skipped} skipped{served} "
+        f"in {record['duration_seconds']}s"
+    )
     suite_rc = (
         1 if policy_red  # flaky_policy: block's red, which no command reported
         else (0 if all(rc == 0 for rc in run_returncodes) else 1)
@@ -5875,13 +5889,14 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
       script for compound invocations. Extra CLI pytest args are rejected when
       the knob is set — the declared command IS the invocation (scriob's "run
       the exact command CI runs" learning, made structural).
-    * ``test_commands:`` — the multi-environment form: a block list of
-      canonical invocations, one per environment (backend, web, mobile, …),
+    * ``test_commands:`` — the several-suites form: a block list of
+      canonical invocations, one per suite (backend, web, mobile, a slow suite
+      beside a fast one, …),
       each run in order under the same rules as ``test_command:`` (shlex
       list-form, mandatory ``{junit_xml}``, no extra CLI args) with its own
       report; counts aggregate across all reports into ONE record, and any
       launch failure or unparseable report fails the whole record — no
-      partial multi-environment evidence. Mutually exclusive with
+      partial several-suite evidence. Mutually exclusive with
       ``test_command:``. A wrapper script emitting one merged JUnit report
       remains a fine alternative via ``test_command:``, and the single-run
       ingest path scales with the list: repeat ``--from-junit`` once per
@@ -6164,14 +6179,14 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         print(
             "error: project-state.yaml declares BOTH test_command and "
             "test_commands — declare exactly one (test_command for a single "
-            "canonical invocation; test_commands for a multi-environment "
-            "product's list, one command per environment).",
+            "canonical invocation; test_commands for a list of several "
+            "suites, one command per suite).",
             file=sys.stderr,
         )
         return 2
-    # The declared path, unified: a multi-environment product lists one command
-    # per environment (each emits its own JUnit; counts aggregate), a
-    # single-environment product declares the scalar. Empty = the interpreter
+    # The declared path, unified: a product with several suites lists one
+    # command per suite (each emits its own JUnit; counts aggregate), a
+    # single-suite product declares the scalar. Empty = the interpreter
     # fallback below, which is deprecated-by-nudge and false-red-guarded.
     declared_commands = test_commands or ([test_command] if test_command else [])
     selected_index = None
@@ -6524,7 +6539,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # Run the suite(s) — one JUnit XML report per command; pytest emits
         # JUnit natively (no plugin) and the XML attributes are parse-robust
         # where the terminal summary line is not (xdist, warnings, and "no
-        # tests ran" all perturb the summary). A multi-environment product's
+        # tests ran" all perturb the summary). A several-suite product's
         # test_commands each write their own report; counts aggregate below.
         if not declared_commands:
             print(
@@ -6533,7 +6548,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                 "pytest. This only works when the hook shares the project's "
                 "environment (a venv/pipenv/poetry/conda project's imports "
                 "won't resolve from it); declare the canonical invocation "
-                "(test_command, or test_commands one-per-environment) to make "
+                "(test_command, or test_commands one-per-suite) to make "
                 "the evidence environment-aware.",
                 file=sys.stderr,
             )
@@ -6605,7 +6620,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                     # OSError subclasses and both are launch failures that
                     # should take the clean exit-2 path, not traceback. Any
                     # command failing to launch fails the WHOLE record — no
-                    # partial multi-environment evidence.
+                    # partial several-suite evidence.
                     print(
                         f"error: could not launch test command executable "
                         f"{run_argv[0]!r} ({launch_error}) — check "
@@ -6676,7 +6691,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         # runners (jest-junit, go-junit-report, merged CI reports) whose
         # <testsuites> roots carry many — reading only the first silently
         # undercounted the evidence the freshness and Critic gates trust.
-        # Multi-environment products contribute one root per declared command;
+        # Several-suite products contribute one root per declared command;
         # the sums span all of them.
         #
         # Counts come from LEAF <testcase> elements wherever a suite has them,
@@ -6847,8 +6862,8 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                 "project's packages). Declare the canonical, environment-aware "
                 "invocation in project-state.yaml and re-run, e.g.\n"
                 "  test_command: pipenv run pytest --junit-xml={junit_xml} -q\n"
-                "or, for a multi-environment product (backend + web + "
-                "mobile), one command per environment:\n"
+                "or, for several suites (backend + web + mobile, or a slow "
+                "suite beside a fast one), one command per suite:\n"
                 "  test_commands:\n"
                 "    - pipenv run pytest --junit-xml={junit_xml} -q\n"
                 "    - npm run test:ci -- --junit --outputFile={junit_xml}\n"
@@ -7132,6 +7147,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
                 [*failed_ids, *(e["id"] for e in flaky if isinstance(e.get("id"), str))],
             ),
             ran_at=ran_at,
+            served=_caching_clause(roots, degraded_reason),
         )
     if selected_index is not None:
         notes = _append_command_runs(
@@ -7154,6 +7170,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         print(
             f"recorded command {selected_index + 1} ({_ledger.command_id(declared_commands[0])}): "
             f"{command_passed} passed, {command_failed} failed, {command_skipped} skipped"
+            + _caching_clause(roots, degraded_reason)
             + ("" if evidence_tree else " — on no tree (see the warning above), so it vouches for none")
             + (f"\n  DEGRADED — {degraded_reason}" if degraded_reason else "")
             + "\n  One command's run is not the suite: the saved record is unchanged."
@@ -7170,6 +7187,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             degraded_reason=degraded_reason,
             run_returncodes=run_returncodes,
             policy_red=bool(blocked_flakes),
+            served=_caching_clause(roots, degraded_reason),
         )
 
     # Atomic write — the freshness gate must never observe a half-written file.
@@ -7273,6 +7291,10 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             # already had — and, on the reviewed tree, checks every failure is
             # accounted for.
             run_fact["failed_tests"] = record["failed_tests"]
+        if record.get("flaky"):
+            # The record's own value and cap. Its reader is the session-start flaky-test
+            # advisory (`flaky_test_probes`), which finds every flake of the lookback here.
+            run_fact["flaky"] = record["flaky"]
         # The runner's cache verdict (wave B), only where the owner turned the
         # switch on: a product that did not sees no new read or field (R3). Read
         # from the report this run already parsed; its reader is the merge
@@ -7342,8 +7364,11 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         if record.get("flaky")
         else ""
     )
+    # What the runner's cache served of this run, beside the counts it qualifies; a restamp
+    # read no report, and a report without the runner's counts adds nothing.
+    served = _caching_clause(roots, degraded_reason)
     print(
-        f"{verb}: {passed} passed, {failed} failed, {skipped} skipped "
+        f"{verb}: {passed} passed, {failed} failed, {skipped} skipped{served} "
         f"in {record['duration_seconds']}s ({record['timestamp']}){provenance}"
         f"{failing}{flaky_line}{degradation}"
         + (
@@ -12822,15 +12847,23 @@ def _ephemeral_command_writes(command: str, argv: list[str], project_dir: Path) 
 
 
 def _backlog_is_service_backed(project_dir: Path) -> bool:
-    """True when the repo routes its backlog to a service (`backlog_service_repo`).
+    """True when no adapter op can write this tree's backlog: the Issues
+    service, or an external tracker (``lib/backlog_selector``, the one owner of
+    which backend is live). Under ``external`` the adapter refuses every op
+    before writing anything, except ``file-upstream``, a network write to
+    prawduct's own tracker — so none of them can strand in a discarded tree,
+    and refusing ``file-upstream`` here would be a false refusal.
 
     Reached only from inside an ephemeral worktree, so this file read is off the
     hook's hot path. Fails closed to ``False`` (treat as the local markdown
     backend, which is the refusing branch) on any read problem.
     """
     try:
+        _core()  # puts the plugin's lib/ on sys.path
+        from lib import backlog_selector  # noqa: PLC0415 — lazy, like _core()
+
         state = get_prawduct_dir(project_dir) / "project-state.yaml"
-        return _core().read_str_yaml_key(state, "backlog_service_repo") is not None
+        return backlog_selector.backend_at(state) in (backlog_selector.ISSUES, backlog_selector.EXTERNAL)
     except Exception:  # prawduct:allow prawduct/broad-except -- a probe failure must fail closed, not crash
         return False
 

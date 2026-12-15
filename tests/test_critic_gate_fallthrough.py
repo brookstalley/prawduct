@@ -15,7 +15,7 @@ broadening). `TestDesignerHandoffSkipsCriticGate` is its contrast partner —
 the one value that legitimately skips — so the pair reads as a complete
 truth-table for the carveout (Tests Are Contracts).
 
-Harness is a subprocess invocation of `bin/prawduct-hook stop` with a mock git
+Harness is an in-process run (`_hook_inproc`) of `bin/prawduct-hook stop` with a mock git
 on PATH, because the
 gate decision is only observable end-to-end (the Type parse, the empirical
 doc-only check, and the findings-freshness check all compose inside `cmd_stop`).
@@ -30,6 +30,7 @@ from pathlib import Path
 
 import pytest
 
+from _hook_inproc import run_hook, write_mock_git
 from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
@@ -44,55 +45,17 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 _CODE_DIFF = " M src/app.py"
 
 
-def _write_mock_git(
-    mock_bin: Path, *, status: str, branch: str = "main", symbolic_ref: str = "main"
-) -> None:
-    """A mock git for the stop path.
-
-    ``symbolic_ref`` answers ``git symbolic-ref --short HEAD``, which is what
-    ``gitstate.current_branch`` — and so ``work_unit.resolve`` — reads; a
-    different probe from ``branch --show-current`` above it. The default is
-    ``main``, so a fixture whose plans declare no ``branch:`` sits in the legacy
-    window and its conventional plan governs. Empty means the probe fails: a
-    detached HEAD, which is unbound and arms no plan gate. Every other
-    ``symbolic-ref`` (``origin/HEAD``) fails, as it always has here.
-    """
-    mock_bin.mkdir(parents=True, exist_ok=True)
-    status_file = mock_bin / "_status"
-    status_file.write_text(status)
-    git = mock_bin / "git"
-    symref = (
-        f'if [[ "$1" == "symbolic-ref" && "${{@: -1}}" == "HEAD" ]]; then echo "{symbolic_ref}"; exit 0; fi\n'
-        if symbolic_ref
-        else ""
-    ) + 'if [[ "$1" == "symbolic-ref" ]]; then exit 1; fi\n'
-    # f-strings throughout: `+`-concatenating a pre-formatted fragment into a
-    # `%`-formatted literal silently applies `%` to the LAST literal only.
-    git.write_text(
-        "#!/bin/bash\n"
-        'if [[ "$1" == "rev-parse" && "$2" == "HEAD" ]]; then echo "deadbeefdeadbeef"; exit 0; fi\n'
-        'if [[ "$1" == "rev-parse" ]]; then echo ".git"; exit 0; fi\n'
-        f'if [[ "$1" == "status" ]]; then cat "{status_file}"; exit 0; fi\n'
-        f'if [[ "$1" == "branch" && "$2" == "--show-current" ]]; then echo "{branch}"; exit 0; fi\n'
-        f"{symref}"
-        'if [[ "$1" == "worktree" ]]; then exit 0; fi\n'
-        'if [[ "$1" == "ls-files" ]]; then exit 1; fi\n'
-        "exit 0\n"
-    )
-    git.chmod(0o755)
-    gh = mock_bin / "gh"
-    gh.write_text("#!/bin/bash\necho '[]'\nexit 0\n")
-    gh.chmod(0o755)
-
-
 def _run_stop(
     project_dir: Path, *, status: str, symbolic_ref: str = "main"
 ) -> subprocess.CompletedProcess:
     """Invoke `bin/prawduct-hook stop` as Claude Code would, with a mock git on
     PATH and the plugin/project roots wired. mock_bin + HOME live OUTSIDE
-    project_dir so nothing per-user lands under the fixture."""
+    project_dir so nothing per-user lands under the fixture. ``symbolic_ref`` is the branch probe
+    `work_unit.resolve` reads: the default ``main`` puts a fixture whose plans declare no
+    ``branch:`` in the legacy window, where its conventional plan governs; empty is a detached
+    HEAD, unbound, which arms no plan gate."""
     mock_bin = project_dir.parent / "_mock_bin"
-    _write_mock_git(mock_bin, status=status, symbolic_ref=symbolic_ref)
+    mock = write_mock_git(mock_bin, status=status, symbolic_ref=symbolic_ref)
     home = project_dir.parent / "_home"
     home.mkdir(exist_ok=True)
     env = scrubbed_env(
@@ -101,10 +64,7 @@ def _run_stop(
         CLAUDE_PLUGIN_ROOT=str(ROOT),
         PATH=f"{mock_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
     )
-    return subprocess.run(
-        [sys.executable, str(HOOK), "stop"],
-        capture_output=True, text=True, env=env, timeout=20,
-    )
+    return run_hook("stop", env=env, stubs=mock.stubs)
 
 
 def _active_plan_repo(tmp_path: Path, *, chunk_type: str) -> Path:

@@ -14,13 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+import _hook_inproc
+from _hook_inproc import run_hook
 from conftest import copy_seam_files  # noqa: E402
 
 from lib import plugin_caches
@@ -129,12 +129,19 @@ class TestWhatIsStale:
         assert "1.0.0" not in _stale(_report(home, running=running))
 
     def test_sizes_are_reported_per_directory_and_in_total(self, tmp_path):
+        """Each stale directory has its own size, and the total is their sum.
+
+        No floor on the size: how many blocks a 5000-byte file occupies is the
+        filesystem's answer (a compressing one, or ZFS before its write group
+        commits, allocates far fewer), and `test_sizes_agree_with_du` pins the
+        magnitude against `du`, which counts the same way."""
         report = _report(_home(tmp_path))
         sizes = [i["bytes"] for p in report["profiles"] for i in p["stale"]]
-        assert all(size >= 5000 for size in sizes)
+        assert len(sizes) >= 2 and all(size > 0 for size in sizes)
         assert report["stale_bytes"] == sum(sizes)
 
     @pytest.mark.skipif(shutil.which("du") is None, reason="needs du")
+    @pytest.mark.uncacheable("its subject is agreement with the system `du`, run as the child it is")
     def test_sizes_agree_with_du(self, tmp_path):
         """`du -sk` rounds to KiB; within that, the sizes are the same count."""
         report = _report(_home(tmp_path))
@@ -190,7 +197,7 @@ class TestWhatCannotBeGraded:
         box = next(p for p in _report(home)["profiles"] if "box" in p["config_roots"][0])
         assert box["manifest"] == "ok"
 
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads unreadable directories")
+    @pytest.mark.non_root
     def test_a_cache_it_cannot_list_is_reported_not_dropped(self, tmp_path):
         home = _home(tmp_path)
         cache = home / ".claude-box-devcontainer" / "plugins" / "cache"
@@ -226,13 +233,7 @@ def _digest(root: Path) -> str:
 
 class TestTheCommand:
     def _run(self, home: Path, *args: str):
-        env = {**os.environ, "HOME": str(home)}
-        env.pop("CLAUDE_CONFIG_DIR", None)
-        env.pop("CLAUDE_PLUGIN_ROOT", None)
-        return subprocess.run(
-            [sys.executable, str(HOOK), "stale-plugin-caches", *args],
-            capture_output=True, text=True, env=env, cwd=str(home),
-        )
+        return run_hook("stale-plugin-caches", *args, cwd=home, env={"HOME": str(home)})
 
     def test_it_reports_and_changes_nothing(self, tmp_path):
         home = _home(tmp_path)
@@ -244,7 +245,9 @@ class TestTheCommand:
         assert {Path(line.split()[-1].strip("'")).name for line in deletes} == {"1.0.0", "0.9.0"}
         assert "close" in result.stdout.lower(), "the running-session warning is missing"
 
-    def test_the_plugin_running_the_command_is_never_offered_for_deletion(self, tmp_path):
+    def test_the_plugin_running_the_command_is_never_offered_for_deletion(
+        self, tmp_path, monkeypatch
+    ):
         """The wiring, not the predicate: a hook executing from inside a cache
         version that no record names must protect its own directory."""
         home = _home(tmp_path)
@@ -253,12 +256,13 @@ class TestTheCommand:
         shutil.copy2(HOOK, running / "bin" / "prawduct-hook")
         # A plugin tree carries the host seam its binary loads from beside it.
         copy_seam_files(running)
-        env = {**os.environ, "HOME": str(home),
-               "CLAUDE_PLUGIN_ROOT": str(HOOK.parent.parent)}  # the real lib/ to import
-        env.pop("CLAUDE_CONFIG_DIR", None)
-        result = subprocess.run(
-            [sys.executable, str(running / "bin" / "prawduct-hook"), "stale-plugin-caches", "--json"],
-            capture_output=True, text=True, env=env, cwd=str(home),
+        # The copy is the binary that runs: its path is the hook's own `__file__`.
+        monkeypatch.setattr(_hook_inproc, "HOOK", running / "bin" / "prawduct-hook")
+        monkeypatch.setattr(_hook_inproc, "_code", None)
+        result = run_hook(
+            "stale-plugin-caches", "--json", cwd=home,
+            env={"HOME": str(home),
+                 "CLAUDE_PLUGIN_ROOT": str(HOOK.parent.parent)},  # the real lib/ to import
         )
         assert result.returncode == 0, result.stderr
         stale = {Path(i["path"]).name for p in json.loads(result.stdout)["profiles"] for i in p["stale"]}

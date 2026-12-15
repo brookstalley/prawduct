@@ -24,6 +24,7 @@ if str(ROOT) not in sys.path:
 
 from lib import coverage  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 def _env(repo: Path) -> dict[str, str]:
@@ -70,10 +71,7 @@ def _stacked_repo(tmp_path: Path, *, base_line: str, checkout: str = "feature/b"
 
 
 def _resolve_base_cli(repo: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "resolve-base"], cwd=str(repo),
-        capture_output=True, text=True, timeout=60, env=_env(repo),
-    )
+    return run_hook("resolve-base", cwd=repo, env=_env(repo))
 
 
 class TestThePlansBaseSteersTheResolver:

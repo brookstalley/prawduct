@@ -32,10 +32,9 @@ _TESTS_DIR = str(Path(__file__).resolve().parent)
 if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
 
-from fixtures.hook_env import isolated_hook_run  # noqa: E402
+from _hook_inproc import PLUGIN_ROOT as _PLUGIN_ROOT, run_hook  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 
-_HOOK_PATH = Path(__file__).resolve().parent.parent / "plugin" / "bin" / "prawduct-hook"
 
 HEADER = "# Change Log\n\n<!-- Append new entries at the top. -->\n\n"
 
@@ -381,10 +380,9 @@ class TestWholeHistoryReaders:
 
 
 def _cli(prawduct: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(_HOOK_PATH), "archive-change-log", *args],
-        capture_output=True, text=True, timeout=60,
-        **isolated_hook_run(prawduct.parent),
+    return run_hook(
+        "archive-change-log", *args, cwd=prawduct.parent,
+        env={"CLAUDE_PROJECT_DIR": str(prawduct.parent), "CLAUDE_PLUGIN_ROOT": str(_PLUGIN_ROOT)},
     )
 
 
@@ -493,9 +491,7 @@ class TestCommand:
         proc = _cli(prawduct, "--apply")
         assert proc.returncode == 1 and "would ignore" in proc.stderr, proc.stderr
         assert "prawduct-hook update-gitignore --dry-run" in proc.stderr
-        hook = Path(__file__).resolve().parent.parent / "plugin" / "bin" / "prawduct-hook"
-        dry = subprocess.run([sys.executable, str(hook), "update-gitignore", "--dry-run"],
-                             cwd=str(tmp_path), capture_output=True, text=True, env=env)
+        dry = run_hook("update-gitignore", "--dry-run", cwd=tmp_path, env=env)
         lines = re.search(r"Replace it with these lines: (.*?)\. Or delete", dry.stdout)
         assert lines, dry.stdout
         (tmp_path / ".gitignore").write_text(

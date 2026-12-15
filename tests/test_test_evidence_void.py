@@ -169,6 +169,9 @@ class TestEveryRefusalAfterTheSuiteOrReportVoids:
         assert "could not launch" in res.stderr
         _assert_voided(repo, res)
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_the_fallbacks_zero_pass_guard_voids_the_standing_green(self, tmp_path):
         repo = _repo(tmp_path)
         (repo / "test_sample.py").write_text("def test_bad():\n    assert False\n")
@@ -177,6 +180,9 @@ class TestEveryRefusalAfterTheSuiteOrReportVoids:
         assert "zero passes" in res.stderr
         _assert_voided(repo, res)
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_narrowed_fallback_run_voids_the_standing_green(self, tmp_path):
         repo = _repo(tmp_path)
         shutil.copy(REPO_ROOT / "tests" / "conftest.py", repo / "conftest.py")

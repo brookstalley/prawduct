@@ -27,9 +27,7 @@ UNDECODED: dict[str, str] = {
     "lib/coverage.py::_committed_log_pending_verdict": "ls-tree of the fixed change-log path, read for emptiness",
     "lib/critic_mode.py::_working_tree_is_empty": "status read for emptiness",
     "lib/evidence.py::read_plugin_build": "ls-files --error-unmatch for its exit code; status for a dirty flag",
-    "lib/git_hygiene.py::_reprove": "status read for emptiness",
-    "lib/git_hygiene.py::_submodule_hold": "status read for emptiness",
-    "lib/git_hygiene.py::reap": "status read for emptiness",
+    "lib/git_hygiene.py::_status": "status read for emptiness and its entries' codes, never their paths",
     "lib/gitstate.py::git_status_output": (
         "returns the porcelain text; its readers compare whole lines with a baseline taken the "
         "same way, then parse with parse_porcelain_line"),

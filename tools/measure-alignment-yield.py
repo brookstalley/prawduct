@@ -60,7 +60,6 @@ from __future__ import annotations
 
 import argparse
 import collections
-import datetime
 import glob
 import hashlib
 import json
@@ -69,6 +68,10 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
+
+from lib import clock  # noqa: E402
 
 BUILD_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 BASH_WRITE = re.compile(r"(cat\s*>|sed -i|>>?\s*\S+\.(py|ts|tsx|js|md|yaml|yml|json|toml))")
@@ -287,6 +290,13 @@ def _save_baseline(path: Path, store: dict, key: str, entry: dict) -> bool:
     return True
 
 
+def _git_rev_parse(spec: str) -> str:
+    """What git prints for ``rev-parse <spec>`` in this script's repository; the one place that
+    reads that history, so a test can stand in for it."""
+    return subprocess.run(["git", "rev-parse", spec], cwd=Path(__file__).resolve().parent,
+                          capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+
+
 def _saved_blob(basis) -> str | None:
     """The script's git blob id a saved ``tool_basis`` names, or None when it cannot be told:
     ``blob:<id>`` is its own answer; ``commit:<sha>`` is looked up in this repo's history."""
@@ -297,9 +307,7 @@ def _saved_blob(basis) -> str | None:
     if basis.startswith("commit:") and len(basis) > 7:
         rel = Path(__file__).resolve().relative_to(Path(__file__).resolve().parent.parent)
         try:
-            out = subprocess.run(["git", "rev-parse", f"{basis[7:]}:{rel.as_posix()}"],
-                                 cwd=Path(__file__).resolve().parent, capture_output=True,
-                                 text=True, timeout=10, check=True).stdout.strip()
+            out = _git_rev_parse(f"{basis[7:]}:{rel.as_posix()}")
         except (OSError, subprocess.SubprocessError):
             return None
         return out or None
@@ -361,7 +369,7 @@ def main(argv=None) -> int:
     if args.save_baseline and baseline_path is None:
         print("--save-baseline needs a --baseline-file", file=sys.stderr)
         return 2
-    read_date = (args.read_date or datetime.date.today().isoformat()) if args.save_baseline else None
+    read_date = (args.read_date or clock.local_today().isoformat()) if args.save_baseline else None
     if args.save_baseline and not (args.until and args.until <= read_date):
         print("--save-baseline needs a closed window: --until set and not after the read date "
               f"({read_date}); an open window's counts would still grow and a save is never "

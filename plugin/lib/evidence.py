@@ -188,6 +188,30 @@ def review_anchor(body: object) -> "str | None":
     return anchor if isinstance(anchor, str) and anchor else None
 
 
+def branch_lineage(
+    project_dir: Path, merge_base: str, tip: str = "HEAD", *, ancestry_path: bool = False
+) -> "tuple[list[str] | None, str]":
+    """The branch's commits from ``merge_base`` to ``tip``, children before
+    parents (``--topo-order``), and ``""``; or ``None`` and git's error text.
+
+    The one reader of "this branch's commits", because two questions share the
+    range and answer differently after a base sync. The default is
+    ATTRIBUTION, ``merge_base..tip``: every commit the branch carries, its
+    merges included, so a review taken before a sync stays the branch's after
+    it. ``ancestry_path`` is DESCENT, the strict descendants of the merge-base:
+    a review the new merge-base is not an ancestor of drops out. A reader
+    picks the question by name here, never by re-deriving the argv. In topo
+    order the descent list ends at the commit that brought the merge-base in.
+    """
+    args = ["rev-list", "--topo-order"]
+    if ancestry_path:
+        args.append("--ancestry-path")
+    rc, out, err = run_git(project_dir, *args, f"{merge_base}..{tip}")
+    if rc != 0:
+        return None, err.strip() or f"git rev-list exited {rc}"
+    return out.split(), ""
+
+
 STORE_SUBDIR = "prawduct"
 STORE_BASENAME = "evidence.jsonl"
 
@@ -727,7 +751,9 @@ def append_test_run(project_dir: Path, body: dict) -> dict:
     attempt its ``test-command-run`` facts also name; no gate reads it),
     ``degraded`` when the run reported itself so, and ``failed_tests`` — the evidence record's failing
     ids, under the same cap, omitted when it has none — which
-    :func:`run_failed_tests` reads, with ``failed`` telling whether the cap cut it. With the
+    :func:`run_failed_tests` reads, with ``failed`` telling whether the cap cut it; ``flaky``,
+    the record's flakes under its cap, omitted when there are none, which the flaky-test
+    advisory (``flaky_test_probes``) reads. With the
     `Test caching` switch on, a whole-suite run also carries the runner's cache verdict
     (``cache_judged``, ``uncacheable``, and ``causes_left_out``/``values_dropped`` when
     non-zero; ``caching_switch.cache_verdict``). A restamp records no fact: it measures nothing, and the
@@ -1320,6 +1346,7 @@ def run_git(
     env: dict | None = None,
     strip: bool = True,
     input: str | None = None,
+    bounded: bool = True,
 ) -> tuple[int, str, str]:
     """One git call; (returncode, stdout, stderr). Never raises — converts
     subprocess failures to a nonzero returncode with the message in stderr.
@@ -1335,6 +1362,11 @@ def run_git(
     A subcommand that reaches a remote (fetch, push, ls-remote…) takes
     :func:`network_timeout` instead of the local budget.
 
+    ``bounded=False`` runs with no time limit at all, and is for a write that
+    must never be killed partway: a timeout that lands mid-``git worktree
+    remove`` leaves a half-deleted tree still registered as a worktree. Its
+    caller owns proving, under the budget, that the write is safe to start.
+
     Output decodes as UTF-8 with ``surrogateescape``, as every subprocess in
     the plugin does (``tests/test_text_codec_policy.py``): git hands back
     file content, commit messages and pathnames as raw bytes, so one byte of a
@@ -1342,9 +1374,12 @@ def run_git(
     not be read" — and a pathname must survive the round trip back into a git
     argument byte for byte."""
     network = bool(args) and args[0] in _NETWORK_SUBCOMMANDS
-    timeout, unusable = network_timeout() if network else _git_timeout()
-    if unusable is not None:
-        return 1, "", unusable
+    if bounded:
+        timeout, unusable = network_timeout() if network else _git_timeout()
+        if unusable is not None:
+            return 1, "", unusable
+    else:
+        timeout = None
     try:
         proc = subprocess.run(
             ["git", *args],

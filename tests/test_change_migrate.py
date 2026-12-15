@@ -20,6 +20,7 @@ if str(_PLUGIN) not in sys.path:
 
 from lib import change_fragments, change_migrate, release_readiness  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 HOOK = _PLUGIN / "bin" / "prawduct-hook"
 PREAMBLE = "# Change Log\n\n<!-- Newest first. -->\n\n"
@@ -47,9 +48,8 @@ def _snapshot(project: Path) -> dict[str, str]:
 
 
 def _migrate(project: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "migrate-change-log", *args],
-        cwd=str(project), capture_output=True, text=True, timeout=60,
+    return run_hook(
+        "migrate-change-log", *args, cwd=project,
         env=scrubbed_env(project.parent, PATH="/usr/bin:/bin", CLAUDE_PROJECT_DIR=str(project)),
     )
 

@@ -85,18 +85,9 @@ class TestUpdateGitignoreSubcommand:
     session hooks must never edit a tracked file)."""
 
     def _run(self, repo: Path):
-        import os
-        import subprocess
+        from _hook_inproc import run_hook
 
-        env = os.environ.copy()
-        env["CLAUDE_PROJECT_DIR"] = str(repo)
-        return subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "update-gitignore"],
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=30,
-        )
+        return run_hook("update-gitignore", cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
 
     def test_strips_retired_entry_and_advises_git_add(self, tmp_path: Path):
         (tmp_path / ".gitignore").write_text(f"{BUILD_PLAN_REL}\n")

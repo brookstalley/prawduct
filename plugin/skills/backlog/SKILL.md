@@ -1,6 +1,6 @@
 ---
 description: Manage the structured product backlog — pick what to work on next, add/find/list/update items, and migrate legacy items. Use when the user wants to triage, file, or choose backlog work, or says /prawduct:backlog.
-argument-hint: "[pick|add|find|list|update|migrate] ... (e.g. `pick stop-hook stuff under an hour`, `add`, `find sync`, `list --area=critic`, `update STH-K7p2 status=promoted`) — plus optional --project-dir <absolute toplevel>"
+argument-hint: "[pick|add|find|list|update|migrate|define] ... (e.g. `pick stop-hook stuff under an hour`, `add`, `find sync`, `list --area=critic`, `update STH-K7p2 status=promoted`) — plus optional --project-dir <absolute toplevel>"
 user-invocable: true
 disable-model-invocation: false
 context: fork
@@ -8,29 +8,33 @@ model: sonnet
 allowed-tools: Read, Edit, Write, Grep, Glob, Bash(prawduct-hook plan resolve*), Bash(python3 plugin/bin/prawduct-hook plan resolve*), Bash(prawduct-hook backlog file --*), Bash(python3 plugin/bin/prawduct-hook backlog file --*), Bash(prawduct-hook backlog get*), Bash(python3 plugin/bin/prawduct-hook backlog get*), Bash(prawduct-hook backlog status*), Bash(python3 plugin/bin/prawduct-hook backlog status*), Bash(prawduct-hook backlog update*), Bash(python3 plugin/bin/prawduct-hook backlog update*), Bash(prawduct-hook backlog comment*), Bash(python3 plugin/bin/prawduct-hook backlog comment*), Bash(prawduct-hook backlog list*), Bash(python3 plugin/bin/prawduct-hook backlog list*), Bash(prawduct-hook backlog pick*), Bash(python3 plugin/bin/prawduct-hook backlog pick*), Bash(prawduct-hook backlog counts*), Bash(python3 plugin/bin/prawduct-hook backlog counts*), Bash(prawduct-hook backlog link*), Bash(python3 plugin/bin/prawduct-hook backlog link*), Bash(prawduct-hook backlog unlink*), Bash(python3 plugin/bin/prawduct-hook backlog unlink*), Bash(prawduct-hook backlog sync*), Bash(python3 plugin/bin/prawduct-hook backlog sync*), Bash(prawduct-hook backlog cache-query*), Bash(python3 plugin/bin/prawduct-hook backlog cache-query*), Bash(prawduct-hook backlog --help), Bash(prawduct-hook backlog --help --project-dir *), Bash(python3 plugin/bin/prawduct-hook backlog --help), Bash(python3 plugin/bin/prawduct-hook backlog --help --project-dir *), Bash(prawduct-hook version), Bash(prawduct-hook version --project-dir *), Bash(python3 plugin/bin/prawduct-hook version), Bash(python3 plugin/bin/prawduct-hook version --project-dir *)
 ---
 
-You manage the product's **structured backlog**. You run in a forked context, so the full backlog never pollutes the main session. The backlog has two backends — a markdown file, or GitHub Issues once the product has cut over — so **decide the backend first** (next section), then do the operation and return a concise result. **Never** delete items (archive instead) and **never** weaken existing content.
+You manage the product's **structured backlog**. You run in a forked context, so the full backlog never pollutes the main session. The backlog lives in one of three places — a markdown file, GitHub Issues once the product has cut over, or an external tracker such as Jira — so **decide the backend first** (next section), then do the operation and return a concise result. **Never** delete items (archive instead) and **never** weaken existing content.
 
 **Another repository.** This fork starts in the launch repo. When the arguments carry `--project-dir <dir>`, act on `<dir>`: append the option to every `prawduct-hook` call and anchor every Read/Edit/Write path there (`<dir>/.prawduct/backlog.md`, not the relative path). Always name the store a write landed in (the Issues repo, or the file's absolute path), so a caller in the wrong repo can see it.
 
 ## Backend routing — decide this first
 
-Read the top-level `backlog_service_repo` scalar from `.prawduct/project-state.yaml`:
+Read the top-level `backlog_backend` and `backlog_service_repo` scalars from `.prawduct/project-state.yaml`. `backlog_backend` decides first, whatever the repo says:
 
+- **`backlog_backend: external` — or any value but `markdown` or `issues`, read case-insensitively — → an external tracker.** (An unknown value is read this way so a typo never sends work to GitHub; the `backlog-backend-declaration` advisory asks the owner to correct it.) The backlog lives in the tracker `backlog_external_tracker` names, and prawduct neither reads nor writes it: the adapter refuses every op (`external-backend`), and `.prawduct/backlog.md` and any `backlog_service_repo` left from an earlier cutover are not live. Do not run the operation: this fork has no connector, so the main session carries it. How this product works its tracker is the product's own, written in `.prawduct/backlog-tracker.md` (its definitions) against the requirements and questions in `${CLAUDE_SKILL_DIR}/../../docs/backlog-tracker-definitions.md`. Read that page, then:
+  - **The definitions exist** (any op but `define`) → read them, and return what to do for the requested op through the tracker's connector, step by step in the tracker's own terms, following the page's "Working by the definitions" and citing the section of the definitions each step follows. Say where they leave the op uncovered.
+  - **The definitions exist and the op is `define`** → they are the team's confirmed answers: never redraft or replace them. Return the page's "The questions" beside the sections they answer, and ask the main session to check them against the repo and the tracker and propose only the edits it finds needed, for the owner to confirm.
+  - **They do not exist** (whatever the op) → say they are missing, and return the page's "Writing the definitions" and "The questions" for the main session to answer (it can read the tracker through the connector), plus what holds meanwhile: work the tracker by judgment against the page's requirements, a new requirement still goes to discovery before code, and a change's `closes:` carries the tracker's keys (`ABC-123`), which `/prawduct:pr` closes at the merge.
 - **Unset → markdown backend (pre-cutover).** `.prawduct/backlog.md` is the system of record. Everything in *this* file applies as written: Read the file, do the operation, write it back.
-- **Set to `owner/repo` → GitHub Issues backend (post-cutover).** The markdown file is frozen history; the live backlog is GitHub Issues, reached through the `prawduct-hook backlog` adapter. **Follow `adapter-mode.md`** (this skill directory) for every operation — it maps each subcommand onto an adapter op and owns the envelope / exit-code / error discipline. Do **not** read or write `.prawduct/backlog.md` for live state in this mode — it is stale by construction, and showing it as live is the failure this routing prevents.
+- **Set to `owner/repo` (and `backlog_backend` unset, `markdown` or `issues`) → GitHub Issues backend (post-cutover).** The markdown file is frozen history; the live backlog is GitHub Issues, reached through the `prawduct-hook backlog` adapter. **Follow `adapter-mode.md`** (this skill directory) for every operation — it maps each subcommand onto an adapter op and owns the envelope / exit-code / error discipline. Do **not** read or write `.prawduct/backlog.md` for live state in this mode — it is stale by construction, and showing it as live is the failure this routing prevents.
 
-Resolve the backend once per invocation, then stay on that path; the two never mix.
+Resolve the backend once per invocation, then stay on that path; they never mix. `define` exists only for an external tracker; on the other two backends say so and stop.
 
 **Direct reads of `.prawduct/backlog.md` — the rule every other reader follows.** This skill owns the
 file; readers elsewhere in the framework (the Critic, the PR path, the janitor) do not, so one rule
 governs them and it lives here:
 
-- **Writes never bypass this skill**, on either backend.
+- **Writes never bypass this skill**, on any backend.
 - **Reads prefer the skill** — `/prawduct:backlog list` / `find` are backend-routed and therefore
   work on both sides of a cutover. Reach for them first.
 - **A direct read of the file is permitted only after checking `backlog_service_repo` and finding it
-  unset**, and only for detail the skill's views don't carry (full item bodies, for instance). Once
-  the scalar is **set**, the file is frozen history and no reader may treat it as live state — every
+  unset, and `backlog_backend` unset, `markdown` or `issues`**, and only for detail the skill's views don't carry
+  (full item bodies, for instance). Once either says otherwise, the file is frozen history and no reader may treat it as live state — every
   item archived at cutover still parses as open, so a direct read answers with the same confidence
   whether it is right or months stale.
 
@@ -39,7 +43,7 @@ governs them and it lives here:
 **When to mark shipped — the timing rule lives here, and it splits by backend.** Archive an item *as part of the work that closes it*, with `update <id> status=shipped closed-by=scope:<slug>` (the handle names the *work*, not its position in a plan, and already exists on the branch; the `closed-by` form is defined once, under `update`). **When** that call runs depends on what the archive physically IS, because the atomicity the convention promises is a property of **being a commit**, not a property of the archive.
 
 - **Markdown backend — on the feature branch, in the same PR as the change.** The archive is a file edit, so it rides in that PR and is genuinely **atomic with the merge**: no separate after-merge bookkeeping commit/PR, and an abandoned PR abandons the archive too, so the backlog can't drift.
-- **Issues backend (`backlog_service_repo` is set) — at the merge, not on the branch.** `status --to shipped` closes the issue over the API the moment it runs: an immediate remote side effect with no branch to be abandoned with. Run on an unmerged branch it leaves the item **wrongly closed** if the PR is abandoned or reworked — the same drift in the opposite direction, and the one bookkeeping error nothing later sweeps for. So the call is deferred to the merge itself: `/prawduct:pr`'s Merge Flow **"Close the backlog items this PR resolves"** step, which fires seconds after the merge succeeds. A `Closes #N` in the PR body does **not** stand in for it — GitHub fires closing keywords only for PRs merged into the repository's **default** branch, so on a gitflow base the keyword is inert.
+- **Issues backend (`backlog_service_repo` is set, and `backlog_backend` is unset, `markdown` or `issues`) — at the merge, not on the branch.** `status --to shipped` closes the issue over the API the moment it runs: an immediate remote side effect with no branch to be abandoned with. Run on an unmerged branch it leaves the item **wrongly closed** if the PR is abandoned or reworked — the same drift in the opposite direction, and the one bookkeeping error nothing later sweeps for. So the call is deferred to the merge itself: `/prawduct:pr`'s Merge Flow **"Close the backlog items this PR resolves"** step, which fires seconds after the merge succeeds. A `Closes #N` in the PR body does **not** stand in for it — GitHub fires closing keywords only for PRs merged into the repository's **default** branch, so on a gitflow base the keyword is inert.
   **Verify the merge from the forge, not from a local ref.** Inside `/prawduct:pr` that step
   fires seconds after its own merge and therefore knows; invoked directly — `/prawduct:backlog
   update <id> status=shipped` — you have to establish it yourself, and the obvious check is
@@ -97,6 +101,8 @@ File a new item. Accepts flags (`--title=`, `--body=`/`--body-file=`, `--area=`,
    Silent entirely where `project-preferences.md` sets `Delegation: off`.
 3. On confirm, derive a prefix, generate a non-colliding `[PFX-XXXX]`, build the metadata bar (`source` defaults to the caller; `added` = today; `status: open`), and append the item under `## Open`. **Stamp `stage:`** — as given, else inferred the way `import` infers it (a clearly-scoped bug or cleanup → `ready`; a vague one-liner → `idea`), and left unset when genuinely unclear, which this format already reads as not-ready. An item born stageless is one `pick` will never present as buildable, so the field is decided here or backfilled by hand later.
 4. Return the new ID and a one-line confirmation.
+
+**A flaky test** (the `unfiled-flaky-tests` advisory's action) gets one item per test, titled `Flaky test: <id>` with the id exactly as the advisory shows it: that title is how the advisory knows the test is filed, open or closed, so an item is never filed twice for one test however often it flips. When a test flakes again after its item closed, reopen that item rather than filing another; the advisory, which counts the closed item, will not ask. Its body is the first failure's line and where it was seen (`testament history '<id>'` where the repo uses testament names the runners). It is fixed through its own cause (load, order, a runner, shared state), not by retrying it, and its fix closes the item the way any shipped work does. A test that fails on every attempt is not a flake and gets no such item: it is red, and fixed as a defect.
 
 ### find <query>
 *(Markdown backend. Post-cutover, `adapter-mode.md` routes this to the local cache's full-text index — `cache-query search`.)* Plaintext + tag search across title, metadata, and body of **all** sections (and `backlog-archive.md` if it exists). Return matching `[ID] title — one-line summary`, most-relevant first. Keep it tight (a handful of results).
@@ -181,8 +187,11 @@ tracker. Without this, `backlog-service-migration-required` nudges every session
 that is never going to happen, and a signal nobody can act on is one a reader learns to skip.
 **Requires a reason**; if none is given, ask for one rather than writing the field with no rationale.
 
-1. **Precondition.** Read `backlog_service_repo` from `.prawduct/project-state.yaml`. If it is
-   already set, this product has cut over — say so and stop; there is nothing to decline.
+1. **Precondition.** Read `backlog_service_repo` and `backlog_backend` from
+   `.prawduct/project-state.yaml`. If the repo is set, this product has cut over; if `backlog_backend` is
+   set to anything but `markdown` or `issues` (normally `external`), its backlog lives in another
+   tracker — do not overwrite that value with `markdown`. Either way say so and stop: there is
+   nothing to decline.
 2. **Write.** Add, as a top-level scalar in `.prawduct/project-state.yaml` (create the field if
    absent; if it is already `markdown`, report "already declined" and stop):
 

@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from _hook_inproc import run_hook
 from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now
 from lib import critic_consolidate, critic_mode, evidence, gates, review_lane, work_unit
 from lib.critic_mode import infer_mode
@@ -539,10 +540,7 @@ def _run_stop(repo: Path) -> subprocess.CompletedProcess:
     home = repo.parent / f"_home_{repo.name}"
     home.mkdir(exist_ok=True)
     env = scrubbed_env(home, CLAUDE_PROJECT_DIR=str(repo), CLAUDE_PLUGIN_ROOT=str(ROOT))
-    return subprocess.run(
-        [sys.executable, str(HOOK), "stop"],
-        capture_output=True, text=True, env=env, cwd=str(repo), timeout=30, input="",
-    )
+    return run_hook("stop", env=env, cwd=repo, input="")
 
 
 #: The per-PR wordings the lane's branches sit beside, copied from the gate as

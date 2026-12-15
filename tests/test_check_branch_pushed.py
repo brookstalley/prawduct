@@ -29,6 +29,7 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 sys.path.insert(0, str(ROOT))
 from lib import gates, gitstate  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 def _git_env(repo: Path) -> dict[str, str]:
@@ -74,10 +75,7 @@ def _repo_on_pushed_branch(tmp_path: Path, branch: str = "feature/x") -> Path:
 def _run(repo: Path) -> subprocess.CompletedProcess:
     env = dict(_git_env(repo))
     env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "check-branch-pushed"],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    return run_hook("check-branch-pushed", cwd=repo, env=env)
 
 
 # --- exit 0: the branch is fully pushed --------------------------------------
@@ -218,10 +216,7 @@ def test_an_unreadable_repository_takes_the_third_outcome_and_says_nothing_was_c
     outside = tmp_path / "not-a-repo"
     outside.mkdir()
     env = scrubbed_env(tmp_path / "_home", CLAUDE_PROJECT_DIR=str(outside))
-    r = subprocess.run(
-        [sys.executable, str(HOOK), "check-branch-pushed"],
-        cwd=str(outside), capture_output=True, text=True, env=env, timeout=30,
-    )
+    r = run_hook("check-branch-pushed", cwd=outside, env=env)
     assert r.returncode == 3
     assert "git-failed" in r.stderr
     assert "Nothing was checked" in r.stderr
@@ -256,10 +251,7 @@ def test_probe_counts_do_not_decide_the_direction(tmp_path):
 def _run_for(repo: Path, branch: str) -> subprocess.CompletedProcess:
     env = dict(_git_env(repo))
     env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "check-branch-pushed", branch],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    return run_hook("check-branch-pushed", branch, cwd=repo, env=env)
 
 
 def test_a_named_branch_is_the_subject_not_the_checked_out_one(tmp_path):
@@ -508,9 +500,6 @@ def test_a_flag_is_refused_and_nothing_runs(tmp_path):
     repo = _repo_on_pushed_branch(tmp_path)
     env = dict(_git_env(repo))
     env["CLAUDE_PROJECT_DIR"] = str(repo)
-    r = subprocess.run(
-        [sys.executable, str(HOOK), "check-branch-pushed", "--json"],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    r = run_hook("check-branch-pushed", "--json", cwd=repo, env=env)
     assert r.returncode == 2
     assert "Nothing ran" in r.stderr

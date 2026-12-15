@@ -25,13 +25,22 @@ What does NOT read this clock, on purpose:
 
 * durations and timeouts, which use :func:`time.monotonic` and so are untouched
   by a frozen wall clock;
-* ages measured against a file's mtime or another process's real start, which
-  the filesystem and the OS date by the real clock (a frozen "now" would make
-  every such file look older or younger than it is). The exception is a file
-  :func:`date_file` dated, whose mtime is on this clock: a reader that ages it
-  beside real mtimes (``stranded_work``'s worktree liveness) carries its stamp
-  across first;
+* a process's age, which the OS keeps (``ps`` ``etime``) and ``record_progress._probe`` reads
+  as an elapsed time: it is compared with the time since a recorder's stamp, measured on this
+  clock, never with a wall-clock instant (a frozen "now" would otherwise make the process look
+  older or younger than it is). Unpinned, so in production, that verdict is the one the old
+  wall-clock comparison gave. Pinned, a stamp minted during the run is zero seconds old, so no
+  process can read as started after it: only a stamp older than the pin can read as a reused pid;
 * staleness and TTL logic under test, which takes an injected instant.
+
+A filesystem age (a worktree's liveness, a file's or lock's age, a sidecar's
+retention) is measured from :func:`now` like every other read. Unpinned that is
+the instant the filesystem dates a write by, so the age is the file's real one.
+Under the pin a file written during the run carries a real mtime after the
+pinned instant, so its age is negative: a reader treats a negative age as
+fresh, never as unknown, an error or old. A test that needs an old file dates
+it from the suite's clock, not the real one. The test-evidence recorder's in-progress stamp
+(``bin/prawduct-hook``) is minted on this clock too, so under the pin it reads as just written.
 
 Stdlib only, no relative imports: ``bin/prawduct-hook`` imports it from its own
 plugin tree before anything else of ``lib/`` is needed.

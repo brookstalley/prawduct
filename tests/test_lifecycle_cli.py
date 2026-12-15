@@ -381,7 +381,7 @@ class TestPlanBackfillCommand:
         assert "would archive" in proc.stdout, "the premise: this run had plans to list"
         assert "git add" not in proc.stdout
 
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a mode-500 dir")
+    @pytest.mark.non_root
     def test_an_apply_that_moved_nothing_does_not_name_it_either(self, tmp_path: Path) -> None:
         """The guard's precision, not merely its existence.
 

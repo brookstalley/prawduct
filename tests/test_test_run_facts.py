@@ -21,6 +21,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
 
@@ -78,6 +80,9 @@ class TestEachRecordAppendsOneFact:
         assert "degraded" not in body
         assert runs[0]["actor"]["branch"] == "main"
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_real_run_is_source_run(self, tmp_path):
         repo = _repo(tmp_path)
         res = _run_in(repo, "test-evidence", "record")

@@ -23,6 +23,7 @@ if str(_PLUGIN) not in sys.path:
 
 from lib import change_fragments  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 HOOK = _PLUGIN / "bin" / "prawduct-hook"
 ARCHIVE = ".prawduct/change-log-archive"
@@ -40,10 +41,7 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _hook(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args], cwd=str(repo), capture_output=True, text=True,
-        env=_env(repo), timeout=60,
-    )
+    return run_hook(*args, cwd=repo, env=_env(repo))
 
 
 def _write(repo: Path, rel: str, text: str) -> None:

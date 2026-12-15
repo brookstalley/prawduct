@@ -334,10 +334,16 @@ substrate. The reviewed design that made that choice is
   `revisit-due` (a norm exception or stopgap whose expiry date has passed), `dead-why` (a norm whose
   stated rationale cites a shipped/dropped item), and `stalled-transition` (a `Status: in-transition`
   norm whose tracking item has not moved) — must keep firing after a project sets
-  `backlog_service_repo`. Today each guards on `post_cutover` and returns nothing, so **a norm
+  `backlog_service_repo`. When this was written each guarded on `post_cutover` (since replaced by
+  `backlog_selector.markdown_is_live`) and returned nothing, so **a norm
   exception stops expiring visibly** — which is precisely the silent-departure failure the norm
   lifecycle exists to prevent (`docs/norms.md`, "Exceptions expire"). Losing them at cutover was a
   **side effect of the markdown-premise sweep, not a decision** (owner ruling, 2026-07-19).
+  **Not met under `backlog_backend: external` (#1327, 2026-12-08), by design for now:** the norm
+  items then live in a tracker prawduct cannot read, so the three probes have no store and return
+  nothing. Reading the tracker from the hook needs a credential path; that is #1329, wave 3 of
+  #1327's sequence (the owner approved the sequence on 2026-12-08). Until then a norm exception
+  tracked there expires only where the tracker shows it.
   Three constraints shape the implementation:
   - **`revisit:` needs a home.** GitHub has no native slot for it, so it is a **block-authoritative,
     unmirrored** field in the `prawduct:` body block (Data Model §1.2), added under the

@@ -29,7 +29,6 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
-import os
 import shlex
 import subprocess
 import sys
@@ -42,6 +41,7 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from _hook_inproc import run_hook  # noqa: E402
 from lib import core, head_guard, native_review  # noqa: E402
 from lib import critic_consolidate as cc  # noqa: E402
 
@@ -240,13 +240,7 @@ class TestPrepareAtTheCli:
     ``prepare`` must be the one ``native-review`` op that runs there."""
 
     def _run(self, cwd: Path, repo: Path, *args: str) -> subprocess.CompletedProcess:
-        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(repo)}
-        env.pop("CLAUDE_PLUGIN_ROOT", None)
-        env.pop("PRAWDUCT_ALLOW_EPHEMERAL_WRITES", None)
-        return subprocess.run(
-            [sys.executable, str(HOOK), *args], cwd=str(cwd),
-            capture_output=True, text=True, env=env, timeout=60,
-        )
+        return run_hook(*args, cwd=cwd, env={"CLAUDE_PROJECT_DIR": str(repo)})
 
     def test_prepare_runs_in_the_agents_tree(self, branch_repo, monkeypatch):
         result = _paired(branch_repo, monkeypatch)
@@ -364,11 +358,9 @@ class TestTextHandoffAcrossWorktrees:
         own = native_review.own_text_path(tree, result["id"])
         own.parent.mkdir(parents=True)
         own.write_text(THREE)
-        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(branch_repo)}
-        env.pop("CLAUDE_PLUGIN_ROOT", None)
-        proc = subprocess.run(
-            [sys.executable, str(HOOK), "native-review", "record", result["id"], "--text-file", str(own)],
-            cwd=str(branch_repo), capture_output=True, text=True, env=env, timeout=60,
+        proc = run_hook(
+            "native-review", "record", result["id"], "--text-file", str(own),
+            cwd=branch_repo, env={"CLAUDE_PROJECT_DIR": str(branch_repo)},
         )
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert native_review.text_path(branch_repo / ".prawduct", result["id"]).read_text() == THREE
@@ -376,6 +368,9 @@ class TestTextHandoffAcrossWorktrees:
 
 
 # --- A review tree the harness left behind -----------------------------------
+
+
+_SH_WHY = "its subject is the printed one-liner run by a real shell, as a person pasting it would"
 
 
 def _run_sh(command: str, cwd: Path) -> subprocess.CompletedProcess:
@@ -400,6 +395,7 @@ class TestLeftoverReviewTree:
         assert native_review.record(branch_repo, branch_repo / ".prawduct", result["id"])[0] == 0
         return result, tree
 
+    @pytest.mark.uncacheable(_SH_WHY)
     def test_a_clean_leftover_is_named_with_its_removal(self, branch_repo, monkeypatch):
         result, tree = self._recorded(branch_repo, monkeypatch)
         clause = native_review.next_action_clause(branch_repo / ".prawduct", result["id"])
@@ -436,6 +432,7 @@ class TestLeftoverReviewTree:
         left = native_review.leftover_tree(branch_repo, _sidecar(branch_repo, result["id"]))
         assert left is not None and left["clean"] is False
 
+    @pytest.mark.uncacheable(_SH_WHY)
     def test_the_guard_refuses_a_tree_that_gained_work_after_it_was_printed(self, branch_repo, monkeypatch):
         """The printed command re-checks when it runs: a commit or a new file
         made since keeps the tree and its branch."""
@@ -452,6 +449,7 @@ class TestLeftoverReviewTree:
         _run_sh(command, branch_repo)
         assert (tree / "untracked.txt").exists()
 
+    @pytest.mark.uncacheable(_SH_WHY)
     def test_the_guard_keeps_a_branch_that_moved_on(self, branch_repo, monkeypatch):
         """HEAD back at the start but the branch elsewhere holding commits: the
         branch delete would lose them, so nothing is removed."""

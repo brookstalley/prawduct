@@ -46,7 +46,7 @@ from pathlib import Path, PurePosixPath
 from typing import Callable, Iterable
 
 from . import clock
-from .core import atomic_write_text, strip_scalar_comment, unquote_scalar
+from .core import atomic_write_text, parse_top_level_scalars
 
 # Schema version of the on-disk store. Incremented only on breaking changes;
 # read-tolerance / forward-migration is implemented by ``_migrate_store`` (A7).
@@ -516,19 +516,6 @@ def write_store(product_dir, store: dict) -> dict:
 # =============================================================================
 
 
-def _coerce_scalar(value: str):
-    low = value.lower()
-    if low in ("true", "yes", "on"):
-        return True
-    if low in ("false", "no", "off"):
-        return False
-    if low in ("null", "~", "none"):
-        return None
-    if re.fullmatch(r"-?\d+", value):
-        return int(value)
-    return value
-
-
 def load_project_state(product_dir) -> ProjectState:
     """Parse top-level scalar fields from ``project-state.yaml`` (column-0 scan).
 
@@ -549,18 +536,7 @@ def load_project_state(product_dir) -> ProjectState:
         # inside the session-start probe sync and the advisory-show CLI, where a
         # raise would kill the whole advisory subsystem instead of one probe.
         return ProjectState(data)
-    for line in text.splitlines():
-        if not line or line[0] in (" ", "\t", "#"):
-            continue
-        if ":" not in line:
-            continue
-        key, _, rest = line.partition(":")
-        key = key.strip()
-        val = unquote_scalar(strip_scalar_comment(rest))
-        if val == "":
-            continue  # nested-block header, not a scalar
-        data[key] = _coerce_scalar(val)
-    return ProjectState(data)
+    return ProjectState(parse_top_level_scalars(text))
 
 
 def make_codebase(product_dir) -> Codebase:

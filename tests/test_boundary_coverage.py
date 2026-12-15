@@ -12,12 +12,11 @@ from __future__ import annotations
 import itertools
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 from lib import boundary_coverage as bc  # noqa: E402
 from lib import evidence  # noqa: E402
@@ -65,7 +64,8 @@ def _fragment(scope: str) -> dict:
     }
 
 
-def _review(repo: Path, base_tree: str, head_tree: str, mode: str, *, blocking: bool = False) -> str:
+def _review(repo: Path, base_tree: str, head_tree: str, mode: str, *, blocking: bool = False,
+            head_commit: "str | None" = None) -> str:
     fact_id = f"rev-bc-{next(_ids):04d}"
     findings = [{"fid": "R-1", "severity": "BLOCKING", "title": "boom"}] if blocking else []
     body = {
@@ -76,6 +76,8 @@ def _review(repo: Path, base_tree: str, head_tree: str, mode: str, *, blocking: 
         "findings": findings,
         "mode": mode,
     }
+    if head_commit is not None:  # what places a review on its branch's commits
+        body["head_commit"] = head_commit
     assert evidence.append_fact(repo, "review", fact_id, body)["status"] == "appended"
     return fact_id
 
@@ -106,10 +108,11 @@ def _classify(repo: Path, commit: str) -> bc.Entry:
 
 
 def _run_cli(repo: Path, tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "check-boundary-coverage", *args],
-        cwd=str(repo), capture_output=True, text=True, timeout=60,
-        env=scrubbed_env(tmp_path / "home", CLAUDE_PROJECT_DIR=str(repo)),
+    home = tmp_path / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    return run_hook(
+        "check-boundary-coverage", *args, cwd=repo,
+        env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo), "PYTHONDONTWRITEBYTECODE": "1"},
     )
 
 
@@ -307,6 +310,30 @@ class TestABranchThatSyncedItsBaseAfterReview:
         assert entry.classification == bc.PR_TRANSFERRED, entry
         assert "transferred across base advance" in entry.reason, entry
         assert bc.PR_TRANSFERRED in bc.COVERED
+
+    def test_a_base_merge_inside_the_fix_round_is_pr_transferred(self, repo):
+        """#1304 at the release: the boundary review follows one sync, a second
+        sync lands inside the verify pass's interval with a fix touching one of
+        the branch's two files. Only the branch's own commits find that pass,
+        so the op must pass them as the gates do."""
+        base = _branch(repo, "f")
+        _commit(repo, {"src/a.py": "a = 1\n", "src/b.py": "b = 1\n", **_fragment("f")}, "work")
+
+        def sync(path: str) -> None:
+            _git(repo, "checkout", "-q", "main")
+            _commit(repo, {path: "z = 1\n"}, f"base moves: {path}")
+            _git(repo, "checkout", "-q", "f")
+            _git(repo, "merge", "-q", "--no-ff", "-m", f"sync {path}", "main")
+
+        sync("src/z1.py")
+        boundary = _tree(repo)
+        _review(repo, base, boundary, CUMULATIVE, head_commit=_git(repo, "rev-parse", "HEAD"))
+        sync("src/z2.py")
+        _commit(repo, {"src/a.py": "a = 2\n"}, "fix")
+        _review(repo, boundary, _tree(repo), VERIFY, head_commit=_git(repo, "rev-parse", "HEAD"))
+        _suite_ran(repo, "f")
+        entry = _classify(repo, _merge(repo, "f"))
+        assert entry.classification == bc.PR_TRANSFERRED, entry
 
     def test_the_pr_gate_and_the_op_give_one_answer(self, repo):
         """The same span, asked of both instruments at the branch tip before merge
@@ -597,11 +624,7 @@ class TestTheReport:
         _branch(repo, "f")
         _commit(repo, {"src/a.py": "a = 1\n", **_fragment("f")}, "work")
         _merge(repo, "f")
-        proc = subprocess.run(
-            [sys.executable, str(HOOK), "check-boundary-coverage", "--json"],
-            cwd=str(repo), capture_output=True, text=True, timeout=60,
-            env=scrubbed_env(tmp_path / "home", CLAUDE_PROJECT_DIR=str(repo)),
-        )
+        proc = _run_cli(repo, tmp_path, "--json")
         assert proc.returncode == 0, proc.stderr
         data = json.loads(proc.stdout)
         assert data["status"] == "ok"
@@ -613,20 +636,12 @@ class TestTheReport:
         repo.mkdir()
         _git(repo, "init", "-q", "-b", "trunk-of-nothing")
         _commit(repo, {"src/a.py": "a = 1\n"}, "only")
-        proc = subprocess.run(
-            [sys.executable, str(HOOK), "check-boundary-coverage"],
-            cwd=str(repo), capture_output=True, text=True, timeout=60,
-            env=scrubbed_env(tmp_path / "home", CLAUDE_PROJECT_DIR=str(repo)),
-        )
+        proc = _run_cli(repo, tmp_path)
         assert proc.returncode == 3, (proc.stdout, proc.stderr)
         assert "could not evaluate" in proc.stderr
 
     def test_the_cli_refuses_an_unknown_argument(self, repo, tmp_path):
-        proc = subprocess.run(
-            [sys.executable, str(HOOK), "check-boundary-coverage", "--jsn"],
-            cwd=str(repo), capture_output=True, text=True, timeout=60,
-            env=scrubbed_env(tmp_path / "home", CLAUDE_PROJECT_DIR=str(repo)),
-        )
+        proc = _run_cli(repo, tmp_path, "--jsn")
         assert proc.returncode == 2 and "unknown argument" in proc.stderr
 
 
@@ -857,26 +872,17 @@ def test_the_pr_skill_relays_every_not_covered_entry_not_only_scoped_ones():
     assert "scope line" not in guard, guard
 
 
-def test_a_fault_in_the_classification_is_an_attributed_exit_3(repo, tmp_path):
+def test_a_fault_in_the_classification_is_an_attributed_exit_3(repo, tmp_path, monkeypatch):
     """The op as used: a store line that breaks the classifier gives exit 3 and a
-    named reason, never a traceback (exit 1). The fault is injected in a child
-    process through a sitecustomize that breaks one helper the classifier calls."""
+    named reason, never a traceback (exit 1). The fault is injected in-process by breaking one helper the classifier calls."""
     _branch(repo, "f")
     _commit(repo, {"src/a.py": "a = 1\n", **_fragment("f")}, "work")
     _merge(repo, "f")
-    inject = tmp_path / "inject"
-    inject.mkdir()
-    (inject / "sitecustomize.py").write_text(
-        "import sys\n"
-        f"sys.path.insert(0, {str(ROOT / 'plugin')!r})\n"
-        "from lib import boundary_coverage as bc\n"
-        "def boom(*_a, **_k):\n    raise RuntimeError('injected')\n"
-        "bc._Classifier.classify = boom\n",
-        encoding="utf-8",
-    )
-    env = scrubbed_env(tmp_path / "home", CLAUDE_PROJECT_DIR=str(repo), PYTHONPATH=str(inject))
-    proc = subprocess.run([sys.executable, str(HOOK), "check-boundary-coverage"], cwd=str(repo),
-                          capture_output=True, text=True, timeout=60, env=env)
+    def boom(*_a, **_k):
+        raise RuntimeError("injected")
+
+    monkeypatch.setattr(bc._Classifier, "classify", boom)
+    proc = _run_cli(repo, tmp_path)
     assert proc.returncode == 3, (proc.stdout, proc.stderr)
     assert "RuntimeError: injected" in proc.stderr and "Traceback" not in proc.stderr
 

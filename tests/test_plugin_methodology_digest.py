@@ -23,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from _hook_inproc import STRIPPED_ENV, run_script
+
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HOOKS_JSON = ROOT / "hooks" / "hooks.json"
@@ -147,18 +149,14 @@ def _run_digest(
     is deterministic regardless of the ambient environment. Pass a project_dir
     without a .prawduct/ to exercise the non-Prawduct-repo silence path.
 
-    HOME is kept outside any repo and PYTHONDONTWRITEBYTECODE=1 so the run leaves
-    no caches behind (learnings: HOME=repo leaks the pyc cache into the tree).
+    PYTHONDONTWRITEBYTECODE=1 keeps the run from leaving caches behind.
     """
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["CLAUDE_PROJECT_DIR"] = str(project_dir if project_dir is not None else REPO_ROOT)
+    env = {"PYTHONDONTWRITEBYTECODE": "1",
+           "CLAUDE_PROJECT_DIR": str(project_dir if project_dir is not None else REPO_ROOT)}
     if plugin_root is not None:
         env["CLAUDE_PLUGIN_ROOT"] = str(plugin_root)
-    return subprocess.run(
-        [sys.executable, str(DIGEST_HOOK)],
-        capture_output=True, text=True, env=env, timeout=20,
-    )
+    # In this process, as a fresh child would run it (`_hook_inproc.run_script`).
+    return run_script(DIGEST_HOOK, env=env)
 
 
 class TestDigestSource:
@@ -365,6 +363,15 @@ class TestDigestHook:
         result = _run_digest(tmp_path)
         assert result.returncode == 0
         assert snapshot() == before, "digest hook wrote to the plugin tree — must be read-only"
+
+    @pytest.mark.uncacheable("the entry point as a real python3 child: exit 0 and the JSON on a stdout pipe")
+    def test_the_entry_point_runs_as_a_child(self, tmp_path):
+        env = {k: v for k, v in os.environ.items() if k not in STRIPPED_ENV}
+        env["CLAUDE_PROJECT_DIR"] = str(REPO_ROOT)
+        result = subprocess.run([sys.executable, str(DIGEST_HOOK)], capture_output=True, text=True,
+                                env=env, cwd=tmp_path, timeout=30)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["hookSpecificOutput"]["hookEventName"] == "SessionStart"
 
     def test_hook_has_python_shebang(self):
         assert DIGEST_HOOK.read_text(encoding="utf-8").startswith("#!/usr/bin/env python3")

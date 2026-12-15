@@ -2,7 +2,7 @@
 name = "prawduct"
 # Vestigial packaging metadata (the repo is not PyPI-published). The canonical
 # plugin version is VERSION / .claude-plugin/plugin.json; keep this in step on release.
-version = "3.12.0"
+version = "3.13.0"
 requires-python = ">=3.14"
 
 [project.optional-dependencies]
@@ -88,7 +88,7 @@ testpaths = ["tests"]
 # checkout has, so elsewhere it skips.
 # `.testament.toml` selects both out, so `testament run` (pool or local fallback) never runs them;
 # the evidence recorder's third `test_commands` entry runs exactly these here, a plain `pytest`
-# run includes them, and CI's `pytest` job (`fetch-depth: 0`) runs them after its pool run.
+# run includes them, and CI's `pytest-local` job (`fetch-depth: 0`) runs them beside its pool run.
 markers = [
     "requires_history: reads this repo's full git history; not runnable on a history-less checkout",
     "requires_local_cache: full assertion needs this clone's local prawduct state (backlog cache, evidence store); skips on a fresh checkout",

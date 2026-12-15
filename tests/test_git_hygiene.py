@@ -7,20 +7,22 @@ implementation that proposes nothing cannot pass a keep test.
 from __future__ import annotations
 
 import json
-import sys
 import os
+import shutil
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
 
+from conftest import TEST_NOW_EPOCH
 from lib import git_hygiene as gh
 from lib.git_hygiene import DELETE_BRANCH, DELETE_REMOTE_BRANCH, PRUNE_WORKTREE, REMOVE_WORKTREE
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-HOOK = REPO_ROOT / "plugin" / "bin" / "prawduct-hook"
 DAY = 86400
+#: An instant past every file a test just wrote (their mtimes are real, after the suite clock's
+#: instant), so each worktree reads idle at it. The suite's own instant is "now".
+LATER = TEST_NOW_EPOCH + 3650 * DAY
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -67,7 +69,7 @@ def clone(tmp_path):
 def plan(repo: Path, *, idle: bool = True) -> gh.Plan:
     """The plan as of a clock far enough ahead that every worktree reads idle,
     or as of now, when every worktree just touched reads active."""
-    now = time.time() + (8 * DAY if idle else 0)
+    now = LATER if idle else TEST_NOW_EPOCH
     return gh.plan(repo, now=now, roots=[])
 
 
@@ -132,7 +134,7 @@ class TestLocalBranches:
         feature(clone, "feat/ancient")
         feature(clone, "feat/fresh")
         merge(clone, "feat/fresh")
-        far = gh.plan(clone, now=time.time() + 3650 * DAY, roots=[])
+        far = gh.plan(clone, now=LATER, roots=[])
         assert targets(far, DELETE_BRANCH) == {"feat/fresh"}
 
 
@@ -255,6 +257,30 @@ class TestWorktrees:
         kinds = [a.kind for a in p.actions]
         assert kinds.index(REMOVE_WORKTREE) < kinds.index(DELETE_BRANCH), "the worktree goes first"
 
+    @staticmethod
+    def _date_every_signal(wt: Path, at: float) -> None:
+        """Date what a worktree's liveness reads (its files and its reflog) from the suite clock."""
+        reflog = Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "logs" / "HEAD"
+        for path in [reflog, wt, *wt.rglob("*")]:
+            os.utime(path, (at, at), follow_symlinks=False)
+
+    def test_the_default_instant_is_the_suite_clock_so_a_tree_dated_on_it_ages_by_it(
+        self, clone, tmp_path
+    ):
+        """No `now` given: filesystem ages read the plugin's clock. A sibling last touched a
+        minute before the suite's instant is active (it would read 11 months old against the wall
+        clock); one touched a month before is idle; one just written has an mtime after the pinned
+        instant, an age below zero, and reads active rather than unknown or old."""
+        minute = self._finished_worktree(clone, tmp_path, "minute")
+        month = self._finished_worktree(clone, tmp_path, "month")
+        self._date_every_signal(minute, TEST_NOW_EPOCH - 60)
+        self._date_every_signal(month, TEST_NOW_EPOCH - 30 * DAY)
+        assert targets(gh.plan(clone, roots=[]), REMOVE_WORKTREE) == {str(month.resolve())}
+
+        just_written = self._finished_worktree(clone, tmp_path, "just-written")
+        assert (just_written / "just-written.txt").stat().st_mtime > TEST_NOW_EPOCH, "precondition"
+        assert str(just_written.resolve()) not in targets(gh.plan(clone, roots=[]), REMOVE_WORKTREE)
+
     def test_an_active_sibling_is_kept(self, clone, tmp_path):
         self._finished_worktree(clone, tmp_path, "busy")
         p = plan(clone, idle=False)
@@ -265,7 +291,9 @@ class TestWorktrees:
     @pytest.mark.parametrize("make_dirty", [
         lambda wt: (wt / "a.txt").write_text("edited"),
         lambda wt: (wt / "new-untracked.txt").write_text("u"),
-    ], ids=["tracked-change", "untracked-file"])
+        lambda wt: (git(wt, "config", "status.showUntrackedFiles", "no"),
+                    (wt / "new-untracked.txt").write_text("u")),
+    ], ids=["tracked-change", "untracked-file", "untracked-hidden-by-config"])
     def test_a_dirty_sibling_is_kept(self, clone, tmp_path, make_dirty):
         dirty = self._finished_worktree(clone, tmp_path, "dirty")
         make_dirty(dirty)
@@ -319,7 +347,7 @@ class TestWorktrees:
         git(clone, "checkout", "-q", "feat/main-on")
         linked = tmp_path / "linked"
         git(clone, "worktree", "add", "-q", "-b", "feat/linked", str(linked), "main")
-        p = gh.plan(linked, now=time.time() + 8 * DAY, roots=[])
+        p = gh.plan(linked, now=LATER, roots=[])
         assert not any(a.target == str(clone) or a.target == str(clone.resolve()) for a in p.actions)
         assert "feat/main-on" not in targets(p, DELETE_BRANCH)
 
@@ -329,7 +357,8 @@ class TestWorktrees:
         git(clone, "worktree", "add", "-q", "-b", "feat/gone", str(gone))
         git(clone, "worktree", "add", "-q", "-b", "feat/away", str(away))
         git(clone, "worktree", "lock", "--reason", "on a usb stick", str(away))
-        subprocess.run(["rm", "-rf", str(gone), str(away)], check=True)
+        for path in (gone, away):
+            shutil.rmtree(path)
         p = plan(clone)
         pruned = targets(p, PRUNE_WORKTREE)
         assert len(pruned) == 1 and next(iter(pruned)).endswith("gone")
@@ -391,12 +420,11 @@ class TestNotes:
 
 
 def run_hook(cwd: Path, *args: str, home: Path) -> subprocess.CompletedProcess:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
-    env["HOME"] = str(home)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "git-tidy", *args], cwd=str(cwd),
-        capture_output=True, text=True, env=env, timeout=60,
-    )
+    """`prawduct-hook git-tidy <args>` run in this process (a `python3` child would make
+    every caller uncacheable); `home` is the HOME the command sees."""
+    from _hook_inproc import run_hook as run_in_process
+
+    return run_in_process("git-tidy", *args, cwd=cwd, env={"HOME": str(home)})
 
 
 class TestCommand:
@@ -427,10 +455,10 @@ class TestCommand:
 
     def test_git_unreadable_exits_3_and_never_says_tidy(self, clone, monkeypatch, capsys):
         from lib import gitstate
-        assert gh.git_tidy_cmd(clone, []) == 0, "control: the same repo readable exits 0"
+        assert gh.git_tidy_cmd(clone, ["--offline"]) == 0, "control: the same repo readable exits 0"
         capsys.readouterr()
         monkeypatch.setattr(gitstate, "worktree_records", lambda _d: None)
-        assert gh.git_tidy_cmd(clone, []) == 3
+        assert gh.git_tidy_cmd(clone, ["--offline"]) == 3
         out = capsys.readouterr().out
         assert "Nothing to tidy." not in out and "could not list worktrees" in out
 
@@ -444,7 +472,7 @@ class TestThisClone:
         from lib import gitstate
         records = gitstate.worktree_records(REPO_ROOT)
         assert records, "the subject was reached: this clone lists its worktrees"
-        p = gh.plan(REPO_ROOT, now=time.time() + 8 * DAY)
+        p = gh.plan(REPO_ROOT, now=LATER)
         held = gitstate.held_branches(records)
         current = git(REPO_ROOT, "rev-parse", "--abbrev-ref", "HEAD").strip()
         assert p.long_lived, "the long-lived set was resolved"

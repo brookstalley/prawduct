@@ -38,6 +38,7 @@ if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
 
 from fixtures.hook_env import isolated_hook_run  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 HOOK = _PLUGIN_ROOT / "bin" / "prawduct-hook"
 REPO = Path(__file__).resolve().parent.parent
@@ -94,10 +95,7 @@ def _all_rewritten(ws: dict) -> dict:
 
 
 def _hook(repo: Path, *argv: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "learnings-compact", *argv],
-        capture_output=True, text=True, timeout=60, **isolated_hook_run(repo),
-    )
+    return run_hook("learnings-compact", *argv, **isolated_hook_run(repo))
 
 
 class TestPlan:

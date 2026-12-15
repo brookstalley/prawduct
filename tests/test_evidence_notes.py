@@ -33,6 +33,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import coverage, coverage_algebra, evidence, evidence_notes  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 NOTES_REF = "refs/notes/prawduct"
 FINAL_MODE = "final (full review, ready for push)"
@@ -123,13 +124,8 @@ def origin_and_clone(tmp_path: Path) -> "tuple[Path, Path]":
 
 
 def _run_hook(repo: Path, *args: str, env_extra: "dict | None" = None) -> subprocess.CompletedProcess:
-    env = _env()
-    env["CLAUDE_PROJECT_DIR"] = str(repo)
-    env.update(env_extra or {})
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=60,
-    )
+    env = {"CLAUDE_PROJECT_DIR": str(repo), **(env_extra or {})}
+    return run_hook(*args, cwd=repo, env=env)
 
 
 def _store_lines(repo: Path) -> list[str]:
@@ -273,12 +269,7 @@ def _consolidate(repo: Path, manifest: dict, *, findings: "dict | None" = None,
         if resolutions is not None:
             partial["resolutions"] = resolutions
         (partials / f"{role}.{manifest['id']}.json").write_text(json.dumps(partial))
-    env = _env()
-    env["CLAUDE_PLUGIN_ROOT"] = str(ROOT)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "critic-consolidate"],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=60,
-    )
+    return run_hook("critic-consolidate", cwd=repo, env={"CLAUDE_PLUGIN_ROOT": str(ROOT)})
 
 
 BLOCKER = {"correctness": [{"name": "Broken invariant", "goal": "Nothing Is Broken",

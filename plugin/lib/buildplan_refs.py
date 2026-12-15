@@ -576,6 +576,15 @@ _PLAN_FIELD_RE = re.compile(r"^\S")
 # token is a code-location citation (`lib/critic_mode.py:452`, `lib/foo.py:5-8`,
 # the editor-style `lib/foo.py:12:34`), not part of the filename.
 _BUILD_PLAN_LINE_SUFFIX_RE = re.compile(r":\d+(?::\d+)?(?:-\d+)?$")
+# A trailing `:<name>` is the same kind of citation, by name rather than by line
+# (`pkg/mod.py:helper`, `lib/foo.py:Klass.method`, `ci.yml:build-and-test`,
+# `lib/foo.py:helper()`). Whether the part before the colon is a FILE decides it
+# (`_cites_a_location_in`), not the name's shape: a colon also joins a git
+# `rev:path` and an image `name:tag`, and those are judged whole.
+_BUILD_PLAN_NAME_RE = re.compile(r"[A-Za-z_][\w.-]*(?:\(\))?")
+# A filename's last segment ends in an extension that starts with a letter, so a
+# version (`v3.2.4`) is not one.
+_FILENAME_EXTENSION_RE = re.compile(r"\.[A-Za-z][A-Za-z0-9]*$")
 # ---------------------------------------------------------------------------
 # The shared grammar of a build-plan chunk FIELD (`**Type:**`, `**Critic
 # mode:**`, …). Every chunk field is written the same way and misread the same
@@ -1160,25 +1169,68 @@ def instruction_references(text: str) -> list[tuple[str, str]]:
     return found
 
 
-def _ref_path_part(token: str) -> str:
+def _ref_path_part(token: str, project_dir: "Path | None" = None) -> str:
     """Reduce a backticked ref token to the file path that gets existence-checked.
 
-    Two suffix forms name a location *inside* a file rather than a different
-    file, so both are stripped before the check:
+    Three suffix forms name a location *inside* a file rather than a different
+    file, so each is stripped before the check:
 
     - ``path::symbol`` (e.g. ``lib/plan_index.py::build_scope_to_plan_map``) —
       verified by its file half; symbol verification stays deferred.
-    - ``path:line`` / ``path:line-range`` (e.g. ``lib/critic_mode.py:452``,
-      ``lib/foo.py:5-8``) — a code-location citation. Without this the whole
-      ``path:line`` string is existence-checked literally and a present file
-      reports as a missing ref.
+    - ``path:line`` / ``path:line-range`` / ``path:line:col`` (e.g.
+      ``lib/critic_mode.py:452``, ``lib/foo.py:5-8``) — a code-location
+      citation. Without this the whole ``path:line`` string is existence-checked
+      literally and a present file reports as a missing ref.
+    - ``path:name`` (e.g. ``pkg/mod.py:helper``, ``lib/foo.py:12:helper``) — the
+      same citation by name, when :func:`_cites_a_location_in` says the part
+      before the colon is a file. Anything else with a colon keeps its shape.
 
     Order matters: the ``::`` split runs first, so a symbol that happens to end
     in digits (``lib/foo.py::rule42``) is discarded with the rest of the symbol
     half rather than being mistaken for a line number.
+
+    ``project_dir`` lets a file that exists answer for itself, whatever its name
+    looks like (``docker/Dockerfile:builder``); without it only the shape of a
+    filename can.
     """
-    path_part = token.split("::", 1)[0]
-    return _BUILD_PLAN_LINE_SUFFIX_RE.sub("", path_part)
+    path_part = _BUILD_PLAN_LINE_SUFFIX_RE.sub("", token.split("::", 1)[0])
+    head, colon, name = path_part.rpartition(":")
+    if colon and head and _BUILD_PLAN_NAME_RE.fullmatch(name):
+        file_part = _BUILD_PLAN_LINE_SUFFIX_RE.sub("", head)
+        if _cites_a_location_in(file_part, project_dir):
+            return file_part
+    return path_part
+
+
+def _cites_a_location_in(head: str, project_dir: "Path | None") -> bool:
+    """Is ``head`` — what precedes ``:<name>`` — a file, so the token cites a
+    place in it?
+
+    A file that exists in the repo is one, whatever it is called. Otherwise
+    only a filename is: a last segment with a letter-led extension, that is not
+    a git ref (a ``rev:path`` such as ``release/1.x:CHANGELOG.md`` names a file
+    in another revision, and reducing it to ``release/1.x`` would check the
+    branch as a file).
+    """
+    if project_dir is not None and (project_dir / head).is_file():
+        return True
+    if not _FILENAME_EXTENSION_RE.search(head):
+        return False
+    if head.split("/", 1)[0] in _GIT_REF_PREFIXES:
+        return False
+    return not _names_a_live_git_ref(head, project_dir)
+
+
+def _removed_file(token: str, project_dir: "Path | None") -> "str | None":
+    """The file a removal qualifier declares gone, or ``None`` when the token
+    cites a LOCATION in a file (``removed `lib/foo.py:old_helper```).
+
+    Removing one function says nothing about whether the file should exist, and
+    a removal exemption never expires: reduced to its file, it would silence
+    every citation of that file for good. (``new`` reduces, because its
+    exemption ends when the chunk is done.)
+    """
+    return token if _ref_path_part(token, project_dir) == token else None
 
 
 class ChunkSection(NamedTuple):
@@ -1784,7 +1836,7 @@ def _parse_build_plan_chunk_refs(
 
     Returns ``{"file_paths": [{"line_num": int, "ref": str}, ...],
     "error": str | None}``. The stored ``ref`` is the path half of the token as
-    reduced by ``_ref_path_part`` — any ``::symbol`` or ``:line`` suffix is
+    reduced by ``_ref_path_part`` — any ``::symbol``, ``:line`` or ``:name`` suffix is
     dropped, so a missing-ref message names the file rather than the citation.
     Symbol and backlog-ID verification remain deferred.
 
@@ -1830,11 +1882,12 @@ def _parse_build_plan_chunk_refs(
     # same path again in a Done-when step; keying the exemption to that one
     # occurrence made every re-reference a false missing-ref. Normalized the same
     # way as the tokens below so a `new `path`` declaration also exempts a later
-    # `path:42` citation of it.
+    # `path:42` citation of it — and `new `path:helper`` exempts its file until
+    # the chunk is done, which is when this exemption ends anyway.
     #
     # Scoped to list items (#224b) — see `_LIST_ITEM_RE` for why not Deliverables.
     forward_refs: set[str] = {
-        _ref_path_part(m.group(1))
+        _ref_path_part(m.group(1), project_dir)
         for _, section_line in _qualifier_scope_lines(section_lines)
         for m in _BUILD_PLAN_NEW_QUALIFIER_RE.finditer(section_line)
     }
@@ -1856,9 +1909,10 @@ def _parse_build_plan_chunk_refs(
     # lands on a wrapped continuation line. See `_BUILD_PLAN_GONE_QUALIFIER_RE`
     # for why this is an explicit qualifier and why it never expires.
     gone_refs: set[str] = {
-        _ref_path_part(m.group(1) or m.group(2))
+        declared
         for _, section_line in _qualifier_scope_lines(section_lines)
         for m in _BUILD_PLAN_GONE_QUALIFIER_RE.finditer(section_line)
+        if (declared := _removed_file(m.group(1) or m.group(2), project_dir))
     }
 
     # The declaration positions, plus what command position grants back.
@@ -1897,7 +1951,7 @@ def _parse_build_plan_chunk_refs(
         candidates = list(granted.get(line_num, ()))
         if line_num in declaration_lines:
             candidates += [
-                _ref_path_part(match.group(1))
+                _ref_path_part(match.group(1), project_dir)
                 for match in _BUILD_PLAN_PATH_RE.finditer(line)
             ]
         for path_part in candidates:

@@ -20,16 +20,14 @@ reported at the CLI.
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
+from _hook_inproc import run_hook
 from test_critic_consolidate import (
     CUMULATIVE_MODE,
     FINDINGS_REL,
-    HOOK,
     PARTIALS_REL,
     ROOT,
     _commit_file,
@@ -156,9 +154,8 @@ class TestVerifyAfterABranchSwitch:
 
 def _infer(repo: Path) -> "tuple[str, str]":
     """Bare `/prawduct:critic`'s mode resolution: `infer-critic-mode`, no args."""
-    result = subprocess.run(  # noqa: S603 — fixed argv, no shell
-        [sys.executable, str(HOOK), "infer-critic-mode"],
-        cwd=str(repo), capture_output=True, text=True, timeout=30,
+    result = run_hook(
+        "infer-critic-mode", cwd=repo,
         env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT), "CLAUDE_PROJECT_DIR": str(repo)},
     )
     assert result.returncode == 0, result.stderr

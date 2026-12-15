@@ -15,10 +15,9 @@ pre-empt what is being tested.
 from __future__ import annotations
 
 import json
-import sys
-import subprocess
 from pathlib import Path
 
+from _hook_inproc import run_hook
 from conftest import plugin_python_sources  # noqa: E402
 
 import pytest
@@ -28,7 +27,6 @@ from lib import critic_mode, work_unit
 from lib.critic_mode import MODE_DEFERRED, infer_mode
 from test_critic_consolidate import (
     FINDINGS_REL,
-    HOOK,
     PARTIALS_REL,
     ROOT,
     _commit_file,
@@ -40,6 +38,15 @@ from test_critic_consolidate import (
     _write_partial,
 )
 from test_short_plan_deferral import _GENERIC_BLOCK, _arm_stop, _run_stop, _short_plan_branch
+
+@pytest.fixture(autouse=True)
+def _scratch_cwd(tmp_path_factory, monkeypatch):
+    """The tests that name the project as `Path(".")` run in an empty repo of their own, not in
+    the checkout the suite was started from."""
+    here = tmp_path_factory.mktemp("cwd") / "repo"
+    _init_repo(here)
+    monkeypatch.chdir(here)
+
 
 WARNING = {"name": "Tighten the loop", "goal": "Nothing Is Unintended",
            "severity": "warning", "recommendation": "Tighten", "files": ["src/app.py"]}
@@ -389,10 +396,9 @@ class TestAFixIsToldFromTheNextChunkByItsDeliverables:
         fact_id = plan_status.chunk_states(plan, evidence.read_facts(repo), repo_dir=repo)["3"].fact_id
         assert f"`{fact_id}`" in owed[1]
 
-        retract = subprocess.run(
-            [sys.executable, str(HOOK), "plan", "retract", "3", "--all", "--reason", "never built"],
-            cwd=str(repo), capture_output=True, text=True,
-            env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)}, timeout=30,
+        retract = run_hook(
+            "plan", "retract", "3", "--all", "--reason", "never built",
+            cwd=repo, env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)},
         )
         assert retract.returncode == 0, retract.stderr
         assert self._owed(repo) is None
@@ -476,10 +482,9 @@ class TestReviewClose:
 
 class TestCostOfCommit:
     def _price(self, repo: Path) -> dict:
-        result = subprocess.run(
-            [sys.executable, str(HOOK), "cost-of-commit", "--json"],
-            cwd=str(repo), capture_output=True, text=True,
-            env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)}, timeout=60,
+        result = run_hook(
+            "cost-of-commit", "--json",
+            cwd=repo, env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT)},
         )
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)

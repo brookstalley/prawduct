@@ -40,20 +40,25 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from conftest import SHAPED_REFLECTION, scrubbed_env  # noqa: E402
+from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH, scrubbed_env  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = REPO_ROOT / "plugin"
 HOOK = PLUGIN / "bin" / "prawduct-hook"
 GOLDEN_DIR = Path(__file__).resolve().parent / "fixtures" / "host_seam_golden"
 UPDATE = os.environ.get("PRAWDUCT_UPDATE_GOLDENS") == "1"
+
+# Each case's subject is the entry point as the harness starts it: a fresh interpreter, its
+# exact streams and exit code. The in-process runner would test a different thing.
+pytestmark = pytest.mark.uncacheable(
+    "golden output of the hook entry points as the harness runs them, one real child per case"
+)
 
 # A standing block the Stop gate's verdict readers parse (see
 # `lib/gates.turn_declares_in_flight`).
@@ -267,7 +272,7 @@ class TestSessionStart:
         _git(repo, "worktree", "add", "-q", "-b", "wt", str(worktree))
         # Its reflog would read as fresh activity on its own; backdate it so the
         # transcript is the only recent signal.
-        month_ago = time.time() - 30 * 86400
+        month_ago = TEST_NOW_EPOCH - 30 * 86400  # the suite clock, which the hook ages it by
         os.utime(repo / ".git" / "worktrees" / "wt" / "logs" / "HEAD", (month_ago, month_ago))
         encoded ="".join(c if c.isalnum() else "-" for c in str(worktree.resolve()))
         transcripts = tmp_path / "config" / "projects" / encoded

@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import random
+import hashlib
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,7 +53,7 @@ PLUGIN = Path(__file__).resolve().parents[3] / "plugin"
 if str(PLUGIN) not in sys.path:
     sys.path.insert(0, str(PLUGIN))
 
-from lib import dispositions, evidence, gitstate, ledger, model_tier, native_review  # noqa: E402
+from lib import clock, dispositions, evidence, gitstate, ledger, model_tier, native_review  # noqa: E402
 
 #: #1130 step 7: stop after four weeks or sixty paired reviews, whichever is later.
 STOP_WEEKS = 4
@@ -192,7 +192,7 @@ def tally_by_goal(matches: list[dict]) -> dict:
 def stop_progress(stamps: list[str], now: "datetime | None" = None) -> dict:
     """How far the experiment is toward its stop condition: both four weeks
     since the first paired review and sixty paired reviews."""
-    now = now or datetime.now(timezone.utc)
+    now = now or clock.now()
     parsed = sorted(datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) for s in stamps)
     weeks = (now - parsed[0]).days / 7 if parsed else 0.0
     return {
@@ -368,6 +368,14 @@ def _seconds(event: "dict | None") -> "float | None":
     return event_interval_seconds(event)
 
 
+def _rank(seed: int, *parts) -> int:
+    """A number derived from the seed and the parts alone: the same inputs give the same rank
+    in every run, with no random draw, so the sheet's order is reproducible per seed and still
+    unrelated to which instrument raised what."""
+    digest = hashlib.sha256(json.dumps([seed, *parts], sort_keys=True, default=str).encode())
+    return int.from_bytes(digest.digest()[:8], "big")
+
+
 def blind_sheet(
     pairs: list[dict], matches: list[dict], seed: int = 0, reraised: "list[dict] | None" = None,
 ) -> "tuple[list[dict], dict]":
@@ -379,8 +387,6 @@ def blind_sheet(
     names the repo and the trees its review read, so the verifier reads the code
     as reviewed and not a later fix of it."""
     items, key = [], {}
-    rng = random.Random(seed)
-
     def where(pair):
         native = (pair.get("native_event") or {}).get("native") or {}
         base, head = reviewed_trees(pair)
@@ -412,7 +418,7 @@ def blind_sheet(
         for c, n in m["shared"]:
             a, b = critic_words(c), native_words(n)
             first = "critic"
-            if rng.random() < 0.5:
+            if _rank(seed, "order", pair["review_id"], a, b) % 2:
                 a, b, first = b, a, "native"  # the key's `first_source`; the sheet's `first` holds words
             ref = {"critic_fid": c["fid"]} if c.get("fid") else {"critic_oid": c.get("oid")}
             items.append({"ask": "same defect?", "first": a, "second": b, **at,
@@ -431,7 +437,8 @@ def blind_sheet(
                       "earlier_head_tree": (at_review.get(r["earlier_review"]) or {}).get("head_tree"),
                       "_key": {"review": r["review"], "reraise_by": r["by"],
                                "earlier_kind": r["earlier_kind"], "earlier_review": r["earlier_review"]}})
-    rng.shuffle(items)
+    items.sort(key=lambda item: _rank(seed, "sheet", item["_key"], item.get("finding"),
+                                      item.get("first")))
     for i, item in enumerate(items, 1):
         item_id = f"V-{i}"
         key[item_id] = item.pop("_key")

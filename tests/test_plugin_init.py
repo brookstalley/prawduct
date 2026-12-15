@@ -5,7 +5,7 @@ The scaffolder lives in the plugin's ``lib/init_product.py`` and is driven throu
 (CLAUDE_PLUGIN_ROOT set), the established plugin-test pattern (mirrors
 ``test_plugin_migrate.py``), so they exercise the real CLI + plugin-root path
 resolution: ``run_init`` in-process through ``tests/_hook_inproc.py``, the
-usage-error and human-output tests as a ``python3`` child. The scaffolder reads
+usage-error and human-output tests through ``_init_cli``. The scaffolder reads
 ``templates/`` and ``VERSION`` via ``core``'s ``TEMPLATES_DIR`` /
 ``PRAWDUCT_VERSION``; their ``FRAMEWORK_DIR`` depth was
 fixed in review-fixes Chunk 1 (the prior ``parent.parent.parent`` was a
@@ -110,6 +110,14 @@ def _env(target: Path) -> dict:
         CLAUDE_PLUGIN_ROOT=str(ROOT),
         PATH="/usr/bin:/bin:/usr/sbin:/sbin",
     )
+
+
+def _init_cli(target: Path, *args: str) -> subprocess.CompletedProcess:
+    """``init-product <target> <args>`` in-process, from outside every repo (see `run_init`),
+    returning the `CompletedProcess` for a test that reads the exit status and streams itself."""
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
+    return run_hook("init-product", str(target), *args, cwd=target.parent, env=_env(target))
 
 
 def run_init(target: Path, name: str, *flags: str) -> dict:
@@ -314,10 +322,7 @@ def test_reapply_is_idempotent_noop(scaffolded: Path):
 
 def test_usage_error_without_name(tmp_path: Path):
     target = tmp_path / "p"
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "init-product", str(target), "--json"],
-        capture_output=True, text=True, env=_env(target), timeout=30,
-    )
+    proc = _init_cli(target, "--json")
     assert proc.returncode == 1
     assert "error" in json.loads(proc.stdout)
     assert not target.exists()
@@ -410,11 +415,7 @@ def test_value_flags_do_not_swallow_the_next_flag():
 
 def test_invalid_backlog_repo_is_usage_error(tmp_path: Path):
     target = tmp_path / "p"
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "init-product", str(target),
-         "--name", "P", "--backlog-repo", "a/b/c", "--apply", "--json"],
-        capture_output=True, text=True, env=_env(target), timeout=30,
-    )
+    proc = _init_cli(target, "--name", "P", "--backlog-repo", "a/b/c", "--apply", "--json")
     assert proc.returncode == 1
     assert "backlog-repo" in json.loads(proc.stdout)["error"]
     assert not (target / ".prawduct").exists(), "a bad target must not scaffold a half-repo"
@@ -623,10 +624,6 @@ def test_human_output_names_the_recorded_base_branch(tmp_path: Path):
     silent change to the gates' anchor is exactly the kind of thing an operator
     must be told about."""
     target = make_git_repo(tmp_path / "prod", "develop")
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "init-product", str(target),
-         "--name", "Prod", "--apply"],
-        capture_output=True, text=True, env=_env(target), timeout=30,
-    )
+    proc = _init_cli(target, "--name", "Prod", "--apply")
     assert proc.returncode == 0, proc.stderr
     assert "base_branch: develop" in proc.stdout

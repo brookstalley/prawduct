@@ -38,6 +38,7 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 sys.path.insert(0, str(ROOT))
 from lib import evidence  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -742,6 +743,23 @@ class TestGitTimeoutBudget:
             evidence.run_git(repo, sub)
         assert seen == {"status": local, "fetch": network, "push": network, "ls-remote": network}
 
+    def test_an_unbounded_call_runs_with_no_time_limit_whatever_the_override(self, tmp_path, monkeypatch):
+        """A write that must not be killed partway takes no budget at all, so a
+        malformed override, which refuses a bounded call, does not refuse it."""
+        monkeypatch.setattr(evidence, "_ATTRIBUTED_BAD_TIMEOUTS", set())
+        monkeypatch.setenv(evidence._GIT_TIMEOUT_ENV, "1O")
+        seen = []
+
+        def spy(cmd, **kwargs):
+            seen.append(kwargs.get("timeout", "absent"))
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        monkeypatch.setattr(evidence.subprocess, "run", spy)
+        assert evidence.run_git(tmp_path, "worktree", "remove", "x", bounded=False)[0] == 0
+        assert seen == [None]
+        rc, _out, err = evidence.run_git(tmp_path, "worktree", "remove", "x")
+        assert rc == 1 and evidence._GIT_TIMEOUT_ENV in err and seen == [None], "control: bounded refuses"
+
     def test_a_network_timeout_blames_the_remote_not_the_disk(self, tmp_path, monkeypatch):
         """The local message tells the reader to suspect a mounted working tree;
         on a push that waited on the remote that sends them to the wrong place."""
@@ -800,14 +818,7 @@ class TestGitTimeoutBudget:
 def _run_hook(repo: Path, *args: str) -> subprocess.CompletedProcess:
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(repo),
-        capture_output=True,
-        text=True,
-        timeout=25,
-        env=scrubbed_env(home, CLAUDE_PROJECT_DIR=str(repo)),
-    )
+    return run_hook(*args, cwd=repo, env=scrubbed_env(home, CLAUDE_PROJECT_DIR=str(repo)))
 
 
 class TestSeedReachesTheDurableRecord:
@@ -820,9 +831,9 @@ class TestSeedReachesTheDurableRecord:
         repo = _make_repo(tmp_path)
         (repo / ".prawduct").mkdir()
         (repo / "app.py").write_text("x = 2\n")  # a dirty diff to dispatch against
-        result = subprocess.run(
-            [sys.executable, str(HOOK), "critic-begin", "--mode", "chunk"],
-            cwd=str(repo), capture_output=True, text=True, timeout=30,
+        result = run_hook(
+            "critic-begin", "--mode", "chunk",
+            cwd=repo,
             env=scrubbed_env(
                 tmp_path / "_home2",
                 CLAUDE_PROJECT_DIR=str(repo),
@@ -920,12 +931,8 @@ class TestEvidenceCli:
         plain.mkdir()
         home = tmp_path / "_home"
         home.mkdir(exist_ok=True)
-        proc = subprocess.run(
-            [sys.executable, str(HOOK), "evidence", "status"],
-            cwd=str(plain),
-            capture_output=True,
-            text=True,
-            timeout=25,
+        proc = run_hook(
+            "evidence", "status", cwd=plain,
             env=scrubbed_env(home, CLAUDE_PROJECT_DIR=str(plain)),
         )
         assert proc.returncode == 1

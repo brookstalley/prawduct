@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import change_fragments, evidence, gitstate, plan_status  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 TS = "2026-10-25T10:00:00Z"
 
@@ -1163,6 +1164,104 @@ class TestBuiltChunks:
         assert plan_status.built_chunks(plan, repo) == set()
 
 
+class TestChunksFirstBuiltIn:
+    """Which chunks a verify-resolutions interval would carry unreviewed (#1305).
+    The fix commit naming an already-reviewed chunk is the control every case
+    is measured against: it names a chunk too, and must not count."""
+
+    def _reviewed_then(self, repo: Path) -> tuple[Path, str]:
+        plan = _plan(repo, ("01", "02"))
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat(unit): one (Chunk 01)")
+        _commit(repo, "src/c01.py", "x = 2\n", "fix(unit): one's blocker (Chunk 01)")
+        return plan, anchor
+
+    def test_a_chunk_first_named_inside_the_interval_is_new(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "feat(unit): two (Chunk 02)")
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == ["02"]
+
+    def test_a_fix_naming_a_chunk_seen_before_the_interval_is_not(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == []
+
+    def test_a_full_review_naming_the_chunk_has_seen_it(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "feat(unit): two (Chunk 02)")
+        seen = [{"scope": "unit", "chunks": ["02"]}]
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=seen) == []
+        # Another plan's review naming the same id has not seen this plan's chunk.
+        foreign = [{"scope": "other", "chunks": ["02"]}]
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=foreign) == ["02"]
+
+    def test_the_verbatim_commit_of_a_reviewed_tree_is_not_new_work(self, repo):
+        """A dirty-tree review records its dispatch commit as the anchor, so the
+        commit that lands what it read sits inside the interval."""
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "feat(unit): two (Chunk 02)")
+        tree = _git(repo, "rev-parse", "HEAD^{tree}")
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=[{"head_tree": tree}]) == []
+
+    def test_unscoped_subjects_count_when_no_commit_carries_the_scope(self, repo):
+        """The `built` rule, so this answer and `plan status` agree on a repo
+        whose commits name chunks without the plan's scope."""
+        plan = _plan(repo, ("01", "02"))
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat: one (Chunk 01)")
+        _commit(repo, "src/c02.py", "y = 1\n", "feat: two (Chunk 02)")
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == ["02"]
+
+    def test_a_chunks_deliverable_under_a_wip_subject_is_new(self, repo):
+        """A subject naming no chunk is invisible to the subject route; the
+        Deliverables route sees the path it changed."""
+        plan, anchor = self._reviewed_then(repo)
+        _commit(repo, "src/c02.py", "y = 1\n", "wip: more stuff")
+        assert plan_status.chunks_first_built_in(plan, repo, since=anchor, head="HEAD") == []
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", paths=["src/c02.py"]) == ["02"]
+
+    def test_uncommitted_work_on_a_chunks_deliverable_is_new(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        (repo / "src" / "c02.py").write_text("y = 1\n")  # never committed
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", paths=["src/c01.py", "src/c02.py"]) == ["02"]
+
+    def test_a_fix_on_the_reviewed_chunks_deliverable_is_not(self, repo):
+        plan, anchor = self._reviewed_then(repo)
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", paths=["src/c01.py"]) == []
+
+    def test_a_path_two_chunks_share_credits_neither(self, repo):
+        """A fix touching a file the next chunk also lists cannot say whose work
+        it is, so it must not refuse the fix round."""
+        plan = _plan(repo, ("01", "02"), deliverables={
+            "01": "`src/c01.py`, `src/shared.py`", "02": "`src/shared.py`"})
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat(unit): one (Chunk 01)")
+        _commit(repo, "src/shared.py", "s = 2\n", "fix(unit): one's blocker (Chunk 01)")
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", paths=["src/shared.py"]) == []
+
+    def test_an_unscoped_plan_counts_only_this_branchs_reviews(self, repo):
+        """Unscoped ids repeat across plans, and the store is clone-shared: a
+        review on another branch naming 02 has not seen this branch's 02."""
+        plan = _plan(repo, ("01", "02"))
+        plan.write_text(plan.read_text().replace("scope: unit\n", ""))
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat: one (Chunk 01)")
+        _commit(repo, "src/c02.py", "y = 1\n", "feat: two (Chunk 02)")
+        elsewhere = [{"chunks": ["02"], "head_commit": "f" * 40}]
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=elsewhere) == ["02"]
+        here = [{"chunks": ["02"], "head_commit": anchor}]
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", full_reviews=here) == []
+
+    def test_a_start_that_is_no_commit_id_is_a_cause(self, repo):
+        plan, _anchor = self._reviewed_then(repo)
+        answer = plan_status.chunks_first_built_in(plan, repo, since="--all", head="HEAD")
+        assert isinstance(answer, str) and "not a commit id" in answer
+
+
 class TestBuiltReportNamesWhyGitCouldNotAnswer:
     """Cumulative R-10: `built_chunks` answered `set()` for "nothing is built"
     and for "git could not say" alike, so `plan status` printed every row
@@ -1173,10 +1272,9 @@ class TestBuiltReportNamesWhyGitCouldNotAnswer:
     def _cli(self, repo: Path, *args: str) -> subprocess.CompletedProcess:
         home = repo.parent / "_home"
         home.mkdir(exist_ok=True)
-        return subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "plan", "status", *args],
-            cwd=str(repo), capture_output=True, text=True, timeout=30,
-            env={**os.environ, "HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
+        return run_hook(
+            "plan", "status", *args, cwd=repo,
+            env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
         )
 
     def test_a_declared_base_that_resolves_to_no_ref_is_unavailable(self, repo):
@@ -1476,10 +1574,9 @@ class TestAheadOf:
         assert any(ln.startswith("    done ahead of open chunk 01 — if chunk 03") for ln in lines), lines
         home = repo.parent / "_home"
         home.mkdir(exist_ok=True)
-        proc = subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "plan", "status", "--json"],
-            cwd=str(repo), capture_output=True, text=True, timeout=30,
-            env={**os.environ, "HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
+        proc = run_hook(
+            "plan", "status", "--json", cwd=repo,
+            env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
         )
         assert proc.returncode == 0, proc.stdout + proc.stderr
         rows = {r["id"]: r for r in json.loads(proc.stdout)["chunks"]}
@@ -1565,10 +1662,9 @@ class TestOneRenderer:
         # `plan status` (the CLI), each line under its two-space indent.
         home = repo.parent / "_home"
         home.mkdir(exist_ok=True)
-        proc = subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "plan", "status"],
-            cwd=str(repo), capture_output=True, text=True, timeout=30,
-            env={**os.environ, "HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
+        proc = run_hook(
+            "plan", "status", cwd=repo,
+            env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo)},
         )
         assert proc.returncode == 0, proc.stdout + proc.stderr
         # The table follows the summary and the lifecycle line (#1052); the
@@ -1602,3 +1698,18 @@ class TestNamedByBuilderHasOneAnswer:
             st = plan_status.ChunkState("done", route=kind)
             assert st.named_by_builder is (kind in plan_status.BUILDER_ROUTES)
         assert not plan_status.ChunkState("open").named_by_builder
+
+
+def test_deliverables_cited_by_location_name_their_files():
+    """A Deliverables bullet citing code by line or by name is a deliverable of
+    the FILE, so a diff touching that file touches the chunk. Control: a
+    colon-bearing token that cites no file is kept whole, never cut to `org/image`."""
+    content = (
+        "### Chunk 01: x\n\n"
+        "- **Deliverables:** `pkg/mod.py:helper`, `lib/foo.py:12`, `lib/rules.py::rule42`,"
+        " `org/image:latest`\n"
+        "- **Tests:** `tests/test_mod.py`\n"
+    )
+    assert plan_status.deliverable_paths(content, "01") == [
+        "pkg/mod.py", "lib/foo.py", "lib/rules.py", "org/image:latest",
+    ]

@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / ".prawduct" / "research" / "native-review-paired" / "join.py"
 sys.path.insert(0, str(SCRIPT.parent))
@@ -63,6 +65,7 @@ def test_denominator_is_the_frozen_sheets_reviews_and_missing_answers_are_named(
     assert r["unknown_reviews"] == ["r1", "r2"] and "WARNING" in join.render(r)
 
 
+@pytest.mark.uncacheable("its subject is the script as a standalone `python3 -I` entry point")
 def test_runs_from_arguments_alone(tmp_path):
     (tmp_path / "key.json").write_text(json.dumps(KEY))
     (tmp_path / "a.json").write_text(json.dumps(ANSWERS))

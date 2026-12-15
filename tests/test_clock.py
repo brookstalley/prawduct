@@ -144,6 +144,9 @@ class TestTheSuiteRunsOneClock:
         (fact,) = evidence.facts_of_kind(evidence.read_facts(repo), "session-start")
         assert fact["ts"] == FROZEN.strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    @pytest.mark.uncacheable(
+        "its subject is a hook child process: the seam reaches it through a scrubbed environment"
+    )
     def test_a_hook_subprocess_stamps_the_session_on_it(self, tmp_path):
         """A scrubbed child gets the seam from `scrubbed_env`; the stamp's text and its mtime
         (which `evidence._session_epoch` reads) both say the suite's instant."""
@@ -181,28 +184,10 @@ class TestTheSuiteRunsOneClock:
 # Each plugin file that still reads the wall clock directly, how many times, and why it does not
 # read `lib.clock`. A new read is either routed through the seam or added here with its reason,
 # so "which clock does this read" is a decision someone made, not a default. The decision is per
-# COMPARISON: a read stays real only when everything it is compared with is real too (a file's
-# mtime, another process's start, a stamp this same read's clock minted). A stamp that is
-# persisted or returned and then compared with one `lib.clock` wrote reads `lib.clock`.
-LEFT_ON_THE_REAL_CLOCK = {
-    "plugin/lib/stranded_work.py": (3, (
-        "a worktree's liveness ages file mtimes (transcripts, the reflog, edits), which the"
-        " filesystem dates; the third read carries the `.session-start` stamp onto that clock."
-        " Commit dates age on `lib.clock`, the clock git's agrees with")),
-    "plugin/lib/git_hygiene.py": (1, "passes `now` to stranded_work's worktree scan, which ages file mtimes"),
-    "plugin/lib/host.py": (1, "an ordering key for the transcript cache, compared with no stamp"),
-    "plugin/lib/briefing.py": (1, "a handoff file's age, from its mtime"),
-    "plugin/lib/contribution.py": (1, "a send lock's age, from its mtime"),
-    "plugin/lib/suite_ledger.py": (1, (
-        "a per-test file's age, from its mtime, so retention never deletes one whose fact has"
-        " not landed; a fact's own age is read on `lib.clock`, the clock its stamp was minted on")),
-    "plugin/lib/critic_marker.py": (1, "a marker without a parseable `started_at` ages by its mtime, which the filesystem dates"),
-    "plugin/lib/record_progress.py": (3, "a running recorder's liveness, against the OS's process start"),
-    "plugin/lib/critic_consolidate.py": (2, (
-        "a started marker's age from its mtime, which the filesystem dates; an archive"
-        " directory's fallback name, compared with nothing")),
-    "plugin/bin/prawduct-hook": (1, "the recorder's in-progress stamp, which record_progress ages"),
-}
+# COMPARISON: a read stays real only when everything it is compared with is real too (a stamp
+# this same read's clock minted). Filesystem ages read `lib.clock`.
+# A stamp that is persisted or returned and then compared with one `lib.clock` wrote reads `lib.clock`.
+LEFT_ON_THE_REAL_CLOCK: "dict[str, tuple[int, str]]" = {}
 _WALL_CLOCK = re.compile(
     r"datetime\.now\(|datetime\.utcnow\(|\bdate\.today\(\)|\b_date\.today\(\)|\btime\.time\(\)"
 )

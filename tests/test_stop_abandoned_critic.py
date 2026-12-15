@@ -14,8 +14,8 @@ This gate closes that hole: a lingering marker is the out-of-fork signal that a
 review never completed. `cmd_stop` blocks loudly on it (exit 2) so the review is
 re-run/completed before session end, never silently deferred to the PR gate.
 
-Harness mirrors `test_critic_gate_fallthrough.py` — subprocess `bin/prawduct-hook
-stop` with a mock git on PATH — because the gate decision (marker presence, the
+Harness mirrors `test_critic_gate_fallthrough.py` — `bin/prawduct-hook stop` run in-process
+(`_hook_inproc`) with a mock git on PATH — because the gate decision (marker presence, the
 doc-only shortcut, the deferral, and the freshness-gate suppression) is only
 observable end-to-end inside `cmd_stop`.
 """
@@ -27,6 +27,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from _hook_inproc import run_hook, write_mock_git
 from conftest import (
     SHAPED_REFLECTION,
     V2_MANIFEST,
@@ -50,46 +53,18 @@ _GENERIC_CRITIC_MSG = "no composed review coverage"
 _ABANDONED_MSG = "CRITIC REVIEW (not completed)"
 
 
-def _write_mock_git(mock_bin: Path, *, status: str, branch: str = "main") -> None:
-    mock_bin.mkdir(parents=True, exist_ok=True)
-    status_file = mock_bin / "_status"
-    status_file.write_text(status)
-    git = mock_bin / "git"
-    git.write_text(
-        "#!/bin/bash\n"
-        'if [[ "$1" == "rev-parse" && "$2" == "HEAD" ]]; then echo "deadbeefdeadbeef"; exit 0; fi\n'
-        'if [[ "$1" == "rev-parse" ]]; then echo ".git"; exit 0; fi\n'
-        'if [[ "$1" == "status" ]]; then cat "%s"; exit 0; fi\n'
-        'if [[ "$1" == "branch" && "$2" == "--show-current" ]]; then echo "%s"; exit 0; fi\n'
-        # The branch probe `work_unit.resolve` reads: without it the checkout is
-        # a detached HEAD, which is unbound and arms no Critic gate.
-        'if [[ "$1" == "symbolic-ref" && "${@: -1}" == "HEAD" ]]; then echo "%s"; exit 0; fi\n'
-        'if [[ "$1" == "worktree" ]]; then exit 0; fi\n'
-        'if [[ "$1" == "ls-files" ]]; then exit 1; fi\n'
-        "exit 0\n" % (status_file, branch, branch)
-    )
-    git.chmod(0o755)
-    gh = mock_bin / "gh"
-    gh.write_text("#!/bin/bash\necho '[]'\nexit 0\n")
-    gh.chmod(0o755)
-
-
 def _run_stop(
     project_dir: Path, *, status: str, stdin: str | None = None
 ) -> subprocess.CompletedProcess:
     mock_bin = project_dir.parent / "_mock_bin"
-    _write_mock_git(mock_bin, status=status)
+    mock = write_mock_git(mock_bin, status=status, head=_MOCK_HEAD)
     env = scrubbed_env(
         project_dir.parent / "_home",
         CLAUDE_PROJECT_DIR=str(project_dir),
         CLAUDE_PLUGIN_ROOT=str(ROOT),
         PATH=f"{mock_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
     )
-    return subprocess.run(
-        [sys.executable, str(HOOK), "stop"],
-        capture_output=True, text=True, env=env, timeout=20,
-        input=stdin,
-    )
+    return run_hook("stop", env=env, input=stdin, stubs=mock.stubs)
 
 
 def _active_plan_repo(tmp_path: Path, *, chunk_type: str = "code") -> Path:
@@ -115,7 +90,7 @@ def _set_marker(prawduct: Path) -> None:
     )
 
 
-# The mock git's `rev-parse HEAD` (see _write_mock_git) — the manifest/partials
+# The mock git's `rev-parse HEAD` (see `write_mock_git`) — the manifest/partials
 # must claim this commit so consolidate's HEAD-coverage check resolves to "covered".
 _MOCK_HEAD = "deadbeefdeadbeef"
 _FINAL_MODE = "final (full review, ready for push)"
@@ -227,10 +202,8 @@ def _dispatched_real_repo(
     env = scrubbed_env(
         repo.parent / "_home", CLAUDE_PROJECT_DIR=str(repo), CLAUDE_PLUGIN_ROOT=str(ROOT),
     )
-    begin = subprocess.run(
-        [sys.executable, str(HOOK), "critic-begin", "--mode",
-         "cumulative" if commit_edit else "chunk"],
-        capture_output=True, text=True, env=env, cwd=str(repo), timeout=20,
+    begin = run_hook(
+        "critic-begin", "--mode", "cumulative" if commit_edit else "chunk", env=env, cwd=repo,
     )
     assert begin.returncode == 0, begin.stderr
     return repo, prawduct, env
@@ -374,9 +347,8 @@ class TestChunk05ConsolidateOrBlock:
             (prawduct / ".critic-partials" / "manifest.json").read_text()
         )
         _write_partial(prawduct, "reviewer", commit=manifest["commit_reviewed"])
-        result = subprocess.run(
-            [sys.executable, str(HOOK), "stop"],
-            capture_output=True, text=True, env=env, cwd=str(repo), timeout=20,
+        result = run_hook(
+            "stop", env=env, cwd=repo,
         )
         assert result.returncode == 0, (
             f"complete partials must self-heal to a clean exit. "
@@ -410,9 +382,8 @@ class TestChunk05ConsolidateOrBlock:
             (prawduct / ".critic-partials" / "manifest.json").read_text()
         )
         _write_partial(prawduct, "reviewer", commit=manifest["commit_reviewed"])
-        result = subprocess.run(
-            [sys.executable, str(HOOK), "stop"],
-            capture_output=True, text=True, env=env, cwd=str(repo), timeout=20,
+        result = run_hook(
+            "stop", env=env, cwd=repo,
         )
         assert result.returncode == 0, (
             f"a committed session's complete partials must self-heal. "
@@ -630,9 +601,8 @@ class TestASelfHealSurvivesTheSessionBoundary:
         # process and both subprocesses — reads it against the same wall clock.
         _set_marker(prawduct)
 
-        boundary = subprocess.run(
-            [sys.executable, str(HOOK), "clear", "--session-start"],
-            capture_output=True, text=True, env=env, cwd=str(repo), timeout=20,
+        boundary = run_hook(
+            "clear", "--session-start", env=env, cwd=repo,
         )
         assert boundary.returncode == 0, boundary.stderr
         assert (prawduct / ".critic-active").is_file(), (
@@ -648,9 +618,8 @@ class TestASelfHealSurvivesTheSessionBoundary:
         # `src/app.py`: editing it again leaves `git status` byte-identical.
         (repo / "src" / "new.py").write_text("y = 1\n")
         (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
-        result = subprocess.run(
-            [sys.executable, str(HOOK), "stop"],
-            capture_output=True, text=True, env=env, cwd=str(repo), timeout=20,
+        result = run_hook(
+            "stop", env=env, cwd=repo,
         )
 
         # The backstop REACHED the kept review — the boundary did not cost it
@@ -666,10 +635,9 @@ class TestASelfHealSurvivesTheSessionBoundary:
         assert _ABANDONED_MSG not in result.stderr
         assert "CRITIC REVIEW (incomplete)" not in result.stderr
 
-        attested = subprocess.run(
-            [sys.executable, str(HOOK), "critic-consolidate",
-             "--tree-changed-by-builder", "the new session's own edit"],
-            capture_output=True, text=True, env=env, cwd=str(repo), timeout=20,
+        attested = run_hook(
+            "critic-consolidate", "--tree-changed-by-builder", "the new session's own edit",
+            env=env, cwd=repo,
         )
         assert attested.returncode == 0, attested.stderr
         assert (prawduct / ".critic-findings.json").is_file()

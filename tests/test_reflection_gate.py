@@ -422,7 +422,10 @@ class TestMovesThisSessionDidNotAuthor:
         repo = _repo(tmp_path)
         _their_branch(repo)
         s = _Session(repo)
-        s.git("reflog", "expire", "--expire=all", "--all")
+        # What `git reflog expire --expire=all --all` leaves, without an option that reads the time now.
+        for log in (repo / ".git" / "logs").rglob("*"):
+            if log.is_file():
+                log.write_text("")
         s.git("merge", "-q", "--no-ff", "-m", "merge other", "other")
         assert gates.session_work_span(repo)["changed"] == ["theirs.py"]
 
@@ -1016,6 +1019,7 @@ class TestAFileThisSessionWroteByAnyMeans:
         assert [d["paths"] for d in span["dropped"]] == [["theirs.py"]]
 
     @pytest.mark.skipif(os.name == "nt", reason="st_ctime is creation time on Windows")
+    @pytest.mark.uncacheable("its subject is an inode change time, which only the OS's real clock sets")
     def test_a_rename_counts_by_its_inode_change(self, tmp_path):
         """``mv`` keeps a file's modification time, so a renamed file is read
         by when its inode last changed. The rename runs on the real clock, so

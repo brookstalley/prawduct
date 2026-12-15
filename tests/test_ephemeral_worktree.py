@@ -163,6 +163,11 @@ def _run(repo: Path, *args: str, env_extra: dict[str, str] | None = None,
     )
 
 
+#: A `gh` that cannot reach GitHub. A service-backed backlog command asks it, and what the real
+#: one answers depends on the machine's login and network; a test of the write guard needs neither.
+_GH_UNAVAILABLE = {"gh": lambda argv, stdin: (1, "", "gh: not logged in\n")}
+
+
 def _run_child(repo: Path, *args: str, env_extra: dict[str, str] | None = None):
     """The hook as a real `python3` child, for a test whose subject a shared process cannot
     give: an interpreter that has never imported the plugin's `lib/`."""
@@ -424,7 +429,8 @@ class TestGuardRefusesWrites:
         _git(primary, "commit", "-m", "service backend", "--quiet")
         wt = _agent_worktree(primary)
 
-        assert "BLOCKED" not in _run(wt, "backlog", "sync", "--repo", "owner/repo").stderr
+        result = _run(wt, "backlog", "sync", "--repo", "owner/repo", stubs=_GH_UNAVAILABLE)
+        assert "BLOCKED" not in result.stderr
 
     @pytest.mark.parametrize("service_backed", [True, False], ids=["issues", "markdown"])
     def test_refresh_counts_is_not_refused_because_its_write_cannot_strand(
@@ -449,7 +455,7 @@ class TestGuardRefusesWrites:
         # Control: the guard IS live in this tree — a local write still refuses.
         assert "BLOCKED" in _run(wt, "backlog", "export", "--repo", "owner/repo").stderr
 
-        result = _run(wt, "backlog", "refresh-counts", "--repo", "owner/repo")
+        result = _run(wt, "backlog", "refresh-counts", "--repo", "owner/repo", stubs=_GH_UNAVAILABLE)
         assert "BLOCKED" not in result.stderr
         assert "discarded when it merges" not in result.stderr
 
@@ -533,7 +539,12 @@ class TestGuardRefusesWrites:
             ("advisory", "dismiss", "some-id"),
             ("disposition", "rev-x", "F1", "--accept", "why"),
             ("norm-index-scaffold", "--apply"),
-            ("test-evidence", "record"),
+            pytest.param(
+                ("test-evidence", "record"),
+                marks=pytest.mark.uncacheable(
+                    "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+                ),
+            ),
         ],
     )
     def test_state_writers_proceed_on_a_named_branch(self, tmp_path, argv):
@@ -893,6 +904,27 @@ class TestBacklogOpClassificationIsBound:
         assert hook._ephemeral_command_writes("backlog", ["import"], project) is True
         assert hook._ephemeral_command_writes("backlog", ["file"], project) is True
 
+    @pytest.mark.parametrize("leftover_repo", ["", "backlog_service_repo: owner/repo\n"])
+    def test_file_upstream_is_admitted_under_an_external_tracker(self, tmp_path, leftover_repo):
+        """Under `backlog_backend: external` the adapter refuses every op before it
+        writes, except `file-upstream`, a network write to prawduct's own tracker:
+        nothing can strand, so refusing it would be a false refusal. Before #1327 a
+        leftover repo admitted it; the external answer must not take that away.
+        Local-write ops stay refused. Control: the same op on the markdown backend."""
+        hook = _hook_module()
+        external = tmp_path / "external"
+        (external / ".prawduct").mkdir(parents=True)
+        (external / ".prawduct" / "project-state.yaml").write_text(
+            leftover_repo + "backlog_backend: external\nbacklog_external_tracker: Jira\n"
+        )
+        markdown = tmp_path / "markdown"
+        (markdown / ".prawduct").mkdir(parents=True)
+        (markdown / ".prawduct" / "project-state.yaml").write_text("backlog_format_version: 2\n")
+
+        assert hook._ephemeral_command_writes("backlog", ["file-upstream"], external) is False
+        assert hook._ephemeral_command_writes("backlog", ["import"], external) is True
+        assert hook._ephemeral_command_writes("backlog", ["file-upstream"], markdown) is True
+
     def test_the_op_surface_is_the_one_the_unknown_op_message_names(self):
         """`_ALL_OPS` builds that message, so it cannot go stale silently — this
         pins the coupling rather than the list, which would just be a second
@@ -1202,6 +1234,34 @@ class TestScratchTreeTestEvidence:
         assert isinstance(body.get("tree"), str) and body["tree"]
         assert Path(actor["worktree"]).resolve() == wt
 
+    def test_a_scratch_trees_line_carries_the_runners_cache_share(self, tmp_path):
+        """The narrowed line prints the cache share beside its counts, from a report whose suite
+        the runner judged and counted; the report above, with no counts, is the control."""
+        primary = tmp_path / "primary"
+        _init_repo(primary)
+        wt = _agent_worktree(primary)
+        report = tmp_path / "judged.xml"
+        report.write_text(_JUNIT_GREEN.replace(
+            "<testcase",
+            '<properties><property name="cache.judged" value="true"/>'
+            '<property name="cache.served" value="2"/><property name="cache.ran" value="1"/>'
+            "</properties><testcase",
+            1,
+        ))
+        control = _run(wt, "test-evidence", "record", "--from-junit", str(self._report(tmp_path)))
+        assert "0 skipped in " in control.stdout, control.stdout
+
+        result = _run(wt, "test-evidence", "record", "--from-junit", str(report))
+
+        assert result.returncode == 0, result.stderr
+        assert (
+            "recorded (narrowed, shared store only): 3 passed, 0 failed, 0 skipped "
+            "(66% from cache) in "
+        ) in result.stdout, result.stdout + result.stderr
+
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_live_narrowed_run_records_its_test_paths_as_the_ceiling(self, tmp_path):
         """The delegate's real path: the fallback runner over the files it was
         told to run. The ceiling is the command, so the paths are in it."""

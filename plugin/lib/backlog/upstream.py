@@ -64,7 +64,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import core, encode, ids, issuefmt, transport as tx
-from ..core import PREF_ROW_PRESENT, PREF_ROW_UNREADABLE, read_preference_row, read_str_yaml_key
+from .. import backlog_selector
+from ..core import PREF_ROW_PRESENT, PREF_ROW_UNREADABLE, read_preference_row
 
 #: The canonical upstream repo, as a **plugin constant** — never a caller-supplied
 #: ``--repo`` (design §5 check 2). Configurability is what would make the pin
@@ -201,9 +202,7 @@ def resolve_self_identity(project_dir) -> tuple[str, ...]:
     must read as a refusal rather than a pass.
     """
     directory = Path(project_dir)
-    configured = read_str_yaml_key(
-        directory / ".prawduct" / "project-state.yaml", "backlog_service_repo"
-    )
+    configured = backlog_selector.configured_repo_at(directory / ".prawduct" / "project-state.yaml")
     resolved: list[str] = []
     for candidate in (configured, origin_repo(directory)):
         spec = canonical_repo(candidate)

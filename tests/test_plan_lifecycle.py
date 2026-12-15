@@ -5,7 +5,7 @@ The subject is :func:`plan_lifecycle.observe`: ``in-progress``,
 archive stamp, the change record and git, each answer's ``reason`` naming what
 was observed. Fixtures are real git repos with a bare ``origin``, because the
 answer is git's (does the base hold the branch's tip, or a reviewed commit),
-and the ``gh`` probe runs against a fake ``gh`` on ``PATH``.
+and the ``gh`` probe is answered by a Python twin of a fake ``gh``.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import evidence, plan_lifecycle, plan_status  # noqa: E402
+from _hook_inproc import stub_children  # noqa: E402
 
 TS = "2026-10-25T10:00:00Z"
 BRANCH = "feature/unit"
@@ -183,26 +184,44 @@ print(open(path).read() if os.path.exists(path) else "[]")
 '''
 
 
+def _gh_answer(
+    args: list[str], served: dict[str, str], failing: set[str],
+) -> tuple[int, str, str]:
+    """What ``FAKE_GH`` answers for ``args``: the Python twin the fixture installs, so the
+    probe runs without a child process. `TestFakeGhParity` holds the two equal."""
+
+    def opt(name: str) -> str:
+        return args[args.index(name) + 1].replace("/", "--") if name in args else ""
+
+    key = opt("--state") + "-head-" + opt("--head")
+    if key in failing:
+        return 1, "", ""
+    return 0, served.get(key, "[]") + "\n", ""
+
+
 @pytest.fixture
-def fake(tmp_path, monkeypatch):
-    d = tmp_path / "fakegh"
-    (d / "bin").mkdir(parents=True)
-    exe = d / "bin" / "gh"
-    exe.write_text(FAKE_GH.replace("#!PYTHON", f"#!{sys.executable}"))
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("FAKE_GH_DIR", str(d))
-    monkeypatch.setenv("PATH", f"{d / 'bin'}{os.pathsep}{os.environ['PATH']}")
+def fake(monkeypatch):
+    served: dict[str, str] = {}
+    failing: set[str] = set()
+    log: list[list[str]] = []
+
+    def gh(argv: list[str], _input: str | None) -> tuple[int, str, str]:
+        log.append(argv[1:])
+        return _gh_answer(argv[1:], served, failing)
+
+    # Answers a `gh` run in this process, as `run_hook(stubs=...)` does for a hook call.
+    stub_children(monkeypatch, {"gh": gh})
 
     class Fake:
         def serve(self, key, data):
-            (d / f"{key.replace('/', '--')}.json").write_text(json.dumps(data))
+            served[key.replace("/", "--")] = json.dumps(data)
 
         def fails(self, key):
-            (d / f"fail-{key.replace('/', '--')}").write_text("")
+            failing.add(key.replace("/", "--"))
 
         def calls(self):
-            log = d / "calls.log"
-            return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+            return list(log)
+
     return Fake()
 
 
@@ -226,6 +245,16 @@ class _Spy:
                 super().__init__(args, *a, **kw)
 
         monkeypatch.setattr(subprocess, "Popen", Recording)
+
+        # A `gh` the fixture answers in-process never reaches Popen; record it here.
+        answering_run = subprocess.run
+
+        def run(args, *a, **kw):
+            if Path(os.fsdecode(args[0])).name == "gh":
+                spy.calls.append([os.fsdecode(x) for x in args])
+            return answering_run(args, *a, **kw)
+
+        monkeypatch.setattr(subprocess, "run", run)
 
         def no_network(*_a, **_kw):
             raise AssertionError("observe opened a socket")
@@ -759,3 +788,31 @@ def test_merged_unreleased_is_spelled_only_by_plan_lifecycle():
         if re.search(r"""["']merged-unreleased["']""", p.read_text(encoding="utf-8"))
     ]
     assert spelled == ["lib/plan_lifecycle.py"]
+
+
+class TestFakeGhParity:
+    """The Python twin the `fake` fixture installs answers as the script it stands for does."""
+
+    @pytest.mark.uncacheable("its subject is the fake gh script, run as a real child")
+    @pytest.mark.parametrize("args, served, failing", [
+        (["pr", "list", "--state", "merged", "--head", BRANCH], {}, set()),
+        (["pr", "list", "--state", "merged", "--head", BRANCH],
+         {f"merged-head-{BRANCH.replace('/', '--')}": "[1]"}, set()),
+        (["pr", "list", "--state", "merged", "--head", BRANCH], {},
+         {f"merged-head-{BRANCH.replace('/', '--')}"}),
+        (["pr", "list", "--state", "open", "--head", "other"], {}, set()),
+    ])
+    def test_the_script_and_its_twin_agree(self, tmp_path, args, served, failing):
+        exe = tmp_path / "fake-gh"
+        exe.write_text(FAKE_GH.replace("#!PYTHON", f"#!{sys.executable}"))
+        exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+        for key, body in served.items():
+            (tmp_path / f"{key}.json").write_text(body)
+        for key in failing:
+            (tmp_path / f"fail-{key}").write_text("")
+        child = subprocess.run(
+            [str(exe), *args], capture_output=True, text=True,
+            env={**os.environ, "FAKE_GH_DIR": str(tmp_path)},
+        )
+        twin = _gh_answer(args, served, failing)
+        assert (child.returncode, child.stdout) == twin[:2]

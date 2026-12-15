@@ -36,7 +36,8 @@ from lib import critic_marker as cm  # noqa: E402
 # (same tests/ dir → importable under pytest's prepend import mode). A test whose subject
 # is the process boundary itself uses `run_plugin_hook_child` instead.
 from test_plugin_runtime import run_plugin_hook  # noqa: E402
-from conftest import scrubbed_env  # noqa: E402
+from conftest import TEST_NOW_EPOCH, scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 def _prawduct(tmp_path: Path) -> Path:
@@ -141,7 +142,7 @@ class TestCriticMarkerUnit:
     def test_corrupt_and_old_marker_is_stale(self, tmp_path):
         prawduct = _prawduct(tmp_path)
         marker = _write_marker(prawduct, raw="not json")
-        old = (datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 600)).timestamp()
+        old = TEST_NOW_EPOCH - cm.CRITIC_ACTIVE_TTL_SECONDS - 600
         import os
         os.utime(marker, (old, old))
         active, _ = cm.review_active(prawduct)
@@ -284,14 +285,9 @@ def _real_repo(tmp_path: Path) -> Path:
 
 
 def _run_real(command: str, repo: Path, *args: str):
-    import subprocess
-
     root = Path(__file__).resolve().parent.parent / "plugin"
     env = scrubbed_env(repo.parent / "_home", CLAUDE_PLUGIN_ROOT=str(root))
-    return subprocess.run(
-        [sys.executable, str(root / "bin" / "prawduct-hook"), command, *args],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    return run_hook(command, *args, cwd=repo, env=env)
 
 
 class TestCriticBeginEndCLI:

@@ -19,25 +19,21 @@ import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from lib import boundary_coverage as bc  # noqa: E402
-from lib import release_readiness, review_lane  # noqa: E402
+from lib import evidence, release_readiness, review_lane  # noqa: E402
 from lib.core import GITIGNORE_ENTRIES  # noqa: E402
 from test_fix_tail_deferral import _merged as _tail_merged
 from test_release_batch_review import (
     CHUNK as _CHUNK,
-    HOOK,
-    ROOT,
     _begin_release,
     _branch,
     _commit,
     _consolidate,
     _cut,
-    _env,
     _fragment,
     _git,
     _hook,
@@ -96,20 +92,16 @@ def _unrelated_root(repo: Path, files: dict) -> str:
     return git("commit-tree", git("write-tree"), "-m", "an unrelated root")
 
 
-def _gate_injected(repo: Path, tmp_path: Path, patch: str) -> subprocess.CompletedProcess:
-    """``check-boundary-coverage --gate`` in a child whose sitecustomize defines
-    ``boom`` (raises ``RuntimeError: injected``) and runs ``patch``."""
-    inject = tmp_path / "inject"
-    inject.mkdir(exist_ok=True)
-    (inject / "sitecustomize.py").write_text(
-        "import sys\n"
-        f"sys.path.insert(0, {str(ROOT / 'plugin')!r})\n"
-        "def boom(*_a, **_k):\n    raise RuntimeError('injected')\n" + patch,
-        encoding="utf-8",
-    )
-    return subprocess.run([sys.executable, str(HOOK), "check-boundary-coverage", "--gate"],
-                          cwd=str(repo), capture_output=True, text=True, timeout=120,
-                          env={**_env(tmp_path, repo), "PYTHONPATH": str(inject)})
+def _boom(*_a, **_k):
+    raise RuntimeError("injected")
+
+
+def _gate_injected(repo: Path, tmp_path: Path, patch) -> subprocess.CompletedProcess:
+    """``check-boundary-coverage --gate`` with ``patch(monkeypatch, boom)`` applied to the
+    plugin's modules for the call; ``boom`` raises ``RuntimeError: injected``."""
+    with pytest.MonkeyPatch.context() as mp:
+        patch(mp, _boom)
+        return _hook(repo, tmp_path, "check-boundary-coverage", "--gate")
 
 
 @pytest.fixture
@@ -222,8 +214,8 @@ class TestTheGateExitTable:
         repo = _repo(tmp_path, key=None)
         _released(repo, "a")
         assert _gate(repo, tmp_path).returncode == 0  # control: it answered, so per_pr passes
-        proc = _gate_injected(repo, tmp_path, "from lib import evidence as m\n"
-                                              "m.read_facts = boom\n")
+        proc = _gate_injected(
+            repo, tmp_path, lambda mp, boom: mp.setattr(evidence, "read_facts", boom))
         assert proc.returncode == 3, proc.stdout + proc.stderr
         line = _refusal(proc.stderr, bc.GATE_UNEVALUABLE)
         assert "the release's boundary coverage could not be evaluated (the classification " \
@@ -325,8 +317,8 @@ class TestTheGateExitTable:
         checkout declaring per_release the read's failure is named, exit 3."""
         repo = _repo(tmp_path)
         _released(repo, "a")
-        proc = _gate_injected(repo, tmp_path, "from lib import review_lane as m\n"
-                                              "m._release_policy = boom\n")
+        proc = _gate_injected(
+            repo, tmp_path, lambda mp, boom: mp.setattr(review_lane, "_release_policy", boom))
         assert proc.returncode == 3, proc.stdout + proc.stderr
         line = _refusal(proc.stderr, bc.GATE_UNEVALUABLE)
         assert "could not be read at the integration branch (RuntimeError: injected)" in line, line
@@ -340,8 +332,9 @@ class TestTheGateExitTable:
         _cut(repo, "v1.0.0")
         _lane(repo, "a", review=bc_cumulative())
         assert _gate(repo, tmp_path).returncode == 0  # control: the walk runs and covers
-        proc = _gate_injected(repo, tmp_path, "from lib import boundary_coverage as m\n"
-                                              "m._Classifier.walk = lambda self, anchor: None\n")
+        proc = _gate_injected(
+            repo, tmp_path,
+            lambda mp, boom: mp.setattr(bc._Classifier, "walk", lambda self, anchor: None))
         assert proc.returncode == 3, proc.stdout + proc.stderr
         line = _refusal(proc.stderr, bc.GATE_UNEVALUABLE)
         assert "git could not list the first-parent commits on main since the release anchor" in line, line
@@ -350,8 +343,8 @@ class TestTheGateExitTable:
     def test_a_fault_in_the_verdict_is_exit_3_not_main_s_floor(self, tmp_path):
         repo = _repo(tmp_path)
         _released(repo, "a")
-        proc = _gate_injected(repo, tmp_path, "from lib import boundary_coverage as m\n"
-                                              "m.release_gate = boom\n")
+        proc = _gate_injected(
+            repo, tmp_path, lambda mp, boom: mp.setattr(bc, "release_gate", boom))
         assert proc.returncode == 3, proc.stdout + proc.stderr
         line = _refusal(proc.stderr, bc.GATE_UNEVALUABLE)
         assert "the release gate could not be evaluated (RuntimeError: injected)" in line, line
@@ -483,13 +476,16 @@ class TestRevertedWork:
     def test_a_merge_whose_diff_git_could_not_read_stays_owed(self, tmp_path):
         """The control: an unread diff is not an empty one."""
         repo, merge = self._landed_twice(tmp_path)
-        proc = _gate_injected(repo, tmp_path, (
-            "from lib import boundary_coverage as m\n"
-            "_credit = m._Classifier.credit_reverted\n"
-            "def credit(self, entries, anchor):\n"
-            "    self.brought = lambda commit, first_parent: None\n"
-            "    return _credit(self, entries, anchor)\n"
-            "m._Classifier.credit_reverted = credit\n"))
+        credit = bc._Classifier.credit_reverted
+
+        def unread_diff(mp, _boom):
+            def credited(self, entries, anchor):
+                self.brought = lambda commit, first_parent: None
+                return credit(self, entries, anchor)
+
+            mp.setattr(bc._Classifier, "credit_reverted", credited)
+
+        proc = _gate_injected(repo, tmp_path, unread_diff)
         assert proc.returncode == 1, proc.stdout + proc.stderr
         assert _refusal(proc.stderr, bc.GATE_UNCOVERED)
         assert "1 inner-only" in proc.stdout and bc.REVERTED not in proc.stdout, proc.stdout

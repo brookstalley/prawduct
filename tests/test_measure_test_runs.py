@@ -71,6 +71,8 @@ def test_counts_only_branch_suite_runs_and_stale_refusals_since_the_date(tmp_pat
         "command_runs": 0,
         "wall": {"facts": 0, "median_min": 0, "sum_h": 0},
         "tests": {"facts": 0, "median_min": 0, "sum_h": 0},
+        "cache": {"facts": 0, "served": 0, "ran": 0, "served_share": None, "time_facts": 0,
+                  "time_served_h": 0},
         "duration_median_min": 2.5,
         "duration_mean_min": 2.5,
         "duration_sum_h": 0.2,

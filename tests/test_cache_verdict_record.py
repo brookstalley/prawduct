@@ -12,9 +12,8 @@ nothing. Absent means "no data", an empty list means zero causes.
 from __future__ import annotations
 
 import json
-import sys
-import time
 import os
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import quote
@@ -218,12 +217,17 @@ class TestTheVerdictIsRead:
         assert cause["count"] == 9 and len(cause["tests"]) == caching_switch.TESTS_KEPT
 
 
+#: A report's mtime must be later than every file the repo wrote (its ctimes are the real clock's),
+#: so the report is dated past any real instant rather than from the wall clock: 3000-01-01 UTC.
+_AFTER_EVERY_WRITE = 32503680000
+
+
 def _ingest(repo: Path, tmp_path: Path, xml: str):
     from _hook_inproc import run_hook  # noqa: PLC0415
 
     report = tmp_path / "suite.xml"
     report.write_text(xml)
-    later = time.time() + 10
+    later = _AFTER_EVERY_WRITE
     os.utime(report, (later, later))
     return run_hook("test-evidence", "record", "--from-junit", str(report),
                     cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
@@ -268,7 +272,7 @@ class TestTheRecorderKeepsIt:
         _prefs(repo, "- **Test caching**: on")
         report = tmp_path / "suite.xml"
         report.write_text(_report(_case("test_a", "clock_read tests/c.py:f process")))
-        later = time.time() + 10
+        later = _AFTER_EVERY_WRITE
         os.utime(report, (later, later))
 
         result = run_hook("test-evidence", "record", "--from-junit", str(report), "--degraded", "contended",

@@ -44,7 +44,7 @@ SCHEMA_VERSION = 1
 
 #: Appended to the report's path to get its record's path. A suffix rather than
 #: a sibling-with-a-fixed-name so that several reports in one directory (a
-#: multi-environment product's ``test_commands``) each carry their own.
+#: product's several ``test_commands``) each carry their own.
 RECORD_SUFFIX = ".scope.json"
 
 FULL = "full"
