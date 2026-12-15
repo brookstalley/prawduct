@@ -1,6 +1,6 @@
 # Issue #1355: review gates that stay passed (design)
 
-`status: proposed · stage: design · area: critic · added: 2026-12-15 · source: owner ruling 2026-12-15
+`status: accepted · stage: design · area: critic · added: 2026-12-15 · source: owner ruling 2026-12-15
 (.prawduct/owner-rulings.md, "review lanes, stale evidence, #1354", item 1) · issue:
 https://github.com/brookstalley/prawduct/issues/1355`
 
@@ -50,7 +50,7 @@ sentence the builder may skip.
   the pre-code plan review is deferred (`work-model-spec.md`). Shape is judged on code.
 - **The norm "Review rigor is stage-keyed"** (`nonfunctional-requirements.md`) says the boundary
   review runs everything and is never skipped. This design changes what "everything" means for a
-  bundle's later fix deltas, so it needs the owner's amendment (decision 3), not a quiet edit.
+  bundle's later fix deltas, so it needs the owner's amendment (decision 3, now ruled), not a quiet edit.
 
 ## The design: three gates, in order, each final for its tree
 
@@ -123,24 +123,28 @@ mostly non-judgeable. A judgeable one gets a correctness delta pass, never shape
   it for the extension.
 - Decision 2's rating step adds a pass. Its cost is measured against the rounds it removes.
 
-## Decisions for the owner
+## Decisions (ruled 2026-12-15)
 
-1. **Unchunked work, round 1: shape and correctness in parallel, or shape strictly first?**
-   *Recommend parallel.* Shape is BLOCKING in about 3% of first reviews (point 4), so correctness work
-   wasted by a shape rejection is rare. Strictly first adds a full review's wait to every boundary
-   round. In parallel, the builder closes shape before acting on any correctness finding, and
-   correctness's round 2 reads whatever the shape fixes changed.
-2. **Who rates the native's findings?** (a) A small adjudicator at consolidation that dedupes and rates
-   by the inner BLOCKING set. (b) The correctness reviewer reads the native's list before writing its
-   own (serial: about +5 min per round 1, and it may anchor on the list). (c) Native findings become
-   observations only. *Recommend (a)*, calibrated by #1130's final blind comparison, which is still
-   owed.
-3. **Amend "Review rigor is stage-keyed"** so boundary rigor applies once per gate per bundle, with fix
-   deltas after a gate passes read at inner rigor. Needed for any version of this design.
-   *Recommend yes*, recorded as an amendment with this evidence, not as a quiet edit.
-4. **Structural signals: which ones reopen shape?** *Recommend starting with* a new module or package,
-   a changed contract in `boundary-patterns.md`, a risk surface, and a new dependency. Then measure
-   reopen yield as the norm on controls asks.
+The owner accepted every recommendation ("yes to all recommendations"; `.prawduct/owner-rulings.md`,
+2026-12-15 entry "#1356 PR; #1355's four design decisions").
+
+1. **Unchunked work, round 1: shape and correctness run in parallel.** Shape is BLOCKING in about 3%
+   of first reviews (point 4), so correctness work wasted by a shape rejection is rare, and running
+   shape strictly first would add a full review's wait to every boundary round. The builder closes
+   shape before acting on any correctness finding, and correctness's round 2 reads whatever the shape
+   fixes changed.
+2. **The native's findings are rated by a small adjudicator at consolidation** that dedupes them
+   against the Critic's and rates them by the inner BLOCKING set, calibrated by #1130's final blind
+   comparison, which is still owed. Rejected: the correctness reviewer reading the native's list
+   first (serial, about +5 min per round 1, and it may anchor on the list), and native findings as
+   observations only.
+3. **"Review rigor is stage-keyed" is amended** so boundary rigor applies once per gate per bundle, and
+   fix deltas after a gate passes are read at inner rigor. The owner's confirmation is the ruling
+   above. The amendment lands with this build, recorded beneath the clause with this evidence, not
+   as a quiet edit to the clause.
+4. **Structural signals that reopen shape:** a new module or package, a changed contract in
+   `boundary-patterns.md`, a declared risk surface, and a new dependency. Reopen yield is measured
+   afterwards, as the norm on controls asks.
 
 ## Measured after it ships
 
