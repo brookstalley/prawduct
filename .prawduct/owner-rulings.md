@@ -27,6 +27,21 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, late night (#1355: the plan review, its replay test, the first build plan, the push).**
+Answering four asks:
+(1) "yes to the plan review, using an opus/high subagent for the blind replay test since that's the most
+common model/effort we use". The early gate for a chunked plan is a review of the plan before the first
+chunk, replacing the chunk-01 code read; the shape read that counts stays at the first boundary. This
+supersedes the chunked-plan half of decision 1 in the entry "#1356 PR; #1355's four design decisions"
+below, and answers the question left open in the entry beneath this one.
+(2) "Yep": run the replay test (past plans as first committed, reviewed blind, compared with what their
+boundary reviews later raised) before the plan review is built. The reviewer is Opus at high effort.
+(3) "yes": start the build plan for the repeat-round half now, apart from the chunked half: rated native
+findings, the norm amendment, per-file fix deltas and the base-advance rule.
+(4) "yes please push": push develop's rulings commits and the design branch.
+Lands in `documentation/issues/1355-design.md` (docs/1355-review-gates), the build plan, and the replay's
+record under `.prawduct/research/`.
+
 **2026-12-15, night (#1355 design review: evidence, fix deltas, base advances).** Answering four asks
 after the agent's review of the accepted design against five repos' evidence stores:
 (1) "yes please do. Please also uplevel the intro of 1355 to cover the goal: reduce endless code
