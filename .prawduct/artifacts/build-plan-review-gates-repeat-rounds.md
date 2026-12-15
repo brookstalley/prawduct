@@ -35,8 +35,7 @@ partition: "serial — every chunk edits the dispatch path in plugin/lib/critic_
 
 Backlog item #1355. Design: `documentation/issues/1355-design.md` (decisions 2, 3, 5 and 6). This plan
 builds the half of that design that does not depend on its open questions. The plan review before a
-first chunk, the shape gate's place in a chunked plan, and the record gate's place at the end are not
-in it.
+first chunk (decision 7) and the record gate's place at the end are not in it.
 
 ## Goals
 
@@ -68,7 +67,7 @@ read, and asks of a file it has read only whether the change to it ships somethi
   this branch's commits since the merge-base, as `gates.boundary_frontier` reads them. *Inferred:* a
   rebase therefore forgets what was read and the next review reads everything, which is the safe
   direction; a sibling branch's review of an identical file never counts. Keying by content instead, so
-  that a rebase keeps its reads, is left for the owner (asked 2026-12-15).
+  that a rebase keeps its reads, is the design's open question 6.
 - **A review is narrowed, never refused** (#167's D3). `cumulative full` reads everything and records
   that it was asked to.
 - **Unreadable means read everything.** Any failure to derive the read record falls back to the whole
@@ -78,8 +77,8 @@ read, and asks of a file it has read only whether the change to it ships somethi
 - **The record leads the behaviour.** Chunk 01 writes what each review read before any review reads
   less, so the classes can be checked against real dispatches first.
 
-Must stay possible: the plan review and the record gate (the design's open questions) land later
-without changing the record chunk 01 writes.
+Must stay possible: the plan review (decision 7) and the record gate land later without changing the
+record chunk 01 writes.
 
 **Constraints:** The stage-keyed norm is amended by a note beneath its clause, in the commit that
 carries the code, never by editing the clause (`.claude/rules/learnings/authoring.md`; owner ruling,
@@ -93,25 +92,26 @@ so protocol prose is paid for in place. No gate keys on a file or line count (th
   files that had been read and not changed; the same repeats returned 1 shape BLOCKING. Both counts
   are the price of decision 6, and an earlier diagnosis withdrew this same narrowing over one such miss
   (`.prawduct/artifacts/review-loop-nontermination-diagnosis.md`, fix 7). Revisit if the sampled
-  re-read (the design's open question 4) is built and shows more.
+  re-read (the design's open question 2) is built and shows more.
 - Growth inside a file that was read is rated for BLOCKING correctness only (the design's "What it
   costs"). No backlog item: the same sampled re-read is what would price it.
 - A renamed file counts as never read and gets the full read. That costs a read and loses nothing.
 
 **Not settled by the owner, and how this plan treats each** (the design's open questions):
 
-- What a narrowed pass prints (question 3): this plan keeps today's verify-resolutions behaviour,
+- What a narrowed pass prints (question 1): this plan keeps today's verify-resolutions behaviour,
   where an observation is reported. *Inferred.*
-- When shape counts as closed (question 5): *inferred* as the first boundary review with no shape
+- When shape counts as closed (question 3): *inferred* as the first boundary review with no shape
   BLOCKING. A WARNING left undispositioned does not keep a file unread.
-- What reopens shape where `boundary-patterns.md` is unfilled (question 6): this plan reopens on what
+- What reopens shape where `boundary-patterns.md` is unfilled (question 4): this plan reopens on what
   `plugin/lib/risk.py` already resolves (declared risk surfaces, else the derived defaults with the
   registry's paths) and on a changed dependency manifest. *Inferred;* a finding class `shape` from the
   correctness reviewer is the other route and needs no registry. A reopened read asks the shape goals
   of the delta that reopened it and nothing else, as the design says. The trigger is decision 4 as
   ruled, a delta that touches a declared risk surface, and in a repo whose risk surfaces are broad
-  (this one declares its skills and gates) most fixes will reopen shape on their delta. Whether the
-  trigger should instead be a change to the surface's contract is with the owner (asked 2026-12-15).
+  (this one declares its skills, its gates module and its hook entry point) every fix to one reopens
+  shape on its delta. Whether the trigger should instead be a change to the surface's contract is with
+  the owner (the same question).
 - The record gate's place (the design's "Record: once, at the end"): not built here. Until it is, a
   read-and-changed file is still asked Goal 4's BLOCKING class, the Records Pass and the framework
   checks at BLOCKING-only rigor, and record-lint grades the whole bundle as it does on a bounded repeat
@@ -137,7 +137,8 @@ decision 7 describes (one pass, Opus at high effort, the brief in
 by the design and are folded in above: the record is per gate and per pass, a reopened read is scoped
 to its delta, Goal 4 and the records checks stay on fix deltas until a record gate exists, the native
 review reads what the Critic rates, and which spans are narrowed. Two are the owner's and are marked
-above: whether reads are keyed by lineage or by content, and what fires the risk-surface signal.
+above and are the design's open questions 6 and 4: whether reads are keyed by lineage or by content,
+and what fires the risk-surface signal.
 
 ## Verification Strategy
 
