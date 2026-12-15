@@ -127,7 +127,7 @@ not a fix.
 
 - **(A) Recommended:** rescope as above — attribution first (R1–R3), then narrow the measured cause.
   The stated fix is already in place, so doing it as written changes nothing.
-- **(B)** Close #1318 as already done (STH-9V4K) and file the attribution as a new research item.
+- **(B)** Retire #1318 as already done (STH-9V4K) and file the attribution as a new research item.
 - **(C)** Leave it until #1352 splits the hook, then re-measure; the split may move the figure.
 
 ## Acceptance
