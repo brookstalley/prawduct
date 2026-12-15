@@ -148,9 +148,9 @@ keys chunk 01 writes.
 plan was written: how `begin_review` picks a cumulative's span, what `gates.boundary_frontier`
 requires, how `coverage_algebra.review_edges` decides a fact is a coverage edge, and where the
 BLOCKING-only rule lives today (a reviewer directive, `VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE`, with no
-consolidation step behind it). Chunk 03 changes edge validity, which is soundness-critical and which
-the owner has not seen as a mechanism; a governance checkpoint holds it. Chunk 04 waits on a
-measurement that does not exist yet.
+consolidation step behind it). Chunk 03 changes edge validity, which is soundness-critical; the owner
+ruled its mechanism acceptable, and its tests are what would raise it. Chunk 04 waits on a measurement
+that does not exist yet.
 
 **Plan review, 2026-12-15.** This plan was read before its first chunk by the reviewer the design's
 decision 7 describes (one pass, Opus at high effort, the brief in
@@ -381,7 +381,7 @@ checked out in (owner instruction, 2026-12-15). The partition is serial, so ther
 
 - After chunk 01: read the recorded sort on a real branch before chunk 02 narrows anything.
 - After chunk 02: the owner reads the amendment's wording beneath the norm before it merges.
-- Before chunk 03: the owner has seen that it changes which facts count as a coverage edge (the
-  `files_carried` rule and its three conditions). It is this plan's mechanism for a decision the owner
-  ruled, and the owner has not ruled the mechanism.
+- Chunk 03 changes which facts count as a coverage edge (the `files_carried` rule and its three
+  conditions). The owner ruled the mechanism acceptable on 2026-12-15 (`.prawduct/owner-rulings.md`,
+  "after the plan was rewritten"), so nothing holds it.
 - Before chunk 04: #1130's final comparison is recorded.
