@@ -204,7 +204,13 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   its tip derives `--span release` itself when the release check's policy is `boundary_review:
   per_release` (added 2026-11-26, #1232, `boundary_coverage.integration_base_tip`,
   `review_lane.release_policy`; under `per_pr` it stays the plain `cumulative` it was) and says so in a note; a derived span that refuses reads `the release batch review refused
-  (<code>)`. Any other `--span` value, or `--span` with another mode, is exit 1),
+  (<code>)`. Any other `--span` value, or `--span` with another mode, is exit 1; a `cumulative`
+  other than a release batch review records `read_full` and `read_blocking` on the manifest and
+  fact (added 2026-12-15, #1355): the judgeable subject files it rates on every goal and at
+  BLOCKING-only rigor. A fact without them records nothing as read. On a repeat, where a boundary
+  review on the branch's history already exists, it also records `read_sort`
+  (`{never_read, changed, unchanged}`, `gates.read_sort`) and prints the three counts in a note; a
+  sort that cannot be derived is a note and no key, and the dispatch is otherwise unchanged),
   `critic-consolidate`
   (merge partials → evidence fact, mutating; reads the Critic's dispatch mark WITHOUT consuming it
   and writes the optional `dispatched_at` review-fact body key when the mark is this review's —

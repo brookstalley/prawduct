@@ -4191,6 +4191,30 @@ def _validate_native_review(block) -> "tuple[bool, str]":
     return True, ""
 
 
+def _read_sort_for_dispatch(
+    project_dir: Path, head_tree: str, read: dict
+) -> "tuple[dict | None, str | None]":
+    """A repeat cumulative's :func:`gates.read_sort`, and the note the dispatch prints.
+
+    ``(sort, note)``: the three class lists to record and a line naming their
+    counts; ``(None, None)`` on a first review, which has nothing to sort
+    against; ``(None, note)`` when the sort could not be derived, so the
+    dispatch says it has none.
+    """
+    answer = gates.read_sort(project_dir, head_tree, read=read)
+    if answer["status"] == gates.READ_SORT_FIRST:
+        return None, None
+    if answer["status"] != gates.READ_SORT_OK:
+        return None, f"no read sort for this cumulative: {answer['reason']}"
+    sort = answer["sort"]
+    return sort, (
+        f"read sort (recorded as `{gates.READ_SORT_KEY}`; this review still reads what it "
+        f"would without it): of the bundle's judgeable files, {len(sort[gates.READ_NEVER])} "
+        f"never read by this branch's boundary reviews, {len(sort[gates.READ_CHANGED])} "
+        f"changed since rated, {len(sort[gates.READ_UNCHANGED])} unchanged since rated"
+    )
+
+
 def begin_review(
     project_dir: Path,
     mode_token: str,
@@ -4637,6 +4661,10 @@ def begin_review(
     span_reason: "str | None" = None
     bundle_base_commit: "str | None" = None
     bundle_base_tree: "str | None" = None
+    # A repeat cumulative's bundle files sorted by what this branch's boundary
+    # reviews rated (`gates.read_sort`), recorded so the classes can be read on
+    # real dispatches. It changes nothing this review reads.
+    sorted_reads: "dict | None" = None
     # Where a `chunk`/`final` interval started, read at the empty-interval check
     # below: an empty interval whose start is HEAD_COVERED is "the last review
     # already covers HEAD", which is not the same answer as "committed work sits
@@ -4803,6 +4831,9 @@ def begin_review(
                     f"this cumulative reviews the whole bundle (merge-base → HEAD): "
                     f"{frontier['reason']}"
                 )
+        sorted_reads, sort_note = _read_sort_for_dispatch(project_dir, head_tree, read_store())
+        if sort_note:
+            notes.append(sort_note)
     else:  # verify-resolutions
         prior, reason = _prior_review_fact(project_dir, prawduct_dir, read_store())
         if prior is not None and reason:
@@ -5558,6 +5589,15 @@ def begin_review(
         manifest["bounded_from"] = bounded_from
         manifest["span_reason"] = span_reason
         manifest["files_context"] = files_context
+    if span in (SPAN_FULL, SPAN_BOUNDED):
+        # What this boundary review rates, the record a later repeat's sort reads
+        # (`gates.read_sort`). Every judgeable subject file is rated on every
+        # goal; nothing is rated at BLOCKING-only rigor. A release batch review
+        # writes neither, because it rates the base's merges, not a branch.
+        manifest[gates.READ_FULL_KEY] = coverage_algebra.judgeable_files(files_reviewed)
+        manifest[gates.READ_BLOCKING_KEY] = []
+    if sorted_reads is not None:
+        manifest[gates.READ_SORT_KEY] = sorted_reads
     if since_anchor:
         # Rated against the release anchor, not the interval's base; the signals
         # line every reviewer is handed says so (`signals_line`).
@@ -6052,6 +6092,47 @@ def validate_partial(data) -> tuple[bool, str]:
     return True, ""
 
 
+def _validate_read_record(data: dict) -> tuple[bool, str]:
+    """The read record's keys on a manifest: ``read_full`` and ``read_blocking``
+    (what this review rates, each a list of paths, no path in both, written only
+    at the boundary stage, because only a boundary review's ratings are sorted
+    by) and ``read_sort`` (an object holding exactly the three class lists,
+    pairwise disjoint)."""
+    full, blocking = data.get(gates.READ_FULL_KEY), data.get(gates.READ_BLOCKING_KEY)
+    for key, value in ((gates.READ_FULL_KEY, full), (gates.READ_BLOCKING_KEY, blocking)):
+        if value is not None and not _str_list(value):
+            return False, f"'{key}' must be a list of non-empty strings or null"
+    if full is not None or blocking is not None:
+        if stage_of_manifest(data) != STAGE_BOUNDARY:
+            return False, (
+                f"'{gates.READ_FULL_KEY}'/'{gates.READ_BLOCKING_KEY}' record what a boundary "
+                f"review rated, and this manifest is not at the boundary stage"
+            )
+        both = set(full or []) & set(blocking or [])
+        if both:
+            return False, (
+                f"{sorted(both)} rated both on every goal and BLOCKING-only: "
+                f"'{gates.READ_FULL_KEY}' and '{gates.READ_BLOCKING_KEY}' must be disjoint"
+            )
+    sort = data.get(gates.READ_SORT_KEY)
+    if sort is None:
+        return True, ""
+    if not (
+        isinstance(sort, dict) and sorted(sort) == sorted(gates.READ_CLASSES)
+        and all(_str_list(v) for v in sort.values())
+    ):
+        return False, (
+            f"'{gates.READ_SORT_KEY}' must map exactly {list(gates.READ_CLASSES)} "
+            "to lists of non-empty strings, or be null"
+        )
+    seen: "set[str]" = set()
+    for paths in sort.values():
+        if seen & set(paths):
+            return False, f"'{gates.READ_SORT_KEY}' puts {sorted(seen & set(paths))} in two classes"
+        seen |= set(paths)
+    return True, ""
+
+
 def validate_manifest(data) -> tuple[bool, str]:
     """Validate the dispatch manifest (v3 shape — written by ``begin_review``
     only).
@@ -6074,7 +6155,8 @@ def validate_manifest(data) -> tuple[bool, str]:
     ``chunk_type`` and ``signals`` (the code-rendered reviewer line), absent
     only on a manifest written before they existed; ``slow_tests`` and
     ``slow_tests_left_out`` (the test-economy evidence ``signals`` renders),
-    absent when the ledger timed no changed test as slow.
+    absent when the ledger timed no changed test as slow; ``read_full``,
+    ``read_blocking`` and ``read_sort`` (:func:`_validate_read_record`).
 
     The v2 (model-written) manifest shape carries none of the v3 interval
     fields, so it fails here loudly — a stale cached skill hand-authoring a
@@ -6219,6 +6301,12 @@ def validate_manifest(data) -> tuple[bool, str]:
     stage = data.get("stage")
     if stage is not None and stage not in STAGE_VALUES:
         return False, f"'stage' must be one of {sorted(STAGE_VALUES)} or null, got {stage!r}"
+    # What a boundary review rates, and a repeat's sort. Optional, as a manifest
+    # from before the keys still consolidates (its fact then records nothing as
+    # read); typed and disjoint, because a later repeat sorts files by them.
+    ok, reason = _validate_read_record(data)
+    if not ok:
+        return False, reason
     judgeable = data.get("judgeable_files")
     if judgeable is not None and (
         not isinstance(judgeable, int) or isinstance(judgeable, bool) or judgeable < 0
@@ -7539,6 +7627,12 @@ def build_fact_body(
         "bounded_from": manifest.get("bounded_from"),
         "span_reason": manifest.get("span_reason"),
     }
+    # What a boundary review rated and, on a repeat, how the bundle sorted
+    # (`gates.read_sort`). Written only when the manifest carries them: an
+    # absent key is "rated nothing", which a null or an empty list would not say.
+    for key in (gates.READ_FULL_KEY, gates.READ_BLOCKING_KEY, gates.READ_SORT_KEY):
+        if manifest.get(key) is not None:
+            body[key] = manifest[key]
     # The review a verify pass anchored to (``coverage_algebra.prior_review``
     # follows it). Absent on every other mode and on a fact from a manifest
     # written before the field, which the readers link by tree instead.
@@ -8030,6 +8124,9 @@ def fact_to_cache_record(
         "span": body.get("span"),
         "bounded_from": body.get("bounded_from"),
         "span_reason": body.get("span_reason"),
+        # A repeat cumulative's read sort, for the same reader: `review-stats`
+        # counts its classes from the ledger's copy of this record.
+        gates.READ_SORT_KEY: body.get(gates.READ_SORT_KEY),
         "model": models[0] if models else None,
         "commit_reviewed": body.get("dispatch_commit"),
         "base_reviewed": body.get("base_reviewed"),

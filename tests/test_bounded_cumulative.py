@@ -612,3 +612,260 @@ class TestAStaticContentBranchDispatchesOneReviewer:
         m = _manifest(repo)
         assert m["roster"] == list(cc.COORDINATOR_ROSTER), m["roster_chosen_by"]
         assert "not yet on the integration branch" in m["roster_chosen_by"]
+
+
+# ---------------------------------------------------------------------------
+# The read record and the sort (#1355): what each boundary review rated, and
+# how a repeat cumulative's bundle sorts by it. Nothing here changes what a
+# review reads.
+# ---------------------------------------------------------------------------
+
+
+def _rated(repo: Path, *, full: "list[str]", blocking: "list[str] | None" = None,
+           **kwargs) -> str:
+    """A boundary review of merge-base → HEAD that records what it rated."""
+    extra = {gates.READ_FULL_KEY: full, gates.READ_BLOCKING_KEY: blocking or []}
+    extra.update(kwargs.pop("extra", {}))
+    return _frontier_fact(repo, extra=extra, **kwargs)
+
+
+def _sort(repo: Path) -> dict:
+    got = gates.read_sort(repo, _tree(repo))
+    assert got["status"] == gates.READ_SORT_OK, got
+    return got["sort"]
+
+
+def _classes(never=(), changed=(), unchanged=()) -> dict:
+    return {gates.READ_NEVER: list(never), gates.READ_CHANGED: list(changed),
+            gates.READ_UNCHANGED: list(unchanged)}
+
+
+def _three_files(tmp_path: Path) -> Path:
+    """feat/bc carrying src/b.py, src/c.py and src/d.py, all rated on every goal."""
+    repo = _repo(tmp_path)
+    _commit(repo, "src/c.py", "c = 1\n", "c")
+    _commit(repo, "src/d.py", "d = 1\n", "d")
+    _rated(repo, full=["src/b.py", "src/c.py", "src/d.py"])
+    return repo
+
+
+class TestReadSort:
+    def test_each_class_and_only_judgeable_files(self, tmp_path):
+        repo = _three_files(tmp_path)
+        _commit(repo, "src/c.py", "c = 2\n", "fix c")
+        _commit(repo, "src/e.py", "e = 1\n", "add e")
+        _commit(repo, "docs/notes.md", "# Notes, more\n", "a record")  # not judgeable
+        assert _sort(repo) == _classes(
+            never=["src/e.py"], changed=["src/c.py"], unchanged=["src/b.py", "src/d.py"]
+        )
+
+    def test_a_renamed_file_is_a_new_path_and_never_read(self, tmp_path):
+        repo = _three_files(tmp_path)
+        _git(repo, "mv", "src/d.py", "src/d2.py")
+        _git(repo, "commit", "-q", "-m", "rename")
+        assert _sort(repo) == _classes(never=["src/d2.py"], unchanged=["src/b.py", "src/c.py"])
+
+    def test_a_file_changed_and_changed_back_is_unchanged(self, tmp_path):
+        repo = _three_files(tmp_path)
+        _commit(repo, "src/c.py", "c = 2\n", "change c")
+        _commit(repo, "src/c.py", "c = 1\n", "change it back")
+        assert _sort(repo) == _classes(unchanged=["src/b.py", "src/c.py", "src/d.py"])
+
+    def test_a_blocking_only_pass_rates_the_bytes_it_read(self, tmp_path):
+        repo = _three_files(tmp_path)
+        _commit(repo, "src/c.py", "c = 2\n", "fix c")
+        _rated(repo, full=[], blocking=["src/c.py"])
+        assert _sort(repo) == _classes(unchanged=["src/b.py", "src/c.py", "src/d.py"])
+        _commit(repo, "src/c.py", "c = 3\n", "fix c again")
+        assert _sort(repo) == _classes(changed=["src/c.py"], unchanged=["src/b.py", "src/d.py"])
+
+    def test_a_blocking_only_pass_alone_is_not_a_full_read(self, tmp_path):
+        repo = _repo(tmp_path)
+        _rated(repo, full=[], blocking=["src/b.py"])
+        assert _sort(repo) == _classes(never=["src/b.py"])
+
+    def test_a_fact_without_the_keys_records_nothing_as_read(self, tmp_path):
+        # Its `files_reviewed` names every file; trusting it would read them all
+        # as unchanged.
+        (tmp_path / "older").mkdir()
+        older = _repo(tmp_path / "older")
+        _commit(older, "src/c.py", "c = 1\n", "c")
+        _frontier_fact(older)  # written as a fact from before the keys
+        assert _sort(older) == _classes(never=["src/b.py", "src/c.py"])
+
+    def test_a_sibling_branch_s_review_of_the_same_bytes_never_counts(self, tmp_path):
+        repo = _repo(tmp_path)
+        _rated(repo, full=["src/b.py"])
+        _git(repo, "checkout", "-q", "-b", "feat/sibling")
+        _commit(repo, "src/c.py", "c = 1\n", "c on the sibling")
+        _rated(repo, full=["src/b.py", "src/c.py"])
+        _git(repo, "checkout", "-q", "feat/bc")
+        _commit(repo, "src/c.py", "c = 1\n", "the same bytes here")
+        assert _sort(repo) == _classes(never=["src/c.py"], unchanged=["src/b.py"])
+
+    def test_a_release_batch_review_never_counts(self, tmp_path):
+        repo = _repo(tmp_path)
+        _rated(repo, full=["src/b.py"], extra={"span": "release"})
+        assert gates.read_sort(repo, _tree(repo))["status"] == gates.READ_SORT_FIRST
+
+    def test_an_inner_stage_review_never_counts(self, tmp_path):
+        repo = _repo(tmp_path)
+        _rated(repo, full=["src/b.py"], mode=CHUNK, stage="inner")
+        assert gates.read_sort(repo, _tree(repo))["status"] == gates.READ_SORT_FIRST
+
+    def test_a_tree_git_cannot_diff_leaves_its_files_never_read(self, tmp_path):
+        repo = _repo(tmp_path)
+        _rated(repo, full=["src/b.py"])
+        facts = evidence.read_facts(repo)["facts"]
+        facts[-1]["body"]["head_tree"] = "f" * 40  # a tree git does not hold
+        got = gates.read_sort(repo, _tree(repo), read={"status": "ok", "facts": facts})
+        assert got["sort"] == _classes(never=["src/b.py"]), got
+
+    def test_a_read_survives_a_base_advance(self, tmp_path):
+        repo = _three_files(tmp_path)
+        _git(repo, "checkout", "-q", "main")
+        _commit(repo, "src/a.py", "a = 2\n", "the base moves")
+        _git(repo, "checkout", "-q", "feat/bc")
+        _git(repo, "merge", "-q", "--no-edit", "main")
+        assert _sort(repo) == _classes(unchanged=["src/b.py", "src/c.py", "src/d.py"])
+
+    def test_no_boundary_review_is_a_first_review(self, tmp_path):
+        repo = _repo(tmp_path)
+        assert gates.read_sort(repo, _tree(repo)) == {"status": gates.READ_SORT_FIRST}
+
+    def test_an_unusable_store_gives_no_sort(self, tmp_path):
+        repo = _repo(tmp_path)
+        for read in (
+            {"status": "error", "reason": "store corrupt"},
+            {"status": "ok", "facts": [], "schema_ahead": [{"schema": 99}]},
+        ):
+            got = gates.read_sort(repo, _tree(repo), read=read)
+            assert got["status"] == gates.READ_SORT_UNAVAILABLE and "could not be read" in got["reason"]
+
+    def test_another_worktree_of_the_clone_reaches_the_same_answer(self, tmp_path):
+        repo = _three_files(tmp_path)
+        _commit(repo, "src/c.py", "c = 2\n", "fix c")
+        other = tmp_path / "other"
+        _git(repo, "worktree", "add", "-q", "-b", "feat/bc-other", str(other), "HEAD")
+        assert gates.read_sort(other, _tree(other)) == gates.read_sort(repo, _tree(repo))
+        assert _sort(other) == _classes(changed=["src/c.py"], unchanged=["src/b.py", "src/d.py"])
+
+
+def _reviewed_then_fixed(tmp_path: Path) -> Path:
+    """feat/bc reviewed by a real cumulative (so its fact carries the read record),
+    then one commit that fixes src/c.py and adds src/e.py."""
+    repo = _repo(tmp_path)
+    _commit(repo, "src/c.py", "c = 1\n", "c")
+    assert cc.begin_review(
+        repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+    )["status"] == "ok"
+    _consolidate(repo)
+    (repo / "src" / "c.py").write_text("c = 2\n")
+    _commit(repo, "src/e.py", "e = 1\n", "fix c, add e")
+    return repo
+
+
+class TestReadRecordOnDispatch:
+    def test_a_first_cumulative_records_what_it_rates_and_no_sort(self, tmp_path):
+        repo = _repo(tmp_path)
+        _commit(repo, "src/c.py", "c = 1\n", "c")
+        assert cc.begin_review(
+            repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+        )["status"] == "ok"
+        m = _manifest(repo)
+        assert m[gates.READ_FULL_KEY] == ["src/b.py", "src/c.py"]
+        assert m[gates.READ_BLOCKING_KEY] == []
+        assert gates.READ_SORT_KEY not in m
+        _consolidate(repo)
+        body = [f for f in evidence.read_facts(repo)["facts"] if f.get("kind") == "review"][-1]["body"]
+        assert (body[gates.READ_FULL_KEY], body[gates.READ_BLOCKING_KEY]) == (["src/b.py", "src/c.py"], [])
+        assert gates.READ_SORT_KEY not in body
+
+    def test_a_repeat_sorts_the_fix_and_reads_what_it_read_before(self, tmp_path, monkeypatch):
+        # The acceptance criterion: the fixed file is changed, the added one
+        # never read, the rest unchanged, and the reviewer's sets and roster
+        # are what a dispatch without the sort would give.
+        repo = _reviewed_then_fixed(tmp_path)
+        result = cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)
+        assert result["status"] == "ok", result
+        m = _manifest(repo)
+        assert m[gates.READ_SORT_KEY] == _classes(
+            never=["src/e.py"], changed=["src/c.py"], unchanged=["src/b.py"]
+        )
+        assert any("1 never read" in n and "1 changed since rated" in n
+                   and "1 unchanged since rated" in n for n in result["notes"]), result["notes"]
+        _abandon(repo)
+        monkeypatch.setattr(gates, "read_sort", lambda *_a, **_k: {
+            "status": gates.READ_SORT_UNAVAILABLE, "reason": "switched off for the comparison"})
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        without = _manifest(repo)
+        assert gates.READ_SORT_KEY not in without
+        for key in ("span", "base_tree", "files_reviewed", "files_oracle", "files_context",
+                    "roster", gates.READ_FULL_KEY):
+            assert m[key] == without[key], key
+        assert m[gates.READ_FULL_KEY] == ["src/c.py", "src/e.py"]  # the bounded subject
+
+    def test_the_sort_reaches_the_fact_the_cache_and_the_ledger(self, tmp_path):
+        repo = _reviewed_then_fixed(tmp_path)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        _consolidate(repo)
+        want = _classes(never=["src/e.py"], changed=["src/c.py"], unchanged=["src/b.py"])
+        body = [f for f in evidence.read_facts(repo)["facts"] if f.get("kind") == "review"][-1]["body"]
+        assert body[gates.READ_SORT_KEY] == want
+        cache = json.loads((repo / ".prawduct" / ".critic-findings.json").read_text())
+        assert cache[gates.READ_SORT_KEY] == want
+        ledger = repo / ".prawduct" / ".governance-ledger.jsonl"
+        events = [json.loads(ln) for ln in ledger.read_text().splitlines()]
+        assert [e["review"].get(gates.READ_SORT_KEY) for e in events
+                if e.get("event") == "review.critic"] == [None, want]
+
+    def test_an_underivable_sort_dispatches_as_today_and_says_so(self, tmp_path, monkeypatch):
+        repo = _reviewed_then_fixed(tmp_path)
+        monkeypatch.setattr(gates, "read_sort", lambda *_a, **_k: {
+            "status": gates.READ_SORT_UNAVAILABLE, "reason": "the store could not be read (x)"})
+        result = cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)
+        assert result["status"] == "ok", result
+        assert gates.READ_SORT_KEY not in _manifest(repo)
+        assert any("no read sort" in n and "(x)" in n for n in result["notes"]), result["notes"]
+
+    def test_inner_stage_modes_record_no_reads(self, tmp_path):
+        repo, _fid, _t1 = _bounded_repo(tmp_path)
+        (repo / "src/c.py").write_text("c = 2\n")
+        assert cc.begin_review(repo, "chunk", chosen_by="rule-4", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert not {gates.READ_FULL_KEY, gates.READ_BLOCKING_KEY, gates.READ_SORT_KEY} & set(m)
+
+
+class TestReadRecordValidation:
+    def _valid(self, tmp_path) -> dict:
+        repo = _reviewed_then_fixed(tmp_path)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert cc.validate_manifest(m) == (True, "")
+        return m
+
+    def test_malformed_records_are_refused(self, tmp_path):
+        m = self._valid(tmp_path)
+        bad = [
+            {gates.READ_FULL_KEY: "src/c.py"},
+            {gates.READ_BLOCKING_KEY: [""]},
+            {gates.READ_FULL_KEY: ["src/c.py"], gates.READ_BLOCKING_KEY: ["src/c.py"]},
+            {gates.READ_SORT_KEY: {"never_read": []}},
+            {gates.READ_SORT_KEY: {**_classes(), "extra": []}},
+            {gates.READ_SORT_KEY: _classes(never=["a.py"], changed=["a.py"])},
+            {gates.READ_SORT_KEY: ["src/c.py"]},
+        ]
+        for patch in bad:
+            ok, reason = cc.validate_manifest({**m, **patch})
+            assert not ok and reason, patch
+
+    def test_a_record_on_an_inner_stage_manifest_is_refused(self, tmp_path):
+        m = self._valid(tmp_path)
+        ok, reason = cc.validate_manifest({**m, "mode": CHUNK, "stage": "inner"})
+        assert not ok and "boundary" in reason, reason
+
+    def test_a_manifest_without_the_keys_still_validates(self, tmp_path):
+        m = self._valid(tmp_path)
+        for key in (gates.READ_FULL_KEY, gates.READ_BLOCKING_KEY, gates.READ_SORT_KEY):
+            m.pop(key)
+        assert cc.validate_manifest(m) == (True, "")

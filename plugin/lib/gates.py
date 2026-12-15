@@ -3115,6 +3115,123 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
     )
 
 
+#: The review-fact keys that record what a boundary review rated: the judgeable
+#: subject files it rated on every goal at boundary rigor, and those it rated at
+#: BLOCKING-only rigor. Only a boundary-stage review writes them. A fact written
+#: before they existed carries neither, and so records nothing as read: trusting
+#: its `files_reviewed` instead would trust a field written for another question.
+READ_FULL_KEY = "read_full"
+READ_BLOCKING_KEY = "read_blocking"
+#: The manifest and fact key carrying :func:`read_sort`'s answer for a repeat
+#: cumulative, so which class a later finding's files fell in is a store query.
+READ_SORT_KEY = "read_sort"
+#: A repeat cumulative's three classes of bundle file. NEVER: no boundary review
+#: on this branch rated it on every goal. CHANGED: one did, and the bytes differ
+#: from every rating of it at any rigor. UNCHANGED: byte-identical to a rating.
+READ_NEVER = "never_read"
+READ_CHANGED = "changed"
+READ_UNCHANGED = "unchanged"
+READ_CLASSES = (READ_NEVER, READ_CHANGED, READ_UNCHANGED)
+#: :func:`read_sort` found no boundary review on this branch: a first review,
+#: with nothing to sort against.
+READ_SORT_FIRST = "first"
+READ_SORT_OK = "ok"
+READ_SORT_UNAVAILABLE = "unavailable"
+
+
+def read_sort(project_dir: Path, head_tree: str, *, read: "dict | None" = None) -> dict:
+    """Sort the bundle's judgeable files by what this branch's boundary reviews rated.
+
+    The bundle is merge-base → ``head_tree``. Each judgeable file in it is one
+    of :data:`READ_CLASSES`. The reviews that count are the facts
+    :func:`boundary_frontier` reads: ``review`` facts at the boundary stage
+    whose ``head_commit`` is one of this branch's commits since the merge-base.
+    Unlike the frontier, the base they were reviewed against is not asked, so
+    a read survives a base advance. A release batch review never counts: it
+    rates merges on the integration base, not this branch's bundle.
+
+    What a review rated is read only from :data:`READ_FULL_KEY` and
+    :data:`READ_BLOCKING_KEY`; absent keys rate nothing. "Unchanged since
+    rated" is git's own tree comparison: the path is absent from the diff of
+    the rating review's ``head_tree`` against ``head_tree``. A rating whose tree
+    git cannot diff is dropped, so its files fall to never read. A renamed
+    file is a new path, and so is never read.
+
+    Returns ``{"status": "ok", "sort": {class: [path, ...]}, "reviews": n}``
+    (paths in bundle order, ``reviews`` the boundary reviews consulted),
+    ``{"status": "first"}`` when the branch has no boundary review, or
+    ``{"status": "unavailable", "reason"}``. Unavailable means no sort, and the
+    dispatch is what it would have been without one.
+    """
+    from . import critic_consolidate  # noqa: PLC0415 — lazy: critic_consolidate imports this module
+
+    def _unavailable(reason: str) -> dict:
+        return {"status": READ_SORT_UNAVAILABLE, "reason": reason}
+
+    if read is None:
+        read = evidence.read_facts(project_dir)
+    precheck = _store_precheck(read)
+    if precheck is not None:
+        return _unavailable(f"the evidence store could not be read ({precheck[1]})")
+    resolved = coverage.resolve_merge_base_tree(project_dir)
+    if resolved["status"] != "ok":
+        return _unavailable(f"the merge-base could not be resolved ({resolved['reason']})")
+    commits, err = evidence.branch_lineage(project_dir, resolved["merge_base"])
+    if commits is None:
+        return _unavailable(f"the branch history could not be read ({err})")
+    lineage = set(commits)
+    bundle = evidence.tree_diff(project_dir, resolved["tree"], head_tree)
+    if bundle is None:
+        return _unavailable(f"the bundle {resolved['tree'][:12]}..{head_tree[:12]} could not be diffed")
+    files = coverage_algebra.judgeable_files(bundle)
+
+    def _paths(value) -> "set[str]":
+        return {p for p in value if isinstance(p, str)} if isinstance(value, list) else set()
+
+    reviews = 0
+    # (head_tree, rated on every goal, rated BLOCKING-only), one per review that rated anything.
+    ratings: "list[tuple[str, set[str], set[str]]]" = []
+    for fact in read.get("facts", []):
+        if fact.get("kind") != "review":
+            continue
+        body = fact.get("body") or {}
+        try:
+            stage = critic_consolidate.stage_of_manifest(body)
+        except ValueError:
+            continue
+        if stage != critic_consolidate.STAGE_BOUNDARY or body.get("head_commit") not in lineage:
+            continue
+        if body.get("span") == coverage_algebra.RELEASE_SPAN:
+            continue
+        reviews += 1
+        full, blocking = _paths(body.get(READ_FULL_KEY)), _paths(body.get(READ_BLOCKING_KEY))
+        tree = body.get("head_tree")
+        if (full or blocking) and isinstance(tree, str) and tree:
+            ratings.append((tree, full, blocking))
+    if reviews == 0:
+        return {"status": READ_SORT_FIRST}
+
+    rated_paths = sorted({f for f in files if any(f in a or f in b for _t, a, b in ratings)})
+    diffs: "dict[tuple[str, str], list[str] | None]" = {}
+    if rated_paths:
+        pairs = sorted({(tree, head_tree) for tree, _a, _b in ratings})
+        diffs = evidence.tree_diffs(project_dir, pairs, rated_paths)
+    readable = [
+        (set(diffs[(tree, head_tree)]), full, blocking)
+        for tree, full, blocking in ratings
+        if diffs.get((tree, head_tree)) is not None
+    ]
+    sort: "dict[str, list[str]]" = {cls: [] for cls in READ_CLASSES}
+    for f in files:
+        if not any(f in full for _d, full, _b in readable):
+            sort[READ_NEVER].append(f)
+        elif any((f in full or f in blocking) and f not in differ for differ, full, blocking in readable):
+            sort[READ_UNCHANGED].append(f)
+        else:
+            sort[READ_CHANGED].append(f)
+    return {"status": READ_SORT_OK, "sort": sort, "reviews": reviews}
+
+
 def session_review_verdict(project_dir: Path, *, record_grants: bool = False) -> dict:
     """The Stop-hook Critic gate's question, answered by composition (Q2):
     does composed review coverage span this session's base tree → the current

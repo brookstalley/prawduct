@@ -289,6 +289,8 @@ by_scope         [{scope, ...stat block}]
 by_stage         [{stage, ...stat block}] — `inner` / `boundary` / null
 by_span          [{span, ...stat block}] — `bounded` / `full` / `release`, cumulatives
                  only; the `full` entry adds `reasons` {decline code: count}
+read_sort        {reviews, unsorted, never_read, changed, unchanged} — repeat
+                 cumulatives' bundle files by what the branch had rated (below)
 consolidated_by  {subagent-stop, explicit, session-end-backstop, unrecorded}
                  — review.critic events per `trigger`, every path listed even
                  at zero; `unrecorded` is events without a known value
@@ -388,6 +390,13 @@ is `unrecorded`. The `full` entry's `reasons` counts each recorded decline code 
 so why a repeat ran full is a query. Other modes carry no span and are not grouped. Schema 11 added
 the key. This is the bounded-cumulative lever's yield, read against its falsifier
 (`.prawduct/artifacts/bounded-cumulative-design.md`).
+
+`read_sort` sums how repeat cumulatives' bundles sorted (#1355): each judgeable file is
+`never_read` (no boundary review on the branch rated it on every goal), `changed` (rated, and
+differing from every rating) or `unchanged` (byte-identical to one), per the record's `read_sort`
+(`gates.read_sort`). `reviews` counts the cumulatives that recorded a sort; `unsorted` the rest: a
+first review, a sort that could not be derived, an event from before the key. Schema 16 added it.
+Which class a finding's files fell in is a query over the review fact, which carries the lists.
 
 Mode keys are the short tokens (`chunk` / `final` / `cumulative` /
 `verify-resolutions`), derived from the persisted verbose strings. `review.pr`
