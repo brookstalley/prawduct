@@ -74,6 +74,14 @@ RESULT_MEANINGS = {
         "with `Test caching` on, whether the merge check could read the runner's cache verdict "
         "for this tree — when it could not, the PR description says the check did not run"
     ),
+    "test-evidence": (
+        "the saved suite run does not vouch for this tree (`prawduct-hook test-status`); "
+        "recording a run moves no tree, so no review round follows it"
+    ),
+    "test-evidence-red": (
+        "the saved suite run is red; the review rates its failures BLOCKING, so this names "
+        "them for the description and refuses nothing itself"
+    ),
 }
 
 
@@ -487,12 +495,44 @@ def _cache_verdict(project_dir: Path) -> list[Result]:
     )]
 
 
+def _test_evidence(project_dir: Path) -> list[Result]:
+    """Refuse a PR whose saved suite run does not vouch for this tree.
+
+    The PR is where the suite is owed: a review only reports stale evidence as an
+    observation, because recording a run writes nothing a review covers, and a
+    WARNING there bought a fix round for a gap this check closes for free. The
+    verdict and its remedy are ``test-status``'s own (``gates.tests_are_current``,
+    ``gates.suite_remedy``), so this check cannot disagree with what the builder
+    is told to run.
+
+    A doc-only branch owes no suite: the flow skips the run for it
+    (``coverage._pr_diff_is_doc_only``, the predicate ``check-pr-doc-only``
+    answers), so refusing here would block a PR the flow sends straight to this
+    step. A red run is not refused here: the review rates its failures BLOCKING
+    and owns the waiver for failures the base already had, which this check
+    cannot see, so refusing would block a PR whose red was waived.
+    """
+    from . import coverage, gates  # noqa: PLC0415
+
+    doc_only, _status = coverage._pr_diff_is_doc_only(project_dir)
+    if doc_only:
+        return []
+    current, reason, _clause = gates.tests_are_current(project_dir)
+    if current:
+        return []
+    step = gates.suite_remedy(project_dir)
+    if step.state == gates.SUITE_FAILING:
+        return [Result("test-evidence-red", WARNING, [reason])]
+    return [Result("test-evidence", REFUSE, [f"{reason} — {step.remedy}"])]
+
+
 def _checks(base: str, merge_base: str):
     """``(group name, severity if it raises, the check)`` in output order. The
     group is what the one-line clean answer says was checked; the severity is
     the check's own, so a refusing check that raised fails closed."""
     return (
         ("credential-shape", REFUSE, lambda d: _credential_shape(d, merge_base)),
+        ("test-evidence", REFUSE, _test_evidence),
         ("closes", WARNING, lambda d: _closure(d, base, merge_base)),
         ("chunks-open", INFO, _chunks_open),
         ("review-tree-changed", INFO, _review_tree_changed),

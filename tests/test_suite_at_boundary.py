@@ -90,28 +90,42 @@ class TestTheOwnersRowCarriesThePerChunkOptIn:
 
 
 class TestTheReviewerDoesNotAskForAPerChunkRun:
-    def test_the_inner_stage_reads_stale_as_in_flight(self):
-        text = _read("skills/critic/goals-1-3.md")
-        assert (
-            "stale/missing → no finding (**WARNING** only at the boundary, "
-            "where the suite runs)" in text
-        )
-        assert "stale/missing → **WARNING** — that exit code" not in text
+    """Stale or missing evidence is an observation at every stage (#1356). It was
+    a WARNING at `cumulative`, which bought a review round to record a run the
+    PR gate now refuses on by itself (`check-pr-hygiene`'s `test-evidence`), and
+    recording a run moves no tree. All three carriers say so, and none still
+    rates it a WARNING."""
 
-    def test_the_full_protocol_splits_the_verdict_by_mode(self):
+    OLD_WARNING = (
+        "stale/missing → **WARNING** at `cumulative`",
+        "WARNING only at the boundary",
+        "evidence missing → WARNING at `cumulative`",
+        "stale/missing → **WARNING** — that exit code",
+    )
+
+    def test_the_inner_stage_reads_stale_as_no_finding(self):
+        text = _read("skills/critic/goals-1-3.md")
+        assert "stale/missing → no finding (the PR gate refuses it)" in text
+
+    def test_the_full_protocol_reads_stale_as_an_observation_at_every_stage(self):
         text = _read("skills/critic/review-protocol.md")
         assert (
-            "stale/missing → **WARNING** at `cumulative`; at `final` an observation "
-            "that the suite is owed before the work lands" in text
+            "stale/missing → an observation that the suite is owed (the PR gate refuses it)" in text
         )
 
     def test_the_coordinator_step_agrees(self):
         text = _read("skills/critic/SKILL.md")
         assert (
-            "(exit 1 = stale, or evidence missing → WARNING at `cumulative`, an "
-            "observation at `final`)" in text
+            "(exit 1 = stale, or evidence missing → an observation: the PR gate refuses it)" in text
         )
         assert "→ WARNING in your review)" not in text
+
+    def test_no_carrier_still_rates_stale_a_warning(self):
+        for rel in ("skills/critic/goals-1-3.md", "skills/critic/review-protocol.md", "skills/critic/SKILL.md"):
+            text = _read(rel)
+            assert "test-status" in text, rel  # the scan reached a carrier
+            for phrase in self.OLD_WARNING:
+                assert phrase not in text, (rel, phrase)
 
     def test_failures_stay_blocking_at_every_stage(self):
         """Only staleness moved. A red record is still the builder's to fix

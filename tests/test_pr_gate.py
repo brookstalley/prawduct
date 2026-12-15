@@ -110,6 +110,16 @@ def _refusals(repo: Path, guard: str) -> list[dict]:
     ]
 
 
+@pytest.fixture(autouse=True)
+def _suite_answered_elsewhere(request, monkeypatch):
+    """No fixture repo here records a suite run, which the test-evidence check
+    refuses. Every class but :class:`TestTestEvidence` stubs that check out, so
+    the input a test names stays the only thing between a pass and its result."""
+    if request.cls is not None and request.cls.__name__ == "TestTestEvidence":
+        return
+    monkeypatch.setattr(pr_gate, "_test_evidence", lambda _d: [])
+
+
 BACKLOG = (
     "# Backlog\n\n"
     "## Open\n\n"
@@ -154,6 +164,80 @@ class TestHygieneAnswers:
         r = _run(repo, "check-pr-hygiene", "--nope")
         assert r.returncode == 2
         assert "--nope" in r.stderr
+
+
+# --- check-pr-hygiene: the suite is owed at the PR ---------------------------
+
+
+class TestTestEvidence:
+    def test_a_branch_with_no_recorded_run_is_refused_and_recorded(self, tmp_path):
+        """Input that trips it: the branch changes `app.py` and no suite run was
+        ever recorded. The real verdict answers (nothing stubbed), and the
+        refusal names the remedy `test-status` would print."""
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=[])
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 1, (r.stdout, r.stderr)
+        assert "test-evidence (refuse)" in r.stdout
+        assert "test-evidence record" in r.stdout
+        facts = _refusals(repo, pr_gate.HYGIENE_GUARD)
+        assert [f["body"]["reason"] for f in facts] == ["test-evidence"]
+
+    def test_a_doc_only_branch_owes_no_run(self, tmp_path):
+        """The flow sends a doc-only branch to this step without a suite run, so
+        the same no-run fixture with only a doc changed passes. Base and branch
+        both carry `app.py` unchanged; the branch adds `docs/notes.md`."""
+        repo = tmp_path / "repo"
+        (repo / ".prawduct").mkdir(parents=True)
+        _git(repo, "init", "-q", "-b", "develop")
+        (repo / "app.py").write_text("print(1)\n")
+        (repo / ".prawduct" / "project-state.yaml").write_text(
+            "project_name: fixture\nbase_branch: develop\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "base")
+        _git(repo, "checkout", "-q", "-b", "docs/notes")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "notes.md").write_text("# Notes\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "docs: notes")
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        assert "nothing to report" in r.stdout
+
+    def test_current_evidence_passes(self, tmp_path, monkeypatch):
+        """The control for the refusal: the same branch, with the verdict
+        `test-status` reads answering current."""
+        from lib import gates
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=[])
+        monkeypatch.setattr(gates, "tests_are_current", lambda _d: (True, "tree-valid", "tree"))
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        assert "nothing to report" in r.stdout
+
+    def test_a_run_in_progress_is_told_to_wait(self, tmp_path, monkeypatch):
+        """A stale verdict while a run is recording refuses with the wait remedy,
+        never 'run the suite', which would start a second run on top of it."""
+        from lib import gates
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=[])
+        monkeypatch.setattr(gates, "tests_are_current", lambda _d: (False, "a run is going", "none"))
+        monkeypatch.setattr(gates, "suite_remedy",
+                            lambda _d: gates.SuiteStep(gates.SUITE_RUNNING, gates.WAIT_FOR_RUN))
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 1, (r.stdout, r.stderr)
+        assert "test-status --wait" in r.stdout
+
+    def test_a_red_run_warns_and_does_not_refuse(self, tmp_path, monkeypatch):
+        """Input that trips it: the saved run failed. The review owns red (its
+        BLOCKING finding, and the waiver for failures the base already had), so
+        this check names it as a warning and the exit stays 0."""
+        from lib import gates
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=[])
+        monkeypatch.setattr(gates, "tests_are_current", lambda _d: (False, "2 failed", "none"))
+        monkeypatch.setattr(gates, "suite_remedy",
+                            lambda _d: gates.SuiteStep(gates.SUITE_FAILING, "fix them"))
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        assert "test-evidence-red (warning)" in r.stdout
+        assert "2 failed" in r.stdout
 
 
 # --- check-pr-hygiene: the closure check -------------------------------------

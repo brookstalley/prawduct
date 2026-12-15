@@ -27,6 +27,29 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, later (review lanes, stale evidence, #1354).** Answering three asks:
+(1) Filing "correctness loops, judgment runs once" as a design-stage item and writing its design:
+"yes, but make sure it considers arch and maintainability ... it makes no sense to loop on correctness
+only to reject architecture. We need to really think about this, and have gates that are final when they
+pass (barring huge surprises)." Reading: architecture and maintainability are judged before the
+correctness loop spends anything, not after it. A gate that passes stays passed, and only a surprise the
+design names explicitly reopens it. Replaces the agent's earlier ordering (all lanes together in round 1).
+(2) "yes": stale or missing test evidence at a cumulative review becomes an observation, and the PR
+hygiene check refuses stale evidence. Red evidence stays BLOCKING.
+(3) "yes": triage upstream report #1354.
+
+**2026-12-15 (discodon's review/test loop on 3.12.1-dev).** Answering three asks:
+(2) "yes definitely": discodon opts into `boundary_review: per_release` (#1223), so a fix tail after a
+blocker-free review defers to its release check. The setting is discodon's to land, through its
+integration branch (a branch may add it only to be judged by it after merge). The discodon session
+carries it, with this entry cited in discodon's own rulings file.
+(3) "yes check": check whether the PR flow already refuses stale test evidence before stale evidence
+at a cumulative review stops being a WARNING. Not yet a ruling on the severity.
+(1) Ending the #1130 native-review pairing: not ruled. The owner's words: "it has found legitimate,
+important things, right? Is there something more creative we can do, like pair it with
+critic/correctness, loop those two until some satisfaction, then do the other critics? ... Really
+think about how we might be able to keep the benefits but reduce the tax". A design answer is owed.
+
 **2026-12-09 (landing #1349 and the test-cache sweep).** "Yes to all", answering five asks:
 (1) Open the #1349 PR (fix/1349-reap-interrupted-removal) into develop.
 (2) Merge #1351 (the test-cache sweep) once its CI is green, after #1349 merges, because #1351 cites a
