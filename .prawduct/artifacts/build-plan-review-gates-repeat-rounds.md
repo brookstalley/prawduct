@@ -57,7 +57,9 @@ has read, and asks of a file it has read only whether the change to it ships som
   rated; not rated again, handed to the reviewer as context). One function decides it, and the
   bounded and moved-base paths both call it.
 - **Bytes are compared by git, per tree.** "Unchanged since rated" means the path is absent from
-  git's diff of the rating review's head tree against HEAD's tree. Nothing is normalised and no blob
+  git's diff of the rating review's head tree against HEAD's tree, and from the diff of the
+  bundle base it was rated against to the current merge-base (both ends of the change; see chunk
+  03's decisions). Nothing is normalised and no blob
   id is stored on a fact: the review's `head_tree` and the path already determine it. A tree git no
   longer holds makes its files never read. A renamed file is a new path, so it is never read.
 - **The record is per pass, and only boundary reviews write it.** A `cumulative`'s fact names the
@@ -197,6 +199,27 @@ keys chunk 01 writes.
   the review, riding chunk 03's: the directive's two readings of "BLOCKING" (Goals 1-3 by the inner
   set; Goal 4, the Records Pass and the framework checks by what they rate BLOCKING), a demotion
   count inflated by promote-then-demote, and the amendment's missing ruling citations.
+
+- Chunk 03: the clean-path condition asks the newest boundary review on this branch's history,
+  from its own bundle base to its head (`boundary_frontier` now returns it as `last_review` on a
+  `base-moved` answer, so no third read of the merge-base and lineage). Older reviews are covered
+  by induction: each was full, bounded from a clean path, or carried under this same condition.
+- Chunk 03: a base-moved repeat is carried only when it would rate something and narrow
+  something (`carries_anything`): with every judgeable file unchanged the subject would rate
+  nothing, so it reads the whole span, as a HEAD already reviewed does. A carried repeat with no
+  unchanged file still narrows its changed files to BLOCKING-only.
+- Chunk 03: carried files leave `judged` too, so they buy no roster and are not counted in the
+  signals line's judgeable files; the native review's skip is recorded by `span_reason: carried`
+  and a note, not a new key, because nothing would read one.
+- Chunk 03, from its review (rev-20261215T194930Z-2ada09ad, BLOCKING): "unchanged" compared only
+  HEAD's bytes with the rated head, so after a base merge resolved to the branch's side a file kept
+  its rated bytes while its change against the new base reverted the base's edit, unread, and was
+  carried. `read_sort` now also requires the file's base side to match the bundle base the rating
+  was taken against; a base side git cannot read vouches for nothing. The Goals' "bytes are
+  compared by git, per tree" bullet named one end and is corrected above. On a bounded span the
+  base has not moved, so nothing changes there.
+- Chunk 03: the narrowed dispatch line said "never read" of a non-judgeable subject file, which
+  the read record does not track; it now says "never read … or not judgeable" (bounded spans too).
 
 **Level:** High for chunks 01 and 02, Medium for 03 and 04. The dispatch path was read before this
 plan was written: how `begin_review` picks a cumulative's span, what `gates.boundary_frontier`

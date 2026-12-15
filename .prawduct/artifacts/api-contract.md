@@ -217,7 +217,15 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   directives name them, and the fact records `files_shape_reopened` and `findings_narrowed` (the
   findings below BLOCKING consolidation recorded as observations because they name only those
   files; 0 when it narrowed and demoted none). A never-read file outside the delta makes the span
-  `full` with `span_reason: never-read`. `dispatch_directives` is on the manifest when a reviewer
+  `full` with `span_reason: never-read`. A repeat whose base moved is carried when the last
+  boundary review on the branch has a clean path, a suite run met HEAD's tree and the sort was
+  derived (added 2026-12-15, #1355, `gates.carry_verdict`): the span stays `full` with
+  `span_reason: carried`, the files the sort calls unchanged leave `files_reviewed` for
+  `files_carried` (manifest and fact; `files_context` too), changed files are narrowed as on a
+  bounded repeat, no native review is paired, and the fact is a coverage edge when every
+  judgeable changed file is in `files_reviewed` or `files_carried`, so a plugin without the key
+  reads it as no edge. A failed condition keeps `span_reason: base-moved` and the note names it.
+  `dispatch_directives` is on the manifest when a reviewer
   model is set or the roster has three reviewers),
   `critic-consolidate`
   (merge partials → evidence fact, mutating; reads the Critic's dispatch mark WITHOUT consuming it

@@ -875,7 +875,9 @@ LAST_MEASURED_TOKENS = {
     # signposts to the next heading.
     # -5 on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing evidence is an
     # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
-    "skills/critic/review-protocol.md": 4344,
+    # -13 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355): the `files_context` rule
+    # covers every cumulative, a carried repeat's carried files included, in fewer words.
+    "skills/critic/review-protocol.md": 4331,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -1318,7 +1320,12 @@ LAST_MEASURED_TOKENS = {
     # "the boundary review re-reads that delta" corrected in fewer words. No reviewer route loads this
     # file, so it is priced against maintainer reads only, against a repeat round whose warnings on
     # files already read restarted the loop (`documentation/issues/1355-design.md`).
-    "skills/critic/review-cycle.md": 8364,
+    # +125 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355), DECLARED: "A moved base
+    # carries what was read", the maintainer's one home for the carried repeat (its three conditions,
+    # "unchanged at both ends", `files_carried` and the edge that counts it, the unpaired native
+    # review), compressed in place first. No reviewer route loads this file; priced against maintainer reads only, against the
+    # whole-bundle re-read every base sync bought (the design's decision 6).
+    "skills/critic/review-cycle.md": 8489,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -1556,7 +1563,9 @@ LAST_MEASURED_TOKENS = {
     # -4 on 2026-12-08 (cumulative-critic-gaps, #1305): exit 2's row also names a chunk no full
     # review saw and its `--chunks`, paid by cutting that row's `verify-resolutions` qualifier (the
     # demotion property states it) and exit 4's `--force` clause (step 4 states the rule). Lowered.
-    "skills/critic/SKILL.md": 3437,
+    # -4 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355): step 5's pointer to the
+    # `files_context` rule names every cumulative, in fewer words.
+    "skills/critic/SKILL.md": 3433,
     # -8 on 2026-09-28 (opus-55-w3), C-24: the dangling S1/S2/S6 ids cut per the Opus 5.5
     # prompt audit's slice C; the ceiling lowered with it.
     "skills/critic/framework-checks.md": 1108,
@@ -7220,7 +7229,8 @@ class TestReviewCycle:
         # LOWERED 8241 -> 8239 (principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
         # LOWERED 8239 -> 8196 (cumulative-critic-gaps, #1305, 2026-12-08) — see LAST_MEASURED_TOKENS.
         # RAISED 8196 -> 8365 (review-gates-repeat-rounds Chunk 02, #1355) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 8365, f"review-cycle.md is ~{tokens} tokens, should be <8365"
+        # RAISED 8365 -> 8490 (review-gates-repeat-rounds Chunk 03, #1355) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 8490, f"review-cycle.md is ~{tokens} tokens, should be <8490"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to

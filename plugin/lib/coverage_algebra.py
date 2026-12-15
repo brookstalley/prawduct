@@ -738,13 +738,23 @@ def reviews_linked_from(reviews: list[dict], root_tree: str) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 
+#: A base-moved repeat cumulative's files that a boundary review on its branch
+#: rated, unchanged since at both ends, and so not rated again (``gates.carry_verdict``).
+#: An edge counts them with ``files_reviewed``: the fact vouches for them by the
+#: earlier rating, as the base-advance transfer vouches for a whole diff.
+FILES_CARRIED_KEY = "files_carried"
+
+
 def review_edges(facts: list[dict]) -> list[dict]:
     """Valid edges from ``review`` facts:
     ``{"src", "dst", "fact"}``. Validity — the fact recorded both trees as
     full-length git object ids, every judgeable changed file is within its
-    reviewed set, and it is not a release batch review (:func:`is_release_batch`);
-    anything less yields no edge (a partial or malformed fact must weaken
-    coverage, never strengthen it).
+    reviewed set or its carried set (:data:`FILES_CARRIED_KEY`), and it is not
+    a release batch review (:func:`is_release_batch`); anything less yields no
+    edge (a partial or malformed fact must weaken coverage, never strengthen
+    it). A carried set that is not a list carries nothing, and a plugin older
+    than the key sees a carried fact as under-reviewed and asks for more
+    review, the safe direction.
 
     The tree ids are shape-checked here rather than trusted because facts are
     read back from a plain file on disk: a corrupted or hand-edited one can
@@ -774,6 +784,9 @@ def review_edges(facts: list[dict]) -> list[dict]:
         ):
             continue
         reviewed = {f for f in files_reviewed if isinstance(f, str)}
+        carried = body.get(FILES_CARRIED_KEY)
+        if isinstance(carried, list):
+            reviewed |= {f for f in carried if isinstance(f, str)}
         changed = [f for f in files_changed if isinstance(f, str)]
         if any(f not in reviewed for f in judgeable_files(changed)):
             continue  # under-reviewed interval — not an edge

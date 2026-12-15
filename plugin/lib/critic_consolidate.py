@@ -2761,6 +2761,9 @@ def signals_line(manifest: dict) -> str:
         line += f" · Span: bounded from {manifest.get('bounded_from')}"
     elif span == SPAN_FULL:
         line += " · Span: full"
+        carried = manifest.get(coverage_algebra.FILES_CARRIED_KEY)
+        if carried:
+            line += f", {len(carried)} file(s) carried as `files_context`"
     elif span == SPAN_RELEASE:
         line += f" · Span: release from {str(manifest.get('base_commit') or '?')[:12]}"
         since = manifest.get("files_since_anchor")
@@ -4295,6 +4298,21 @@ def never_read_outside_delta(
     return [f for f in never if f not in inside]
 
 
+def carries_anything(sort: "dict | None") -> bool:
+    """Whether a base-moved repeat with this sort would read anything differently
+    if it carried (:func:`gates.carry_verdict`): some file to carry or to read
+    for BLOCKING only, and some judgeable file left to rate. With no sort the
+    carry is still asked, so its decline names the missing sort. With every
+    judgeable file unchanged the subject would rate nothing, and answering that
+    is the refusal a cumulative never gives; the whole bundle is read instead,
+    as for a HEAD already reviewed."""
+    if sort is None:
+        return True
+    narrowed = sort[gates.READ_CHANGED] or sort[gates.READ_UNCHANGED]
+    rated = sort[gates.READ_NEVER] or sort[gates.READ_CHANGED]
+    return bool(narrowed and rated)
+
+
 def narrowed_subject(
     prawduct_dir: Path, subject: "list[str]", sort: dict
 ) -> "tuple[list[str], list[str]]":
@@ -4331,9 +4349,10 @@ def narrowed_subject(
 def narrowed_dispatch_line(
     subject: "list[str]", blocking_only: "list[str]", reopened: "list[str]", context: "list[str]"
 ) -> str:
-    """What a bounded repeat reads, in the builder's words: the files read in
-    full, those read for BLOCKING only (and which of them reopen the shape
-    goals), how many are not rated, and how to buy the whole re-read."""
+    """What a narrowed repeat, bounded or carried, reads, in the builder's words:
+    the files read in full, those read for BLOCKING only (and which of them
+    reopen the shape goals), how many are not rated, and how to buy the whole
+    re-read."""
     full = [f for f in subject if f not in set(blocking_only)]
 
     def _names(paths: "list[str]") -> str:
@@ -4341,8 +4360,8 @@ def narrowed_dispatch_line(
 
     line = (
         f"this cumulative reads {len(full)} file(s) in full, never read by a boundary review "
-        f"on this branch ({_names(full)}); {len(blocking_only)} for BLOCKING only, read before "
-        f"and changed since ({_names(blocking_only)})"
+        f"on this branch or not judgeable ({_names(full)}); {len(blocking_only)} for BLOCKING "
+        f"only, read before and changed since ({_names(blocking_only)})"
     )
     if reopened:
         line += f", the shape goals reopened for BLOCKING only on {_names(reopened)}"
@@ -4466,7 +4485,11 @@ def begin_review(
       bounded review rates the delta and reads the rest of the bundle as
       oracle; record-lint and the chunk proposal grade the whole bundle either
       way. ``--chosen-by`` equal to ``critic_mode.FULL_SPAN_RATIONALE`` (the
-      ``full`` token) asks for the whole bundle.
+      ``full`` token) asks for the whole bundle. A repeat whose base moved stays
+      ``full`` and, when :func:`gates.carry_verdict` allows it, is carried
+      (``span_reason`` :data:`gates.SPAN_FULL_CARRIED`): the files
+      :func:`gates.read_sort` calls unchanged leave ``files_reviewed`` for
+      ``files_carried`` and ride as ``files_context``.
     - ``cumulative`` with ``span_request == "release"`` (``critic-begin --span
       release``, the release batch review, #1232; a ``cumulative`` asked with no
       span derives it where ``boundary_coverage.integration_base_tip`` holds and
@@ -4983,10 +5006,36 @@ def begin_review(
                 )
             else:
                 span_reason = frontier["code"]
-                notes.append(
-                    f"this cumulative reviews the whole bundle (merge-base → HEAD): "
-                    f"{frontier['reason']}"
-                )
+                decline = ""
+                if span_reason == gates.SPAN_FULL_BASE_MOVED and carries_anything(sorted_reads):
+                    carry = gates.carry_verdict(
+                        project_dir, frontier, head_tree, sorted_reads, read=read_store()
+                    )
+                    if carry["status"] == "carried":
+                        span_reason = gates.SPAN_FULL_CARRIED
+                    else:
+                        decline = "; it carries nothing it read before, because " + "; and ".join(
+                            carry["reasons"]
+                        )
+                if span_reason == gates.SPAN_FULL_CARRIED:
+                    unchanged = len(sorted_reads[gates.READ_UNCHANGED])
+                    notes.append(
+                        "this cumulative spans the whole bundle (merge-base → HEAD), because "
+                        "the base has moved since this branch's last boundary review, and "
+                        + (
+                            f"carries the {unchanged} file(s) this branch's boundary reviews "
+                            "rated whose change is the one they read: they ride as context "
+                            "and are not rated again"
+                            if unchanged else
+                            "carries no file, since every file its boundary reviews rated has "
+                            "changed since, but reads those for BLOCKING only"
+                        )
+                    )
+                else:
+                    notes.append(
+                        f"this cumulative reviews the whole bundle (merge-base → HEAD): "
+                        f"{frontier['reason']}{decline}"
+                    )
         if sort_note:
             notes.append(sort_note)
     else:  # verify-resolutions
@@ -5506,16 +5555,26 @@ def begin_review(
         files_context = [
             f for f in files_changed if f not in files_reviewed and f not in files_oracle
         ]
+    # A carried repeat's span is the whole bundle, and the files a boundary
+    # review on this branch rated, unchanged since, leave the subject: they ride
+    # as context, and the fact names them so its edge still covers them
+    # (`coverage_algebra.review_edges`).
+    files_carried: "list[str]" = []
+    if span_reason == gates.SPAN_FULL_CARRIED and sorted_reads is not None:
+        unchanged = set(sorted_reads[gates.READ_UNCHANGED])
+        files_carried = [f for f in files_reviewed if f in unchanged]
+        files_reviewed = [f for f in files_reviewed if f not in unchanged]
+        files_context = list(files_carried)
 
-    # A bounded repeat rates a subject file a boundary review already read for
-    # BLOCKING only (decision 5 of documentation/issues/1355-design.md). A full
-    # span narrows nothing: it is a first review, an override, a HEAD already
-    # reviewed, or a path only a review spanning the bundle may clear. An
-    # underivable sort narrows nothing either, so the review reads as it would
-    # have without one.
+    # A bounded or carried repeat rates a subject file a boundary review already
+    # read for BLOCKING only (decision 5 of documentation/issues/1355-design.md).
+    # Any other full span narrows nothing: it is a first review, an override, a
+    # HEAD already reviewed, or a path only a review spanning the bundle may
+    # clear. An underivable sort narrows nothing either, so the review reads as
+    # it would have without one.
     files_blocking_only: "list[str]" = []
     files_shape_reopened: "list[str]" = []
-    if span == SPAN_BOUNDED and sorted_reads is not None:
+    if (span == SPAN_BOUNDED or span_reason == gates.SPAN_FULL_CARRIED) and sorted_reads is not None:
         files_blocking_only, files_shape_reopened = narrowed_subject(
             prawduct_dir, files_reviewed, sorted_reads
         )
@@ -5525,9 +5584,12 @@ def begin_review(
 
     # `judged`: a release subject file owed only against the anchor is rated, so it
     # counts toward the roster (a risk surface among them buys the coordinator).
-    # A file read for BLOCKING only escalates nothing: the depth the roster buys
-    # is for a first read, and a reopened file's shape goals go to whichever
-    # reviewer holds them, for BLOCKING only.
+    # A carried file is not rated at all, so it leaves `judged` too. A file read
+    # for BLOCKING only escalates nothing: the depth the roster buys is for a
+    # first read, and a reopened file's shape goals go to whichever reviewer
+    # holds them, for BLOCKING only.
+    if files_carried:
+        judged = [f for f in judged if f not in set(files_carried)]
     roster, roster_chosen_by = _derive_roster(
         mode_token, [f for f in judged if f not in set(files_blocking_only)], prawduct_dir,
         project_dir=project_dir, head_tree=head_tree,
@@ -5536,6 +5598,8 @@ def begin_review(
         roster_chosen_by += (
             f"; {len(files_blocking_only)} file(s) read for BLOCKING only, not counted"
         )
+    if files_carried:
+        roster_chosen_by += f"; {len(files_carried)} file(s) carried, not counted"
     review_id = mint_review_id()
 
     # ST8: the code-derived proposal from THIS interval, then the declared set
@@ -5785,6 +5849,8 @@ def begin_review(
         manifest[FILES_SHAPE_REOPENED_KEY] = list(files_shape_reopened)
     if sorted_reads is not None:
         manifest[gates.READ_SORT_KEY] = sorted_reads
+    if files_carried:
+        manifest[coverage_algebra.FILES_CARRIED_KEY] = list(files_carried)
     if since_anchor:
         # Rated against the release anchor, not the interval's base; the signals
         # line every reviewer is handed says so (`signals_line`).
@@ -5831,6 +5897,14 @@ def begin_review(
     # boundary review that does not pair says why, since a silent skip reads as a
     # native review that never landed; a released build says nothing new.
     paired, pairing_reason = native_review_pairing(prawduct_dir, mode_token, review_id=review_id)
+    if paired and files_carried:
+        # The native review takes a commit range, and a carried repeat's only
+        # range is the whole bundle, wider than its subject. The fact's
+        # `span_reason` records why this review has no native pair.
+        paired, pairing_reason = False, (
+            "a carried repeat's only commit range is the whole bundle, wider than "
+            "the files it rates"
+        )
     if paired:
         named = native_review_range(
             project_dir, base_commit, manifest.get("base_tree"), head_commit,
@@ -6286,8 +6360,9 @@ def _validate_read_record(data: dict) -> tuple[bool, str]:
     (what this review rates, each a list of paths, no path in both, written only
     at the boundary stage, because only a boundary review's ratings are sorted
     by), ``files_blocking_only`` (exactly ``read_blocking``'s files) with
-    ``files_shape_reopened`` (a subset of it), and ``read_sort`` (an object
-    holding exactly the three class lists, pairwise disjoint)."""
+    ``files_shape_reopened`` (a subset of it), ``read_sort`` (an object
+    holding exactly the three class lists, pairwise disjoint), and
+    ``files_carried`` (:func:`_validate_carried`)."""
     full, blocking = data.get(gates.READ_FULL_KEY), data.get(gates.READ_BLOCKING_KEY)
     for key, value in ((gates.READ_FULL_KEY, full), (gates.READ_BLOCKING_KEY, blocking)):
         if value is not None and not _str_list(value):
@@ -6324,21 +6399,50 @@ def _validate_read_record(data: dict) -> tuple[bool, str]:
             f"which '{FILES_BLOCKING_ONLY_KEY}' does not: only a file read for BLOCKING only reopens"
         )
     sort = data.get(gates.READ_SORT_KEY)
-    if sort is None:
+    if sort is not None:
+        if not (
+            isinstance(sort, dict) and sorted(sort) == sorted(gates.READ_CLASSES)
+            and all(_str_list(v) for v in sort.values())
+        ):
+            return False, (
+                f"'{gates.READ_SORT_KEY}' must map exactly {list(gates.READ_CLASSES)} "
+                "to lists of non-empty strings, or be null"
+            )
+        seen: "set[str]" = set()
+        for paths in sort.values():
+            if seen & set(paths):
+                return False, f"'{gates.READ_SORT_KEY}' puts {sorted(seen & set(paths))} in two classes"
+            seen |= set(paths)
+    return _validate_carried(data, sort)
+
+
+def _validate_carried(data: dict, sort: "dict | None") -> tuple[bool, str]:
+    """``files_carried``: a list of paths, only on a carried repeat
+    (``span_reason`` :data:`gates.SPAN_FULL_CARRIED`), each a changed file of the
+    interval that the review does not rate and that its read sort calls
+    unchanged. An edge counts these files as covered, so a carried file the
+    sort did not vouch for would be covered by nothing."""
+    key = coverage_algebra.FILES_CARRIED_KEY
+    carried = data.get(key)
+    if carried is None:
         return True, ""
-    if not (
-        isinstance(sort, dict) and sorted(sort) == sorted(gates.READ_CLASSES)
-        and all(_str_list(v) for v in sort.values())
-    ):
+    if not _str_list(carried):
+        return False, f"'{key}' must be a list of non-empty strings or null"
+    if data.get("span_reason") != gates.SPAN_FULL_CARRIED:
         return False, (
-            f"'{gates.READ_SORT_KEY}' must map exactly {list(gates.READ_CLASSES)} "
-            "to lists of non-empty strings, or be null"
+            f"'{key}' is written only by a carried repeat "
+            f"(span_reason '{gates.SPAN_FULL_CARRIED}'), and this manifest's is "
+            f"{data.get('span_reason')!r}"
         )
-    seen: "set[str]" = set()
-    for paths in sort.values():
-        if seen & set(paths):
-            return False, f"'{gates.READ_SORT_KEY}' puts {sorted(seen & set(paths))} in two classes"
-        seen |= set(paths)
+    problems = (
+        (set(carried) & set(data.get("files_reviewed") or []), "are also rated"),
+        (set(carried) - set(data.get("files_changed") or []), "are not changed files of the interval"),
+        (set(carried) - set((sort or {}).get(gates.READ_UNCHANGED) or []),
+         "are not unchanged in the read sort"),
+    )
+    for paths, why in problems:
+        if paths:
+            return False, f"'{key}' names {sorted(paths)}, which {why}"
     return True, ""
 
 
@@ -6365,7 +6469,8 @@ def validate_manifest(data) -> tuple[bool, str]:
     only on a manifest written before they existed; ``slow_tests`` and
     ``slow_tests_left_out`` (the test-economy evidence ``signals`` renders),
     absent when the ledger timed no changed test as slow; ``read_full``,
-    ``read_blocking`` and ``read_sort`` (:func:`_validate_read_record`).
+    ``read_blocking``, ``read_sort`` and ``files_carried``
+    (:func:`_validate_read_record`).
 
     The v2 (model-written) manifest shape carries none of the v3 interval
     fields, so it fails here loudly — a stale cached skill hand-authoring a
@@ -7900,8 +8005,10 @@ def build_fact_body(
     # absent key is "rated nothing", which a null or an empty list would not say.
     # Which of the BLOCKING-only files reopened the shape goals rides too, so a
     # reopen's yield is a store query; the BLOCKING-only set is `read_blocking`.
+    # A carried repeat's carried files ride because its edge counts them
+    # (`coverage_algebra.review_edges`): without them the fact covers nothing.
     for key in (gates.READ_FULL_KEY, gates.READ_BLOCKING_KEY, gates.READ_SORT_KEY,
-                FILES_SHAPE_REOPENED_KEY):
+                FILES_SHAPE_REOPENED_KEY, coverage_algebra.FILES_CARRIED_KEY):
         if manifest.get(key) is not None:
             body[key] = manifest[key]
     # The review a verify pass anchored to (``coverage_algebra.prior_review``

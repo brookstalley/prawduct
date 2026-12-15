@@ -2973,6 +2973,10 @@ SPAN_FULL_OVERRIDE = "override"
 #: before the read record existed, which each live branch reads once. The
 #: whole bundle is the span that reads it with its whole change in view.
 SPAN_FULL_NEVER_READ = "never-read"
+#: Not a decline: the base moved, and every condition of :func:`carry_verdict`
+#: held, so the span is the whole bundle and the files a boundary review on this
+#: branch rated, unchanged since, are carried rather than rated again.
+SPAN_FULL_CARRIED = "carried"
 
 
 def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
@@ -3013,7 +3017,11 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
     ``SPAN_FULL_*`` constants, and ``reason`` the sentence the dispatch prints.
     Anything unreadable is ``full`` with :data:`SPAN_FULL_UNREADABLE` — the
     whole span is today's behaviour, so not finding a frontier never costs
-    coverage.
+    coverage. A :data:`SPAN_FULL_BASE_MOVED` answer also carries
+    ``last_review``: the newest boundary review on this lineage, as
+    ``{"fact_id", "head_tree", "base_tree"}`` with ``base_tree`` its bundle
+    base (``None`` when git cannot resolve it), which :func:`carry_verdict`
+    asks for a clean path.
     """
     from . import critic_consolidate  # noqa: PLC0415 — lazy: critic_consolidate imports this module
 
@@ -3052,6 +3060,7 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
     facts = read.get("facts", [])
     base_moved = False
     base_unreadable = False
+    last_review: "dict | None" = None
     for fact in reversed(facts):
         if fact.get("kind") != "review":
             continue
@@ -3073,6 +3082,11 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
             if isinstance(base_reviewed, str) and base_reviewed
             else body.get("base_tree")
         )
+        if last_review is None:
+            last_review = {
+                "fact_id": fact.get("id"), "head_tree": body.get("head_tree"),
+                "base_tree": bundle_base,
+            }
         if bundle_base is None and isinstance(base_reviewed, str) and base_reviewed:
             # A base commit git cannot resolve (gc'd, or a shallow clone) says
             # nothing about whether the base moved.
@@ -3109,11 +3123,14 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
             "the base this branch's last boundary review recorded could not be resolved",
         )
     if base_moved:
-        return _full(
-            SPAN_FULL_BASE_MOVED,
-            "the base has moved since this branch's last boundary review, so the "
-            "delta since it would carry the base's own changes",
-        )
+        return {
+            **_full(
+                SPAN_FULL_BASE_MOVED,
+                "the base has moved since this branch's last boundary review, so the "
+                "delta since it would carry the base's own changes",
+            ),
+            "last_review": last_review,
+        }
     return _full(
         SPAN_FULL_NO_BOUNDARY_REVIEW,
         "this branch has no boundary review against its current base yet",
@@ -3132,7 +3149,8 @@ READ_BLOCKING_KEY = "read_blocking"
 READ_SORT_KEY = "read_sort"
 #: A repeat cumulative's three classes of bundle file. NEVER: no boundary review
 #: on this branch rated it on every goal. CHANGED: one did, and the bytes differ
-#: from every rating of it at any rigor. UNCHANGED: byte-identical to a rating.
+#: from every rating of it at any rigor. UNCHANGED: byte-identical to a rating, at
+#: both ends of its change (HEAD and the bundle base it was rated against).
 READ_NEVER = "never_read"
 READ_CHANGED = "changed"
 READ_UNCHANGED = "unchanged"
@@ -3157,10 +3175,16 @@ def read_sort(project_dir: Path, head_tree: str, *, read: "dict | None" = None) 
 
     What a review rated is read only from :data:`READ_FULL_KEY` and
     :data:`READ_BLOCKING_KEY`; absent keys rate nothing. "Unchanged since
-    rated" is git's own tree comparison: the path is absent from the diff of
-    the rating review's ``head_tree`` against ``head_tree``. A rating whose tree
-    git cannot diff is dropped, so its files fall to never read. A renamed
-    file is a new path, and so is never read.
+    rated" is git's own tree comparison at BOTH ends of the file's change: the
+    path is absent from the diff of the rating review's ``head_tree`` against
+    ``head_tree``, and from the diff of the bundle base it was rated against
+    against the current merge-base. Matching bytes at HEAD alone are not the
+    change that was read once the base moved: a merge resolved to the branch's
+    side keeps the bytes and reverts the base's edit, which nobody rated.
+    A rating whose head tree git cannot diff is dropped, so its files fall to
+    never read; one whose base side cannot be read vouches for no file as
+    unchanged, so they fall to changed. A renamed file is a new path, and so
+    is never read.
 
     Returns ``{"status": "ok", "sort": {class: [path, ...]}, "reviews": n}``
     (paths in bundle order, ``reviews`` the boundary reviews consulted),
@@ -3193,9 +3217,25 @@ def read_sort(project_dir: Path, head_tree: str, *, read: "dict | None" = None) 
     def _paths(value) -> "set[str]":
         return {p for p in value if isinstance(p, str)} if isinstance(value, list) else set()
 
+    base_trees: "dict[str, str | None]" = {}
+
+    def _bundle_base(body: dict) -> "str | None":
+        # The base a review's bundle started from: its `base_reviewed` commit's
+        # tree, else its `base_tree` (a bounded fact's `base_tree` is its
+        # frontier, which is why the commit is asked first).
+        commit = body.get("base_reviewed")
+        if isinstance(commit, str) and commit:
+            if commit not in base_trees:
+                rc, tree, _err = evidence.run_git(project_dir, "rev-parse", f"{commit}^{{tree}}")
+                base_trees[commit] = tree if rc == 0 and tree else None
+            return base_trees[commit]
+        tree = body.get("base_tree")
+        return tree if isinstance(tree, str) and tree else None
+
     reviews = 0
-    # (head_tree, rated on every goal, rated BLOCKING-only), one per review that rated anything.
-    ratings: "list[tuple[str, set[str], set[str]]]" = []
+    # (head_tree, bundle base tree or None, rated on every goal, rated BLOCKING-only),
+    # one per review that rated anything.
+    ratings: "list[tuple[str, str | None, set[str], set[str]]]" = []
     for fact in read.get("facts", []):
         if fact.get("kind") != "review":
             continue
@@ -3212,29 +3252,113 @@ def read_sort(project_dir: Path, head_tree: str, *, read: "dict | None" = None) 
         full, blocking = _paths(body.get(READ_FULL_KEY)), _paths(body.get(READ_BLOCKING_KEY))
         tree = body.get("head_tree")
         if (full or blocking) and isinstance(tree, str) and tree:
-            ratings.append((tree, full, blocking))
+            ratings.append((tree, _bundle_base(body), full, blocking))
     if reviews == 0:
         return {"status": READ_SORT_FIRST}
 
-    rated_paths = sorted({f for f in files if any(f in a or f in b for _t, a, b in ratings)})
+    rated_paths = sorted({f for f in files if any(f in a or f in b for _t, _b0, a, b in ratings)})
     diffs: "dict[tuple[str, str], list[str] | None]" = {}
+    mb_tree = resolved["tree"]
     if rated_paths:
-        pairs = sorted({(tree, head_tree) for tree, _a, _b in ratings})
-        diffs = evidence.tree_diffs(project_dir, pairs, rated_paths)
-    readable = [
-        (set(diffs[(tree, head_tree)]), full, blocking)
-        for tree, full, blocking in ratings
-        if diffs.get((tree, head_tree)) is not None
-    ]
+        pairs = {(tree, head_tree) for tree, _b0, _a, _b in ratings}
+        pairs |= {(base, mb_tree) for _t, base, _a, _b in ratings if base is not None}
+        diffs = evidence.tree_diffs(project_dir, sorted(pairs), rated_paths)
+
+    def _differ(pair: "tuple[str | None, str]") -> "set[str] | None":
+        if pair[0] is None:
+            return None
+        got = diffs.get(pair)
+        return None if got is None else set(got)
+
+    # Per readable rating: the paths whose bytes differ from it at HEAD, and the
+    # paths whose base side differs from the bundle base it was rated against
+    # (None when that cannot be read, which vouches for no file's bytes).
+    readable = []
+    for tree, base, full, blocking in ratings:
+        head_differ = _differ((tree, head_tree))
+        if head_differ is not None:
+            readable.append((head_differ, _differ((base, mb_tree)), full, blocking))
     sort: "dict[str, list[str]]" = {cls: [] for cls in READ_CLASSES}
     for f in files:
-        if not any(f in full for _d, full, _b in readable):
+        if not any(f in full for _d, _bd, full, _b in readable):
             sort[READ_NEVER].append(f)
-        elif any((f in full or f in blocking) and f not in differ for differ, full, blocking in readable):
+        elif any(
+            (f in full or f in blocking) and f not in differ
+            and base_differ is not None and f not in base_differ
+            for differ, base_differ, full, blocking in readable
+        ):
             sort[READ_UNCHANGED].append(f)
         else:
             sort[READ_CHANGED].append(f)
     return {"status": READ_SORT_OK, "sort": sort, "reviews": reviews}
+
+
+def carry_verdict(
+    project_dir: Path, frontier: dict, head_tree: str, sort: "dict | None",
+    *, read: "dict | None" = None,
+) -> dict:
+    """May a base-moved repeat ``cumulative`` carry what this branch already read?
+
+    A repeat whose merge-base moved cannot be bounded: the delta since the last
+    boundary review would carry the base's own changes. Its span is the whole
+    bundle, new merge-base → HEAD, so the base's files never enter it. Carrying
+    lets :func:`read_sort` decide the subject inside that span: a file a
+    boundary review on this branch rated, unchanged since at both ends, is listed as
+    carried (``coverage_algebra.FILES_CARRIED_KEY``) and not rated again. That
+    is the claim :func:`coverage.diagnose_base_advance_transfer` makes for the
+    whole diff, made per file, and it rests on the same soundness boundary: git's
+    own byte comparison, nothing normalised, and a suite run that met the merged
+    tree to price the one thing no re-read of unchanged bytes would catch, those
+    bytes meeting the new base. Three conditions, every one asked so the
+    dispatch can name all that failed:
+
+    1. ``sort`` was derived (:func:`read_sort` answered ``ok``);
+    2. the path from the last boundary review's own bundle base to its head is
+       clean (``coverage_verdict`` ``covered``). The new fact spans the bundle
+       from the new merge-base, so no tree on that older path is a node of it,
+       and without this a blocker on a file it carried would be routed around
+       by a review that never re-read the file. Earlier reviews are reached by
+       induction: the last one was itself full, bounded from a clean path, or
+       carried only under this condition;
+    3. a suite run vouches for HEAD's tree (:func:`suite_vouches_for_tree`).
+
+    ``frontier`` is :func:`boundary_frontier`'s ``base-moved`` answer, whose
+    ``last_review`` names the review condition 2 asks of. Returns
+    ``{"status": "carried"}`` or ``{"status": "declined", "reasons": [...]}``,
+    each reason a clause the dispatch prints, the suite's with its remedy.
+    Anything unreadable declines: the whole span is today's behaviour.
+    """
+    if read is None:
+        read = evidence.read_facts(project_dir)
+    reasons: list[str] = []
+    if sort is None:
+        reasons.append("the read sort could not be derived")
+    last = frontier.get("last_review") or {}
+    last_base, last_head = last.get("base_tree"), last.get("head_tree")
+    if not (isinstance(last_base, str) and last_base and isinstance(last_head, str) and last_head):
+        reasons.append("the base this branch's last boundary review recorded could not be resolved")
+    elif _store_precheck(read) is not None:
+        reasons.append("the evidence store could not be read")
+    else:
+        verdict = coverage_algebra.coverage_verdict(
+            read.get("facts", []), last_base, last_head,
+            _cached_diff_fn(project_dir), _tree_key_fn(project_dir),
+        )
+        if verdict["status"] != "covered":
+            reasons.append(
+                f"the path to this branch's last boundary review ({last.get('fact_id')}) is "
+                f"{verdict['status']}, and only a review spanning the whole bundle can route "
+                "around a blocker on it"
+            )
+    vouches, why = suite_vouches_for_tree(project_dir, head_tree)
+    if not vouches:
+        reasons.append(
+            f"no suite run has met HEAD's tree ({why or 'no run recorded'}): "
+            f"{suite_remedy(project_dir).remedy}, then ask for this cumulative again"
+        )
+    if reasons:
+        return {"status": "declined", "reasons": reasons}
+    return {"status": "carried"}
 
 
 def session_review_verdict(project_dir: Path, *, record_grants: bool = False) -> dict:

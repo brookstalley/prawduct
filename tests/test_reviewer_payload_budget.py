@@ -342,7 +342,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
     # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
     # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
-    "single-pass-inner": 6194,
+    # -4 on 2026-12-15 (review-gates-repeat-rounds, #1355): review-protocol.md's `files_context`
+    # rule now covers every cumulative (a carried repeat's carried files are context too), and
+    # SKILL.md's pointer to it says the same in fewer words. A READING; ceiling lowered with it.
+    "single-pass-inner": 6190,
     # RAISED +43 (reviewer-prompt-file-list, 2026-09-22), DECLARED: all of it the
     # `review-protocol.md` template change that sends coordinator reviewers to the
     # manifest for their file sets; see the dispatched-reviewer entry for the price.
@@ -536,7 +539,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
     # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
     # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
-    "single-pass-full": 10597,
+    # -17 on 2026-12-15 (review-gates-repeat-rounds, #1355): review-protocol.md's `files_context`
+    # rule now covers every cumulative (a carried repeat's carried files are context too), and
+    # SKILL.md's pointer to it says the same in fewer words. A READING; ceiling lowered with it.
+    "single-pass-full": 10580,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -723,7 +729,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
     # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
     # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
-    "dispatched-reviewer": 9917,
+    # -13 on 2026-12-15 (review-gates-repeat-rounds, #1355): review-protocol.md's `files_context`
+    # rule now covers every cumulative (a carried repeat's carried files are context too), and
+    # SKILL.md's pointer to it says the same in fewer words. A READING; ceiling lowered with it.
+    "dispatched-reviewer": 9904,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -889,7 +898,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
     # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
     # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
-    "coordinator-fork": 11314,
+    # -17 on 2026-12-15 (review-gates-repeat-rounds, #1355): review-protocol.md's `files_context`
+    # rule now covers every cumulative (a carried repeat's carried files are context too), and
+    # SKILL.md's pointer to it says the same in fewer words. A READING; ceiling lowered with it.
+    "coordinator-fork": 11297,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -982,7 +994,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
     # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
     # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
-    "coordinator-fork-inner": 6911,
+    # -4 on 2026-12-15 (review-gates-repeat-rounds, #1355): review-protocol.md's `files_context`
+    # rule now covers every cumulative (a carried repeat's carried files are context too), and
+    # SKILL.md's pointer to it says the same in fewer words. A READING; ceiling lowered with it.
+    "coordinator-fork-inner": 6907,
     # +23 on 2026-11-11 (bounded-cumulative review round), DECLARED: the reviewer contract's pointer and `Span` field. Priced against the SUM: tens of
     # tokens per review against reviewers dropping, or double-rating, the stale prose a bounded delta leaves behind.
     # +50 on 2026-11-11 (review-round-cost Chunk 01, #961), DECLARED: the same agent-definition edit as `dispatched-reviewer`. Priced against
@@ -1059,11 +1074,11 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
 }
 
 PAYLOAD_CEILINGS = {
-    "single-pass-inner": 6195,
-    "single-pass-full": 10598,
-    "dispatched-reviewer": 9918,
-    "coordinator-fork": 11315,
-    "coordinator-fork-inner": 6912,
+    "single-pass-inner": 6191,
+    "single-pass-full": 10581,
+    "dispatched-reviewer": 9905,
+    "coordinator-fork": 11298,
+    "coordinator-fork-inner": 6908,
     "dispatched-reviewer-inner": 5515,
 }
 

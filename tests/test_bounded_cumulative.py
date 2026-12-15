@@ -550,9 +550,9 @@ class TestProtocolAgreesWithCode:
         text = (ROOT / "skills" / "critic" / "review-protocol.md").read_text(encoding="utf-8")
         (home,) = [ln for ln in text.splitlines() if ln.startswith("**Subject and oracle")]
         # Relational, not absolute: a context file is not rated on its own merits,
-        # but a description there the delta made false is the delta's finding.
+        # but a description there the subject made false is the subject's finding.
         assert "never rated on its own merits" in home
-        assert "a finding about the delta file" in home
+        assert "a finding about the subject file" in home
 
     def test_the_override_is_spelled_as_the_code_answers_it(self):
         cycle = (ROOT / "skills" / "critic" / "review-cycle.md").read_text(encoding="utf-8")
@@ -1157,6 +1157,202 @@ class TestNarrowingValidation:
             {cc.FILES_SHAPE_REOPENED_KEY: [""]},
             {cc.FILES_BLOCKING_ONLY_KEY: ["src/b.py"]},  # not what read_blocking records
             {cc.FILES_SHAPE_REOPENED_KEY: ["src/e.py"]},  # not read BLOCKING-only
+        ]
+        for patch in bad:
+            ok, reason = cc.validate_manifest({**m, **patch})
+            assert not ok and reason, patch
+
+
+# ---------------------------------------------------------------------------
+# A moved base does not reopen what was read (decision 6): the span is the
+# whole bundle from the new merge-base, the sort decides the subject, and a
+# file rated and unchanged since is carried (`gates.carry_verdict`).
+# ---------------------------------------------------------------------------
+
+K_REVIEWED = "k1 = 1\nk2 = 2\nk3 = 3\nk4 = 4\nk5 = 50\n"
+
+
+def _suite_met(repo: Path) -> None:
+    """Saved test evidence whose run met HEAD's tree, the shape
+    `gates.suite_vouches_for_tree` reads."""
+    record = {
+        "timestamp": "2026-12-15T12:00:00Z", "passed": 3, "failed": 0, "skipped": 0,
+        "duration_seconds": 1, "command": "pytest", "evidence_tree": _tree(repo),
+        "verifier": "test-reference-verify (floor: symbol-grep)",
+        "tests_executed": ["tests/test_b.py"], "changes_referenced": ["src/b.py"],
+        "coverage_level": "referenced",
+    }
+    (repo / ".prawduct" / ".test-evidence.json").write_text(json.dumps(record))
+
+
+def _review_branch_with_base_file(tmp_path: Path, findings: "list[dict] | None" = None) -> Path:
+    """feat/bc holding src/k.py (the base's file, changed on the branch), src/b.py
+    and src/c.py, reviewed by a real cumulative that recorded what it read."""
+    repo = _repo(tmp_path)
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "src/k.py", "k1 = 1\nk2 = 2\nk3 = 3\nk4 = 4\nk5 = 5\n", "k")
+    _git(repo, "checkout", "-q", "feat/bc")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "sync", "main")
+    (repo / "src" / "k.py").write_text(K_REVIEWED)
+    _commit(repo, "src/c.py", "c = 1\n", "c, and k5 on the branch")
+    assert cc.begin_review(
+        repo, "cumulative", chosen_by="rule-2", force=True, chunks=[cc.PROPOSED_CHUNKS]
+    )["status"] == "ok"
+    _consolidate_with(repo, findings or [])
+    return repo
+
+
+def _advance_base(repo: Path, *, touch_branch_file: bool = True) -> None:
+    """main changes src/k.py away from the branch's line (when asked) and adds an
+    unrelated file."""
+    _git(repo, "checkout", "-q", "main")
+    if touch_branch_file:
+        (repo / "src" / "k.py").write_text("k1 = 10\nk2 = 2\nk3 = 3\nk4 = 4\nk5 = 5\n")
+    _commit(repo, "src/up.py", "u = 1\n", "upstream")
+    _git(repo, "checkout", "-q", "feat/bc")
+
+
+def _reviewed_then_base_merged(tmp_path: Path, findings: "list[dict] | None" = None) -> Path:
+    repo = _review_branch_with_base_file(tmp_path, findings)
+    _advance_base(repo)
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+    return repo
+
+
+class TestCarriedRepeat:
+    def test_a_moved_base_rates_only_what_the_merge_changed_and_the_gate_agrees(self, tmp_path):
+        # The acceptance criterion: after merging the base and running the suite,
+        # a cumulative rates only the branch file the merge changed, and the PR
+        # gate reads the result as covering the branch.
+        repo = _reviewed_then_base_merged(tmp_path)
+        _suite_met(repo)
+        assert gates.check_cumulative_critic(repo) != 0  # the base touched src/k.py: no transfer
+        result = cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)
+        assert result["status"] == "ok", result
+        m = _manifest(repo)
+        assert (m["span"], m["span_reason"]) == ("full", gates.SPAN_FULL_CARRIED)
+        assert m["base_tree"] == _tree(repo, _merge_base(repo))
+        assert "src/up.py" not in m["files_changed"]
+        assert coverage_algebra.judgeable_files(m["files_reviewed"]) == ["src/k.py"]
+        assert m[coverage_algebra.FILES_CARRIED_KEY] == ["src/b.py", "src/c.py"]
+        assert m["files_context"] == ["src/b.py", "src/c.py"]
+        assert m[cc.FILES_BLOCKING_ONLY_KEY] == ["src/k.py"]
+        assert (m[gates.READ_FULL_KEY], m[gates.READ_BLOCKING_KEY]) == ([], ["src/k.py"])
+        assert m["roster"] == list(cc.SINGLE_PASS_ROSTER)
+        assert m["signals"].endswith(" · Span: full, 2 file(s) carried as `files_context`")
+        assert "native_review" not in m
+        assert any("carries the 2 file(s)" in n for n in result["notes"]), result["notes"]
+        fact = _consolidate_with(repo, [])
+        assert fact["body"][coverage_algebra.FILES_CARRIED_KEY] == ["src/b.py", "src/c.py"]
+        assert fact["body"]["span_reason"] == gates.SPAN_FULL_CARRIED
+        assert gates.check_cumulative_critic(repo) == 0
+        # `review-stats` counts carried repeats among the full spans' reasons, from the ledger.
+        ledger = repo / ".prawduct" / ".governance-ledger.jsonl"
+        reasons = [json.loads(ln)["review"].get("span_reason") for ln in ledger.read_text().splitlines()
+                   if json.loads(ln).get("event") == "review.critic"]
+        assert reasons[-1] == gates.SPAN_FULL_CARRIED
+
+    def test_the_next_repeat_is_bounded_from_the_carried_review(self, tmp_path):
+        repo = _reviewed_then_base_merged(tmp_path)
+        _suite_met(repo)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        carried_id = _consolidate_with(repo, [])["id"]
+        _commit(repo, "src/c.py", "c = 2\n", "fix c")
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert (m["span"], m["bounded_from"]) == ("bounded", carried_id)
+        assert m[cc.FILES_BLOCKING_ONLY_KEY] == ["src/c.py"]
+
+    def test_with_no_suite_run_on_the_merged_tree_it_reads_the_whole_span_and_names_the_run(self, tmp_path):
+        repo = _reviewed_then_base_merged(tmp_path)
+        result = cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)
+        assert result["status"] == "ok", result
+        m = _manifest(repo)
+        assert (m["span"], m["span_reason"]) == ("full", gates.SPAN_FULL_BASE_MOVED)
+        assert coverage_algebra.FILES_CARRIED_KEY not in m and cc.FILES_BLOCKING_ONLY_KEY not in m
+        assert coverage_algebra.judgeable_files(m["files_reviewed"]) == ["src/b.py", "src/c.py", "src/k.py"]
+        assert "native_review" in m  # a full span pairs as it always did
+        assert any("no suite run has met HEAD's tree" in n and "test-evidence record" in n
+                   and "ask for this cumulative again" in n for n in result["notes"]), result["notes"]
+
+    def test_an_open_blocker_at_the_earlier_review_reads_the_whole_span(self, tmp_path):
+        # Red against a carry that does not ask for a clean path: the blocker is
+        # on src/c.py, which the merge left unchanged, so it would be carried and
+        # the new fact would route around the blocker without re-reading it.
+        repo = _reviewed_then_base_merged(tmp_path, [_finding("blocking", "src/c.py")])
+        _suite_met(repo)
+        result = cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)
+        assert result["status"] == "ok", result
+        m = _manifest(repo)
+        assert (m["span"], m["span_reason"]) == ("full", gates.SPAN_FULL_BASE_MOVED)
+        assert "src/c.py" in m["files_reviewed"]
+        assert coverage_algebra.FILES_CARRIED_KEY not in m
+        assert any("is blocked" in n and "route around a blocker" in n
+                   for n in result["notes"]), result["notes"]
+
+    def test_a_merge_resolved_to_the_branch_side_is_not_carried(self, tmp_path):
+        # Red against a sort that compares only HEAD's bytes: src/k.py is the
+        # bytes the review rated, but against the new base its change now
+        # reverts the base's own edit, which no review read.
+        repo = _review_branch_with_base_file(tmp_path)
+        _git(repo, "checkout", "-q", "main")
+        (repo / "src" / "k.py").write_text("k1 = 1\nk2 = 2\nk3 = 3\nk4 = 4\nk5 = 55\n")
+        _commit(repo, "src/up.py", "u = 1\n", "upstream edits k5 too")
+        _git(repo, "checkout", "-q", "feat/bc")
+        _git(repo, "merge", "-q", "--no-ff", "-X", "ours", "-m", "merge main, keep ours", "main")
+        assert (repo / "src" / "k.py").read_text() == K_REVIEWED
+        _commit(repo, "src/e.py", "e = 1\n", "a new file, so the repeat has something to rate")
+        _suite_met(repo)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert m["span_reason"] == gates.SPAN_FULL_CARRIED
+        assert m[coverage_algebra.FILES_CARRIED_KEY] == ["src/b.py", "src/c.py"]
+        assert m[cc.FILES_BLOCKING_ONLY_KEY] == ["src/k.py"]
+        assert m[gates.READ_FULL_KEY] == ["src/e.py"]
+
+    def test_with_nothing_left_to_rate_it_reads_the_whole_span(self, tmp_path):
+        # The base touched no branch file: every file would be carried and the
+        # subject would rate nothing, which a cumulative never answers.
+        repo = _review_branch_with_base_file(tmp_path)
+        _advance_base(repo, touch_branch_file=False)
+        _git(repo, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+        _suite_met(repo)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert (m["span"], m["span_reason"]) == ("full", gates.SPAN_FULL_BASE_MOVED)
+        assert coverage_algebra.FILES_CARRIED_KEY not in m
+
+    def test_after_a_rebase_everything_is_read(self, tmp_path):
+        repo = _review_branch_with_base_file(tmp_path)
+        _advance_base(repo)
+        _git(repo, "rebase", "-q", "main")
+        _suite_met(repo)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert (m["span"], m["span_reason"]) == ("full", gates.SPAN_FULL_NO_BOUNDARY_REVIEW)
+        assert coverage_algebra.FILES_CARRIED_KEY not in m
+        assert m[gates.READ_FULL_KEY] == ["src/b.py", "src/c.py", "src/k.py"]
+
+
+class TestCarriedValidation:
+    def _valid(self, tmp_path) -> dict:
+        repo = _reviewed_then_base_merged(tmp_path)
+        _suite_met(repo)
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        m = _manifest(repo)
+        assert cc.validate_manifest(m) == (True, "")
+        return m
+
+    def test_a_carried_set_nothing_vouches_for_is_refused(self, tmp_path):
+        m = self._valid(tmp_path)
+        key = coverage_algebra.FILES_CARRIED_KEY
+        bad = [
+            {key: "src/b.py"},
+            {key: ["src/b.py"], "span_reason": gates.SPAN_FULL_BASE_MOVED},  # not a carried repeat
+            {key: ["src/b.py", "src/k.py"]},  # src/k.py is rated
+            {key: ["src/b.py", "src/zz.py"]},  # not in the interval
+            {key: ["src/b.py"], gates.READ_SORT_KEY: _classes(
+                never=["src/c.py"], changed=["src/k.py"], unchanged=[])},  # the sort vouches for none
         ]
         for patch in bad:
             ok, reason = cc.validate_manifest({**m, **patch})
