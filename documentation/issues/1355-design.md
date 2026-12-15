@@ -153,7 +153,8 @@ measure that.
      signal, a new module or package, is a never-read file and gets its read under decision 5.
   3. The owner reopens it.
 
-  A reopened shape gate reviews only the delta that reopened it.
+  A reopened shape gate reviews only the delta that reopened it, and can return only BLOCKING
+  (decision 9), so a reopen cannot restart the loop with warnings.
 
 ### Before the first chunk: a plan review (decision 7)
 
@@ -227,7 +228,8 @@ rounds had covered. What is different now is a count of how often that happens, 
 
 ### How finality becomes mechanical (point 5)
 
-- Each review fact records which gates it passed (`gates_passed`) and the files each read.
+- Each boundary review's fact records the files it rated on every goal and the files it rated at
+  BLOCKING-only rigor. Which reviews count is decided by the branch's history (decision 10).
 - `critic-begin` reads the path from the merge-base and sorts the delta's files by decision 5. A
   requested `cumulative` then runs narrowed. It is never refused (the #167 constraint), and the
   manifest says why in the builder's words: "shape and correctness passed for these files at <tree>;
@@ -254,8 +256,8 @@ rounds had covered. What is different now is a count of how often that happens, 
   condition still requires. 2 name only files that had been read and had not changed
   (`second_look.py`, which matches findings to files by name and so is approximate). With the 1 shape
   BLOCKING above, that is about 3 BLOCKING in 130 runs that would not have been raised.
-- **The plan review is a new pass** on every chunked plan: 3 to 4 minutes, and about six questions for
-  the owner, half of which matched nothing later in the replay.
+- **The plan review is a new pass** on every chunked plan: 3 to 4 minutes, and up to five questions
+  for the owner (decision 8). In the replay, uncapped, half the questions matched nothing later.
 - **Decision 2's rating step adds a pass.** Its cost is measured against the rounds it removes.
 - **What it saves is bounded.** Repeats are 9% to 19% of a repo's recorded review hours (point 8), and
   that is the ceiling. Verify passes, the largest line, are untouched.
@@ -265,7 +267,8 @@ rounds had covered. What is different now is a count of how often that happens, 
 Decisions 1 to 4 were ruled 2026-12-15 ("yes to all recommendations"), 5 and 6 the same night after the
 evidence was re-derived, and 7 later that night (`.prawduct/owner-rulings.md`, entries "#1356 PR;
 #1355's four design decisions", "#1355 design review" and "#1355: the plan review, its replay test,
-the first build plan, the push").
+the first build plan, the push"). Decisions 8 to 10 were ruled after the replay (entry "#1355: five
+asks ruled, and how the build is run").
 
 1. **Unchunked work, round 1: shape and correctness run in parallel.** Shape is BLOCKING in about 4%
    of first reviews (point 4), so correctness work wasted by a shape rejection is rare, and running
@@ -293,7 +296,18 @@ the first build plan, the push").
 7. **A chunked plan gets a plan review before its first chunk**, in place of a shape read of the first
    structural chunk (owner: "yes to the plan review"). One pass, questions for the owner, never
    repeated; the shape read that counts is the first boundary round's. The owner asked for the replay
-   before it is built. Its result is above, and whether it is built on that result is open question 5.
+   before it is built, and its result is above.
+8. **The plan review is built, as its own backlog item** outside this one, capped at five questions
+   with the ones rated blocking first. In the replay those matched later items 15 times in 24, against
+   14 in 37 for the rest.
+9. **A reopened shape read returns only BLOCKING.** The trigger stays as decision 4 has it, a delta
+   that touches a declared risk surface included. This repo declares its skills, its gates module and
+   its hook entry point, so every fix to one of them reopens shape; returning only BLOCKING is what
+   keeps that from feeding the loop.
+10. **Reads are remembered by the branch's history, not by content.** A rebase forgets what was read
+    and the next review reads everything, and a sibling branch's review never counts. It fails toward
+    reading more. The whole-diff transfer in `gates.base_advance_transfer` still selects by content,
+    so a rebase that changes nothing is still covered without a review.
 
 ## Open questions (not ruled)
 
@@ -309,18 +323,7 @@ the first build plan, the push").
    and "closes shape before acting on any correctness finding" in decision 1 is a sentence it can skip.
 4. **The contract signal in decision 4** reads `boundary-patterns.md`, which in this repo says of its
    own gaps that the silence "should not be trusted". What reopens shape where the registry is unfilled?
-   And does the risk-surface signal fire whenever a delta touches a declared risk surface, or only when
-   it changes that surface's contract? This repo declares its skills, its gates module and its hook
-   entry point as risk surfaces, so under the first reading every fix to one of them reopens shape on
-   its delta.
-5. **Is the plan review built, and as what?** The replay says it settles decisions early and does not
-   shorten the review loop. If it is built: as its own backlog item, with its questions capped and the
-   ones rated blocking first, since those matched later items more often (15 of 24, against 14 of 37).
-6. **Are reads remembered by the branch's history or by content?** By history, a rebase forgets what
-   was read and the next review reads everything, and a sibling branch's review never counts. By
-   content, a rebase keeps its reads, as the byte comparison in `gates.base_advance_transfer` does for a
-   whole diff, and an identical file reviewed on another branch counts as read here. The first build
-   plan uses history.
+   The first build plan reopens on risk surfaces and dependency manifests and reads no registry.
 
 ## Measured after it ships
 
