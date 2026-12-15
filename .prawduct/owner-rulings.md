@@ -27,6 +27,25 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, night (#1355 design review: evidence, fix deltas, base advances).** Answering four asks
+after the agent's review of the accepted design against five repos' evidence stores:
+(1) "yes please do. Please also uplevel the intro of 1355 to cover the goal: reduce endless code
+review / critic cycles, ensure decisions are final, etc." Correct the design's evidence (its point 2
+and its cost section) with the re-derived figures before a build plan cites them, and open the item and
+the design with the goal it serves.
+(2) "Yes": a fix delta is defined per file, by what the bundle's boundary reviews have already read. A
+file they read gets the BLOCKING-only pass; a file none of them read gets the full read, shape
+included, once. This replaces "anything after a passed gate is a fix".
+(3) The chunk-01 shape gate (final as accepted, or advisory with the whole-bundle shape read kept at the
+first boundary): "let's discuss". Not ruled. Decision 1's chunked-plan half stands as accepted until it is.
+(4) "yes after the check": a passed gate survives a base advance. The check was run the same night
+(`.prawduct/research/review-gates-1355/derive.py`): 130 of 146 full-span repeats across the five repos
+read mostly files an earlier boundary review of the same commits had read, so it joins the design's scope.
+The owner also asked, without ruling: "IS this also the time to have a pre-chunk 1 review to ensure
+requirements and arch are clear, rather than invented in chunk 1?" The agent's answer is in the design's
+open questions; nothing is decided.
+All of it lands in `documentation/issues/1355-design.md` (docs/1355-review-gates) and issue #1355.
+
 **2026-12-15, after the #1356 PR opened (merge; git tidy; stage-line advisory).** Answering three asks:
 (1) "yes": merge #1357, and confirm the agent's choice that a product with no test suite (no record,
 no run in the store) owes no run at the PR. That choice now stands as ruled, in
