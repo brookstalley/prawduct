@@ -27,6 +27,14 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, after the #1356 PR opened (merge; git tidy; stage-line advisory).** Answering three asks:
+(1) "yes": merge #1357, and confirm the agent's choice that a product with no test suite (no record,
+no run in the store) owes no run at the PR. That choice now stands as ruled, in
+`plugin/lib/pr_gate.py` and the `stale-evidence-pr-gate` fragment.
+(2) "yes": tidy the one merged local branch the git-hygiene advisory named.
+(3) "dismiss": the stage-line sample advisory for plugin 3.12. The model's own stage line stays a
+self-report, and the Stop hook does not check it against what it observes.
+
 **2026-12-15, last (#1356 PR; #1355's four design decisions).** "yes to all recommendations",
 answering five asks:
 (1) Open the #1356 PR (fix/1356-stale-evidence-pr-gate) into develop. Its description names the
