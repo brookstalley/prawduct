@@ -27,6 +27,12 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, after chunk 01 (#1355: the hold before chunk 02).** "yes the scratch is fine, let's
+continue", answering: does reading chunk 01's recorded sort in a scratch clone of this repo (two real
+cumulatives with a fix and a new file between them; the sort matched `git diff HEAD~1` exactly)
+satisfy the build plan's Governance Checkpoint before chunk 02, or does the owner want it shown on one
+of their own branches? Ruled the scratch reading suffices. This lifts the hold before chunk 02.
+
 **2026-12-15, after the plan was rewritten (#1355: how a moved base carries files).** "1 yes that
 makes sense", answering: is the chunk 03 mechanism acceptable? After a base merge, the review lists
 unchanged files as carried and the coverage check accepts them, provided the suite has run on the
