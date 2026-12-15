@@ -27,6 +27,12 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, after chunk 02 (#1355: the norm amendment's wording).** "1 I read it, looks good",
+answering: does the amendment written beneath "Review rigor is stage-keyed"
+(`.prawduct/artifacts/nonfunctional-requirements.md`, the "Amended: 2026-12-15" line on
+`feat/1355-repeat-rounds`, fa5fbedb) say what the owner ruled? Ruled yes. This lifts the plan's
+hold on merging it (Governance Checkpoints, "After chunk 02").
+
 **2026-12-15, after chunk 01 (#1355: the hold before chunk 02).** "yes the scratch is fine, let's
 continue", answering: does reading chunk 01's recorded sort in a scratch clone of this repo (two real
 cumulatives with a fix and a new file between them; the sort matched `git diff HEAD~1` exactly)
