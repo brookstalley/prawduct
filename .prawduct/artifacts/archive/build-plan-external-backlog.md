@@ -33,7 +33,13 @@ governed_by:
       - "two stores, two lifetimes → conforms: the declaration is a committed answer in project-state.yaml"
       - "backlog_service_repo selects the authoritative store → ruling: owner ruling 2026-12-08 makes backlog_backend the selector; recorded beneath the norm, wording unchanged"
 partition: "serial — chunk 1 rewrites every reader of the backend keys that chunks 2 and 3 then change"
+lifecycle: completed
+archived: 2026-12-15
+released_in: v3.13.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: one backlog-backend selector, and an external-tracker mode (#1327, wave 1)
 

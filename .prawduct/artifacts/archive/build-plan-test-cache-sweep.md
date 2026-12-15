@@ -18,7 +18,13 @@ governed_by:
       - "Prawduct guides and reviews; it never implements → inapplicable, because nothing here reaches a governed product"
       - "goals and verification bind; prescribed method is advice → conforms: every listed cause is fixed or declared, and each changed test names what turns it red"
 partition: "chunk 01 fans out to four worktree-isolated delegates by disjoint test files (groups A-D below); the lead owns plugin/, tests/test_clock.py and the critic-marker tests. Chunk 02's audit is one delegate that changes nothing; the lead applies what it finds. Chunk 03 is the lead's."
+lifecycle: completed
+archived: 2026-12-15
+released_in: v3.13.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: the remaining uncacheable-test causes, one sweep
 

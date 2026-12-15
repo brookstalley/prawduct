@@ -7,7 +7,13 @@ base: develop
 working-branches: []
 last_validated: 2026-12-07
 partition: "one builder; the integrator is the main session"
+lifecycle: completed
+archived: 2026-12-15
+released_in: v3.13.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: CI's local-only tests beside the pool, and testament's retry with visible flakes
 

@@ -21,7 +21,13 @@ governed_by:
       - "two stores, two lifetimes → conforms: the fields ride the clone-shared `test-command-run` fact, whose reader is `tools/measure-test-runs.py`"
       - "backlog_service_repo selects the authoritative store → inapplicable, because no backlog is read"
 partition: "serial: one chunk, and the reader, the fact and the line share one helper"
+lifecycle: completed
+archived: 2026-12-15
+released_in: v3.13.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: the share of a run testament's cache served, beside its counts (#1341)
 
