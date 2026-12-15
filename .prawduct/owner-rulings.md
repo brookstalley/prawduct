@@ -27,6 +27,14 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, after chunk 03 (#1355: the product governance anchor).** "yes fix governance
+language", answering: the product governance anchor (`STATIC_ANCHOR` in
+`plugin/lib/migrate_plugin.py`) still says the merge-boundary review "runs everything", which the
+amended "Review rigor is stage-keyed" norm no longer says. Correct it in chunk 05, archiving the
+current text in `anchor_archive.py`, accepting that every onboarded product sees its anchor as stale
+until `/prawduct:doctor` refreshes it? Ruled yes. Lands in chunk 05 of
+`.prawduct/artifacts/build-plan-review-gates-repeat-rounds.md` on `feat/1355-repeat-rounds`.
+
 **2026-12-15, after chunk 02 (#1355: the norm amendment's wording).** "1 I read it, looks good",
 answering: does the amendment written beneath "Review rigor is stage-keyed"
 (`.prawduct/artifacts/nonfunctional-requirements.md`, the "Amended: 2026-12-15" line on
