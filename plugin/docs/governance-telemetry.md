@@ -395,7 +395,8 @@ the key. This is the bounded-cumulative lever's yield, read against its falsifie
 `never_read` (no boundary review on the branch rated it on every goal), `changed` (rated, and
 differing from every rating) or `unchanged` (byte-identical to one), per the record's `read_sort`
 (`gates.read_sort`). `reviews` counts the cumulatives that recorded a sort; `unsorted` the rest: a
-first review, a sort that could not be derived, an event from before the key. Schema 16 added it.
+first review, a sort that could not be derived, a release batch review (which never sorts), an
+event from before the key. Schema 16 added it.
 Which class a finding's files fell in is a query over the review fact, which carries the lists.
 
 Mode keys are the short tokens (`chunk` / `final` / `cumulative` /

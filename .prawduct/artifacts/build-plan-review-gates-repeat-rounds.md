@@ -142,7 +142,25 @@ keys chunk 01 writes.
   bounded repeat its range is already the delta. On a base-moved repeat narrowed by chunk 03 its only
   range is the whole bundle, so it is not paired there and the fact says so. *Inferred.*
 
-**Decisions made mid-build:** (none yet)
+**Decisions made mid-build:**
+
+- Chunk 01: "unchanged" means byte-identical to ANY rating of the file on this branch, at any rigor,
+  not only the newest; those bytes were rated either way, and a file changed and changed back needs
+  no special case.
+- Chunk 01: a branch with no boundary review on its history answers `first` and records no
+  `read_sort`; that is not "every file never read", which is the answer when reviews exist and record
+  nothing (facts written before the keys).
+- Chunk 01: the sort runs on every branch cumulative, the `full` override and a HEAD already reviewed
+  included, so the record is the same whatever the span.
+- Chunk 01: `read_full`/`read_blocking` on a manifest below the boundary stage is refused at
+  validation, so only a boundary review can write them.
+- For chunk 02, from chunk 01's review (observations, gating nothing): a rated file the branch later
+  deleted sorts as `changed`, so decide what a BLOCKING-only pass over a deleted path asks; and
+  `read_sort` re-reads the merge-base and lineage that `boundary_frontier` just read in the same
+  dispatch, which chunk 02 can share when it touches that path. Also open for chunk 02: right after
+  this ships a bounded repeat's frontier is an older fact without the keys, so every bundle file sorts
+  as never read while the bounded subject is only the delta; the Goals' "each live branch gets one
+  full read" says never-read files outside the delta join the subject.
 
 **Level:** High for chunks 01 and 02, Medium for 03 and 04. The dispatch path was read before this
 plan was written: how `begin_review` picks a cumulative's span, what `gates.boundary_frontier`
