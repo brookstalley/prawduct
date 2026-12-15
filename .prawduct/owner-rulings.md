@@ -27,6 +27,12 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-15, after the plan was rewritten (#1355: how a moved base carries files).** "1 yes that
+makes sense", answering: is the chunk 03 mechanism acceptable? After a base merge, the review lists
+unchanged files as carried and the coverage check accepts them, provided the suite has run on the
+merged tree and no earlier blocker is open; a plugin older than the change asks for more review
+instead of accepting them. Ruled yes. This lifts the hold the build plan placed before chunk 03.
+
 **2026-12-15, after the replay (#1355: five asks ruled, and how the build is run).** "yes agreed on
 all. Please get a build plan together for all chunks, and we'll /clear and use an opus agent to
 build", answering five asks, each with a recommendation the ruling accepts:
