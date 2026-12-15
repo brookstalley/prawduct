@@ -186,6 +186,17 @@ keys chunk 01 writes.
 - Chunk 02: the session digest's "the boundary review runs everything and is never skipped" became
   "boundary reviews run everything once per file, never skipped", in this chunk rather than chunk
   05, because the narrowing made the old sentence false (a correction is not deferred).
+- For chunk 05, from chunk 02's review (rev-20261215T192108Z-01998480, observations only): the
+  sentences still saying the boundary rates as written are `review-protocol.md`'s and
+  `review-cycle.md`'s "the table(s) stand as written" at `boundary`, and `review-cycle.md`'s "only
+  `verify-resolutions` reviews a delta the framework asked for"; the governance anchor written into
+  products (`plugin/lib/migrate_plugin.py`) carries the digest's old stage-keyed sentence, and
+  `/prawduct:doctor` treats that sentence as load-bearing, so changing it marks every product's
+  anchor stale (decide that with the anchor's version, not as a prose edit). `findings_narrowed` and
+  `files_shape_reopened` have no reader yet: chunk 05's before-and-after queries are it. Fixed after
+  the review, riding chunk 03's: the directive's two readings of "BLOCKING" (Goals 1-3 by the inner
+  set; Goal 4, the Records Pass and the framework checks by what they rate BLOCKING), a demotion
+  count inflated by promote-then-demote, and the amendment's missing ruling citations.
 
 **Level:** High for chunks 01 and 02, Medium for 03 and 04. The dispatch path was read before this
 plan was written: how `begin_review` picks a cumulative's span, what `gates.boundary_frontier`

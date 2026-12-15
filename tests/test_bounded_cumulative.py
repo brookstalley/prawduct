@@ -884,7 +884,7 @@ class TestReadRecordValidation:
 # ---------------------------------------------------------------------------
 
 
-def _consolidate_with(repo: Path, findings: "list[dict]") -> dict:
+def _consolidate_with(repo: Path, findings: "list[dict]", observations: "list[dict] | None" = None) -> dict:
     """Consolidate the live dispatch with one partial carrying ``findings``, and
     return the fact it appends."""
     manifest = _manifest(repo)
@@ -892,6 +892,7 @@ def _consolidate_with(repo: Path, findings: "list[dict]") -> dict:
         "role": "reviewer", "goals": "1-7", "dispatch_id": manifest["id"],
         "commit_reviewed": manifest["commit_reviewed"], "model": "opus",
         "duration_seconds": 60, "findings": findings, "summary": "reviewed",
+        "observations": observations or [],
     }
     path = Path(manifest["rendezvous"]["reviewer"]["partial"])
     if not path.is_absolute():
@@ -1083,6 +1084,20 @@ class TestNarrowedRepeat:
         m = _manifest(repo)
         assert m["span"] == "bounded" and cc.FILES_BLOCKING_ONLY_KEY not in m
         assert m[gates.READ_FULL_KEY] == ["src/b.py", "src/c.py"]
+
+    def test_a_rated_observation_on_a_narrowed_file_is_not_counted_as_a_demotion(self, tmp_path):
+        # At the boundary a WARNING-rated observation is promoted into findings;
+        # on a narrowed file it stays where the reviewer put it, so the count is
+        # only what consolidation had to demote.
+        repo = _reviewed_then_two_fixes(tmp_path, add="src/e.py")
+        assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
+        parked = {"name": "a name", "goal": "6", "recommendation": "rename it", "severity": "warning"}
+        body = _consolidate_with(repo, [], [
+            {**parked, "files": ["src/b.py"]}, {**parked, "name": "on e", "files": ["src/e.py"]},
+        ])["body"]
+        assert body[cc.FINDINGS_NARROWED_KEY] == 0
+        assert [f["title"] for f in body["findings"]] == ["on e"]  # a never-read file's is promoted
+        assert "a name" in [o.get("title") or o.get("name") for o in body["observations"]]
 
     def test_a_review_that_narrowed_nothing_records_none_and_counts_zero(self, tmp_path):
         repo = _reviewed_then_two_fixes(tmp_path)

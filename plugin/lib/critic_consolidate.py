@@ -1669,10 +1669,10 @@ def narrowed_cumulative_directive(blocking_only: "list[str]", reopened: "list[st
     text = (
         "PRAWDUCT: a boundary review on this branch already rated each of these files on every"
         f" goal, and each has changed since: {', '.join(blocking_only)}. Ask of each only"
-        " whether its change ships something broken: a finding on them is one of the inner"
-        f" BLOCKING set — {INNER_BLOCKING_SET} — found by Goals 1-3, Goal 4's BLOCKING class,"
-        " the Records Pass and the framework checks. Whatever you would rate lower there is an"
-        " observation (your report's `### Observations` and your partial's `observations`"
+        " whether its change ships something broken. From Goals 1-3 a finding on them is one"
+        f" of the inner BLOCKING set — {INNER_BLOCKING_SET}; from Goal 4, the Records Pass and"
+        " the framework checks, whatever they rate BLOCKING. Anything you would rate lower is"
+        " an observation (your report's `### Observations` and your partial's `observations`"
         " array), never a finding. Goals 5-7 are not asked of them"
     )
     if reopened:
@@ -1699,8 +1699,8 @@ def dispatch_directives(
     their order. The one renderer: ``critic-begin`` prints this list last in its
     output (the reviewing fork's copy), and :func:`begin_review` writes the same
     list into the manifest as ``dispatch_directives`` when it sets a
-    ``reviewer_model``, because a reviewer the fork hands the review to never
-    sees the fork's tool output.
+    ``reviewer_model`` or a three-reviewer roster, because a reviewer the fork
+    hands the review to never sees the fork's tool output.
 
     Keyed off the manifest's own mode rather than a raw ``--mode`` argument:
     ``begin_review`` canonicalizes the token, and a ``verify-resolutions``
@@ -7284,9 +7284,15 @@ def demote_note_findings(partials: list[dict]) -> "tuple[list[dict], int]":
     return out, moved
 
 
-def promote_rated_observations(partials: list[dict]) -> "tuple[list[dict], int]":
+def promote_rated_observations(
+    partials: list[dict], narrowed: "frozenset[str] | set[str]" = frozenset()
+) -> "tuple[list[dict], int]":
     """``partials`` with every observation rated ``warning`` moved into its
-    partial's ``findings`` at that severity, and how many moved.
+    partial's ``findings`` at that severity, and how many moved. One naming only
+    files in ``narrowed`` (a narrowed repeat's ``files_blocking_only``) stays an
+    observation: there a WARNING is not a finding, and lifting it only for
+    :func:`narrow_blocking_only_findings` to demote it again would count a
+    demotion consolidation never had to make.
 
     For a BOUNDARY dispatch only, where a WARNING is a finding. The validator
     tolerates a lesser ``severity`` on an observation and the merge drops it, so
@@ -7300,7 +7306,7 @@ def promote_rated_observations(partials: list[dict]) -> "tuple[list[dict], int]"
         keep, lift = [], []
         for o in partial.get("observations") or []:
             sev = o.get("severity")
-            if isinstance(sev, str) and sev.strip().lower() == "warning":
+            if isinstance(sev, str) and sev.strip().lower() == "warning" and not names_only(o, narrowed):
                 lift.append({**o, "severity": "warning"})
             else:
                 keep.append(o)
@@ -7319,6 +7325,17 @@ def promote_rated_observations(partials: list[dict]) -> "tuple[list[dict], int]"
 #: ``src/x.py:42-50``), which names the same file for
 #: :func:`narrow_blocking_only_findings`.
 _LINE_SUFFIX = re.compile(r":\d+(?:-\d+)?$")
+
+
+def names_only(entry: dict, files: "set[str]") -> bool:
+    """True when ``entry`` (a finding or an observation) names at least one file
+    and every file it names is in ``files``, a line reference stripped."""
+    named = [
+        _LINE_SUFFIX.sub("", x.strip())
+        for x in ((entry.get("files") or []) if isinstance(entry, dict) else [])
+        if isinstance(x, str) and x.strip()
+    ]
+    return bool(named) and set(named) <= files
 
 
 def narrow_blocking_only_findings(
@@ -7341,15 +7358,7 @@ def narrow_blocking_only_findings(
     for partial in partials:
         keep, drop = [], []
         for f in partial.get("findings") or []:
-            files = [
-                _LINE_SUFFIX.sub("", x.strip())
-                for x in ((f.get("files") or []) if isinstance(f, dict) else [])
-                if isinstance(x, str) and x.strip()
-            ]
-            if (
-                isinstance(f, dict) and f.get("severity") != "blocking"
-                and files and set(files) <= narrowed
-            ):
+            if isinstance(f, dict) and f.get("severity") != "blocking" and names_only(f, narrowed):
                 drop.append({k: v for k, v in f.items() if k != "severity"})
             else:
                 keep.append(f)
@@ -9603,28 +9612,28 @@ def _consolidate(
     # into `findings` (`promote_rated_observations`). An entry that carries no
     # rating at all is taken as the reviewer's observation; nothing here can
     # tell a WARNING the reviewer chose not to rate from a true observation.
-    if stage_of_manifest(manifest) == STAGE_BOUNDARY:
-        partials, promoted = promote_rated_observations(partials)
-        if promoted:
-            print(
-                f"critic-consolidate: promoted {promoted} observation(s) rated "
-                "`warning` into findings — at the boundary a WARNING is a "
-                "finding, so the rating is kept rather than dropped.",
-                file=sys.stderr,
-            )
-    # After the promotion, which would otherwise lift a narrowed WARNING the
-    # reviewer parked in `observations` straight back into `findings`.
+    # A narrowed repeat's findings below BLOCKING on files it read for BLOCKING
+    # only are observations; the promotion below leaves those files' rated
+    # observations where they are, so the count is what consolidation demoted.
     narrowed_count: "int | None" = None
-    if manifest.get(FILES_BLOCKING_ONLY_KEY):
-        partials, narrowed_count = narrow_blocking_only_findings(
-            partials, manifest[FILES_BLOCKING_ONLY_KEY]
-        )
+    narrowed_files = frozenset(manifest.get(FILES_BLOCKING_ONLY_KEY) or [])
+    if narrowed_files:
+        partials, narrowed_count = narrow_blocking_only_findings(partials, sorted(narrowed_files))
         if narrowed_count:
             print(
                 f"critic-consolidate: recorded {narrowed_count} finding(s) below BLOCKING "
                 "as observations — each names only files this review read for BLOCKING "
                 f"only (`{FILES_BLOCKING_ONLY_KEY}`), which a boundary review on this "
                 "branch already rated on every goal.",
+                file=sys.stderr,
+            )
+    if stage_of_manifest(manifest) == STAGE_BOUNDARY:
+        partials, promoted = promote_rated_observations(partials, narrowed_files)
+        if promoted:
+            print(
+                f"critic-consolidate: promoted {promoted} observation(s) rated "
+                "`warning` into findings — at the boundary a WARNING is a "
+                "finding, so the rating is kept rather than dropped.",
                 file=sys.stderr,
             )
 
