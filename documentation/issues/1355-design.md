@@ -98,7 +98,8 @@ repeats, they stay level. Decisions 1 to 4 were ruled on the earlier figures.
   keys on whether a file was read, which is a different question from how many files there are.
 - **A no-diff plan review does not exist.** Every mode is anchored to git (`review-cycle.md`), and
   the pre-code plan review is deferred (`documentation/work-model-spec.md`). Shape is judged on code.
-  Open question 2 asks whether that should change.
+  Decision 7 adds a plan review that asks questions and judges nothing; a build plan is a tracked
+  file, so its commit gives that review a diff to anchor to.
 - **The norm "Review rigor is stage-keyed"** (`nonfunctional-requirements.md`) says the boundary
   review runs everything and is never skipped. This design changes what "everything" means for a
   bundle's later fix deltas, so it needs the owner's amendment (decision 3, now ruled), not a quiet edit.
@@ -131,14 +132,14 @@ So a round is narrowed file by file, not as a whole, and "this delta is a fix" i
 checkout bound to none.
 
 What the file-level rule cannot see is growth inside a file that was read: a fix that adds a large new
-path to it is read for BLOCKING correctness only. The sampled re-read in open question 4 is what would
+path to it is read for BLOCKING correctness only. The sampled re-read in open question 2 is what would
 measure that.
 
 ### Shape: once per file, closed before correctness loops
 
-- **When.** In unchunked or short-plan work, in the first boundary round, beside correctness's round 1
-  (decision 1). In a chunked plan, the accepted text puts it at the first chunk that lays down
-  structure and makes it final there. That half is open question 1.
+- **When.** In the first boundary round, beside correctness's round 1 (decision 1), for chunked and
+  unchunked work alike. A chunked plan gets its early look before any code, as a plan review
+  (decision 7), and no mid-plan chunk review reads shape.
 - **Closing it.** Every shape finding is dispositioned at this gate: fixed now, or accepted with a
   recorded reason. Nothing at this gate is "fix later": a shape WARNING fixed after correctness
   passed is the restart in point 4.
@@ -153,6 +154,45 @@ measure that.
   3. The owner reopens it.
 
   A reopened shape gate reviews only the delta that reopened it.
+
+### Before the first chunk: a plan review (decision 7)
+
+A chunked plan is read once before its first chunk is built, by one reviewer that sees the plan, what
+governs it and the code it will change. Its output is questions for the owner: what the plan decides,
+or will force its first chunk to decide, that no requirement, norm or ruling decided first. It raises
+no findings for the builder, marks no file as read, and is never repeated. It replaces the accepted
+text's shape read at the first structural chunk, which judged shape on a skeleton and was a mid-plan
+review at boundary rigor (the defect the 2026-09-25 ruling under the stage-keyed norm names).
+
+**What a replay says it would have caught** (2026-12-15; `replay_corpus.py`, `replay-briefs.md` and
+`replay_tally.py` under `.prawduct/research/review-gates-1355/`, counts in
+`replay-counts-2026-12-15.json`). Ten past plans, two drawn per repo from the 91 that had four or more
+chunks and were committed before their code, were each exported as the repo stood at the plan's first
+commit and read by a reviewer that saw nothing later. A judge then matched each question against what
+the record shows surfaced during the build, counting a match only where answering the question would
+have settled that item.
+
+- The reviewers asked 61 questions, 3 to 8 a plan, and rated 24 of them blocking.
+- **It would not have shortened the review loop.** The builds' reviews later raised 153 findings. The
+  judges found 16 of them knowable from the plan, and the questions covered 11. Of the 38 BLOCKING
+  among them, 4 were knowable from the plan and 3 were covered. The other 34 exist only in how the
+  code was written.
+- **It would have moved decisions ahead of the code.** The plans and the rulings file record 65
+  decisions made mid-build that the judges found knowable from the plan, and the questions covered 24
+  of them: 17 of 42 recorded in the plans, 7 of 23 put to the owner. One decision can appear in both
+  places and as a finding, so these counts overstate distinct decisions.
+- **About half the questions matched nothing.** 29 of the 61 matched a later item at least in part, 16
+  in full; of the 24 rated blocking, 15. The other 32 are either noise or choices the builder made
+  without recording them, and the record cannot say which.
+- The spread is wide: one plan's five questions matched nothing, another's matched on six of seven.
+- Limits: two of the ten exports already held code for the plan's first chunks, the matching is a
+  model's under a strict rule (12 matches checked by hand held), and ten plans is a small sample.
+- Cost per plan, for the five reviewers whose usage was read: 105k to 151k tokens and 3 to 4 minutes
+  on Opus at high effort, then the owner's time for about six questions.
+
+Read against this design's goals: the plan review serves goal 3 (judge in the order of what a fix
+costs) and does little for goal 1 (fewer rounds). It was also run on this design's own first build
+plan, where one of its seven questions changed the shape of the record before any code existed.
 
 ### Correctness: the loop, with the native review inside it
 
@@ -180,6 +220,11 @@ extends per file what `gates.base_advance_transfer` already grants a whole diff,
 a suite run has met the merged tree, because a moved base can break a file nobody edited and tests are
 the instrument that sees it.
 
+This narrowing was proposed once before and withdrawn. `review-loop-nontermination-diagnosis.md` (in
+`.prawduct/artifacts/`, fix 7, "Making `cumulative` incremental") dropped it after a consumer report of
+a full fourth-round cumulative finding a blocking defect, present since chunk 1, inside a span earlier
+rounds had covered. What is different now is a count of how often that happens, under "What it costs".
+
 ### How finality becomes mechanical (point 5)
 
 - Each review fact records which gates it passed (`gates_passed`) and the files each read.
@@ -190,7 +235,7 @@ the instrument that sees it.
   `cumulative full` re-reads everything and records why."
 - A builder who re-reviews by habit now gets a pass that, for files already read, can only return
   BLOCKING. The loop's fuel, new warnings on the last fix, is gone without relying on recall. Whether
-  that pass should also keep its observations to the record is open question 3.
+  that pass should also keep its observations to the record is open question 1.
 - The PR gate's composition is unchanged. Gate state is read from the same facts.
 
 ## What it costs
@@ -203,9 +248,14 @@ the instrument that sees it.
   decision 5. They would have been lost under "anything after a passed gate is a fix".
 - **Growth inside a read file is read for BLOCKING correctness only**, and its shape cost is not
   measured.
-- **In a chunked plan**, the accepted text judges shape on early code that later chunks extend. No
-  count here measures what that would miss, because every past review read shape at the end. Open
-  question 1.
+- **A second read of an unchanged file does sometimes find something, and decision 6 gives that up.**
+  The 130 fix-like full-span repeats raised 32 correctness BLOCKING. 17 name a file changed since it
+  was read and 8 a file never read, which decision 5 still reads; 5 are failing tests, which the suite
+  condition still requires. 2 name only files that had been read and had not changed
+  (`second_look.py`, which matches findings to files by name and so is approximate). With the 1 shape
+  BLOCKING above, that is about 3 BLOCKING in 130 runs that would not have been raised.
+- **The plan review is a new pass** on every chunked plan: 3 to 4 minutes, and about six questions for
+  the owner, half of which matched nothing later in the replay.
 - **Decision 2's rating step adds a pass.** Its cost is measured against the rounds it removes.
 - **What it saves is bounded.** Repeats are 9% to 19% of a repo's recorded review hours (point 8), and
   that is the ceiling. Verify passes, the largest line, are untouched.
@@ -213,14 +263,16 @@ the instrument that sees it.
 ## Decisions
 
 Decisions 1 to 4 were ruled 2026-12-15 ("yes to all recommendations"), 5 and 6 the same night after the
-evidence was re-derived (`.prawduct/owner-rulings.md`, entries "#1356 PR; #1355's four design
-decisions" and "#1355 design review").
+evidence was re-derived, and 7 later that night (`.prawduct/owner-rulings.md`, entries "#1356 PR;
+#1355's four design decisions", "#1355 design review" and "#1355: the plan review, its replay test,
+the first build plan, the push").
 
 1. **Unchunked work, round 1: shape and correctness run in parallel.** Shape is BLOCKING in about 4%
    of first reviews (point 4), so correctness work wasted by a shape rejection is rare, and running
    shape strictly first would add a full review's wait to every boundary round. The builder closes
    shape before acting on any correctness finding, and correctness's round 2 reads whatever the shape
-   fixes changed. The chunked-plan half of this decision is open question 1.
+   fixes changed. Decision 7 replaces this decision's chunked-plan half, so the same holds for a
+   chunked plan's first boundary round.
 2. **The native's findings are rated by a small adjudicator at consolidation** that dedupes them
    against the Critic's and rates them by the inner BLOCKING set, calibrated by #1130's final blind
    comparison, which is still owed. Rejected: the correctness reviewer reading the native's list
@@ -237,38 +289,38 @@ decisions" and "#1355 design review").
    they read gets the BLOCKING-only pass; a file none of them read gets the full read, shape included,
    once. This replaces "anything after a passed gate is a fix" (owner: "Yes").
 6. **A passed gate survives a base advance** (owner: "yes after the check"; the check is point 7).
+   The check counted shape only. Correctness was counted afterwards and is under "What it costs".
+7. **A chunked plan gets a plan review before its first chunk**, in place of a shape read of the first
+   structural chunk (owner: "yes to the plan review"). One pass, questions for the owner, never
+   repeated; the shape read that counts is the first boundary round's. The owner asked for the replay
+   before it is built. Its result is above, and whether it is built on that result is open question 5.
 
 ## Open questions (not ruled)
 
-1. **The chunked-plan shape gate.** The accepted text reads shape at the first structural chunk and
-   makes it final. Three things argue against final. Most of what Goals 6 and 7 rate is per code path
-   (error handling, logging, duplication, state models), which a skeleton does not contain yet. Under
-   decision 5 the files that chunk lays down count as read, so later chunks that fill them in are never
-   asked about shape. And it is a mid-plan review at boundary rigor, which the 2026-09-25 ruling under
-   the stage-keyed norm names as the defect. The alternative: the early look is advisory and marks
-   nothing as read, and the shape read that counts is the first boundary round's, as in unchunked work.
-   Bundles recording four or more chunks are 33 of the 615 first reviews, so either choice touches few
-   bundles, the largest ones. The owner's answer so far: "let's discuss".
-2. **A review before the first chunk.** The owner asked whether requirements and architecture should
-   be reviewed before any code, "rather than invented in chunk 1". It would be the earliest and
-   cheapest place to settle architecture, and it would replace the early code look in question 1. It
-   is also a new gate in a design whose goal is fewer rounds, and a review of prose is the kind that
-   never runs dry. If it is built it should be one pass, never repeated, and its output should be
-   questions for the owner (what the plan decided that no requirement, norm or ruling decided first),
-   not findings for the builder to fix. Whether it would have caught what later surfaced can be tested
-   first, by replaying past plans against the findings their boundary reviews raised.
-3. **What a narrowed pass prints.** Point 5's builder went on after a round with nothing to fix. Should
+1. **What a narrowed pass prints.** Point 5's builder went on after a round with nothing to fix. Should
    rounds 2+ record observations and non-blocking native items on the fact and print only BLOCKING?
-4. **A standing measure of what narrowing misses.** No escape measure exists today beyond one study
+2. **A standing measure of what narrowing misses.** No escape measure exists today beyond one study
    (#987), and post-merge fix commits cannot see maintainability decay. Proposed: on a sample of
    narrowed passes, run the full read blind, record it, show the builder only BLOCKING, and state the
    miss rate at which narrowing is reversed. `.prawduct/research/native-review-paired/compare.py`
    already does the blind judging.
-5. **When shape counts as closed.** No BLOCKING, or every WARNING dispositioned? Point 5's builder
+3. **When shape counts as closed.** No BLOCKING, or every WARNING dispositioned? Point 5's builder
    recorded no disposition at all, so a gate that waits on dispositions may never pass for that builder,
    and "closes shape before acting on any correctness finding" in decision 1 is a sentence it can skip.
-6. **The contract signal in decision 4** reads `boundary-patterns.md`, which in this repo says of its
+4. **The contract signal in decision 4** reads `boundary-patterns.md`, which in this repo says of its
    own gaps that the silence "should not be trusted". What reopens shape where the registry is unfilled?
+   And does the risk-surface signal fire whenever a delta touches a declared risk surface, or only when
+   it changes that surface's contract? This repo declares its skills, its gates module and its hook
+   entry point as risk surfaces, so under the first reading every fix to one of them reopens shape on
+   its delta.
+5. **Is the plan review built, and as what?** The replay says it settles decisions early and does not
+   shorten the review loop. If it is built: as its own backlog item, with its questions capped and the
+   ones rated blocking first, since those matched later items more often (15 of 24, against 14 of 37).
+6. **Are reads remembered by the branch's history or by content?** By history, a rebase forgets what
+   was read and the next review reads everything, and a sibling branch's review never counts. By
+   content, a rebase keeps its reads, as the byte comparison in `gates.base_advance_transfer` does for a
+   whole diff, and an identical file reviewed on another branch counts as read here. The first build
+   plan uses history.
 
 ## Measured after it ships
 
@@ -278,6 +330,6 @@ post-merge fix commits (escapes). Rollout: development builds first, as #1130 di
 
 ## Out of scope
 
-A no-diff plan review, unless open question 2 brings one in. Changing the PR gate's composition. Ending
+Changing the PR gate's composition. Ending
 native pairing on released builds, where it never ran. Reducing verify passes, which point 8 shows are
 the larger cost and which need their own look.
