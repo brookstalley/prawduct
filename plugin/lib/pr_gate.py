@@ -74,6 +74,14 @@ RESULT_MEANINGS = {
         "with `Test caching` on, whether the merge check could read the runner's cache verdict "
         "for this tree — when it could not, the PR description says the check did not run"
     ),
+    "test-evidence": (
+        "the saved suite run does not vouch for this tree (`prawduct-hook test-status`); "
+        "recording a run moves no tree, so no review round follows it"
+    ),
+    "test-evidence-red": (
+        "the saved suite run is red on this tree; the review rated its failures BLOCKING, "
+        "so this names them for the description and refuses nothing itself"
+    ),
 }
 
 
@@ -487,12 +495,62 @@ def _cache_verdict(project_dir: Path) -> list[Result]:
     )]
 
 
+def _red_run_met_this_tree(project_dir: Path) -> bool:
+    """Whether this worktree's saved run is red AND ran on this tree, by the
+    comparison the freshness verdict trusts (``gates._test_evidence_tree_valid``).
+    A record with no ``evidence_tree``, or a tree that cannot be compared, did
+    not meet it: only a red run on the tree that ships is the review's to rate."""
+    from . import gates, gitstate  # noqa: PLC0415
+
+    record, _why = gates._parse_test_evidence(gitstate.get_prawduct_dir(project_dir))
+    if record is None or not record.get("failed"):
+        return False
+    tree = record.get("evidence_tree")
+    if not isinstance(tree, str) or not tree:
+        return False
+    met, _reason = gates._test_evidence_tree_valid(project_dir, tree)
+    return met
+
+
+def _test_evidence(project_dir: Path) -> list[Result]:
+    """Refuse a PR whose saved suite evidence does not vouch for this tree.
+
+    The PR is where the whole suite is owed: a review reports stale evidence only
+    as an observation, because recording a run writes nothing a review covers,
+    and a fix round cleared by narrow reruns (``gates.fix_round_clearance``)
+    leaves the whole run for here. Stale is the Critic's own reading
+    (``critic_consolidate._stale_test_evidence``): ``test-status``'s verdict, with
+    no evidence at all read as a product with no suite, which owes nothing. The
+    remedy is ``test-status``'s (``gates.suite_remedy``).
+
+    A doc-only branch owes no run: the flow skips the suite for it
+    (``coverage._pr_diff_is_doc_only``, the predicate ``check-pr-doc-only``
+    answers). A red run that met this tree is a warning, not a refusal: the
+    review rated its failures BLOCKING and owns the waiver for failures the base
+    already had, which this check cannot see. A red run on any other tree is
+    stale like any run and is refused.
+    """
+    from . import coverage, critic_consolidate, gates  # noqa: PLC0415
+
+    doc_only, _status = coverage._pr_diff_is_doc_only(project_dir)
+    if doc_only:
+        return []
+    reason = critic_consolidate._stale_test_evidence(project_dir)
+    if reason is None:
+        return []
+    if _red_run_met_this_tree(project_dir):
+        return [Result("test-evidence-red", WARNING, [reason])]
+    step = gates.suite_remedy(project_dir)
+    return [Result("test-evidence", REFUSE, [f"{reason} — {step.remedy}"])]
+
+
 def _checks(base: str, merge_base: str):
     """``(group name, severity if it raises, the check)`` in output order. The
     group is what the one-line clean answer says was checked; the severity is
     the check's own, so a refusing check that raised fails closed."""
     return (
         ("credential-shape", REFUSE, lambda d: _credential_shape(d, merge_base)),
+        ("test-evidence", REFUSE, _test_evidence),
         ("closes", WARNING, lambda d: _closure(d, base, merge_base)),
         ("chunks-open", INFO, _chunks_open),
         ("review-tree-changed", INFO, _review_tree_changed),

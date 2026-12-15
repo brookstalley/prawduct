@@ -112,9 +112,11 @@ splits it at `:6584`, giving tokens `D`. The record supplies `runner`, `args` (c
    because the remedy is a run, never a false green (D2).
 3. **Runner boundary.** The token just before the tail must name the runner. Either its basename,
    with any `.exe`/`.cmd`/`.py` extension removed, equals `runner`, or the two tokens before the
-   tail are `-m <runner>`. Without this rule, a declared `pytest tests/a tests/b` would "match" a
-   record whose args were `["tests/b"]`, because a strict subset can be a tail. With it, the
-   token before the tail is `tests/a`, which is not the runner, so there is no match.
+   tail are `-m <runner>`. Without this rule, a declared
+   `pytest tests/test_pr_gate.py tests/test_test_evidence_void.py` would "match" a record whose
+   args were `["tests/test_test_evidence_void.py"]`, because a strict subset can be a tail. With
+   it, the token before the tail is `tests/test_pr_gate.py`, which is not the runner, so there is
+   no match.
 4. Anything before the runner token (the launcher, its flags, the interpreter) is not compared.
 
 A match proves the narrowing came from the declaration and from nothing the operator added. Any
