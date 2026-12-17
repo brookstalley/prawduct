@@ -731,7 +731,7 @@ class TestTheDescriptionsAgree:
         protocol = _read("plugin/skills/critic/review-protocol.md")
         (bullet,) = [ln for ln in protocol.splitlines() if ln.startswith("- **`cumulative`**")]
         assert "`Span: release from <commit>`" in bullet
-        assert "A bounded or release cumulative's `files_context`" in protocol
+        assert "A cumulative's `files_context` (already rated)" in protocol
 
     def test_every_surface_says_per_pr_still_refuses_a_deferred_tail(self):
         """Round 6 R-2 and candidate 3: under per_pr `--gate` exits 3 on an

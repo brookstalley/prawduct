@@ -34,7 +34,7 @@ you rate outside the inner BLOCKING set goes in your partial's `observations` ar
 stage so does whatever you rate below WARNING.
 
 **Read the manifest's `dispatch_directives` before you assess anything, in their order.** They are
-there when your dispatch carries a reviewer model, and empty for a mode owed none: the rules
+there when your dispatch carries a reviewer model or three reviewers, empty when owed none: the rules
 `critic-begin` hands whoever reviews this mode — how to rate, how to scope a finding, which prior
 findings must come back with a verdict, and what a resolution must rest on. They bind as written.
 

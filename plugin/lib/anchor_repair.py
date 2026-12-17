@@ -62,6 +62,7 @@ from .anchor_archive import (  # noqa: F401 — re-exported: callers and tests r
     ANCHOR_V4,
     ANCHOR_V5,
     ANCHOR_V6,
+    ANCHOR_V7,
     SUPERSEDED_ANCHORS,
     shipped_anchor_in,
 )
@@ -106,6 +107,11 @@ STAGE_PROBE = "stage-keyed"
 #: token is the noun an equivalent sentence has to name.
 BANNER_PROBE = "session banner"
 
+#: What makes an anchor current on the boundary-review axis: the clause that
+#: the merge-boundary review runs everything once per file, not on every round.
+#: The token is the phrase an equivalent clause has to carry.
+BOUNDARY_PROBE = "once per file"
+
 #: The load-bearing sentences, as ``(token, what it carries, what its absence
 #: costs)``. EVERY verdict below that describes a not-current anchor derives its
 #: wording from this table by asking which rows the anchor lacks — never from a
@@ -133,6 +139,12 @@ SUBSTANCE: tuple[tuple[str, str, str], ...] = (
         "the tripwire hook, is not told that a missing banner means governance is "
         "off, so it works as if governed or imitates the gates from the plugin's files",
     ),
+    (
+        BOUNDARY_PROBE,
+        "the once-per-file boundary rule",
+        "a session here is told the review at the merge boundary runs everything on "
+        "every round, so it asks a repeat review to rate again what one already read",
+    ),
 )
 
 
@@ -153,7 +165,8 @@ def _lacks(rows: list[tuple[str, str, str]]) -> tuple[str, str]:
 _CURRENT_DETAIL = (
     "tells a session without the plugin that governance is off, names "
     f"`{NOTICE_PROBE}`, says a missing {BANNER_PROBE} means it is not loaded, "
-    f"and says review rigor is {STAGE_PROBE}"
+    f"and says review rigor is {STAGE_PROBE}, the boundary review running "
+    f"everything {BOUNDARY_PROBE}"
 )
 
 def _record_success(result: dict, verb: str) -> None:

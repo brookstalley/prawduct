@@ -124,8 +124,8 @@ Hardest rules:
 - **Never silently drop a requirement** — say so explicitly.
 - **Run the Critic after medium+ work** — never write findings yourself; the
   independence is the value. Rigor is stage-keyed: a mid-build review blocks
-  only on what would ship broken, the review at the merge boundary runs
-  everything and is never skipped, and unsure defaults to the cheaper mid-build
+  only on what would ship broken, the merge-boundary review runs everything
+  once per file, never skipped, and unsure defaults to the cheaper mid-build
   review.
 
 **Enforcement is structural — while the integration is loaded:** its Stop hook

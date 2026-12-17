@@ -861,6 +861,29 @@ class TestSubjectSetEdges:
         assert ca.review_edges([fact]) == []
 
 
+class TestCarriedEdges:
+    """A carried repeat rates part of its interval and carries the rest
+    (`gates.carry_verdict`): its edge holds when every judgeable changed file is
+    rated or carried, and not when one is neither."""
+
+    CHANGED = ["lib/a.py", "lib/b.py", "lib/c.py", "docs/guide.md"]
+
+    def _carried(self, reviewed: "list[str]", carried) -> dict:
+        fact = _review("r1", T0, T1, self.CHANGED, reviewed=reviewed)
+        fact["body"][ca.FILES_CARRIED_KEY] = carried
+        return fact
+
+    def test_a_carried_set_covering_the_rest_is_an_edge(self):
+        fact = self._carried(["lib/a.py", "docs/guide.md"], ["lib/b.py", "lib/c.py"])
+        assert [(e["src"], e["dst"]) for e in ca.review_edges([fact])] == [(T0, T1)]
+
+    def test_a_judgeable_file_neither_rated_nor_carried_is_no_edge(self):
+        assert ca.review_edges([self._carried(["lib/a.py"], ["lib/b.py"])]) == []
+
+    def test_a_malformed_carried_set_carries_nothing(self):
+        assert ca.review_edges([self._carried(["lib/a.py"], "lib/b.py lib/c.py")]) == []
+
+
 class TestReviewEligibilityIsItsOwnQuestion:
     """`is_review_subject` answers *may a finding be about this file?*;
     `is_judgeable_path` answers *does an edit here re-open the gate?*
