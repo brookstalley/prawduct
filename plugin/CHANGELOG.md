@@ -10,6 +10,51 @@ The full internal development log (with blast-radius and rationale) lives in the
 Prawduct repo's `.prawduct/change-log.md`; this file is the public digest. The
 release process keeps the two in sync (one headline per shipped release).
 
+## v3.13.0
+
+**Your backlog can now live in Jira or another tracker: set `backlog_backend: external`, run `/prawduct:backlog define` to write how the tracker carries prawduct's items, and every backlog act works the tracker through its connector instead of GitHub Issues or `backlog.md`.** Also in this release: `/prawduct:pr` refuses to open a PR on stale test evidence, a fix round that starts a new chunk is refused at dispatch so new work cannot skip its review, a test that passes only on retry gets a backlog item of its own, a recorded run says how much testament's cache served, `git-tidy` no longer kills a worktree removal partway on a slow disk, and plan citations by name stop raising false record-lint findings.
+
+**`stale-evidence-pr-gate`**: `/prawduct:pr` now refuses to open a PR when `prawduct-hook test-status` says the suite evidence is
+stale, unless the branch is doc-only or the product has no suite. Record a run (`prawduct-hook test-evidence record`)
+and re-run the check; recording moves no tree, so no review round follows. Reviews no longer report
+stale evidence as a warning.
+
+**`cache-served-share`**: A product whose tests run on testament 0.103.0 or later sees its recorded line say what share of the
+run the cache served and how much test time that saved. Nothing changes for other runners.
+
+**`per-command-evidence-findable`**: If your project requires more than one test suite, list each one under `test_commands:` in
+`.prawduct/project-state.yaml` (your existing suite included) and record a suite alone with
+`prawduct-hook test-evidence record --command <n>`. Every declared suite is then required at every PR;
+a suite needed only when certain paths change cannot be declared that way yet.
+
+**`reap-interrupted-removal`**: A `git-tidy` worktree removal no longer times out on a slow filesystem, and if one stops partway,
+`prawduct-hook git-tidy --reap <worktree>` finishes it. Don't commit the deletions. A worktree an
+older version left half-deleted is not finished automatically, because it carries no marker: the
+reap output names `git worktree remove --force <worktree>` for it.
+
+**`cumulative-critic-gaps`**: A fix round whose commits start a new chunk (a `(Chunk N)` subject for a chunk no full review has
+named or read) is refused at dispatch with exit 2. Re-dispatch in the mode the refusal names, with
+its `--chunks`, as you would after a widened scope. Fix commits that name the chunk being repaired
+are unaffected.
+
+A branch that merges its base during a fix round, cleanly, passes the PR gate with no new review
+once a suite run has met the merged tree.
+
+**`external-backlog`**: Nothing changes for a product that does not set `backlog_backend: external`. To keep a product's
+backlog in Jira or another tracker, set `backlog_backend: external` and `backlog_external_tracker:
+Jira` in `.prawduct/project-state.yaml`, and optionally `backlog_external_item_url:
+https://<site>.atlassian.net/browse/{key}`. Work the tracker through its connector; a change's
+`closes:` then carries the tracker's keys.
+
+**`record-lint-refs`**: Plans may cite code as `path/file.ext:name`, and `governed_by:` entries may name a governing
+document by its path (`- artifact: docs/example.md`); neither raises a false finding any more.
+
+**`tracker-definitions`**: A product with `backlog_backend: external` should run `/prawduct:backlog define` and commit the
+definitions it drafts. Nothing changes for products on the markdown or GitHub Issues backlog.
+
+**`ci-retry`**: A test that passes only on a retry now raises a session-start advisory until it has a backlog item
+of its own: say go and one item per flaky test is filed, titled `Flaky test: <id>`.
+
 ## v3.12.0
 
 **Tests now earn their cost: your agent proves each behaviour once at the cheapest level that can observe it, runs only what a change can break while it works, and runs your declared suite once, at the boundary, not at session start — and when it needs you, each question is posed in terms you can judge from, its decision in bold with the recommendation beside it.** Also in this release: products on testament can turn on test caching through `/prawduct:doctor`, each declared test command is recorded and judged on its own, agents write the change record and PR description while the suite and the Critic run, a fixed failing test no longer forces a whole-suite rerun before its follow-up review, one defect filed by several reviewers reads as one, the principles roster folds two overlapping principles, and a repo can opt in to a `Stage:` line above each close for programs that read turn text.

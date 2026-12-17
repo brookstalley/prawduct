@@ -21,7 +21,13 @@ governed_by:
       - "two stores, two lifetimes → conforms: the one new persisted field is `surplus_files` on a transfer grant, a clone-local guard-refusal fact read back by its one reader (`recorded_transfer_grant`); the tree-key memo the gate already keeps is untouched"
       - "backlog_service_repo selects the authoritative store → inapplicable, because no backlog is read"
 partition: "serial, because 03 touches the gate 01 changes; the #1287 reproduction ran as a background investigation (sonnet, read-only, scratch dir) whose findings 02 builds on"
+lifecycle: completed
+archived: 2026-12-15
+released_in: v3.13.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: the cumulative gate's three upstream defects (#1305, #1304, #1287)
 

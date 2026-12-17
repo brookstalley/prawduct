@@ -27,6 +27,39 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-17 (release readiness: #1355's merge, three fixes for v3.14.0, PR #1118).** "yes to all recs",
+answering three asks:
+(1) Open the #1355 PR (`feat/1355-repeat-rounds`) into `develop`, merge it once its gates pass, and move
+`prawduct-live` to it, knowing every governed repo on this machine picks it up at its next session.
+Ruled yes. The recommendation it accepted also holds the v3.14.0 cut until repeat boundary reviews in at
+least two sibling repos show no missed blocker.
+(2) Fix for v3.14.0: the review round budget being off on a branch with no bound plan (count rounds per
+branch there), the Critic gate demanding a review of a half-built chunk that dispatch refuses, and #1354.
+Ruled yes.
+(3) Whether prawduct wants the Codex adapter (PR #1118) at all. The recommendation was only to decide this
+week, so this is not a decision on the adapter. Reading: review it and bring a recommendation; post
+nothing on the PR until the owner answers.
+
+**2026-12-15, after chunk 03 (#1355: the product governance anchor).** "yes fix governance
+language", answering: the product governance anchor (`STATIC_ANCHOR` in
+`plugin/lib/migrate_plugin.py`) still says the merge-boundary review "runs everything", which the
+amended "Review rigor is stage-keyed" norm no longer says. Correct it in chunk 05, archiving the
+current text in `anchor_archive.py`, accepting that every onboarded product sees its anchor as stale
+until `/prawduct:doctor` refreshes it? Ruled yes. Lands in chunk 05 of
+`.prawduct/artifacts/build-plan-review-gates-repeat-rounds.md` on `feat/1355-repeat-rounds`.
+
+**2026-12-15, after chunk 02 (#1355: the norm amendment's wording).** "1 I read it, looks good",
+answering: does the amendment written beneath "Review rigor is stage-keyed"
+(`.prawduct/artifacts/nonfunctional-requirements.md`, the "Amended: 2026-12-15" line on
+`feat/1355-repeat-rounds`, fa5fbedb) say what the owner ruled? Ruled yes. This lifts the plan's
+hold on merging it (Governance Checkpoints, "After chunk 02").
+
+**2026-12-15, after chunk 01 (#1355: the hold before chunk 02).** "yes the scratch is fine, let's
+continue", answering: does reading chunk 01's recorded sort in a scratch clone of this repo (two real
+cumulatives with a fix and a new file between them; the sort matched `git diff HEAD~1` exactly)
+satisfy the build plan's Governance Checkpoint before chunk 02, or does the owner want it shown on one
+of their own branches? Ruled the scratch reading suffices. This lifts the hold before chunk 02.
+
 **2026-12-15, after the plan was rewritten (#1355: how a moved base carries files).** "1 yes that
 makes sense", answering: is the chunk 03 mechanism acceptable? After a base merge, the review lists
 unchanged files as carried and the coverage check accepts them, provided the suite has run on the

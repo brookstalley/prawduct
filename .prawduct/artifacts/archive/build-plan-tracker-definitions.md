@@ -36,7 +36,13 @@ governed_by:
       - "two stores, two lifetimes → conforms: the definitions are a committed answer; the advisory's dismissal stays per-clone"
       - "backlog_service_repo selects the authoritative store → conforms as ruled 2026-12-08 (backlog_backend is the selector); nothing here reads either key except through backlog_selector"
 partition: "serial — chunk 2's messages point at the page chunk 1 writes, and chunk 1's trial shapes what they say"
+lifecycle: completed
+archived: 2026-12-15
+released_in: v3.13.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: an external tracker worked the product's way (#1328, wave 2)
 
