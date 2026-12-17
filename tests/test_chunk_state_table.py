@@ -731,6 +731,17 @@ def test_E4_the_extended_review_must_be_an_edge(repo):
     assert _states(plan, facts, repo)["03"] == "open"
 
 
+def test_E4b_a_review_declared_to_complete_no_chunk_is_not_extended(repo):
+    """`--chunks none` on the dirty review: the line through it would credit the
+    half-built chunk its builder said it does not complete."""
+    plan, review, verify = _issue_1191(repo)
+    review["body"]["chunks_declared"] = True
+    state = plan_status.chunk_states(
+        plan, _facts(review, verify, _resolution("S1", "R1", "R1-1")), repo_dir=repo
+    )["03"]
+    assert state.state == "open" and "declared to complete no chunk" in state.reason, state
+
+
 def test_E5_a_chain_of_two_verify_passes_certifies_through_both(repo):
     at = _plan_commit(repo)
     plan = _plan(repo)

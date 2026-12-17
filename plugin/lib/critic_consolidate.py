@@ -4459,7 +4459,7 @@ def begin_review(
     ``{"status": "budget-exhausted", ...}`` — the CLI exits 4 — when this
     BODY OF WORK has already bought its declared full-round budget, past the
     rounds its plan's cadence buys (:func:`_cadence_round_ids`). The unit is
-    the build-plan scope, which a branch is only sometimes: see
+    the build-plan scope, else the branch's own unplanned rounds: see
     :func:`_round_budget_verdict` for what bounds the count when lineage cannot. The
     outstanding non-blocking findings are auto-accepted and a census is rendered
     with the refusal; BLOCKING is untouched and still blocks, and
@@ -4748,8 +4748,8 @@ def begin_review(
             if sentence:
                 notes_scope.append(
                     "this review resolved no build-plan scope, so it records none and "
-                    "controls keyed on scope (the round budget among them) cannot see "
-                    f"it: {sentence}"
+                    "no plan's chunk can be certified by it (the round budget counts "
+                    f"it as this branch's unplanned work): {sentence}"
                 )
 
     # The chunks this review names: validated against the graded plan BEFORE

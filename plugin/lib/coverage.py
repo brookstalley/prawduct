@@ -1564,7 +1564,8 @@ def branch_review_ids(
     - **``scope`` given** (the round budget): the scope's facts. The budget's
       declared unit is the scope, which may span several pushes on trunk, so
       its rounds are counted whatever tree they stood at.
-    - **no scope** (the census, the handoff): the reviews linked to HEAD's tree
+    - **no scope** (the census, the handoff, and the round budget of a dispatch
+      that resolved none, which narrows the answer further): the reviews linked to HEAD's tree
       (``coverage_algebra.reviews_linked_from`` — the review-link rule read
       forward). With an empty span HEAD's tree IS the merge-base tree, the
       tree every review of the work now in flight started from; a review of

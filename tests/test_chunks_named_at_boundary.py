@@ -321,16 +321,6 @@ class TestAHalfBuiltChunk:
         assert (manifest["chunks"], manifest["chunks_declared"]) == ([], True)
         assert "03" not in _done(repo)
 
-    def test_a_verify_pass_naming_another_chunk_does_not_complete_this_one(self, tmp_path):
-        """Over a dirty-tree review the pass spans from that review's start, so
-        the one commit holding both intervals would credit the half-built chunk."""
-        repo = _st8_repo(tmp_path)
-        _reviewed(repo, "--mode", "chunk", "--chunks", "none")
-        (repo / "src/two.py").write_text("two = 2\n")
-        _reviewed(repo, "--mode", "verify-resolutions", "--chunks", "02")
-        _git(repo, "commit", "-qam", "feat(cs): part of one, all of two (Chunk 01)")
-        assert _done(repo) == ["02"]
-
     def test_a_retraction_is_not_read_as_a_declared_none(self, tmp_path):
         """The verify pass inherits a set the retraction emptied; nobody said
         its work completes nothing, so a span may still credit a chunk."""
