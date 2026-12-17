@@ -1772,11 +1772,14 @@ _BOUNDARY_CUMULATIVE_FINAL_WHY = (
 
 
 def chain_naming_fact(chain: list[dict]) -> "dict | None":
-    """The NEWEST fact on ``chain`` that names any chunk, else ``None`` — the
-    fact a chunk-less ``verify-resolutions`` pass inherits its chunks, and how
-    they were named, from."""
+    """The NEWEST fact on ``chain`` that answers which chunks it reviewed, else
+    ``None`` — the fact a chunk-less ``verify-resolutions`` pass inherits its
+    chunks, and how they were named, from. Naming a chunk answers, and so does
+    declaring none: walking past that would hand the pass an earlier review's
+    chunks for work said to complete nothing."""
     for fact in chain:
-        if plan_status.fact_chunks(fact.get("body") or {}):
+        body = fact.get("body") or {}
+        if plan_status.fact_chunks(body) or plan_status.declares_no_chunk(body):
             return fact
     return None
 
@@ -2216,10 +2219,7 @@ def extension_deferral_owed(
     else:
         if not getattr(plan, "is_legacy", False) or progress.current_id is None:
             return None
-        named = next(
-            (ids for ids in (plan_status.fact_chunks(f.get("body") or {}) for f in chain) if ids),
-            [],
-        )
+        named = chain_named_chunks(chain)
         current = buildplan_refs._normalize_chunk_id(str(progress.current_id))
         if current not in {buildplan_refs._normalize_chunk_id(c) for c in named}:
             return None

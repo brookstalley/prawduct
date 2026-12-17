@@ -2366,7 +2366,8 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
     `guard-refusal` fact appended — or a `final`/`cumulative` with `--chunks`
     omitted whose proposal leaves an open chunk unnamed, refused at the same
     point with a `--chunks` line per answer (`--chunks proposed`
-    accepts the proposal as it stands), which `--force` does not pass;
+    accepts the proposal as it stands, `--chunks none` completes no chunk),
+    which `--force` does not pass;
     exit 9 = a `cumulative` dispatch on a branch that adds a line
     `check-pr-hygiene` would refuse the PR for as credential-shaped — refused
     before anything is derived, the lines (file, line, shape; never the text) on
@@ -2432,6 +2433,13 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
     if "proposed" in chunks and len(chunks) > 1:
         print(
             "critic-begin: --chunks proposed accepts the proposal as it stands, "
+            "so it cannot stand beside an id",
+            file=sys.stderr,
+        )
+        return 1
+    if "none" in chunks and len(chunks) > 1:
+        print(
+            "critic-begin: --chunks none says this review completes no chunk, "
             "so it cannot stand beside an id",
             file=sys.stderr,
         )

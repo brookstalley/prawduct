@@ -3200,9 +3200,9 @@ def _round_budget_verdict(
     cadence step (:func:`_cadence_round_ids`), ``incoming_is_cadence`` is true
     and the verdict is never ``exhausted``.
 
-    **The unit is the SCOPE, not the branch, and the two are not the same
-    question.** The declared ceiling bounds one body of work, and a branch is
-    only sometimes that: it may carry two scopes, in which case one charges the
+    **The unit is the SCOPE where the dispatch has one, not the branch, and the
+    two are not the same question.** The declared ceiling bounds one body of
+    work, and a branch is only sometimes that: it may carry two scopes, in which case one charges the
     other, and on a trunk-based repo (which ``base_branch:`` supports) the
     ``merge_base..HEAD`` span is zeroed by every push, so a default-ON stopping
     rule could never fire — silently, which is the worst way for a control to be
@@ -3228,12 +3228,14 @@ def _round_budget_verdict(
     bought a round yet still answers by lineage and nothing about the ordinary
     branch shape moves.
 
-    **An unresolved scope is UNAVAILABLE, never a fallback to the branch.**
-    Without a scope there is no body of work to bound, and answering a different
-    question than the one declared is how a control becomes a thing nobody can
-    predict. It also keeps sweep and census over one set — the refusal renders
-    the scope's census, so a scope that does not resolve has nothing to render
-    and must not be sweeping either.
+    **With no scope the unit is the branch's UNPLANNED rounds** (owner ruling
+    2026-12-17): the members of that same set whose review resolved no scope
+    either and was recorded on this branch's name. Uncounted, a branch no plan
+    claims had no stopping rule at all. Both narrowings keep one body of work
+    from paying for another: a round a plan's scope owns is that scope's to
+    charge, and a round bought on a branch since merged in was that branch's.
+    Sweep and census stay over this one set. A detached HEAD names no branch,
+    so there the count is unavailable.
 
     **Unavailable never refuses.** A stopping rule whose count cannot be derived
     must fail toward selling the round: the cost of a round that need not have
@@ -3247,27 +3249,31 @@ def _round_budget_verdict(
     budget = core.review_round_budget(prawduct_dir)
     if budget is None:
         return {"status": "disabled"}
-    if not scope:
+    on_branch = None if scope else gitstate.current_branch(project_dir)
+    if not scope and not on_branch:
         return {
             "status": "unavailable",
-            "reason": "this dispatch resolved no build-plan scope, and the "
-            "budget bounds one body of work rather than one branch",
+            "reason": "this dispatch resolved no build-plan scope, and HEAD is on "
+            "no branch whose rounds could be counted instead",
         }
 
     store = evidence.read_facts(project_dir)
     if store["status"] == "error":
         return {"status": "unavailable", "reason": store["reason"]}
     facts = store.get("facts") or []
-    branch = coverage.branch_review_ids(project_dir, facts, scope=scope)
+    branch = coverage.branch_review_ids(project_dir, facts, scope=scope or None)
     if branch["status"] != "ok":
         return {"status": "unavailable", "reason": branch["reason"]}
 
-    body_of = {
-        f.get("id"): (f.get("body") or {})
-        for f in facts
-        if f.get("kind") == "review"
-    }
+    reviews = {f.get("id"): f for f in facts if f.get("kind") == "review"}
+    body_of = {rid: (f.get("body") or {}) for rid, f in reviews.items()}
     in_scope = branch["review_ids"]
+    if not scope:
+        in_scope = [
+            rid for rid in in_scope
+            if not body_of[rid].get("scope")
+            and (reviews[rid].get("actor") or {}).get("branch") == on_branch
+        ]
     cadence = _cadence_round_ids(in_scope, body_of)
     # The dispatch being asked about, walked after every recorded round. The
     # ceiling caps the rounds past the plan's cadence, so a dispatch that is
@@ -3413,6 +3419,7 @@ def _refuse_over_budget(
             "chunk's first review, and the first boundary review)"
             if cadence else ""
         )
+        + ("" if scope else "; no build plan claims this branch, so its unplanned rounds are the count")
     )
     swept = dispositions.auto_accept(project_dir, budget["review_ids"], reason=reason)
     # Each sweep ACCEPT travels to other clones like any other answer, attached
@@ -3785,6 +3792,12 @@ CHUNKS_UNNAMED_KIND = "chunks-unnamed"
 #: range's subjects certify by span whatever is named (#1082).
 PROPOSED_CHUNKS = "proposed"
 
+#: The `--chunks` value declaring that the review completes no chunk: the work it
+#: covers is part of one still being built. Recorded as a declared empty set
+#: (:func:`plan_status.declares_no_chunk`), which also refuses the span credit a
+#: commit subject naming the chunk would give (owner ruling 2026-12-17).
+NO_CHUNKS = "none"
+
 #: A `cumulative` dispatch on a branch whose added lines `check-pr-hygiene` would
 #: refuse for a credential shape: the waiver or removal belongs before the PR's
 #: boundary review, not after it. Exit 9 (`api-contract.md`, Error Model).
@@ -3801,7 +3814,7 @@ def _declared_chunks(
 
     ``declared`` is ``None`` when nothing was declared (the proposal stands in
     later), :data:`PROPOSED_CHUNKS` alone included, ``[]`` when no plan is bound
-    (nothing can be named), else the ids
+    (nothing can be named) or :data:`NO_CHUNKS` was given, else the ids
     as the plan prints them, deduplicated, in plan order. ``refusal`` is the
     ``unknown-chunk`` error result when an id is not one the plan declares —
     read from :func:`plan_status.chunk_states` over no facts, so the roster
@@ -3813,7 +3826,7 @@ def _declared_chunks(
     wanted = [str(c).strip() for c in chunks if str(c).strip()]
     if wanted == [PROPOSED_CHUNKS]:
         return None, None
-    if plan_path is None:
+    if plan_path is None or wanted == [NO_CHUNKS]:
         return [], None
     from . import buildplan_refs, plan_status, work_unit  # noqa: PLC0415 — lazy; pulls the plan readers
 
@@ -3951,7 +3964,11 @@ def _dispatch_proposal(
                 k: dict(evidence_by_norm[buildplan_refs._normalize_chunk_id(k)])
                 for k in chunks if buildplan_refs._normalize_chunk_id(k) in evidence_by_norm
             },
-            declared=inherited_declared,
+            # An empty set is "declared none" only when that review declared it;
+            # one emptied by a retraction declares nothing.
+            declared=(
+                inherited_declared if chunks or plan_status.declares_no_chunk(naming) else None
+            ),
         )
     return plan_status.chunk_proposal(
         Path(plan_path), store, list(files_changed), mode_token, repo_dir=Path(project_dir),
@@ -3959,6 +3976,13 @@ def _dispatch_proposal(
         head_tree=head_tree,  # chunk_proposal guards it: a malformed id names fewer
         head=head_commit,  # the commit this dispatch captured, never a HEAD that moved since
     )
+
+
+#: The answer both exit-8 refusals offer a builder whose chunk is half built.
+_NO_CHUNKS_LINE = (
+    f"`--chunks {NO_CHUNKS}` if this is part of a chunk still being built: "
+    "the work is reviewed and every chunk stays open"
+)
 
 
 def _chunks_unnamed_reason(proposal, mode_token: str, scope: "str | None") -> str:
@@ -3978,6 +4002,7 @@ def _chunks_unnamed_reason(proposal, mode_token: str, scope: "str | None") -> st
     ]
     kept = f"chunk(s) {', '.join(proposal.chunks)}" if proposal.chunks else "no chunk"
     lines.append(f"    `--chunks {PROPOSED_CHUNKS}` to name {kept} and leave the others open")
+    lines.append(f"    {_NO_CHUNKS_LINE}")
     if mode_token == "cumulative":
         # A `final` reviews work not committed yet, so no subject can name it.
         form = plan_status.CHUNK_SUBJECT_FORM.replace("<scope>", scope or "<scope>")
@@ -4009,6 +4034,7 @@ def _chunks_ambiguous_reason(proposal) -> str:
     lines.append(
         f"  with `--chunks {','.join(proposal.chunks)}` if this review is all of their work"
     )
+    lines.append(f"  with {_NO_CHUNKS_LINE}")
     return "\n".join(lines)
 
 
@@ -4733,7 +4759,7 @@ def begin_review(
     declared_chunks, chunk_refusal = _declared_chunks(project_dir, graded_plan, chunks)
     if chunk_refusal is not None:
         return chunk_refusal
-    if graded_plan is None and chunks:
+    if graded_plan is None and chunks and chunks != [NO_CHUNKS]:
         notes_scope.append(
             f"no build plan resolves for this review, so the declared chunk(s) {', '.join(map(str, chunks))} "
             "name nothing and the review records `chunks: []`"
@@ -5732,7 +5758,7 @@ def begin_review(
     lint = record_lint.lint_records_safe(
         project_dir, prawduct_dir, relay_files, relay_base_tree, head_tree, chunk, scope,
         chunk_ids=list(declared_chunks),
-        no_chunks=accepts_proposal and not declared_chunks,
+        no_chunks=(accepts_proposal or chunks_declared is True) and not declared_chunks,
     )
 
     # Answers already given about findings in these files, so a fresh review can

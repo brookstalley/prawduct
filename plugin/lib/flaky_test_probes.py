@@ -24,9 +24,11 @@ item only once a run no branch touched sees it again.
 **One test, one id.** The recorder names a test ``classname::name`` (JUnit's own
 attributes, so every ecosystem reads the same); a pytest report also gives the file,
 so :func:`names` recovers the node id (``tests/test_x.py::TestY::test_z``) the advisory
-shows. An item counts as filed for a test when its title or its body names either form
-(a closed issue's body excepted: the cache lists a closed issue by its title), so the item's fixed title (:data:`TITLE_PREFIX` plus the id)
-is one way to name it, never the only one. A closed item counts too: its test was
+shows. An item counts as filed for a test when its title carries the test's mark
+(:func:`mark`), or its title or body names either form of the id. The mark is what
+:func:`item_title` prescribes, because a full id often does not fit an issue title, and
+the cache lists a closed issue by its title alone: an item naming the test only in its
+body would stop counting once it closed (#1354). A closed item counts too: its test was
 filed once, so a flake that comes back after its fix raises nothing here: the backlog
 skill says to reopen that item rather than start another.
 
@@ -53,6 +55,7 @@ Registered at the composition root (``lib/probe_families.register_all``).
 from __future__ import annotations
 
 import glob
+import hashlib
 import re
 import sys
 from datetime import timedelta
@@ -60,6 +63,7 @@ from pathlib import Path
 
 from . import caching_switch, clock, evidence, gitstate, suite_ledger
 from .advisory_store import AdvisoryCandidate, Codebase, ProjectState, register_probe
+from .backlog import issuefmt
 from .backlog.legacy import parse_backlog
 from . import backlog_selector
 from .backlog_probes import _backlog_path, _read_text
@@ -68,8 +72,12 @@ FEATURE = "flaky-tests"
 PROBE_TYPE = "unfiled-flaky-tests"
 PROBE_VERSION = 1
 
-#: The title an item for one flaky test is filed under: this, then the test's id.
-TITLE_PREFIX = "Flaky test: "
+#: How an item's title for one flaky test starts (:func:`item_title`).
+TITLE_PREFIX = "Flaky test"
+
+#: Room the title leaves under the issue standard's limit for the ``area: `` prefix
+#: ``backlog file`` puts in front of it.
+_AREA_ROOM = 24
 
 #: How far back a flake counts: the evidence store's own per-run retention.
 LOOKBACK_DAYS = suite_ledger.RETENTION_DAYS
@@ -85,6 +93,19 @@ _SUBDIR_DEPTH = 2
 def checked_id(test_id: object) -> bool:
     """Whether a test id may reach the briefing."""
     return isinstance(test_id, str) and bool(caching_switch.TEST_ID_RE.fullmatch(test_id))
+
+
+def mark(key: str) -> str:
+    """The short mark standing for one test in a title, from its ``classname::name`` key,
+    so it is the same whichever form the report gave the id in."""
+    return f"[{hashlib.sha256(key.encode()).hexdigest()[:8]}]"
+
+
+def item_title(key: str) -> str:
+    """The title to file one flaky test under: its mark, then as much of the test's bare
+    name as fits, within the issue standard's limit with an area prefix added."""
+    head = f"{TITLE_PREFIX} {mark(key)} "
+    return head + key.rsplit("::", 1)[-1][: issuefmt.TITLE_MAX - _AREA_ROOM - len(head)].rstrip()
 
 
 def names(test_id: str, file: "str | None", root: Path) -> "tuple[str, str | None, str | None]":
@@ -235,7 +256,10 @@ def unfiled(state: ProjectState, codebase: Codebase) -> "tuple[list[tuple[str, s
         return None
     out = [
         (key, node) for key, node in sorted(seen.items())
-        if not any(_names(text, key) or (node and _names(text, node)) for text in texts)
+        if not any(
+            mark(key) in text or _names(text, key) or (node and _names(text, node))
+            for text in texts
+        )
     ]
     return out, dropped
 
@@ -259,9 +283,10 @@ def probe_unfiled_flaky_tests(state: ProjectState, codebase: Codebase):
               "line, holds a backtick or is over the length bound")
     if not tests:
         return []
-    shown = [node or key for key, node in tests]
-    named = ", ".join(f"`{i}`" for i in shown[:_SUMMARY_IDS])
-    more = len(shown) - _SUMMARY_IDS
+    named = ", ".join(
+        f"`{node or key}` (title `{item_title(key)}`)" for key, node in tests[:_SUMMARY_IDS]
+    )
+    more = len(tests) - _SUMMARY_IDS
     candidate = AdvisoryCandidate(
         type=PROBE_TYPE,
         evidence=tuple(key for key, _node in tests),
@@ -269,9 +294,9 @@ def probe_unfiled_flaky_tests(state: ProjectState, codebase: Codebase):
             f"{len(tests)} test(s) passed only on a retry and have no backlog item: {named}"
             + (f"; and {more} more" if more > 0 else "")
             + (f"; {dropped} flaky test id(s) could not be shown" if dropped else "")
-            + f". File one item per test, titled `{TITLE_PREFIX}<id>` with the id as shown here, "
-            "its body the first failure and where it was seen (`testament history '<id>'` where "
-            "the repo uses testament)."
+            + ". File one item per test under the title shown, whose bracketed mark is how this "
+            "advisory knows the test is filed, open or closed; its body the full id, the first "
+            "failure and where it was seen (`testament history '<id>'` where the repo uses testament)."
         ),
         owner_action=(
             "Say go and each of these tests gets a backlog item of its own, so its flakiness is "

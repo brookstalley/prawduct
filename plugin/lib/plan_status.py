@@ -49,7 +49,8 @@ while every review on that line certifies too (:func:`_extended_reviews`,
 the coverage algebra accepts as an edge may span, so chunk state never credits
 an interval the coverage gate rejects — though an edge may certify no chunk. A
 Deliverables path gives no span credit: a chunk whose commits do not name it
-needs a review that does. Naming answers first, in store order, and a span only
+needs a review that does. A review the builder declared to complete no chunk
+(``--chunks none``, :func:`declares_no_chunk`) does neither. Naming answers first, in store order, and a span only
 for a chunk naming left open. Both answers refuse a fact for the same reasons
 (``cannot_certify`` in :func:`chunk_states`). Mode labels do not matter. A
 ``chunk-imported`` fact (``{scope, chunk, source: "status-box", imported_at}``,
@@ -373,6 +374,13 @@ def fact_chunks(body: dict) -> list[str]:
     if isinstance(chunk, (str, int)) and str(chunk).strip():
         return [str(chunk)]
     return []
+
+
+def declares_no_chunk(body: dict) -> bool:
+    """Whether a review fact says it completes no chunk (``--chunks none``): an
+    empty set the builder declared. An empty set the code proposed says only
+    that nothing named a chunk, and a span may still credit one."""
+    return body.get("chunks") == [] and body.get("chunks_declared") is True
 
 
 def retractions(store: dict, scope: "str | None") -> dict[tuple[str, str], str]:
@@ -980,7 +988,7 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
             ]
             if named:
                 candidates.append((fact, body, named))
-            if coverage_algebra.review_edges([fact]):
+            if not declares_no_chunk(body) and coverage_algebra.review_edges([fact]):
                 spanning.append((fact, body))
         if not any(still_open(n) for n in by_norm):
             spanning = []
@@ -1041,6 +1049,8 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
                 pid = prior.get("id")
                 if not isinstance(pid, str) or not coverage_algebra.review_edges([prior]):
                     return f"the review it extends, {pid}, is no edge the coverage algebra composes"
+                if declares_no_chunk(prior.get("body") or {}):
+                    return f"the review it extends, {pid}, was declared to complete no chunk"
                 prior_why = cannot_certify(prior, prior.get("body") or {})
                 if prior_why is not None:
                     return f"the review it extends, {pid}, certifies nothing: {prior_why}"

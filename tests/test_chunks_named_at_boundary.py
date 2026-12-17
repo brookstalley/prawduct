@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from lib import critic_consolidate as cc
-from lib import critic_mode, evidence, plan_status
+from lib import critic_mode, evidence, gates, plan_status
 from test_critic_consolidate import (
     MARKER_REL,
     PARTIALS_REL,
@@ -84,7 +84,7 @@ class TestTheAsk:
         result = _run_begin(_repo(tmp_path), "--mode", "cumulative")
         assert result.returncode == 8, (result.stdout, result.stderr)
         assert "names chunk(s) 01 and leaves open chunk(s) 02, 03 unnamed" in result.stdout
-        assert _offered(result.stdout) == ["01,02,03", "proposed"]
+        assert _offered(result.stdout) == ["01,02,03", "proposed", "none"]
         assert "`<type>(cs): … (Chunk <id>)`" in result.stdout
 
     def test_with_nothing_proposed_it_does_not_offer_an_empty_list(self, tmp_path):
@@ -94,13 +94,14 @@ class TestTheAsk:
         result = _run_begin(repo, "--mode", "cumulative")
         assert result.returncode == 8, (result.stdout, result.stderr)
         assert "names no chunk and leaves open chunk(s) 01, 02, 03 unnamed" in result.stdout
-        assert _offered(result.stdout) == ["01,02,03", "proposed"]
+        assert _offered(result.stdout) == ["01,02,03", "proposed", "none"]
 
     @pytest.mark.parametrize(
         ("first", "line", "named"),
         [
             ("feat(cs): one (Chunk 01)", "01,02,03", ["01", "02", "03"]),
             ("feat(cs): one (Chunk 01)", "proposed", ["01"]),
+            ("feat(cs): one (Chunk 01)", "none", []),
             ("feat(cs): one", "01,02,03", ["01", "02", "03"]),
             ("feat(cs): one", "proposed", []),
         ],
@@ -273,6 +274,91 @@ class TestTakingTheProposal:
     def test_an_explicit_id_the_plan_declares_still_wins_over_the_word(self, tmp_path):
         result = _run_begin(_repo(tmp_path), "--mode", "cumulative", "--chunks", "02")
         assert result.returncode == 0 and _st8_manifest(tmp_path / "r")["chunks"] == ["02"]
+
+
+def _reviewed(repo: Path, *argv: str) -> dict:
+    """Dispatch, consolidate clean, and return the manifest the review ran on."""
+    result = _run_begin(repo, *argv)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    manifest = _st8_manifest(repo)
+    for role in manifest["roster"]:
+        _write_partial(repo, role, manifest["commit_reviewed"])
+    done = _run_consolidate(repo)
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    return manifest
+
+
+def _done(repo: Path) -> list[str]:
+    states = plan_status.chunk_states(
+        repo / ".prawduct/artifacts/build-plan-cs.md", evidence.read_facts(repo), repo_dir=repo
+    )
+    return [c for c, st in states.items() if st.state == "done"]
+
+
+class TestAHalfBuiltChunk:
+    """`--chunks none`: the Stop gate asks for a review of committed work, and
+    the chunk it belongs to is not finished. The review covers the work and no
+    route (name, span, or the verify pass after it) completes the chunk."""
+
+    def test_the_work_is_covered_and_a_later_review_completes_the_chunk(self, tmp_path):
+        repo = _repo(tmp_path)
+        _reviewed(repo, "--mode", "cumulative", "--chunks", "none")
+        assert gates.check_cumulative_critic(repo) == 0
+        assert _done(repo) == []
+        _commit_file(repo, "src/one.py", "one = 2\n", "feat(cs): finish one (Chunk 01)")
+        _reviewed(repo, "--mode", "cumulative", "--chunks", "proposed")
+        assert _done(repo) == ["01"]
+
+    def test_the_verify_pass_after_it_completes_nothing_either(self, tmp_path):
+        """An earlier review on the chain named chunk 02. Inheriting past the
+        declared none would hand this pass that chunk, and with it the range."""
+        repo = _repo(tmp_path)
+        _reviewed(repo, "--mode", "final", "--chunks", "02")
+        _commit_file(repo, "lib/c.py", "c = 1\n", "feat(cs): more (Chunk 03)")
+        _reviewed(repo, "--mode", "final", "--chunks", "none")
+        _commit_file(repo, "lib/c.py", "c = 2\n", "fix(cs): a finding")
+        manifest = _reviewed(repo, "--mode", "verify-resolutions")
+        assert (manifest["chunks"], manifest["chunks_declared"]) == ([], True)
+        assert "03" not in _done(repo)
+
+    def test_a_verify_pass_naming_another_chunk_does_not_complete_this_one(self, tmp_path):
+        """Over a dirty-tree review the pass spans from that review's start, so
+        the one commit holding both intervals would credit the half-built chunk."""
+        repo = _st8_repo(tmp_path)
+        _reviewed(repo, "--mode", "chunk", "--chunks", "none")
+        (repo / "src/two.py").write_text("two = 2\n")
+        _reviewed(repo, "--mode", "verify-resolutions", "--chunks", "02")
+        _git(repo, "commit", "-qam", "feat(cs): part of one, all of two (Chunk 01)")
+        assert _done(repo) == ["02"]
+
+    def test_a_retraction_is_not_read_as_a_declared_none(self, tmp_path):
+        """The verify pass inherits a set the retraction emptied; nobody said
+        its work completes nothing, so a span may still credit a chunk."""
+        repo = _repo(tmp_path)
+        _reviewed(repo, "--mode", "final", "--chunks", "02")
+        (review,) = _store_facts(repo, "review")
+        evidence.append_fact(repo, "chunk-retracted", "retract-02", {
+            "scope": "cs", "chunk": "02", "fact_id": review["id"], "reason": "named in error",
+            "retracted_at": "2026-12-17T00:00:00Z",
+        })
+        _commit_file(repo, "lib/b.py", "b = 2\n", "fix(cs): a finding")
+        manifest = _reviewed(repo, "--mode", "verify-resolutions")
+        assert manifest["chunks"] == [] and not plan_status.declares_no_chunk(manifest)
+
+    def test_chunk_mode_offers_it_and_takes_it(self, tmp_path):
+        repo = _st8_repo(tmp_path)
+        assert "none" in _offered(_run_begin(repo, "--mode", "chunk").stdout)
+        assert _reviewed(repo, "--mode", "chunk", "--chunks", "none")["chunks"] == []
+
+    def test_an_empty_proposal_is_not_a_declaration(self):
+        """A review nothing named may still credit a chunk by span (#1082)."""
+        assert plan_status.declares_no_chunk({"chunks": [], "chunks_declared": True})
+        assert not plan_status.declares_no_chunk({"chunks": [], "chunks_declared": False})
+        assert not plan_status.declares_no_chunk({"chunks": []})
+
+    def test_beside_an_id_it_is_refused(self, tmp_path):
+        result = _run_begin(_repo(tmp_path), "--mode", "cumulative", "--chunks", "none,01")
+        assert result.returncode == 1 and "none" in result.stderr
 
 
 class TestTheBuilderIsToldBeforehand:
