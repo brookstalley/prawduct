@@ -27,6 +27,19 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-17 (release readiness: #1355's merge, three fixes for v3.14.0, PR #1118).** "yes to all recs",
+answering three asks:
+(1) Open the #1355 PR (`feat/1355-repeat-rounds`) into `develop`, merge it once its gates pass, and move
+`prawduct-live` to it, knowing every governed repo on this machine picks it up at its next session.
+Ruled yes. The recommendation it accepted also holds the v3.14.0 cut until repeat boundary reviews in at
+least two sibling repos show no missed blocker.
+(2) Fix for v3.14.0: the review round budget being off on a branch with no bound plan (count rounds per
+branch there), the Critic gate demanding a review of a half-built chunk that dispatch refuses, and #1354.
+Ruled yes.
+(3) Whether prawduct wants the Codex adapter (PR #1118) at all. The recommendation was only to decide this
+week, so this is not a decision on the adapter. Reading: review it and bring a recommendation; post
+nothing on the PR until the owner answers.
+
 **2026-12-15, after chunk 03 (#1355: the product governance anchor).** "yes fix governance
 language", answering: the product governance anchor (`STATIC_ANCHOR` in
 `plugin/lib/migrate_plugin.py`) still says the merge-boundary review "runs everything", which the
