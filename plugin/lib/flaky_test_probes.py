@@ -77,7 +77,7 @@ TITLE_PREFIX = "Flaky test"
 
 #: Room the title leaves under the issue standard's limit for the ``area: `` prefix
 #: ``backlog file`` puts in front of it.
-_AREA_ROOM = 24
+_AREA_ROOM = 32
 
 #: How far back a flake counts: the evidence store's own per-run retention.
 LOOKBACK_DAYS = suite_ledger.RETENTION_DAYS
@@ -98,14 +98,18 @@ def checked_id(test_id: object) -> bool:
 def mark(key: str) -> str:
     """The short mark standing for one test in a title, from its ``classname::name`` key,
     so it is the same whichever form the report gave the id in."""
-    return f"[{hashlib.sha256(key.encode()).hexdigest()[:8]}]"
+    digest = hashlib.sha256(key.encode("utf-8", "backslashreplace")).hexdigest()
+    return f"[{digest[:8]}]"
 
 
 def item_title(key: str) -> str:
     """The title to file one flaky test under: its mark, then as much of the test's bare
-    name as fits, within the issue standard's limit with an area prefix added."""
-    head = f"{TITLE_PREFIX} {mark(key)} "
-    return head + key.rsplit("::", 1)[-1][: issuefmt.TITLE_MAX - _AREA_ROOM - len(head)].rstrip()
+    name as fits. The mark alone when the name would fail the title check ``backlog file``
+    blocks on: a name is the product's text, and may read as two claims or a placeholder."""
+    head = f"{TITLE_PREFIX} {mark(key)}"
+    name = " ".join(key.rsplit("::", 1)[-1].split())
+    title = f"{head} {name}"[: issuefmt.TITLE_MAX - _AREA_ROOM].rstrip()
+    return head if issuefmt.lint_title(title) else title
 
 
 def names(test_id: str, file: "str | None", root: Path) -> "tuple[str, str | None, str | None]":

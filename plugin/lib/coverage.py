@@ -1571,8 +1571,7 @@ def branch_review_ids(
       tree every review of the work now in flight started from; a review of
       earlier, already-integrated work stands on a chain that never reaches it.
 
-    On the lineage bound ``scope`` narrows the same way, so the budget's
-    ``review_ids`` are exactly this function's answer under either bound.
+    On the lineage bound ``scope`` narrows the same way.
 
     ``resolved`` (:func:`resolve_merge_base_tree`'s answer) and ``tally``
     (:func:`count_branch_rounds`' over the same ``facts``) are the caller's

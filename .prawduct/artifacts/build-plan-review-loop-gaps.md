@@ -12,6 +12,8 @@ governed_by:
   - artifact: api-contract
     dispositions:
       - "critic-begin exit codes keep their meanings → conforms (4 and 8 gain a case, no code changes meaning)"
+      - "additive-first evolution → conforms (`--chunks none` is a new value of an existing flag; no key, flag or exit code is repurposed)"
+      - "whole-surface semantic versioning → inapplicable, because no persisted schema changes and no per-subcommand version is introduced"
 partition: serial — three small fixes, and the first two edit the same module
 ---
 

@@ -8,6 +8,7 @@ read before dispatching, and the dispatch asks when neither named a chunk.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -276,13 +277,20 @@ class TestTakingTheProposal:
         assert result.returncode == 0 and _st8_manifest(tmp_path / "r")["chunks"] == ["02"]
 
 
-def _reviewed(repo: Path, *argv: str) -> dict:
-    """Dispatch, consolidate clean, and return the manifest the review ran on."""
+_BLOCKER = {
+    "severity": "blocking", "goal": "Nothing Is Broken", "name": "a blocker",
+    "summary": "a blocker", "recommendation": "fix it", "files": ["src/one.py"],
+}
+
+
+def _reviewed(repo: Path, *argv: str, findings: "list | None" = None) -> dict:
+    """Dispatch, consolidate (clean unless ``findings``), and return the
+    manifest the review ran on."""
     result = _run_begin(repo, *argv)
     assert result.returncode == 0, (result.stdout, result.stderr)
     manifest = _st8_manifest(repo)
     for role in manifest["roster"]:
-        _write_partial(repo, role, manifest["commit_reviewed"])
+        _write_partial(repo, role, manifest["commit_reviewed"], findings=findings or [])
     done = _run_consolidate(repo)
     assert done.returncode == 0, (done.stdout, done.stderr)
     return manifest
@@ -320,6 +328,74 @@ class TestAHalfBuiltChunk:
         manifest = _reviewed(repo, "--mode", "verify-resolutions")
         assert (manifest["chunks"], manifest["chunks_declared"]) == ([], True)
         assert "03" not in _done(repo)
+
+    def test_no_deliverable_is_owed_yet(self, tmp_path):
+        """The first open chunk's deliverable does not exist. Graded, it would
+        block the review of a half-built chunk; reported as unchecked, it would
+        be a warning on every such review, and something to "fix"."""
+        plan = _ST8_PLAN.replace("`src/one.py`", "`src/not_built.py`")
+        repo = _repo(tmp_path, plan=plan)
+        lint = _reviewed(repo, "--mode", "cumulative", "--chunks", "none")["record_lint"]
+        assert lint["findings"] == [] and lint["chunks_graded"] == []
+        assert not [u for u in lint["unchecked"] if "chunk-ref-missing" in u]
+        assert lint["counts"]["chunk-ref-missing"] is None
+        assert "completes no chunk" in lint["not_run_because"]["chunk-ref-missing"]
+        # The control: the same plan, graded.
+        graded = _reviewed(repo, "--mode", "cumulative", "--chunks", "01")["record_lint"]
+        assert [f for f in graded["findings"] if "src/not_built.py" in str(f)]
+
+    @pytest.mark.parametrize("path", ["lib/a.py", "src/one.py"])
+    def test_the_rest_of_the_chunk_does_not_ride_a_verify_pass(self, tmp_path, path):
+        """A clean review leaves nothing to fix, so the next commit is more of the
+        chunk, in a file that review read (`lib/a.py`) or not."""
+        repo = _repo(tmp_path)
+        _reviewed(repo, "--mode", "cumulative", "--chunks", "none")
+        _commit_file(repo, path, "one = 2\n", "feat(cs): the rest (Chunk 01)")
+        refused = _run_begin(repo, "--mode", "verify-resolutions")
+        assert refused.returncode == 2, (refused.stdout, refused.stderr)
+        assert "new-chunk" in refused.stderr and "`--chunks none`" in refused.stderr
+
+    def test_its_fix_does_ride_one_even_committed_with_the_work(self, tmp_path):
+        """The other side: a finding to answer, inside the files it read. No
+        review named the chunk and the commit's tree is not the reviewed one,
+        yet demanding a full review naming it is the certification declined."""
+        repo = _st8_repo(tmp_path)
+        _reviewed(repo, "--mode", "final", "--chunks", "none", findings=[_BLOCKER])
+        (repo / "src/one.py").write_text("one = 3\n")
+        _git(repo, "commit", "-qam", "feat(cs): part of one, fixed (Chunk 01)")
+        naming = _run_begin(repo, "--mode", "verify-resolutions", "--chunks", "01")
+        assert naming.returncode == 2 and "new-chunk" in naming.stderr, "it would complete the chunk"
+        assert _reviewed(repo, "--mode", "verify-resolutions")["chunks"] == []
+        assert _done(repo) == []
+
+    def test_a_file_it_never_read_is_not_a_fix(self, tmp_path):
+        repo = _st8_repo(tmp_path)
+        _reviewed(repo, "--mode", "final", "--chunks", "none", findings=[_BLOCKER])
+        _git(repo, "commit", "-qam", "feat(cs): part of one (Chunk 01)")
+        _commit_file(repo, "src/three.py", "three = 1\n", "feat(cs): more (Chunk 03)")
+        refused = _run_begin(repo, "--mode", "verify-resolutions")
+        assert refused.returncode == 2, (refused.stdout, refused.stderr)
+        assert "new-chunk" in refused.stderr and "chunk(s) 03," in refused.stderr, refused.stderr
+
+    def test_it_is_not_the_plans_boundary_review(self, tmp_path):
+        """It neither takes the plan's uncharged boundary round nor counts as
+        that review having run, and its close never asks for the open chunks."""
+        none, real = (
+            {"mode": "cumulative", "chunks": c, "chunks_declared": True} for c in ([], ["01"])
+        )
+        unnamed = {"mode": "cumulative", "chunks": [], "chunks_declared": False}
+        assert cc._cadence_round_ids(["a", "b"], {"a": none, "b": unnamed}) == {"b"}
+        assert not critic_mode.boundary_review_on_chain([{"body": none}])
+        assert critic_mode.boundary_review_on_chain([{"body": real}])
+        repo = _repo(tmp_path)
+        _reviewed(repo, "--mode", "cumulative", "--chunks", "none")
+        findings = json.loads((repo / ".prawduct/.critic-findings.json").read_text())
+        assert "--chunks 01" not in findings["next_action"], findings["next_action"]
+
+    def test_ids_given_with_no_plan_are_not_a_declared_none(self, tmp_path):
+        repo = _repo(tmp_path, plan=None)
+        manifest = _reviewed(repo, "--mode", "cumulative", "--scope", "cs", "--chunks", "01")
+        assert not plan_status.declares_no_chunk(manifest)
 
     def test_a_retraction_is_not_read_as_a_declared_none(self, tmp_path):
         """The verify pass inherits a set the retraction emptied; nobody said

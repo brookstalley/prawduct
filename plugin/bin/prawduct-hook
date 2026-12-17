@@ -2523,7 +2523,7 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
         print(
             "  To buy another round anyway: `/prawduct:critic <mode> --force`. "
             "Prefer raising or clearing `review_round_budget` in "
-            ".prawduct/project-state.yaml if this scope genuinely needs more — "
+            ".prawduct/project-state.yaml if this work genuinely needs more — "
             "a budget forced past every time is a budget set wrong."
         )
         for note in result.get("notes") or []:
@@ -4461,6 +4461,8 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                     + last_chunk_note +
                     "  If you have completed a chunk, run `/prawduct:critic` now. It runs as an\n"
                     "  independent agent and records a review fact the gates compose over.\n"
+                    "  If the chunk is not finished, add `--chunks none`: the work is covered and\n"
+                    "  the chunk stays open.\n"
                     "  If a review already ran and you edited files afterward (fixes, or a\n"
                     "  SELECTIVE commit of only part of the reviewed state), the current tree was\n"
                     "  never reviewed — run /prawduct:critic verify-resolutions to review the\n"

@@ -1787,7 +1787,7 @@ def chain_naming_fact(chain: list[dict]) -> "dict | None":
 def chain_named_chunks(chain: list[dict]) -> list[str]:
     """The chunk ids :func:`chain_naming_fact` names, as it spells them — so a
     chunk-less ``verify-resolutions`` pass inherits the chunk review it
-    verifies. ``[]`` when no fact on the chain names a chunk. The one
+    verifies. ``[]`` when that fact declared none, or no fact answers. The one
     inheritance rule, read by :func:`chain_certified_chunks` and by
     ``critic_consolidate``'s ``verify-resolutions`` proposal."""
     fact = chain_naming_fact(chain)
@@ -1797,8 +1797,7 @@ def chain_named_chunks(chain: list[dict]) -> list[str]:
 def chain_certified_chunks(progress: PlanProgress, chain: list[dict]) -> "tuple | None":
     """The chunks ``chain`` reviewed, when its own facts certified every one; else ``None``.
 
-    The reviewed chunks are those the NEWEST fact on the chain that names any
-    names (:func:`plan_status.fact_chunks`, the one reader of the field), so a
+    The reviewed chunks are those :func:`chain_named_chunks` reads, so a
     chunk-less ``verify-resolutions`` pass inherits the chunk review it
     verifies — and an earlier chunk's review further back on the chain does
     not widen the set. They are certified BY THE CHAIN when
@@ -2100,10 +2099,13 @@ def boundary_review_on_chain(chain: list[dict]) -> bool:
     a plan with ``## Status`` boxes, a box awaiting its tick reads the same as
     one still to build. The review's mode can: a ``cumulative`` is the
     end-of-plan or pre-PR review, so no later chunk review is coming to carry
-    anything, and nothing may defer.
+    anything, and nothing may defer. One declared to complete no chunk is the
+    exception: it read work still being built, so it is not the boundary's.
     """
     return any(
-        str((f.get("body") or {}).get("mode", "")).startswith("cumulative") for f in chain
+        str((f.get("body") or {}).get("mode", "")).startswith("cumulative")
+        and not plan_status.declares_no_chunk(f.get("body") or {})
+        for f in chain
     )
 
 

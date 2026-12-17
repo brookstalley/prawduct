@@ -2071,6 +2071,7 @@ def chunks_first_built_in(
     full_reviews: "Iterable[dict]" = (),
     paths: "Iterable[str]" = (),
     at: "str | None" = None,
+    unfinished: bool = False,
 ) -> "list[str] | str":
     """The chunks whose work first appears in the interval after ``since``, as
     the plan prints them, in plan order; a cause string when the plan or git
@@ -2100,6 +2101,11 @@ def chunks_first_built_in(
     chunks share credits neither. A plan with no ``scope:`` counts only
     reviews anchored on this branch's commits as seeing a chunk: unscoped ids
     (01, 02, ...) repeat across plans in the clone-shared store.
+
+    ``unfinished`` says the review at ``since`` was declared to complete no
+    chunk (:func:`declares_no_chunk`). A commit it read then shows only that
+    part of the chunk was seen, so it makes no chunk seen; a review naming the
+    chunk still does.
 
     ``since`` is a full commit id. ``full_reviews`` are review fact bodies; the
     caller decides which reviews are full, and this module parses no modes.
@@ -2140,7 +2146,8 @@ def chunks_first_built_in(
     for commit in branch:
         for n in _subject_chunks([commit.subject], scope, plan.chunks):
             if commit.sha not in in_interval or commit.tree in trees:
-                seen.add(n)
+                if not unfinished:
+                    seen.add(n)
             else:
                 first_in.add(n)
     changed = [p for p in paths if isinstance(p, str)]

@@ -266,6 +266,19 @@ class TestOnAnIssueBacklog:
 
         assert fire(repo, self._synced(repo, fake)) == []
 
+    @pytest.mark.parametrize("name", [
+        "test_plain", "renders - empty state", "test_parse[a;b]", "returns something useful",
+        "test_" + "long_" * 30, "",
+    ])
+    def test_every_prescribed_title_passes_the_check_that_blocks_a_write(self, name):
+        title = ftp.item_title(f"suite.mod::{name}")
+        assert ftp.mark(f"suite.mod::{name}") in title
+        for area in ("", "tests", "governance/backlog-tooling"):
+            assert ftp.issuefmt.lint_title(ftp.issuefmt.normalize_title(title, area)) == []
+
+    def test_an_id_holding_undecodable_bytes_still_has_a_mark(self):
+        assert ftp.mark("suite.mod::test_\udce9") != ftp.mark("suite.mod::test_\udce8")
+
     def test_two_tests_sharing_a_long_start_do_not_share_a_title(self):
         stem = "tests.test_net::test_" + "same_start_" * 8
         assert ftp.item_title(stem + "one") != ftp.item_title(stem + "two")

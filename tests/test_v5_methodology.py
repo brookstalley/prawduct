@@ -634,7 +634,9 @@ LAST_MEASURED_TOKENS = {
     # path-conditional suite has no declaration yet. Paid in part in place by dropping two mechanism
     # glosses (why a commit doesn't stale evidence, what the store holds) whose instructions stand
     # without them; the rest is the rule, which no other file a builder reads at Verify states.
-    "methodology/building.md": 5878,
+    # -4 on 2026-12-17 (review-loop-gaps Chunk 02): the Critic-review paragraph names `--chunks none`, paid
+    # by its own glosses on mode inference and overrides. Ceiling lowered with it.
+    "methodology/building.md": 5874,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -1911,7 +1913,9 @@ LAST_MEASURED_TOKENS = {
     # +45 on 2026-11-30 (chunks-named-at-boundary, #1261 and #1268), DECLARED: "Chunk state" gains the
     # whole-plan refusal, `--chunks proposed` and the bracketed list, and mode inference its built boundary. This
     # section is their cited home, so nothing here restates another file.
-    "methodology/planning.md": 5974,
+    # +20 on 2026-12-17 (review-loop-gaps Chunk 02, owner ruling 2026-12-17), DECLARED: "Chunk state" states
+    # `--chunks none`, the one exception to its own span rule; this section is the rule's cited home.
+    "methodology/planning.md": 5994,
     # 4529 -> 4644 on 2026-08-19, and this is the new control's FIRST firing:
     # the assertion went red the moment the file changed without its reading,
     # carrying the number to write. Cause — Critic R-7, the unpriceable-ledger
@@ -4410,7 +4414,8 @@ class TestBuildingMethodology:
         # LOWERED 5821 -> 5818 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
         # RAISED 5818 -> 5866 (ci-retry, 2026-12-07) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 5866 -> 5879 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 5879, f"building.md is ~{tokens} tokens, should be <5879"
+        # LOWERED 5879 -> 5875 (review-loop-gaps, 2026-12-17) with the reading — see LAST_MEASURED_TOKENS.
+        assert tokens < 5875, f"building.md is ~{tokens} tokens, should be <5875"
 
 
 # =============================================================================

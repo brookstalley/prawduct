@@ -16,7 +16,9 @@ a merged-in branch bought are not charged; a detached HEAD is still not budgeted
 Chunk 02: `critic-begin --chunks none` reviews work that is part of a chunk still being built. The Stop gate
 asked for a review of such work while every dispatch would have recorded the chunk as reviewed. The fact is
 a declared empty set, and it certifies no chunk by name, by span, or through the verify pass after it. Both
-exit-8 refusals offer it.
+exit-8 refusals and the Stop gate's block offer it. Such a review is not the plan's boundary review, and it is
+charged to the round budget. A verify pass after it carries only fixes: the review must have left something to
+fix, and the delta must stay in the files it read; the rest of the chunk needs a full review.
 
 Chunk 03: the `unfiled-flaky-tests` advisory shows a title that fits an issue, carrying a short mark of the
 test's id, and recognises that mark on open and closed items (#1354). Titles holding the full id still count.

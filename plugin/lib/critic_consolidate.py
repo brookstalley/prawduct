@@ -70,6 +70,7 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -1840,11 +1841,12 @@ NEW_CHUNK_KIND = "new-chunk"
 def _new_chunk_refusal(
     project_dir: Path,
     plan: "Path | None",
-    prior_body: dict,
+    prior: dict,
     dispatch_commit: "str | None",
     facts: list[dict],
     committed_head_tree: str,
     *,
+    declared: "list[str] | None",
     delta: "list[str]",
     graded_tree: str,
     committed_differs: bool,
@@ -1869,13 +1871,23 @@ def _new_chunk_refusal(
     which reviews count as full (:data:`FULL_ROUND_MODES`; a review whose mode
     does not read is not one) and words the refusal.
 
+    **After a review declared to complete no chunk, the chunk it read part of is
+    unfinished**, so a commit naming that chunk may be its fix or its rest, and
+    no subject tells them apart. It is a fix when the line of such reviews left
+    something to fix (a finding on the prior, or a blocker still open) and the
+    delta stays inside the files they read; anything else is more of the chunk,
+    and an earlier commit naming it does not make it seen. Nor can such a pass
+    name a chunk: that would complete, at BLOCKING only, what nobody reviewed
+    whole.
+
     When the plan or git cannot answer, the pass dispatches as it would have
     before this check existed, and the note names the unchecked trust: the
     alternative refuses every fix round on a misconfigured base, which costs
     more than the escape it guards. No plan (an unbound checkout) has no chunks
     to carry, so it is no failure and gets no note."""
-    from . import plan_status  # noqa: PLC0415 — lazy, as this module's other lib imports are
+    from . import critic_mode, plan_status  # noqa: PLC0415 — lazy, as this module's other lib imports are
 
+    prior_body = prior.get("body") or {}
     since = evidence.review_anchor(prior_body)
     if plan is None or not gitstate.is_object_id(since) or not gitstate.is_object_id(dispatch_commit):
         return None, None
@@ -1886,10 +1898,30 @@ def _new_chunk_refusal(
         and mode_token_of((fact.get("body") or {}).get("mode")) in FULL_ROUND_MODES
     ]
     read_before = set(coverage_algebra.reviewed_surface(prior_body))
-    answer = plan_status.chunks_first_built_in(
-        plan, project_dir, since=since, head=dispatch_commit, full_reviews=full_reviews,
-        paths=[p for p in delta if p not in read_before], at=graded_tree,
-    )
+    unfinished = plan_status.declares_no_chunk(prior_body)
+    fixes_only = False
+    if unfinished:
+        line = list(itertools.takewhile(
+            lambda f: plan_status.declares_no_chunk(f.get("body") or {}),
+            critic_mode.branch_review_chain(project_dir, facts, prior),
+        ))
+        for fact in line:
+            read_before |= set(coverage_algebra.reviewed_surface(fact.get("body") or {}))
+        resolved = coverage_algebra.resolution_index(facts)
+        fixes_only = not set(coverage_algebra.judgeable_files(delta)) - read_before and (
+            bool(prior_body.get("findings"))
+            or any(coverage_algebra.unresolved_blocking(f, resolved) for f in line)
+        )
+    if unfinished and declared:
+        answer: "list[str] | str" = list(declared)
+    elif fixes_only:
+        answer = []
+    else:
+        answer = plan_status.chunks_first_built_in(
+            plan, project_dir, since=since, head=dispatch_commit, full_reviews=full_reviews,
+            paths=[p for p in delta if unfinished or p not in read_before], at=graded_tree,
+            unfinished=unfinished,
+        )
     if isinstance(answer, str):
         return None, (
             "could not check whether this pass carries new chunk work, so it is "
@@ -1909,7 +1941,9 @@ def _new_chunk_refusal(
             "which no full review has seen. A verify-resolutions pass is trusted to "
             "carry only fixes and rates its delta at BLOCKING only, so new work in it "
             f"would pass every gate unreviewed. Re-dispatch as `{fallback}` with "
-            f"`--chunks {','.join(answer)}`: {why}."
+            f"`--chunks {','.join(answer)}`"
+            + (f", or `--chunks {NO_CHUNKS}` if it is still unfinished" if unfinished else "")
+            + f": {why}."
         ),
     }, None
 
@@ -3341,7 +3375,9 @@ def _cadence_round_ids(review_ids: "list[str]", body_of: dict) -> "set[str]":
     it is the release's own step, run on the integration branch, not a round
     on any scope's body of work, and refusing it would hold a ``per_release``
     release with ``--force`` its only route. It takes no scope's boundary slot
-    either, so the scope's own first boundary review stays free.
+    either, so the scope's own first boundary review stays free. Nor does a
+    ``cumulative`` declared to complete no chunk: it reads work still being
+    built, and it is charged.
     """
     from . import buildplan_refs, plan_status  # noqa: PLC0415 — lazy, as this module's other lib imports are
 
@@ -3360,7 +3396,8 @@ def _cadence_round_ids(review_ids: "list[str]", body_of: dict) -> "set[str]":
             buildplan_refs._normalize_chunk_id(c)
             for c in plan_status.fact_chunks(body)
         }
-        if stage_of(mode) == STAGE_BOUNDARY and not boundary_seen:
+        unfinished = plan_status.declares_no_chunk(body)
+        if stage_of(mode) == STAGE_BOUNDARY and not boundary_seen and not unfinished:
             cadence.add(rid)
             boundary_seen = True
         elif named - reviewed:
@@ -3415,11 +3452,11 @@ def _refuse_over_budget(
         f"round budget exhausted — this work bought {budget['spent']} full "
         f"review round(s) {counted} against a budget of {budget['budget']}"
         + (
-            f", not counting the {cadence} its plan's cadence bought (each "
+            f", not counting the {cadence} owed whatever the loops spent (each "
             "chunk's first review, and the first boundary review)"
             if cadence else ""
         )
-        + ("" if scope else "; no build plan claims this branch, so its unplanned rounds are the count")
+        + ("" if scope else "; this dispatch resolved no build-plan scope, so the branch's rounds that resolved none are the count")
     )
     swept = dispositions.auto_accept(project_dir, budget["review_ids"], reason=reason)
     # Each sweep ACCEPT travels to other clones like any other answer, attached
@@ -3788,8 +3825,8 @@ CHUNKS_UNNAMED_KIND = "chunks-unnamed"
 
 #: The `--chunks` value accepting the proposal as it stands: nothing is declared,
 #: the review names what it would have named, and only the question is skipped.
-#: It promises nothing about what stays open, because no flag controls that: a
-#: range's subjects certify by span whatever is named (#1082).
+#: It promises nothing about what stays open: a range's subjects certify by span
+#: whatever is named (#1082), unless :data:`NO_CHUNKS` is declared.
 PROPOSED_CHUNKS = "proposed"
 
 #: The `--chunks` value declaring that the review completes no chunk: the work it
@@ -5244,9 +5281,9 @@ def begin_review(
                 ),
             }
         refusal, unchecked = _new_chunk_refusal(
-            project_dir, graded_plan, prior_body, dispatch_commit,
+            project_dir, graded_plan, prior, dispatch_commit,
             read_store().get("facts") or [], capture["head_tree"],
-            delta=delta, graded_tree=head_tree, committed_differs=committed_differs,
+            declared=declared_chunks, delta=delta, graded_tree=head_tree, committed_differs=committed_differs,
         )
         if refusal is not None:
             refusal["notes"] = notes + ([dirty_note] if dirty_note else [])
@@ -5649,7 +5686,12 @@ def begin_review(
     # `--chunks` is the builder's words. Without it, a derived proposal is the
     # code's naming, and a verify pass's is the verified review's, whose own
     # answer it carries (`ChunkProposal.declared`).
-    chunks_declared = True if declared_chunks is not None else proposal.declared
+    # Ids given with no plan to read them against name nothing and are not a
+    # declared none, so they record no answer.
+    ids_dropped = graded_plan is None and chunks != [NO_CHUNKS]
+    chunks_declared = (
+        proposal.declared if declared_chunks is None else None if ids_dropped else True
+    )
     accepts_proposal = chunks is not None and [str(c).strip() for c in chunks] == [PROPOSED_CHUNKS]
     # Refused before the manifest, the marker or the archive of leftovers is
     # written, so a refusal leaves nothing behind. Narrowing to the earliest
@@ -5732,6 +5774,7 @@ def begin_review(
             incoming={
                 "mode": MODE_TOKEN_TO_VERBOSE[mode_token],
                 "chunks": list(declared_chunks),
+                "chunks_declared": chunks_declared,
                 "span": span,
             },
         )
@@ -5758,7 +5801,8 @@ def begin_review(
     lint = record_lint.lint_records_safe(
         project_dir, prawduct_dir, relay_files, relay_base_tree, head_tree, chunk, scope,
         chunk_ids=list(declared_chunks),
-        no_chunks=(accepts_proposal or chunks_declared is True) and not declared_chunks,
+        no_chunks=accepts_proposal and not declared_chunks,
+        declared_none=chunks_declared is True and not declared_chunks,
     )
 
     # Answers already given about findings in these files, so a fresh review can
@@ -8173,7 +8217,8 @@ def _uncertified_open_chunks(
     project_dir: Path, prawduct_dir: Path, store: dict, fact: dict
 ) -> "tuple[str, list[str]] | None":
     """``(mode, open chunk ids)`` when ``fact`` is a whole-plan review that
-    named no chunk while its plan still has open ones, else ``None``.
+    named no chunk while its plan still has open ones, else ``None`` — one
+    declared to complete none included, whose builder already answered.
 
     Read after the fact is appended, so it asks the same store every gate does.
     The plan is the one the dispatch graded, resolved as ``begin_review``
@@ -8184,7 +8229,10 @@ def _uncertified_open_chunks(
 
     body = fact.get("body") or {}
     mode = mode_token_of(body.get("mode"))
-    if mode not in plan_status._WHOLE_PLAN_MODES or body.get("chunks"):
+    if (
+        mode not in plan_status._WHOLE_PLAN_MODES or body.get("chunks")
+        or plan_status.declares_no_chunk(body)
+    ):
         return None
     try:
         plan = buildplan_refs.resolve_reviewed_plan(

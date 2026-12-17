@@ -10295,7 +10295,7 @@ class TestRoundBudgetCounting:
         repo, _ = _budget_repo(tmp_path, 2, budget="2", boundary_spent=True, scope=None)
         refused = _run_begin(repo, "--mode", "cumulative")
         assert refused.returncode == 4, (refused.stdout, refused.stderr)
-        assert "no build plan claims this branch" in refused.stdout
+        assert "resolved no build-plan scope" in refused.stdout
 
     def test_an_unplanned_branch_is_not_charged_for_anyone_elses_rounds(self, tmp_path, monkeypatch):
         """A plan's scope owns its rounds, and so does another branch: an
@@ -10660,7 +10660,20 @@ class TestRoundBudgetCadence:
         _seed_chunk_review(looped, "rev-again-6", lhead, ["01"])
         refused = _run_begin(looped, "--mode", "cumulative", "--scope", "budgeted")
         assert refused.returncode == 4, (refused.stdout, refused.stderr)
-        assert "not counting the 2 its plan's cadence bought" in refused.stdout, refused.stdout
+        assert "not counting the 2 owed whatever the loops spent" in refused.stdout, refused.stdout
+
+    def test_a_cumulative_declared_to_complete_nothing_is_not_dispatched_free(self, tmp_path):
+        """With the boundary slot still open and the budget spent, the plan's own
+        boundary review goes out (above) and a mid-build one is refused: the
+        dispatch has to carry what `--chunks` declared into the count."""
+        repo, head = _budget_repo(tmp_path, 0)
+        for n in range(7):
+            _seed_chunk_review(repo, f"rev-again-{n}", head, ["01"])
+        refused = _run_begin(
+            repo, "--mode", "cumulative", "--scope", "budgeted", "--chunks", "none")
+        assert refused.returncode == 4, (refused.stdout, refused.stderr)
+        allowed = _run_begin(repo, "--mode", "cumulative", "--scope", "budgeted")
+        assert allowed.returncode == 0, (allowed.stdout, allowed.stderr)
 
     def test_a_chunks_second_review_is_charged(self, tmp_path):
         repo, head = _budget_repo(tmp_path, 0)
