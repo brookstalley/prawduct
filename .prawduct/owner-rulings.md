@@ -27,6 +27,18 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-17 (the review-loop-gaps PR; the review of PR #1118 posted).** "1. yes 2. yes, and please
+apologize (on my behalf) for being so slow getting to it, I didn't notice the PR", answering two asks:
+(1) Push `fix/review-loop-gaps` and open its PR into `develop`, merging once its gates pass. Ruled yes.
+(2) Post the review of PR #1118 (the Codex adapter) as a request for changes: the four that block a merge
+(the pinned `building.md` hash, Stop blocking in repos that do not use prawduct, the hand-written
+uncovered-gates list, the unguarded `_host()` in the error floor) and the two smaller ones
+(`session_start.py`'s missing top-level handler, `doctor.py` always answering `not-verified`). Ruled yes,
+with an apology from the owner to the contributor for the slow review, because the owner had not noticed
+the PR. This answers the 2026-12-17 ask (3) below: the reading recorded there was that a review and a
+recommendation were owed, not a decision to want the adapter, and the owner accepted the recommendation to
+merge after those changes.
+
 **2026-12-17 (release readiness: #1355's merge, three fixes for v3.14.0, PR #1118).** "yes to all recs",
 answering three asks:
 (1) Open the #1355 PR (`feat/1355-repeat-rounds`) into `develop`, merge it once its gates pass, and move
