@@ -314,7 +314,7 @@ passed in a `record --narrow` rerun of the same tree is a flake too, judged when
 the rerun: `block` keeps it failed; `warn` and `accept` let it pass, and `warn` names it. Whatever
 the policy, a flake still in the tree that no backlog item names, in a test no branch touched,
 raises the session-start
-`unfiled-flaky-tests` advisory, whose action files one item per test (`Flaky test: <id>`); the
+`unfiled-flaky-tests` advisory, whose action files one item per test under the title it shows; the
 policy decides what the flake does to this branch's record, the item gets it fixed. A test that
 fails on every attempt is not a flake: it is red, under every policy.
 
@@ -449,7 +449,10 @@ route past a held `per_release` release (owner ruling 2026-11-26).
 
 The unit is the build-plan SCOPE, not the branch: a branch may carry two scopes (one would charge
 the other), and on a trunk-based repo the merge-base span is zeroed by every push, so a
-branch-counted rule could never fire. A dispatch that resolves no scope is not budgeted at all.
+branch-counted rule could never fire. A dispatch that resolves no scope, on a branch no plan claims, is
+budgeted by the branch's own unplanned rounds: those that resolved no scope either and were recorded on this
+branch's name, so neither a plan's rounds nor a merged-in branch's are charged (owner ruling 2026-12-17).
+On a detached HEAD there is no such branch, and nothing is refused.
 
 The scope's rounds are still bounded — the evidence store is shared by every worktree of the
 clone, and holds the rounds other clones ran on this branch once their notes are ingested, so

@@ -97,9 +97,9 @@ behind this reading, which is the concrete form of the risk: parameters track, p
 2. **The ceiling is 6 full rounds per scope, and the 90th percentile of full rounds per scope is
    6.** Only 31 of 248 scopes (12%) ever reach it. The median scope spends 2 full rounds and 3
    verify rounds.
-3. **10% of reviews record no scope at all.** `_round_budget_verdict` returns `unavailable` for
-   those, and unavailable never refuses — deliberately, since a stopping rule whose count cannot
-   be derived must fail toward selling the round.
+3. **10% of reviews record no scope at all.** At this reading the budget counted none of
+   them and so never refused one. Since 2026-12-17 a branch's scope-less rounds are counted by
+   branch, so the bound below understates the reach of the control as it now stands.
 
 Together those bound what the control can ever touch at **118h of 294h (40%)**, and only past a
 scope's sixth full round. That 40% is an **upper bound, not a saving**: it counts every hour in
@@ -300,7 +300,7 @@ Every one of these produced a wrong answer before it was caught, so read all of 
 5. **A backfilled event kind is not a cadence.** All 594 discodon `learning.written` events landed inside 12.8 minutes on 2026-09-18. The tool detects and flags this; do not average it into a rate.
 6. **The review-driven fix classifier is a wide heuristic.** Matching the full commit body versus its first 600 characters moves the product-bug rate by up to 60%. The shape holds either way; the level is a band.
 7. **Windows are confounded with what the consumer was building**, and a consumer pinned to `ref: main` with `autoUpdate` picks up a release at its next session, so each boundary is fuzzy by up to one session.
-8. **A review with no `scope` is not a scope.** Pooling the ~10% of scope-less rows under one key per repo invents a single enormous scope, pushes it past the round ceiling, and overstates the ceiling's reach. The first pass of the 2026-09-21 reading did exactly that and reported 14% of scopes at the ceiling and 64% repeat cumulatives; excluding them — which is what `_round_budget_verdict` itself does, returning `unavailable` — gives 12% and 60%. `measure-review-loop-economy.py` counts them separately and `TestAScopelessRowIsNeverAScope` pins it.
+8. **A review with no `scope` is not a scope.** Pooling the ~10% of scope-less rows under one key per repo invents a single enormous scope, pushes it past the round ceiling, and overstates the ceiling's reach. The first pass of the 2026-09-21 reading did exactly that and reported 14% of scopes at the ceiling and 64% repeat cumulatives; excluding them gives 12% and 60%. `measure-review-loop-economy.py` counts them separately and `TestAScopelessRowIsNeverAScope` pins it.
 9. **A sentence written off a printed table describes the rows you looked at.** The 2026-09-21 reading first wrote that every marker was a `-dev` snapshot spanning `3.3.4` to `3.5.1-dev.2` — which is the MARKERS table with its first and last rows cut off. Three of the fifteen are released versions (`3.0.4`, and `3.3.4` twice), the oldest from 2026-07-16. The conclusion survived the correction and the warrant did not, which is the worse direction: conclusions get re-derived by the next reader, warrants get copied. Partition with `--json` rather than reading a sorted list, and count the set before writing "every".
 10. **A one-level glob reads as complete and is not.** The first cut of `find_ledgers` globbed `*/.prawduct/.governance-ledger.jsonl`, which cannot see a worktree ledger INSIDE a repo (`<repo>/.claude/worktrees/<name>/`) or a clone parked under a hidden directory. It found 17 of this machine's 20 ledgers, and the excluded set was not a random sample — it was exactly the delegated work. The published reading undercounted by 23 reviews and 3 scopes and reported "13 repos" for what is 11 products across 20 ledgers, while the prose above it claimed "every governed ledger on this machine". The corpus size is now printed on the CORPUS line so the completeness claim is checkable, and `TestTheCorpusIsBoundedByPropertyNotByDepth` pins the depth with a control proving the old predicate would have missed the fixture.
 

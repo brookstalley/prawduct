@@ -177,7 +177,9 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   before anything is written (exit 8, `chunks-ambiguous`, § Error Model), and so is a `final`/`cumulative`
   whose proposal leaves an open chunk unnamed (exit 8, `chunks-unnamed`;
   `plan_status.ChunkProposal.left_out` owns which, `--force` does not pass it, a release span is not asked);
-  `--chunks proposed` accepts the proposal as it stands and declares nothing; the manifest and fact record
+  `--chunks proposed` accepts the proposal as it stands and declares nothing; `--chunks none` (added
+  2026-12-17) declares that the review completes no chunk, recorded as `chunks: []` with
+  `chunks_declared: true`, and such a fact certifies nothing by name or by span; the manifest and fact record
   `chunks_declared` (whether `--chunks` was passed) and `chunks_evidence` (what named each proposed
   chunk); an id the plan
   does not declare is refused before the tree capture as `unknown-chunk` (exit 1); an empty id is a
@@ -1180,8 +1182,9 @@ Fail-direction is deliberate and per-purpose:
   BELOW the free-interval refusal, so an interval that needs no review still answers 3: "the loop
   is over" and "there was nothing to review" stay distinct, which is why they are two codes.
   Rounds are counted per build-plan **scope** (intersected with this branch's lineage, since the
-  store is clone-wide); a dispatch that resolves no scope is not budgeted, because there is no
-  body of work to bound and the census the refusal renders is selected from the same set.
+  store is clone-wide). A dispatch that resolves no scope is budgeted by its branch's unplanned rounds
+  (added 2026-12-17): the same set, narrowed to reviews that resolved no scope and were recorded on this
+  branch's name; on a detached HEAD the count is unavailable and never refuses.
   **Where the lineage span holds no commits the bound is this `actor.worktree` instead.** An
   intersection with an empty set is empty, so wherever that span is empty the ceiling was
   unreachable — declared, on by default and silently inert. A trunk-based repo is the case that

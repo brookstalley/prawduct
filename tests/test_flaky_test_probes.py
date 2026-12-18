@@ -12,6 +12,7 @@ the recorder writes them there).
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -110,7 +111,7 @@ class TestAFlakeWithNoItemFires:
         assert candidate.type == "unfiled-flaky-tests"
         assert candidate.evidence == ("tests.test_net.TestPool::test_timeout",)
         assert "`tests/test_net.py::TestPool::test_timeout`" in candidate.trigger_summary
-        assert "`Flaky test: <id>`" in candidate.trigger_summary
+        assert f"(title `{ftp.item_title(candidate.evidence[0])}`)" in candidate.trigger_summary
         assert candidate.recommended_action == "/prawduct:backlog add"
 
     def test_a_recorded_flake_with_no_file_finds_it_from_its_classname(self, repo):
@@ -181,7 +182,7 @@ class TestAFlakeABranchTouchedIsThatBranchs:
 class TestAFiledFlakeIsQuiet:
     def test_an_open_item_titled_for_the_test_clears_it(self, repo):
         recorded(repo, flake("tests.test_net::test_flips"), flake("tests.test_net.TestPool::test_timeout"))
-        backlog(repo, f"{ftp.TITLE_PREFIX}tests/test_net.py::test_flips")
+        backlog(repo, "Flaky test: tests/test_net.py::test_flips")
 
         (candidate,) = fire(repo)
 
@@ -240,13 +241,47 @@ class TestOnAnIssueBacklog:
         recorded(repo, flake("tests.test_net::test_flips"), flake("tests.test_net.TestPool::test_timeout"),
                  flake("tests.test_net::test_other"))
         self._item(fake, "A pool timeout", body="seen in tests/test_net.py::TestPool::test_timeout")
-        shipped = self._item(fake, f"{ftp.TITLE_PREFIX}tests/test_net.py::test_flips")
+        shipped = self._item(fake, "Flaky test: tests/test_net.py::test_flips")
         assert core.set_status(fake, id_raw=shipped, target="shipped")["status"] == "ok"
         state = self._synced(repo, fake)
 
         (candidate,) = fire(repo, state)
 
         assert candidate.evidence == ("tests.test_net::test_other",)
+
+
+    def test_a_long_ids_prescribed_title_files_and_still_counts_once_closed(self, repo):
+        """#1354: the full id does not fit an issue title, and the cache lists a closed
+        item by its title alone, so the title itself has to name the test."""
+        name = "test_" + "a_very_long_behaviour_" * 5
+        (repo / "tests" / "test_net.py").write_text(f"def {name}():\n    pass\n")
+        recorded(repo, flake(f"tests.test_net::{name}"))
+        fake = FakeGitHub(user={"login": "agent-a", "id": 1})
+        (candidate,) = fire(repo, self._synced(repo, fake))
+        title = re.search(r"\(title `([^`]+)`\)", candidate.trigger_summary).group(1)
+
+        # `_item` files through the real title check, with the `tests: ` prefix added.
+        filed = self._item(fake, title)
+        assert core.set_status(fake, id_raw=filed, target="shipped")["status"] == "ok"
+
+        assert fire(repo, self._synced(repo, fake)) == []
+
+    @pytest.mark.parametrize("name", [
+        "test_plain", "renders - empty state", "test_parse[a;b]", "returns something useful",
+        "test_" + "long_" * 30, "",
+    ])
+    def test_every_prescribed_title_passes_the_check_that_blocks_a_write(self, name):
+        title = ftp.item_title(f"suite.mod::{name}")
+        assert ftp.mark(f"suite.mod::{name}") in title
+        for area in ("", "tests", "governance/backlog-tooling"):
+            assert ftp.issuefmt.lint_title(ftp.issuefmt.normalize_title(title, area)) == []
+
+    def test_an_id_holding_undecodable_bytes_still_has_a_mark(self):
+        assert ftp.mark("suite.mod::test_\udce9") != ftp.mark("suite.mod::test_\udce8")
+
+    def test_two_tests_sharing_a_long_start_do_not_share_a_title(self):
+        stem = "tests.test_net::test_" + "same_start_" * 8
+        assert ftp.item_title(stem + "one") != ftp.item_title(stem + "two")
 
 
 class TestAFlakeNoLongerInTheTreeIsSkipped:
@@ -311,7 +346,7 @@ class TestOnlyCheckedIdsReachTheBriefing:
         # The looked-at answer is a plain empty list, so the advisory that named the filed test
         # resolves rather than being held by a could-not-look answer.
         recorded(repo, flake("tests.test_net::test_flips"), flake("tests/x.py::t`"))
-        backlog(repo, f"{ftp.TITLE_PREFIX}tests/test_net.py::test_flips")
+        backlog(repo, "Flaky test: tests/test_net.py::test_flips")
 
         answer = fire(repo)
 

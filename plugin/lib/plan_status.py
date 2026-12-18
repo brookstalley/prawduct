@@ -49,7 +49,8 @@ while every review on that line certifies too (:func:`_extended_reviews`,
 the coverage algebra accepts as an edge may span, so chunk state never credits
 an interval the coverage gate rejects — though an edge may certify no chunk. A
 Deliverables path gives no span credit: a chunk whose commits do not name it
-needs a review that does. Naming answers first, in store order, and a span only
+needs a review that does. A review the builder declared to complete no chunk
+(``--chunks none``, :func:`declares_no_chunk`) does neither. Naming answers first, in store order, and a span only
 for a chunk naming left open. Both answers refuse a fact for the same reasons
 (``cannot_certify`` in :func:`chunk_states`). Mode labels do not matter. A
 ``chunk-imported`` fact (``{scope, chunk, source: "status-box", imported_at}``,
@@ -373,6 +374,13 @@ def fact_chunks(body: dict) -> list[str]:
     if isinstance(chunk, (str, int)) and str(chunk).strip():
         return [str(chunk)]
     return []
+
+
+def declares_no_chunk(body: dict) -> bool:
+    """Whether a review fact says it completes no chunk (``--chunks none``): an
+    empty set the builder declared. An empty set the code proposed says only
+    that nothing named a chunk, and a span may still credit one."""
+    return body.get("chunks") == [] and body.get("chunks_declared") is True
 
 
 def retractions(store: dict, scope: "str | None") -> dict[tuple[str, str], str]:
@@ -980,7 +988,7 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
             ]
             if named:
                 candidates.append((fact, body, named))
-            if coverage_algebra.review_edges([fact]):
+            if not declares_no_chunk(body) and coverage_algebra.review_edges([fact]):
                 spanning.append((fact, body))
         if not any(still_open(n) for n in by_norm):
             spanning = []
@@ -1041,6 +1049,8 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
                 pid = prior.get("id")
                 if not isinstance(pid, str) or not coverage_algebra.review_edges([prior]):
                     return f"the review it extends, {pid}, is no edge the coverage algebra composes"
+                if declares_no_chunk(prior.get("body") or {}):
+                    return f"the review it extends, {pid}, was declared to complete no chunk"
                 prior_why = cannot_certify(prior, prior.get("body") or {})
                 if prior_why is not None:
                     return f"the review it extends, {pid}, certifies nothing: {prior_why}"
@@ -2061,6 +2071,7 @@ def chunks_first_built_in(
     full_reviews: "Iterable[dict]" = (),
     paths: "Iterable[str]" = (),
     at: "str | None" = None,
+    unfinished: bool = False,
 ) -> "list[str] | str":
     """The chunks whose work first appears in the interval after ``since``, as
     the plan prints them, in plan order; a cause string when the plan or git
@@ -2090,6 +2101,11 @@ def chunks_first_built_in(
     chunks share credits neither. A plan with no ``scope:`` counts only
     reviews anchored on this branch's commits as seeing a chunk: unscoped ids
     (01, 02, ...) repeat across plans in the clone-shared store.
+
+    ``unfinished`` says the review at ``since`` was declared to complete no
+    chunk (:func:`declares_no_chunk`). A commit it read then shows only that
+    part of the chunk was seen, so it makes no chunk seen; a review naming the
+    chunk still does.
 
     ``since`` is a full commit id. ``full_reviews`` are review fact bodies; the
     caller decides which reviews are full, and this module parses no modes.
@@ -2130,7 +2146,8 @@ def chunks_first_built_in(
     for commit in branch:
         for n in _subject_chunks([commit.subject], scope, plan.chunks):
             if commit.sha not in in_interval or commit.tree in trees:
-                seen.add(n)
+                if not unfinished:
+                    seen.add(n)
             else:
                 first_in.add(n)
     changed = [p for p in paths if isinstance(p, str)]

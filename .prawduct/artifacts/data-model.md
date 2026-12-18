@@ -141,8 +141,9 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   proposed (#1198); ST8 of #1050), `chunks_proposed[]` (that proposal, recorded beside the
   declaration so an edit to it is visible on the record, never silent), `chunks_declared` (bool:
   whether `--chunks` was passed) and `chunks_evidence` (per proposed chunk `{paths[≤3], paths_more,
-  commits[≤3]}`: what named it) — both optional, added 2026-11-23 (#1141), read only for the route a
-  `done` row prints and by the bug-report intake, never for state; `chunk` (on facts written
+  commits[≤3]}`: what named it) — both optional, added 2026-11-23 (#1141), read for the route a
+  `done` row prints and by the bug-report intake. `chunks_declared` also decides state when `chunks` is empty:
+  `true` there is `--chunks none`, and the fact certifies nothing (`plan_status.declares_no_chunk`, 2026-12-17); `chunk` (on facts written
   by v3.8.1 and earlier only — `chunks[0]` or null, or alone on a fact from before `chunks`; new facts
   omit it, and `plan_status.fact_chunks` is the reader rule for both), `findings[]` (each with a
   stable `fid`, `goal`, `severity`, `title`, `recommendation`, and — on a test-failure finding —

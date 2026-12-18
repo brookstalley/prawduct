@@ -1833,6 +1833,7 @@ def lint_records(
     *,
     chunk_ids: "list[str] | None" = None,
     no_chunks: bool = False,
+    declared_none: bool = False,
 ) -> dict:
     """Run every check over the record subset of ``paths``.
 
@@ -1849,7 +1850,9 @@ def lint_records(
     it and the ``chunk-ref-missing`` count stay null together. Without
     ``chunk_ids`` the single ``chunk_id`` is graded as before. ``no_chunks``
     says the builder accepted a proposal naming none: no chunk is graded, never
-    the first open one.
+    the first open one. ``declared_none`` says the builder declared the review
+    completes none, so no deliverable is owed yet: that is said in
+    ``not_run_because``, never as an unchecked line the review must answer.
     ``unchecked`` names each check that could not run and why, so an unrun check
     is never mistaken for a clean one; ``chunk_graded`` and ``plan_graded`` name
     whose deliverables were checked, so a zero count is never mistaken for an
@@ -1876,7 +1879,7 @@ def lint_records(
     # Chunk deliverables are checked whether or not a RECORD changed — a
     # code-only diff still has a reviewed chunk whose declared outputs must
     # exist by review time.
-    requested = [] if no_chunks else [c for c in (chunk_ids or []) if c] or [chunk_id]
+    requested = [] if no_chunks or declared_none else [c for c in (chunk_ids or []) if c] or [chunk_id]
     if no_chunks:
         unchecked.append("chunk-ref-missing (the builder accepted a proposal naming no chunk)")
     chunks_graded: list[str] = []
@@ -1974,6 +1977,8 @@ def lint_records(
         {check: determinism_lint.UNRULED_NOTE for check in sorted(scope_no_answer)}
         if scope_no_answer and not scope_gaps else {}
     )
+    if declared_none:
+        not_run_because["chunk-ref-missing"] = "the builder declared this review completes no chunk"
 
     # Not record-scoped: the rules corpus grows on a commit that changed nothing
     # else, and these read file sizes and glob reachability rather than added
@@ -2014,6 +2019,7 @@ def lint_records_safe(
     *,
     chunk_ids: "list[str] | None" = None,
     no_chunks: bool = False,
+    declared_none: bool = False,
 ) -> dict:
     """:func:`lint_records`, but a crash degrades to a reported ``unchecked``
     instead of taking the caller down with it.
@@ -2034,6 +2040,7 @@ def lint_records_safe(
             project_dir, prawduct_dir, paths, base_tree, head_tree, chunk_id, scope,
             chunk_ids=chunk_ids,
             no_chunks=no_chunks,
+            declared_none=declared_none,
         )
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- advice must never abort review dispatch; reported as unchecked, never swallowed
         return {
