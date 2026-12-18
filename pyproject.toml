@@ -88,7 +88,7 @@ testpaths = ["tests"]
 # checkout has, so elsewhere it skips.
 # `.testament.toml` selects both out, so `testament run` (pool or local fallback) never runs them;
 # the evidence recorder's third `test_commands` entry runs exactly these here, a plain `pytest`
-# run includes them, and CI's `pytest-local` job (`fetch-depth: 0`) runs them beside its pool run.
+# run includes them, and CI's `local` step (a full clone) runs them beside its pool run.
 markers = [
     "requires_history: reads this repo's full git history; not runnable on a history-less checkout",
     "requires_local_cache: full assertion needs this clone's local prawduct state (backlog cache, evidence store); skips on a fresh checkout",
@@ -101,9 +101,10 @@ markers = [
 # a suite run in flight.
 #
 # **This value is for a developer's machine, and CI inherits it whenever pytest
-# runs on GitHub's runner** (the whole suite when the pool did not run it, the
-# tests the pool leaves out when it did; a pool run takes its parallelism from the
-# pool). An
+# runs on a CI machine** (the whole suite when the pool did not run it, the tests
+# the pool leaves out when it did; a pool run takes its parallelism from the
+# pool). The owner's self-hosted CI gives each step that runs pytest five cores;
+# GitHub's runner, which now runs only a fork's pull request, has four. An
 # earlier comment here argued CI was unaffected "because GitHub's runners have
 # 4 cores, so `auto` was already giving it fewer" — which is the disproof, not
 # the argument: 5 workers on 4 cores is OVERSUBSCRIPTION, on a suite that spawns
