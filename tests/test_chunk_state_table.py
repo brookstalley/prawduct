@@ -16,6 +16,7 @@ row restates it at the level of the table rather than replacing it.
 from __future__ import annotations
 
 import os
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -1236,3 +1237,77 @@ def test_G2_the_first_parent_rule_costs_one_rev_list_per_anchor(repo, monkeypatc
     assert [c for c in calls if c[0] == "rev-list"] == [
         ("rev-list", "--first-parent", "--parents", f"{anchor}..main"),
     ]
+
+
+def _merge_a_side(repo: Path, i: int, subject: str) -> None:
+    """A side branch of one commit, merged ``--no-ff`` into the feature branch."""
+    _git(repo, "checkout", "-qb", f"side{i}")
+    _commit(repo, f"src/side{i}.py", "x\n", subject)
+    _git(repo, "checkout", "-q", "feature/unit")
+    _git(repo, "merge", "-q", "--no-ff", "-m", f"Merge side{i}", f"side{i}")
+
+
+def test_G3_merges_in_a_span_cost_no_git_call_each(repo, monkeypatch):
+    """A repo that works by merging has thousands in one interval; a call per
+    merge held its session start past the host's hook limit."""
+    plan = _plan(repo)
+    monkeypatch.setattr(plan_status, "_GRAPHS", {})
+    counts = []
+    for i, subject in enumerate(["chore: a", "chore: b", "chore: c", "feat(unit): one (Chunk 01)"]):
+        _merge_a_side(repo, i, subject)
+        fact = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
+        plan_status._GRAPHS.clear()
+        with monkeypatch.context() as m:
+            calls = _record_git(m)
+            state = _states(plan, _facts(fact), repo)["01"]
+        counts.append(len(calls))
+    assert state == "done"  # the last side's commit is carried
+    assert len(set(counts)) == 1, counts
+
+
+def test_G4_the_commit_graph_is_read_once_per_process(repo, monkeypatch):
+    plan = _plan(repo)
+    _merge_a_side(repo, 0, "feat(unit): one (Chunk 01)")
+    fact = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
+    monkeypatch.setattr(plan_status, "_GRAPHS", {})
+    calls = _record_git(monkeypatch)
+    for _ in range(3):
+        assert _states(plan, _facts(fact), repo)["01"] == "done"
+    assert len([c for c in calls if "--stdin" in c]) == 1
+
+
+def test_F5_the_commit_graph_failing_carries_no_merged_side(repo, monkeypatch):
+    plan = _plan(repo)
+    _merge_a_side(repo, 0, "feat(unit): one (Chunk 01)")
+    fact = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
+    monkeypatch.setattr(plan_status, "_GRAPHS", {})
+    _git_fails(monkeypatch, lambda a: "--stdin" in a)
+    assert _states(plan, _facts(fact), repo)["01"] == "open"
+    monkeypatch.undo()
+    assert _states(plan, _facts(fact), repo)["01"] == "done"  # control, and no failure is kept
+
+
+def test_G5_the_commit_graph_answers_as_git_does(repo):
+    """Every pair of a history with criss-cross merges and forks off old
+    commits, loaded in two steps, against git's own answer."""
+    rng = random.Random(1199)
+    tree = _git(repo, "rev-parse", "HEAD^{tree}")
+    shas = [_git(repo, "rev-parse", "HEAD")]
+    for i in range(24):
+        parents = rng.sample(shas[-6:], min(len(shas), rng.choice([1, 1, 2, 2, 3])))
+        if i % 7 == 6:
+            parents = [rng.choice(shas)]
+        flags = [f for p in parents for f in ("-p", p)]
+        shas.append(_git(repo, "commit-tree", tree, *flags, "-m", f"c{i}"))
+    graph = plan_status._CommitGraph(repo)
+    assert graph.load(shas[12]) and graph.load(*shas)
+    pairs = [(a, b) for a in shas[::2] for b in shas[::2]]
+    nonempty = 0
+    for exclude, tip in pairs:
+        want = _git(repo, "rev-list", "--first-parent", f"{exclude}..{tip}").split()
+        assert [c.sha for c in graph.first_parent_range(exclude, tip)] == want
+        nonempty += bool(want)
+    assert 0 < nonempty < len(pairs)
+    for sha in shas:
+        assert graph.first_parents(sha) == set(_git(repo, "rev-list", "--first-parent", sha).split())
+    assert not graph.load("0" * 40)

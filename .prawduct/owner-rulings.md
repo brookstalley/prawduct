@@ -1517,3 +1517,9 @@ reviewer that finds no evidence for a suite the project's instructions require s
 evidence", not "was not run", and names the remedy (declare it, record it with `--command`).
 Ruled yes, built now. A session-start heuristic for undeclared suites was recommended against and
 is not built. #1345's design question (a suite required only when some paths change) stays open.
+
+**2026-12-21 (a session start must not make the user wait).** "prawduct should never delay a session by 7
+minutes... what gives?", on a consuming repo's session start that ran until the host's 10-minute limit
+killed it. The cause (a git call or more for every merge in a plan's review interval) is fixed on
+`fix/session-start-merge-walk`. My reading, not yet the owner's words: session-start cost must not grow
+with the length of a repo's history; no time budget for the hook as a whole has been ruled on.
