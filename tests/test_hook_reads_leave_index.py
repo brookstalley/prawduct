@@ -8,7 +8,9 @@ refresh itself, which either happens or does not, rather than as the race.
 
 from __future__ import annotations
 
+import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -16,10 +18,19 @@ from pathlib import Path
 import pytest
 
 PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
-HOOKS = {
-    "session-start": ["bin/prawduct-hook", "clear", "--session-start"],
-    "stop": ["bin/prawduct-hook", "stop"],
-}
+
+
+def _registered_hooks() -> "dict[str, list[str]]":
+    """Every command ``hooks.json`` runs, so a new entry point is covered."""
+    groups = json.loads((PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+    commands = {h["command"] for g in groups.values() for m in g for h in m["hooks"]}
+    return {
+        " ".join([Path(argv[1]).name, *argv[2:]]): argv[1:]
+        for argv in (shlex.split(c.replace("${CLAUDE_PLUGIN_ROOT}/", "")) for c in commands)
+    }
+
+
+HOOKS = _registered_hooks()
 
 
 def _git(repo: Path, *args: str, **env: str) -> str:
@@ -31,12 +42,14 @@ def _git(repo: Path, *args: str, **env: str) -> str:
 
 @pytest.fixture
 def stale_index(tmp_path: Path) -> Path:
-    """A governed repo whose index git would want to refresh: one tracked
+    """A governed repo, and a plugin checkout to the banner, whose index git would want to refresh: one tracked
     file's timestamp moved, its content did not."""
     repo = tmp_path / "repo"
     (repo / ".prawduct" / "artifacts").mkdir(parents=True)
     (repo / ".prawduct" / "project-state.yaml").write_text("project: x\n")
     (repo / "app.py").write_text("x = 1\n")
+    (repo / ".claude-plugin").mkdir()
+    (repo / ".claude-plugin" / "plugin.json").write_text('{"version": "1.2.3"}\n')
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "add", "-A")
     _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "one")
@@ -55,10 +68,33 @@ def test_a_hook_leaves_the_index_as_it_found_it(stale_index, hook):
     before = (stale_index / ".git" / "index").read_bytes()
     script, *args = HOOKS[hook]
     env = {k: v for k, v in os.environ.items() if k != "GIT_OPTIONAL_LOCKS"}
-    env |= {"CLAUDE_PROJECT_DIR": str(stale_index), "CLAUDE_PLUGIN_ROOT": str(PLUGIN)}
+    env |= {"CLAUDE_PROJECT_DIR": str(stale_index), "CLAUDE_PLUGIN_ROOT": str(stale_index)}
     proc = subprocess.run(
         [sys.executable, str(PLUGIN / script), *args], cwd=stale_index, env=env,
         input="{}", capture_output=True, text=True, timeout=60,
     )
     assert "Traceback" not in proc.stderr
+    if hook == "banner.py":
+        assert "main@" in proc.stdout  # it did ask git about this checkout
     assert (stale_index / ".git" / "index").read_bytes() == before
+
+
+@pytest.mark.parametrize("caller", [None, "1"])
+def test_a_products_own_tests_run_in_the_callers_environment(stale_index, caller):
+    """A suite recorded through the hook must see what it sees run by hand."""
+    seen = stale_index / "seen.txt"
+    (stale_index / "suite.py").write_text(
+        "import os, pathlib\n"
+        f"pathlib.Path({str(seen)!r}).write_text(repr(os.environ.get('GIT_OPTIONAL_LOCKS')))\n"
+    )
+    (stale_index / ".prawduct" / "project-state.yaml").write_text(
+        f"project: x\ntest_command: {shlex.quote(sys.executable)} suite.py {{junit_xml}}\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "GIT_OPTIONAL_LOCKS"}
+    env |= {"GIT_OPTIONAL_LOCKS": caller} if caller else {}
+    proc = subprocess.run(
+        [sys.executable, str(PLUGIN / "bin" / "prawduct-hook"), "test-evidence", "record"],
+        cwd=stale_index, env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert seen.exists(), proc.stdout + proc.stderr
+    assert seen.read_text() == repr(caller)

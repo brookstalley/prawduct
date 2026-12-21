@@ -173,6 +173,9 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess | Exception:
             # where it could have rendered with replacement characters.
             errors="replace",
             timeout=_GIT_TIMEOUT_SECONDS,
+            # A status killed while refreshing the index leaves `index.lock`,
+            # and every later commit in that checkout fails.
+            env={**_os.environ, "GIT_OPTIONAL_LOCKS": "0"},
         )
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return exc

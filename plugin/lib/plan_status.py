@@ -689,15 +689,27 @@ class _IntervalGraph:
 
     def __init__(self, floor: "str | None", commits: "list[_Commit]"):
         self._floor = floor
-        self._commits = {c.sha: c for c in commits}
+        self._commits = {c.sha: c for c in reversed(commits)}  # parents first
         self._depth: dict[str, int] = {}  # greater than every loaded ancestor's
         self._above = {floor} if floor else set()  # what has the floor among its ancestors
-        for commit in reversed(commits):  # --topo-order, so parents first
+        for commit in self._commits.values():
             self._depth[commit.sha] = 1 + max(
                 (self._depth.get(p, 0) for p in commit.parents), default=0
             )
             if any(p in self._above for p in commit.parents):
                 self._above.add(commit.sha)
+
+    def holds(self, shas: "Iterable[str]") -> bool:
+        return all(s in self._commits for s in shas)
+
+    def oldest(self, shas: "set[str]") -> "list[str]":
+        """``shas`` less any that descends from another: a common ancestor of
+        these is one of them all, and git pays for each it is handed."""
+        below: set[str] = set()  # what has one of ``shas`` among its ancestors
+        for sha, commit in self._commits.items():
+            if any(p in below or p in shas for p in commit.parents):
+                below.add(sha)
+        return sorted(shas - below)
 
     def first_parent_range(self, exclude: str, tip: str) -> "list[_Commit] | None":
         """``git log --first-parent exclude..tip``: ``tip``'s first-parent line
@@ -731,8 +743,9 @@ class _IntervalGraph:
 
 #: Per repo, the interval reads this process has made: a session start asks for
 #: every live plan's states several times over. Keys are commit ids, which never
-#: change meaning. ``None`` under :data:`_READ_FAILED` marks a repo git could
-#: not read, so a read that times out is paid once and not once per review.
+#: change meaning. :data:`_READ_FAILED` marks a repo git could not read, so a read
+#: that times out is paid once and not once per review; what was already
+#: answered stays answered, so one process never gives two answers.
 _INTERVAL_READS: "dict[Path, dict[tuple[str, ...], object]]" = {}
 _READ_FAILED = ("failed",)
 
@@ -828,12 +841,15 @@ class _Spans:
         """``floor..merges`` as a graph, and the base's first-parent line above
         ``floor`` (all of both with no ``floor``); ``None`` when git cannot list
         either, now or earlier in this process."""
-        if _READ_FAILED in self._reads:
-            return None
-        key = (floor or "", base, *merges)
-        if key not in self._reads:
+        # A read of everything takes every ref, so one serves every interval.
+        key = ("read", floor, base, *merges) if floor else ("read all", base)
+        held = self._reads.get(key)
+        if held is None or not (floor or held[0].holds(merges)):  # type: ignore[index]
+            if _READ_FAILED in self._reads:
+                return None
             commits = _log_commits(
-                self._repo_dir, "--topo-order", "--no-show-signature", files=False,
+                self._repo_dir, "--topo-order", "--no-show-signature", *(() if floor else ("--all",)),
+                files=False,
                 stdin="".join(f"{r}\n" for r in [*merges, *([f"^{floor}"] if floor else [])]),
             )
             rc, line, _err = (1, "", "") if isinstance(commits, str) else evidence.run_git(
@@ -855,7 +871,18 @@ class _Spans:
         base = self._plan_base() if merges else None
         if base is None:
             return commits
-        out, start = commits, floor
+        key = ("expanded", floor, base, *(c.sha for c in commits))
+        if key not in self._reads:
+            self._reads[key] = self._expand_from(commits, merges, floor, base)
+        return self._reads[key]  # type: ignore[return-value]
+
+    def _expand_from(
+        self, commits: "list[_Commit]", merges: "list[str]", floor: str, base: str
+    ) -> "list[_Commit]":
+        """:meth:`_with_merged`'s answer: read from ``floor``, stepping back
+        while a side forked earlier leaves something unsettled."""
+        out: list[_Commit] = commits
+        start: "str | None" = floor
         for step in range(_DEEPER_READS + 2):
             read = self._read_interval(start, merges, base)
             if read is None:
@@ -869,7 +896,7 @@ class _Spans:
             older = None
             if step < _DEEPER_READS:
                 rc, sha, err = evidence.run_git(
-                    self._repo_dir, "merge-base", "--octopus", str(start), *sorted(unsettled)
+                    self._repo_dir, "merge-base", "--octopus", str(start), *read[0].oldest(unsettled)
                 )
                 if rc == 0 and gitstate.is_object_id(sha):
                     older = sha

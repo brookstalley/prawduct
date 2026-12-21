@@ -114,8 +114,8 @@ handling in `chunk_proposal`, `built_report` and their callers.
 **R5. Bounded cost.** An interval with no merge on its first parents costs one `git log`, the same
 as the walk today. Merges cost no git call each: an interval holding any adds the bounded reads
 `_Spans._read_interval` makes, however many merges it holds. `built_report` runs on the
-session-start briefing, where a call per merge has cost a consuming repo its whole hook budget, so a plan branch with no merges must cost no more git calls
-than it does now.
+session-start briefing, where a call per merge has cost a consuming repo its whole hook budget.
+A plan branch with no merges must cost no more git calls than it does now.
 
 **R6. Notes that tell the truth.** `chunk_proposal`'s note for a chunk named only by an unscoped
 subject stays. A chunk that only a base-merge commit names is not proposed and gets no new note,

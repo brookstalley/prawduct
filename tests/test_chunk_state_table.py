@@ -1326,6 +1326,10 @@ def test_G5_an_interval_graph_answers_as_git_does_or_says_it_cannot(repo):
             assert [c.sha for c in got] == want
             settled += bool(want)
     assert settled and unsettled
+    oldest = graph.oldest(set(inside))
+    assert len(oldest) < len(inside)
+    everyone = _git(repo, "merge-base", "--octopus", *inside)
+    assert _git(repo, "merge-base", "--octopus", *oldest) == everyone
 
 
 def _side_by_git(repo: Path, first: str, tip: str, base: str) -> "list[str]":
@@ -1408,3 +1412,6 @@ def test_F6_failing_to_step_back_never_asks_git_per_merge(repo, monkeypatch, err
     assert len([c for c in calls if "--stdin" in c]) == (1 if err else 2)
     assert states["01"] == "done"  # its side was settled by the first read
     assert states["02"] == ("open" if err else "done")
+    before = len(calls)
+    assert _states(plan, _facts(fact), repo) == states  # and says the same again
+    assert not [c for c in calls[before:] if "--stdin" in c or "--octopus" in c]
