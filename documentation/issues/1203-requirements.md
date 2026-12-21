@@ -18,7 +18,7 @@ calls it, through `chunk_proposal`.)
 
 | Reader | Where | Commits it reads | A merge of the base |
 |---|---|---|---|
-| Span (`_Spans.carried`) | `plan_status.py:665` | `git log --first-parent base..head`. Then, for each merge among those, the merged-in side's own first-parent commits (`_Spans._with_merged`), but only when that side's tip is not on the plan base's first-parent history | Adds nothing |
+| Span (`_Spans.carried`) | `plan_status.py:665` | `git log --first-parent base..head`. Then, for each merge among those, the merged-in side's own first-parent commits (`_Spans._with_merged`), but only when that side's tip is not on the plan base's first-parent history, and never a commit `base` already reaches | Adds nothing |
 | Walk (`_walk_branch`) | `plan_status.py:1902` | `git log base..head`: every parent, through every merge | Adds every base commit that `base` cannot reach |
 
 `base` is not the same in every call to the walk:
@@ -112,7 +112,7 @@ log itself is returned as a cause string, which keeps the existing `isinstance(w
 handling in `chunk_proposal`, `built_report` and their callers.
 
 **R5. Bounded cost.** An interval with no merge on its first parents costs one `git log`, the same
-as the walk today. Merges cost no git call each: an interval holding any adds the bounded reads
+as the walk today. Merges cost no git call each: an interval holding any adds the two bounded reads
 `_Spans._read_interval` makes, however many merges it holds. `built_report` runs on the
 session-start briefing, where a call per merge has cost a consuming repo its whole hook budget.
 A plan branch with no merges must cost no more git calls than it does now.
