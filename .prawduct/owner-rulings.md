@@ -1523,3 +1523,12 @@ minutes... what gives?", on a consuming repo's session start that ran until the 
 killed it. The cause (a git call or more for every merge in a plan's review interval) is fixed on
 `fix/session-start-merge-walk`. My reading, not yet the owner's words: session-start cost must not grow
 with the length of a repo's history; no time budget for the hook as a whole has been ruled on.
+
+**2026-12-21 (v3.13.1, a patch for the slow session start).** "yes to all, and see if we have other issues that
+we should get into the same patch", answering three asks. (1) Ship v3.13.1 to all users as v3.13.0 plus this
+fix, without waiting for the held v3.14.0; the yes covers the PR into `develop` and moving `prawduct-live`.
+(2) A review stops counting commits from before it began: a separate change after the patch, once the chunks
+whose state it would change are measured. (3) Delete a leftover `index.lock` in one consuming checkout, done
+after checking nothing held it. On the "other issues": #1360 (a killed `git status` leaves that lock) joins the
+patch, agent's pick. Left out: #1363 and #1364 need the native review pairing, which only development builds
+run; #1362 has a workaround and changes a certifying rule.
