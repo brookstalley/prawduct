@@ -233,10 +233,6 @@ classification:
     multi_process_distributed:
       topology: monolith-with-workers
 
-# =============================================================================
-# DEPENDENCY GRAPH
-# =============================================================================
-
 dependency_graph:
   - decision_id: principles-plus-structural-gates
     description: "Principles govern how-to-work behaviors; structural gates (hooks) enforce process-interruption behaviors Claude can't self-regulate"
@@ -248,9 +244,6 @@ dependency_graph:
     description: "Critic invoked via Task tool as independent agent, not in main context"
     affects_artifacts: [agents/critic/SKILL.md, .prawduct/critic-review.md]
 
-# =============================================================================
-# DESIGN DECISIONS
-# =============================================================================
 # Recorded decisions for the exposed programmatic interface (the prawduct-hook
 # CLI + hook lifecycle). Detailed in artifacts/api-contract.md; mirrored here per
 # templates/project-state.yaml. The flat top-level `api_versioning_decided`
@@ -306,20 +299,12 @@ design_decisions:
     rationale: "declared at the backlog-service cutover alongside the architecture.md local-first amendment; recording it re-enables the Critic's infrastructure-coherence and real-dependency checks, which sit dormant while the field is null"
     date: 2026-07-21
 
-# =============================================================================
-# OPEN QUESTIONS
-# =============================================================================
-
 open_questions:
   - question: "Does the 5-structural-characteristic set adequately route artifact needs for all product types?"
     blocking: "Full product diversity coverage"
     waiting_on: research
     priority: low
     raised_at_stage: iteration
-
-# =============================================================================
-# USER EXPERTISE PROFILE
-# =============================================================================
 
 user_expertise:
   product_thinking: advanced
@@ -328,22 +313,11 @@ user_expertise:
   domain_knowledge: advanced
   operational_awareness: intermediate
 
-# =============================================================================
-# PROCESS STATE
-# =============================================================================
-
-# =============================================================================
-# HEALTH CHECK
-# =============================================================================
-
 health_check:
   last_session: null
   stale_artifacts: []
   known_issues: []
 
-# =============================================================================
-# CHANGE LOG
-# =============================================================================
 # Change log is in .prawduct/change-log.md (separate file to reduce merge conflicts).
 
 change_log_history:
@@ -477,10 +451,6 @@ change_log_history:
     date: 2026-03-09
   # Older entries (2026-03-03 and earlier — v1/v2/v3 archaeology) trimmed to keep this
   # file small; they predate change-log.md and live in git history only.
-
-# =============================================================================
-# BUILD STATE
-# =============================================================================
 
 build_state:
   source_root: "."
@@ -674,9 +644,6 @@ active_build_plan: null
 
 build_plan_ref_root: plugin
 
-# =============================================================================
-# RISK SURFACES
-# =============================================================================
 # Where a missed defect costs the most. Two consumers read this:
 # `prawduct-hook classify-diff-risk` (the review `tier`, telemetry-only today)
 # and the Critic's ROSTER derivation — a diff touching one of these gets the
@@ -712,55 +679,10 @@ risk_surfaces:
   - bin/*hook*
   - plugin/bin/*hook*
 
-# =============================================================================
-# COVERAGE EVIDENCE (opt-in, v1.4+)
-# =============================================================================
-# When true, the Critic requires every changed file to appear in
-# `.test-evidence.json`'s `changes_referenced` list and scales severity
-# language to the declared `coverage_level` (`referenced` floor vs.
-# `executed` real). See `/prawduct:building` "Coverage Evidence" + the
-# reference verifier at `bin/test-reference-verify`. Default off in
-# v1.4 — schema is checked but content is not enforced (Chunk 09 ships
-# the Critic check). The framework dogfoods the new evidence schema
-# regardless (every chunk emits the new fields) so drift surfaces early.
-
 coverage_required: false
 
-# =============================================================================
-# OPERATOR VERIFICATION (opt-in, v1.4+)
-# =============================================================================
-# When true, `/pr create` BLOCKS if `.prawduct/operator-verification.md`
-# has any entry with `**Status:** pending`. The framework itself ships
-# this gate disabled — Prawduct has no human-facing UI surface to
-# verify pre-merge; product repos that ship visual changes opt in by
-# setting `operator_verification_required: true`.
-
+# Off here: prawduct has no human-facing UI to verify before a merge.
 operator_verification_required: false
-
-# =============================================================================
-# REVIEW ROUND BUDGET (on by default)
-# =============================================================================
-# The most full review rounds one body of work may buy before `critic-begin`
-# refuses another (exit 4). `verify-resolutions` is never refused and never
-# counted — it is how a BLOCKING finding clears, so a ceiling that ate it would
-# strand findings with no command that resolves them.
-#
-# The unit is the build-plan SCOPE, not the branch: a branch may carry two
-# scopes (one would charge the other), and on a trunk-based repo the
-# merge-base span is zeroed by every push, so a branch-counted rule could
-# never fire. A dispatch that resolves no scope is not budgeted at all.
-#
-# At exhaustion the outstanding NON-blocking findings are auto-accepted with the
-# budget as their recorded reason and a census is rendered. BLOCKING is never
-# swept: the budget can end a review loop, never open a gate.
-#
-# ON by default, at 6 — an off-by-default terminating rule is a mechanism that
-# works and that nobody knows exists. Six because it sits above every measured
-# chain that ever produced a late BLOCKING finding, while still catching the
-# 20-to-34-round chains whose count is indefensible on any reading.
-#
-# Set to `null` to disable it entirely; raise it if this repo genuinely reviews
-# more. A budget that gets `--force`d past every time is a budget set wrong.
 
 review_round_budget: 6
 
@@ -827,9 +749,6 @@ norm_health:
     stalled_transitions: "4 in-transition norms (3 on LNG-5W8R, 1 on GOV-2R8K), each with the 2026-09-01 Stopgap expiring 2026-12-01. None can complete by then. _expired_stopgaps returns {} at 2026-12-01 and 3 keys covering all 4 at 2026-12-02 (re-run by the coordinator), so the stall advisory fires on its own 12-02. Both tracking items are past the 30-day stall floor (32 and 48 days); only the stopgaps keep it quiet. Owner renew-or-complete decisions pending."
     event_triggers_walked: "doctor #13/#13a Live exception: SUBJECT GONE since 6129733b (2026-09-02). check-branch-pushed Live exception: trigger FIRED (non-review ledger kinds since 2026-09-16 and the guard-refusal class sink exists), but the gate still records nothing. pr-scoped keep resolved 2026-11-10, so its sweep Clock has no subject. 4 stopgap expiries: not fired. Not norm-linked: #165 FIRED (10 duplicated review fact_ids 2026-08-02..09-10, none since) → backlog triage; #169 not fired; #323 not evaluated."
 
-# =============================================================================
-# DEPRECATED TERMS
-# =============================================================================
 # Track vocabulary changes to catch stale references.
 # Only terms that could still appear in active files.
 
