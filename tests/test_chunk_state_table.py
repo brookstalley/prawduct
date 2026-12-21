@@ -1251,12 +1251,12 @@ def test_G3_merges_in_a_span_cost_no_git_call_each(repo, monkeypatch):
     """A repo that works by merging has thousands in one interval; a call per
     merge held its session start past the host's hook limit."""
     plan = _plan(repo)
-    monkeypatch.setattr(plan_status, "_GRAPHS", {})
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
     counts = []
     for i, subject in enumerate(["chore: a", "chore: b", "chore: c", "feat(unit): one (Chunk 01)"]):
         _merge_a_side(repo, i, subject)
         fact = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
-        plan_status._GRAPHS.clear()
+        plan_status._INTERVAL_READS.clear()
         with monkeypatch.context() as m:
             calls = _record_git(m)
             state = _states(plan, _facts(fact), repo)["01"]
@@ -1265,32 +1265,38 @@ def test_G3_merges_in_a_span_cost_no_git_call_each(repo, monkeypatch):
     assert len(set(counts)) == 1, counts
 
 
-def test_G4_the_commit_graph_is_read_once_per_process(repo, monkeypatch):
+def test_G4_an_interval_is_read_once_per_process(repo, monkeypatch):
     plan = _plan(repo)
     _merge_a_side(repo, 0, "feat(unit): one (Chunk 01)")
     fact = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
-    monkeypatch.setattr(plan_status, "_GRAPHS", {})
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
     calls = _record_git(monkeypatch)
     for _ in range(3):
         assert _states(plan, _facts(fact), repo)["01"] == "done"
     assert len([c for c in calls if "--stdin" in c]) == 1
 
 
-def test_F5_the_commit_graph_failing_carries_no_merged_side(repo, monkeypatch):
+def test_F5_an_interval_read_failing_carries_no_merged_side_and_is_tried_once(repo, monkeypatch):
+    """A read that times out must not be paid again for every review."""
     plan = _plan(repo)
     _merge_a_side(repo, 0, "feat(unit): one (Chunk 01)")
-    fact = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
-    monkeypatch.setattr(plan_status, "_GRAPHS", {})
-    _git_fails(monkeypatch, lambda a: "--stdin" in a)
-    assert _states(plan, _facts(fact), repo)["01"] == "open"
-    monkeypatch.undo()
-    assert _states(plan, _facts(fact), repo)["01"] == "done"  # control, and no failure is kept
+    first = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
+    _merge_a_side(repo, 1, "chore: later")
+    second = _review(repo, "R2", base="main", head=_git(repo, "rev-parse", "HEAD"))
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    with monkeypatch.context() as m:
+        _git_fails(m, lambda a: "--stdin" in a)
+        calls = _record_git(m)
+        for _ in range(2):
+            assert _states(plan, _facts(first, second), repo)["01"] == "open"
+        assert len([c for c in calls if "--stdin" in c]) == 1
+    plan_status._INTERVAL_READS.clear()
+    assert _states(plan, _facts(first, second), repo)["01"] == "done"  # control
 
 
-def test_G5_the_commit_graph_answers_as_git_does(repo):
-    """Every pair of a history with criss-cross merges and forks off old
-    commits, loaded in two steps, against git's own answer."""
-    rng = random.Random(1199)
+def _random_history(repo: Path, seed: int) -> "list[str]":
+    """Criss-cross merges, octopuses and forks off old commits."""
+    rng = random.Random(seed)
     tree = _git(repo, "rev-parse", "HEAD^{tree}")
     shas = [_git(repo, "rev-parse", "HEAD")]
     for i in range(24):
@@ -1299,15 +1305,61 @@ def test_G5_the_commit_graph_answers_as_git_does(repo):
             parents = [rng.choice(shas)]
         flags = [f for p in parents for f in ("-p", p)]
         shas.append(_git(repo, "commit-tree", tree, *flags, "-m", f"c{i}"))
-    graph = plan_status._CommitGraph(repo)
-    assert graph.load(shas[12]) and graph.load(*shas)
-    pairs = [(a, b) for a in shas[::2] for b in shas[::2]]
-    nonempty = 0
-    for exclude, tip in pairs:
-        want = _git(repo, "rev-list", "--first-parent", f"{exclude}..{tip}").split()
-        assert [c.sha for c in graph.first_parent_range(exclude, tip)] == want
-        nonempty += bool(want)
-    assert 0 < nonempty < len(pairs)
-    for sha in shas:
-        assert graph.first_parents(sha) == set(_git(repo, "rev-list", "--first-parent", sha).split())
-    assert not graph.load("0" * 40)
+    return shas
+
+
+def test_G5_an_interval_graph_answers_as_git_does_or_says_it_cannot(repo):
+    shas = _random_history(repo, 1199)
+    floor, top = shas[8], shas[-1]
+    commits = plan_status._log_commits(repo, "--topo-order", f"{floor}..{top}", files=False)
+    graph = plan_status._IntervalGraph(floor, commits)
+    inside = [c.sha for c in commits]
+    outside = [s for s in shas if s not in inside and s in _git(repo, "rev-list", top).split()]
+    settled = unsettled = 0
+    for exclude in [*inside, *outside]:
+        for tip in inside:
+            got = graph.first_parent_range(exclude, tip)
+            if got is None:
+                unsettled += 1
+                continue
+            want = _git(repo, "rev-list", "--first-parent", f"{exclude}..{tip}").split()
+            assert [c.sha for c in got] == want
+            settled += bool(want)
+    assert settled and unsettled
+
+
+@pytest.mark.parametrize("deeper", [0, plan_status._DEEPER_READS])
+@pytest.mark.parametrize("seed", [1, 2])
+def test_G6_a_span_reads_the_sides_git_would_name(repo, monkeypatch, seed, deeper):
+    """The whole expansion against one built from git's answers alone, over
+    many intervals, so a side forking below the interval's start is included:
+    settled by reading further back, or by asking git once that is used up."""
+    monkeypatch.setattr(plan_status, "_DEEPER_READS", deeper)
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    shas = _random_history(repo, seed)
+    _git(repo, "update-ref", "refs/heads/main", shas[12])
+    plan = _plan(repo)
+    content = plan.read_text(encoding="utf-8")
+    spans = plan_status._Spans(repo, plan_status._read_plan(content), content)
+    base = spans._plan_base()
+    asked = 0
+    calls = _record_git(monkeypatch)
+    for floor in shas[2:20:3]:
+        for head in shas[-4:]:
+            line = spans._log("--first-parent", f"{floor}..{head}")
+            want: list[str] = []
+            queue = list(line)
+            while queue:
+                commit = queue.pop(0)
+                if commit.sha not in want:
+                    want.append(commit.sha)
+                    for tip in commit.parents[1:]:
+                        queue.extend(spans._side(commit.parents[0], tip, base))
+            spans._sides.clear()
+            got = [c.sha for c in spans._with_merged(line, floor)]
+            assert sorted(got) == sorted(want)
+            asked += len(spans._sides)
+            spans._sides.clear()
+    read_back = [c for c in calls if c[:2] == ("merge-base", "--octopus")]
+    assert read_back if deeper else asked  # the path under test was taken
+    assert not (asked and deeper)

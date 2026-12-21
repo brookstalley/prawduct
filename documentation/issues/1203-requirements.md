@@ -18,7 +18,7 @@ calls it, through `chunk_proposal`.)
 
 | Reader | Where | Commits it reads | A merge of the base |
 |---|---|---|---|
-| Span (`_Spans.carried`) | `plan_status.py:665` | `git log --first-parent base..head`. Then, for each merge among those, the merged-in side's own first-parent commits (`_Spans._side`), but only when that side's tip is not on the plan base's first-parent history (`first_parent_answer`) | Adds nothing |
+| Span (`_Spans.carried`) | `plan_status.py:665` | `git log --first-parent base..head`. Then, for each merge among those, the merged-in side's own first-parent commits (`_Spans._with_merged`), but only when that side's tip is not on the plan base's first-parent history | Adds nothing |
 | Walk (`_walk_branch`) | `plan_status.py:1902` | `git log base..head`: every parent, through every merge | Adds every base commit that `base` cannot reach |
 
 `base` is not the same in every call to the walk:
@@ -93,7 +93,7 @@ The rest of this document assumes the recommendation. Q1 asks the owner to confi
 plan's resolved base. It returns the interval's own commits: the first-parent commits plus the own
 merged-in sides, expanded transitively as `_Spans._with_merged` does today. `_Spans` keeps its
 memoization and dirty-tree chain (`_verbatim_chain`) and gets its committed list from this
-function. No second copy of the side test (`merge-base --is-ancestor` plus `first_parent_answer`)
+function. No second copy of the side test (is the tip on the plan base's first-parent history)
 remains (hook-surface.md: export the answer, not the walker).
 
 **R2. The walk reads the owner.** `_walk_branch` takes its commits from R1's function, never from a
@@ -107,14 +107,14 @@ walk has only the first, and R1 needs the second.
 
 **R4. Unknown means not credited.** R1 cannot tell whether a merged-in side is the base's when the
 plan base resolves to no ref, a parent is not an object id, or a git call fails. In those cases
-the side contributes no commits, as `_Spans._side` does today. A git failure on the first-parent
+the side contributes no commits, as `_Spans._with_merged` does today. A git failure on the first-parent
 log itself is returned as a cause string, which keeps the existing `isinstance(walk, str)`
 handling in `chunk_proposal`, `built_report` and their callers.
 
 **R5. Bounded cost.** An interval with no merge on its first parents costs one `git log`, the same
-as the walk today. Each merge adds at most what `_Spans` already spends per merged-in tip: one
-`merge-base --is-ancestor`, one bounded first-parent `rev-list`, and one side log. `built_report`
-runs on the session-start briefing, so a plan branch with no merges must cost no more git calls
+as the walk today. Merges cost no git call each: an interval holding any adds the bounded reads
+`_Spans._read_interval` makes, however many merges it holds. `built_report` runs on the
+session-start briefing, where a call per merge has cost a consuming repo its whole hook budget, so a plan branch with no merges must cost no more git calls
 than it does now.
 
 **R6. Notes that tell the truth.** `chunk_proposal`'s note for a chunk named only by an unscoped
