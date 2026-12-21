@@ -682,15 +682,16 @@ class _IntervalGraph:
     ancestry inside them — for a caller with a question per merge, which is too
     many to spawn git for each.
 
-    Bounded by the interval, never the repo's history, so a commit missing here
-    is one ``floor`` reaches. Where that leaves an answer unsettled,
-    :meth:`first_parent_range` says so rather than guessing."""
+    Bounded by the interval, so a commit missing here is one ``floor`` reaches.
+    Where that leaves an answer unsettled, :meth:`first_parent_range` says so
+    rather than guessing. With no ``floor`` it holds all of ``tops``' history,
+    and nothing is unsettled."""
 
-    def __init__(self, floor: str, commits: "list[_Commit]"):
+    def __init__(self, floor: "str | None", commits: "list[_Commit]"):
         self._floor = floor
         self._commits = {c.sha: c for c in commits}
         self._depth: dict[str, int] = {}  # greater than every loaded ancestor's
-        self._above: set[str] = {floor}  # what has the floor among its ancestors
+        self._above = {floor} if floor else set()  # what has the floor among its ancestors
         for commit in reversed(commits):  # --topo-order, so parents first
             self._depth[commit.sha] = 1 + max(
                 (self._depth.get(p, 0) for p in commit.parents), default=0
@@ -714,7 +715,7 @@ class _IntervalGraph:
         while sha is not None and sha not in reached:
             commit = self._commits.get(sha)
             if commit is None:
-                return out if exclude in self._above else None
+                return out if self._floor is None or exclude in self._above else None
             while frontier and -frontier[0][0] > self._depth[sha]:
                 for parent in self._commits[heapq.heappop(frontier)[1]].parents:
                     if parent not in reached:
@@ -735,10 +736,10 @@ class _IntervalGraph:
 _INTERVAL_READS: "dict[Path, dict[tuple[str, ...], object]]" = {}
 _READ_FAILED = ("failed",)
 
-#: How many times :meth:`_Spans._with_merged` reads further back before it asks
-#: git about each merge still unsettled. Each step settles one more level of
-#: sides merged inside older sides, for one ``merge-base`` and one read; asking
-#: costs calls per merge, so the limit is only there to end the loop.
+#: How many times :meth:`_Spans._with_merged` steps its read further back before
+#: it reads all the history there is. Each step settles one more level of sides
+#: merged inside older sides, for one ``merge-base`` and one read. Never a call
+#: per merge, at any count: that is what the reads replace.
 _DEEPER_READS = 16
 
 
@@ -790,7 +791,8 @@ class _Spans:
     then cost no git call each, because a repo that works by merging has
     thousands in an interval and a call for each held a session start past the
     host's hook limit. A side that forked before the interval began moves the
-    read back to where it forked, never to the start of the repo's history.
+    read back to where it forked; only :data:`_DEEPER_READS` steps, or histories
+    with no common commit, read back to the start.
     """
 
     def __init__(self, repo_dir: Path, plan: _Plan, content: str):
@@ -800,7 +802,6 @@ class _Spans:
         self._logs: dict[tuple[str, ...], "list[_Commit] | None"] = {}
         self._reads = _INTERVAL_READS.setdefault(Path(repo_dir).resolve(), {})
         self._base: "tuple[str | None] | None" = None
-        self._sides: dict[tuple[str, str], "list[_Commit]"] = {}
 
     def _log(self, *revs: str) -> "list[_Commit] | None":
         if revs not in self._logs:
@@ -821,38 +822,22 @@ class _Spans:
             self._base = (sha,)
         return self._base[0]
 
-    def _side(self, first: str, tip: str, base: str) -> "list[_Commit]":
-        """The branch's own commits a merge brought in through ``tip`` (its
-        first parent ``first``), asked of git — else ``[]``, for the base's own
-        work or when that cannot be told."""
-        key = (first, tip)
-        if key not in self._sides:
-            rc = evidence.run_git(self._repo_dir, "merge-base", "--is-ancestor", tip, base)[0]
-            # 1: the base does not hold it. 0: it does, and only a tip off the
-            # base's first parents is the branch's. Anything else is git
-            # failing, which carries nothing.
-            own = rc == 1 or (
-                rc == 0 and first_parent_answer(self._repo_dir, tip, base) is False
-            )
-            self._sides[key] = (self._log("--first-parent", f"{first}..{tip}") or []) if own else []
-        return self._sides[key]
-
     def _read_interval(
-        self, floor: str, merges: "list[str]", base: str
+        self, floor: "str | None", merges: "list[str]", base: str
     ) -> "tuple[_IntervalGraph, frozenset[str]] | None":
         """``floor..merges`` as a graph, and the base's first-parent line above
-        ``floor``; ``None`` when git cannot list either, now or earlier in this
-        process."""
+        ``floor`` (all of both with no ``floor``); ``None`` when git cannot list
+        either, now or earlier in this process."""
         if _READ_FAILED in self._reads:
             return None
-        key = (floor, base, *merges)
+        key = (floor or "", base, *merges)
         if key not in self._reads:
             commits = _log_commits(
                 self._repo_dir, "--topo-order", "--no-show-signature", files=False,
-                stdin="".join(f"{r}\n" for r in [*merges, f"^{floor}"]),
+                stdin="".join(f"{r}\n" for r in [*merges, *([f"^{floor}"] if floor else [])]),
             )
             rc, line, _err = (1, "", "") if isinstance(commits, str) else evidence.run_git(
-                self._repo_dir, "rev-list", "--first-parent", f"{floor}..{base}"
+                self._repo_dir, "rev-list", "--first-parent", f"{floor}..{base}" if floor else base
             )
             if isinstance(commits, str) or rc != 0:
                 self._reads[_READ_FAILED] = None
@@ -863,37 +848,42 @@ class _Spans:
     def _with_merged(self, commits: "list[_Commit]", floor: str) -> "list[_Commit]":
         """``commits``, an interval starting at ``floor``, and for each merge
         among them (and among what they add) the branch's own commits its other
-        parents brought in — or ``commits`` alone when the base or the interval
-        cannot be read, since whose work a merge brought in then cannot be
-        told."""
+        parents brought in. What cannot be read is left out, since whose work
+        a merge brought in then cannot be told: ``commits`` alone when the base
+        cannot, the sides already settled when a read further back cannot."""
         merges = [c.sha for c in commits if len(c.parents) > 1]
         base = self._plan_base() if merges else None
         if base is None:
             return commits
-        for deeper in range(_DEEPER_READS + 1):
-            read = self._read_interval(floor, merges, base)
+        out, start = commits, floor
+        for step in range(_DEEPER_READS + 2):
+            read = self._read_interval(start, merges, base)
             if read is None:
-                return commits
-            out, unsettled = self._expand(commits, *read, base, ask=deeper == _DEEPER_READS)
+                break
+            out, unsettled = self._expand(commits, *read)
             if not unsettled:
-                return out
-            # A side forked before the floor. Every unsettled first parent
-            # descends from this older one, so a read from it settles them.
-            rc, older, _err = evidence.run_git(
-                self._repo_dir, "merge-base", "--octopus", floor, *sorted(unsettled)
-            )
-            if rc != 0 or not gitstate.is_object_id(older):
-                break  # unrelated histories: no floor is under them all
-            floor = older
-        return self._expand(commits, *read, base, ask=True)[0]
+                break
+            # A side forked before the read's start. Every unsettled first
+            # parent descends from this older commit, so a read from it
+            # settles them; with none, or out of steps, read everything.
+            older = None
+            if step < _DEEPER_READS:
+                rc, sha, err = evidence.run_git(
+                    self._repo_dir, "merge-base", "--octopus", str(start), *sorted(unsettled)
+                )
+                if rc == 0 and gitstate.is_object_id(sha):
+                    older = sha
+                elif rc != 1 or err.strip():  # git failed; a quiet 1 is "no common commit"
+                    self._reads[_READ_FAILED] = None
+                    break
+            start = older
+        return out
 
     def _expand(
-        self, commits: "list[_Commit]", graph: _IntervalGraph, base_line: "frozenset[str]",
-        base: str, *, ask: bool,
+        self, commits: "list[_Commit]", graph: _IntervalGraph, base_line: "frozenset[str]"
     ) -> "tuple[list[_Commit], set[str]]":
         """``commits`` and the sides their merges brought in, with the first
-        parents ``graph`` could not settle — empty when ``ask`` puts those to
-        git, a call or more each."""
+        parents ``graph`` could not settle, whose sides are left out."""
         out: list[_Commit] = []
         unsettled: set[str] = set()
         seen: set[str] = set()
@@ -908,8 +898,6 @@ class _Spans:
                 if tip in base_line:
                     continue
                 side = graph.first_parent_range(commit.parents[0], tip)
-                if side is None and ask:
-                    side = self._side(commit.parents[0], tip, base)
                 if side is None:
                     unsettled.add(commit.parents[0])
                 else:
