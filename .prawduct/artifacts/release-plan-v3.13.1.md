@@ -1,6 +1,7 @@
 # Release Plan — v3.13.1
 
-**Status:** IN PROGRESS, opened 2026-12-21. Re-derive: `prawduct-hook check-released v3.13.1`.
+**Status:** COMPLETE as measured 2026-12-21: `main` at `69bb9e23`, tag and Release `v3.13.1` published,
+`check-released` verified 3 of 3, develop reopened on `3.13.2-dev`. Re-derive: `prawduct-hook check-released v3.13.1`.
 
 **Version:** v3.13.1, a **patch**: two defect fixes, no new capability and no changed gate.
 

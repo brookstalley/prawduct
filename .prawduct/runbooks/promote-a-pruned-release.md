@@ -2,17 +2,14 @@
 runbook: promote-a-pruned-release
 tier: 3
 owner: prawduct maintainer
-last_verified: null       # never executed end-to-end — tracked by REL-3K9P
-verified_by: null
+last_verified: 2026-12-21   # every step executed at the v3.13.1 cut
+verified_by: brookstalley
 ---
 
 # Promote a pruned release to `main`
 
-> ⚠️ **This procedure has not been run end-to-end.** Its command set was rehearsed by rebuilding the
-> real v3.1.2 candidate (three conflicts reproduced, a missing `import sys` caught), but the *publish*
-> half is unexercised. You are likely the first person to execute it: expect to correct it as you go,
-> and stamp `last_verified`/`verified_by` when you finish. Tracked as **REL-3K9P** — the trigger is
-> the next pruned release, i.e. this run.
+> First run end to end at the v3.13.1 cut (2026-12-21): two fixes over v3.13.0, three scopes withheld, three version
+> conflicts and nothing else. Every step worked as written; the corrections it earned are in steps 5, 6 and 8.
 
 ## When to use this
 
@@ -199,6 +196,10 @@ amended 2026-07-29). Step 10 is that test.
    **Expected:** `Applied patch to '<path>' cleanly.` lines, `Falling back to direct application…`
    lines, and — normally — some `U <path>` lines. Conflicts here are routine, not a fault.
 
+   > *Steps 4 to 10 can run before Phase 1's prep is committed: stage it, and use `git write-tree` in place of
+   > `origin/develop`. The candidate's suite then runs beside develop's. Rebuild the candidate if the prep's shipping
+   > paths change afterwards.*
+
    > ⚠️ **A clean apply is not evidence of a sound tree.** On v3.1.2 `git apply` reported
    > `plugin/lib/briefing.py` applied cleanly and the result raised `NameError: name 'sys' is not
    > defined` with 11 tests failing. The ship set used `sys.stderr`; `import sys` had been added by
@@ -211,6 +212,9 @@ amended 2026-07-29). Step 10 is that test.
    ```
 
    **Expected:** the `U` paths from step 5, one per line.
+
+   The three version files always conflict, because the previous release's tree says `vX.Y.Z` and develop's said
+   `-dev`: take the ship set's side (`git checkout --theirs -- <path>`).
 
    - 6a. Resolve each path in that list: keep the ship set's additions, and take the **previous
      release's** side for anything the withheld work introduced. For this repo's own state files
@@ -245,13 +249,13 @@ amended 2026-07-29). Step 10 is that test.
 8. Run the suite on the candidate tree:
 
    ```
-   (cd ../prawduct-candidate && python3 -m pytest -q)
+   (cd ../prawduct-candidate && testament run)
    ```
 
    > *In a subshell on purpose: steps 9–14 all address the candidate as
    > `../prawduct-candidate`, and a bare `cd` here would silently repoint every one of them.*
 
-   **Expected:** `NNNN passed`, and **fewer than `develop`'s count** — the withheld subsystem's own
+   **Expected:** `passed`, and **fewer than `develop`'s count** — the withheld subsystem's own
    tests do not exist in this tree. On v3.1.2: 2131 passed, 1 skipped, against 2683 on `develop`.
    **If anything fails:** the tree is wrong, not the tests. Back to step 6.
 
