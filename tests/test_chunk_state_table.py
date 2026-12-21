@@ -16,6 +16,7 @@ row restates it at the level of the table rather than replacing it.
 from __future__ import annotations
 
 import os
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -1225,3 +1226,181 @@ def test_G2_the_first_parent_rule_costs_one_rev_list_per_anchor(repo, monkeypatc
     assert [c for c in calls if c[0] == "rev-list"] == [
         ("rev-list", "--first-parent", "--parents", f"{anchor}..main"),
     ]
+
+
+def _merge_a_side(repo: Path, i: int, subject: str) -> None:
+    """A side branch of one commit, merged ``--no-ff`` into the feature branch."""
+    _git(repo, "checkout", "-qb", f"side{i}")
+    _commit(repo, f"src/side{i}.py", "x\n", subject)
+    _git(repo, "checkout", "-q", "feature/unit")
+    _git(repo, "merge", "-q", "--no-ff", "-m", f"Merge side{i}", f"side{i}")
+
+
+def test_G3_merges_in_a_span_cost_no_git_call_each(repo, monkeypatch):
+    """A repo that works by merging has thousands in one interval; a call per
+    merge held its session start past the host's hook limit."""
+    plan = _plan(repo)
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    counts = []
+    for i, subject in enumerate(["chore: a", "chore: b", "chore: c", "feat(unit): one (Chunk 01)"]):
+        _merge_a_side(repo, i, subject)
+        fact = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
+        plan_status._INTERVAL_READS.clear()
+        with monkeypatch.context() as m:
+            calls = _record_git(m)
+            state = _states(plan, _facts(fact), repo)["01"]
+        counts.append(len(calls))
+    assert state == "done"  # the last side's commit is carried
+    assert len(set(counts)) == 1, counts
+
+
+def test_G4_an_interval_is_read_once_per_process(repo, monkeypatch):
+    plan = _plan(repo)
+    _merge_a_side(repo, 0, "feat(unit): one (Chunk 01)")
+    fact = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    calls = _record_git(monkeypatch)
+    for _ in range(3):
+        assert _states(plan, _facts(fact), repo)["01"] == "done"
+    assert len([c for c in calls if "--stdin" in c]) == 1
+
+
+def test_F5_an_interval_read_failing_carries_no_merged_side_and_is_tried_once(repo, monkeypatch):
+    """A read that times out must not be paid again for every review."""
+    plan = _plan(repo)
+    _merge_a_side(repo, 0, "feat(unit): one (Chunk 01)")
+    first = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
+    _merge_a_side(repo, 1, "chore: later")
+    second = _review(repo, "R2", base="main", head=_git(repo, "rev-parse", "HEAD"))
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    with monkeypatch.context() as m:
+        _git_fails(m, lambda a: "--stdin" in a)
+        calls = _record_git(m)
+        for _ in range(2):
+            assert _states(plan, _facts(first, second), repo)["01"] == "open"
+        assert len([c for c in calls if "--stdin" in c]) == 1
+    plan_status._INTERVAL_READS.clear()
+    assert _states(plan, _facts(first, second), repo)["01"] == "done"  # control
+
+
+def _random_history(repo: Path, seed: int) -> "list[str]":
+    """Criss-cross merges, octopuses and forks off old commits."""
+    rng = random.Random(seed)
+    tree = _git(repo, "rev-parse", "HEAD^{tree}")
+    shas = [_git(repo, "rev-parse", "HEAD")]
+    for i in range(24):
+        parents = rng.sample(shas[-6:], min(len(shas), rng.choice([1, 1, 2, 2, 3])))
+        if i % 7 == 6:
+            parents = [rng.choice(shas)]
+        flags = [f for p in parents for f in ("-p", p)]
+        shas.append(_git(repo, "commit-tree", tree, *flags, "-m", f"c{i}"))
+    return shas
+
+
+def test_G5_an_interval_graph_answers_as_git_does_or_says_it_cannot(repo):
+    shas = _random_history(repo, 1199)
+    floor, top = shas[8], shas[-1]
+    commits = plan_status._log_commits(repo, "--topo-order", f"{floor}..{top}", files=False)
+    graph = plan_status._IntervalGraph(floor, commits)
+    inside = [c.sha for c in commits]
+    outside = [s for s in shas if s not in inside and s in _git(repo, "rev-list", top).split()]
+    settled = unsettled = 0
+    for exclude in [*inside, *outside]:
+        for tip in inside:
+            got = graph.first_parent_range(exclude, tip)
+            if got is None:
+                unsettled += 1
+                continue
+            want = _git(repo, "rev-list", "--first-parent", f"{exclude}..{tip}").split()
+            assert [c.sha for c in got] == want
+            settled += bool(want)
+    assert settled and unsettled
+    oldest = graph.oldest(set(inside))
+    assert len(oldest) < len(inside)
+    everyone = _git(repo, "merge-base", "--octopus", *inside)
+    assert _git(repo, "merge-base", "--octopus", *oldest) == everyone
+
+
+def _side_by_git(repo: Path, first: str, tip: str, base: str) -> "list[str]":
+    """What a merge's side carries, asked of git one merge at a time."""
+    if tip in _git(repo, "rev-list", "--first-parent", base).split():
+        return []
+    return _git(repo, "rev-list", "--first-parent", f"{first}..{tip}").split()
+
+
+@pytest.mark.parametrize("deeper", [0, plan_status._DEEPER_READS])
+@pytest.mark.parametrize("seed", [1, 2])
+def test_G6_a_span_reads_the_sides_git_would_name(repo, monkeypatch, seed, deeper):
+    """The whole expansion against one built from git's answers alone, over
+    many intervals, so a side forking below the interval's start is included:
+    settled by stepping the read back, or by reading it all once steps run out."""
+    monkeypatch.setattr(plan_status, "_DEEPER_READS", deeper)
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    shas = _random_history(repo, seed)
+    _git(repo, "update-ref", "refs/heads/main", shas[12])
+    content = _plan(repo).read_text(encoding="utf-8")
+    spans = plan_status._Spans(repo, plan_status._read_plan(content), content)
+    base = spans._plan_base()
+    calls = _record_git(monkeypatch)
+    for floor in shas[2:20:5]:
+        for head in shas[-3:]:
+            line = spans._log("--first-parent", f"{floor}..{head}")
+            want: list[str] = []
+            queue = [c.sha for c in line]
+            while queue:
+                sha = queue.pop(0)
+                if sha not in want:
+                    want.append(sha)
+                    first, *tips = _git(repo, "rev-parse", f"{sha}^@").split() or [""]
+                    for tip in tips:
+                        queue.extend(_side_by_git(repo, first, tip, base))
+            assert sorted(c.sha for c in spans._with_merged(line, floor)) == sorted(want)
+    stepped = [c for c in calls if c[:2] == ("merge-base", "--octopus")]
+    read_all = [c for c in calls if c[:2] == ("rev-list", "--first-parent") and ".." not in c[2]]
+    assert (stepped and not read_all) if deeper else (read_all and not stepped)
+
+
+def _old_side_merge(repo: Path) -> "tuple[Path, dict]":
+    """An interval whose merged side itself merged another, the two forked from
+    different commits before the interval began, so one read of the interval
+    cannot settle the inner one."""
+    _git(repo, "checkout", "-qb", "old")
+    _commit(repo, "src/old.py", "x\n", "chore: old line")
+    _git(repo, "checkout", "-q", "feature/unit")
+    _commit(repo, "src/between.py", "x\n", "chore: between the two forks")
+    _git(repo, "checkout", "-qb", "inner")
+    _commit(repo, "src/inner.py", "x\n", "feat(unit): two (Chunk 02)")
+    _git(repo, "checkout", "-q", "feature/unit")
+    start = _commit(repo, "src/start.py", "x\n", "chore: start")
+    _git(repo, "checkout", "-q", "old")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge inner", "inner")
+    _commit(repo, "src/old2.py", "x\n", "feat(unit): one (Chunk 01)")
+    _git(repo, "checkout", "-q", "feature/unit")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge old", "old")
+    return _plan(repo), _review(repo, "R1", base=start, head=_git(repo, "rev-parse", "HEAD"))
+
+
+@pytest.mark.parametrize("err", ["timed out after 15 seconds", ""])
+def test_F6_failing_to_step_back_never_asks_git_per_merge(repo, monkeypatch, err):
+    """A ``merge-base`` that times out keeps what is settled and stops there; a
+    quiet refusal means no common commit, so everything is read, once."""
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    plan, fact = _old_side_merge(repo)
+    real = evidence.run_git
+    calls = []
+
+    def run_git(repo_dir, *args, **kw):
+        calls.append(args)
+        if args[:2] == ("merge-base", "--octopus"):
+            return 1, "", err
+        return real(repo_dir, *args, **kw)
+
+    monkeypatch.setattr(evidence, "run_git", run_git)
+    states = _states(plan, _facts(fact), repo)
+    assert len([c for c in calls if c[:2] == ("merge-base", "--octopus")]) == 1
+    assert len([c for c in calls if "--stdin" in c]) == (1 if err else 2)
+    assert states["01"] == "done"  # its side was settled by the first read
+    assert states["02"] == ("open" if err else "done")
+    before = len(calls)
+    assert _states(plan, _facts(fact), repo) == states  # and says the same again
+    assert not [c for c in calls[before:] if "--stdin" in c or "--octopus" in c]

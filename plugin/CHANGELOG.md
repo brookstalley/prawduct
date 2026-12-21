@@ -10,6 +10,16 @@ The full internal development log (with blast-radius and rationale) lives in the
 Prawduct repo's `.prawduct/change-log.md`; this file is the public digest. The
 release process keeps the two in sync (one headline per shipped release).
 
+## v3.13.1
+
+**A session start no longer slows with every merge in a repo's history.** In a repo with many merges, the session-start hook could run for minutes, or until the host stopped it and the session began without its briefing. A slow `git status` that a hook gives up on also no longer leaves a repo locked against commits.
+
+**`hook-reads-take-no-lock`**: A lock left by an earlier version is not removed for you. If commits fail with that message and no git process is
+running, delete the empty `index.lock` it names.
+
+**`session-start-merge-walk`**: Nothing to do. `plan status`, `/clear`, the Stop gate and the PR gate share the evaluation, so each is faster
+in a repo that works by merging.
+
 ## v3.13.0
 
 **Your backlog can now live in Jira or another tracker: set `backlog_backend: external`, run `/prawduct:backlog define` to write how the tracker carries prawduct's items, and every backlog act works the tracker through its connector instead of GitHub Issues or `backlog.md`.** Also in this release: `/prawduct:pr` refuses to open a PR on stale test evidence, a fix round that starts a new chunk is refused at dispatch so new work cannot skip its review, a test that passes only on retry gets a backlog item of its own, a recorded run says how much testament's cache served, `git-tidy` no longer kills a worktree removal partway on a slow disk, and plan citations by name stop raising false record-lint findings.

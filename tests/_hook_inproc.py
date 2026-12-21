@@ -132,6 +132,7 @@ PROCESS_STATE = (
     ("lib.critic_marker", "LAST_ROSTER_ERROR", None),
     ("lib.evidence", "_ATTRIBUTED_BAD_TIMEOUTS", set),
     ("lib.evidence", "_ATTRIBUTED_BAD_TREES", set),
+    ("lib.plan_status", "_INTERVAL_READS", dict),
     ("lib.record_progress", "_PROBED", dict),
     ("lib.tree_key_memo", "_MEMOS", dict),
     ("_python_floor", "REEXECUTED_FROM", None),

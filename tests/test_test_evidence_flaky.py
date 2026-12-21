@@ -537,7 +537,7 @@ class TestFallbackRetryInterpreter:
         (tmp_path / "tests" / "test_x.py").write_text("")
         launched = []
 
-        def fake_run(argv, cwd=None):
+        def fake_run(argv, cwd=None, env=None):
             launched.append(argv)
             junit = next(a.split("=", 1)[1] for a in argv if a.startswith("--junit-xml="))
             Path(junit).write_text(
