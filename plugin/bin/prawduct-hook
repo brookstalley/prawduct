@@ -13130,7 +13130,14 @@ def main() -> int:
     then raise on the first such string any command prints. ``backslashreplace``
     prints an escape instead (byte ``0xE9`` shows as ``\\udce9``), on every
     command at once.
+
+    **A read never takes the index lock.** ``git status`` refreshes the index
+    as a side effect, and one killed by its timeout partway leaves
+    ``index.lock`` behind, which fails every later commit in that checkout. Set
+    here for every git a command starts; a git that must write the index still
+    locks it.
     """
+    os.environ["GIT_OPTIONAL_LOCKS"] = "0"
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
