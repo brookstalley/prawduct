@@ -26,7 +26,7 @@ HOOK = ROOT / "bin" / "prawduct-hook"
 
 sys.path.insert(0, str(ROOT))
 from lib import critic_consolidate as cc  # noqa: E402
-from lib import coverage_algebra, critic_mode, evidence, gates  # noqa: E402
+from lib import core, coverage_algebra, critic_mode, evidence, gates  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 from _hook_inproc import run_hook  # noqa: E402
 
@@ -1278,7 +1278,8 @@ def _reviewed_then_base_merged(tmp_path: Path, findings: "list[dict] | None" = N
 
 
 class TestCarriedRepeat:
-    def test_a_moved_base_rates_only_what_the_merge_changed_and_the_gate_agrees(self, tmp_path):
+    def test_a_moved_base_rates_only_what_the_merge_changed_and_the_gate_agrees(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(core, "PRAWDUCT_VERSION", "3.14.0-dev")  # a released build never pairs
         # The acceptance criterion: after merging the base and running the suite,
         # a cumulative rates only the branch file the merge changed, and the PR
         # gate reads the result as covering the branch.
@@ -1321,7 +1322,8 @@ class TestCarriedRepeat:
         assert (m["span"], m["bounded_from"]) == ("bounded", carried_id)
         assert m[cc.FILES_BLOCKING_ONLY_KEY] == ["src/c.py"]
 
-    def test_with_no_suite_run_on_the_merged_tree_it_reads_the_whole_span_and_names_the_run(self, tmp_path):
+    def test_with_no_suite_run_on_the_merged_tree_it_reads_the_whole_span_and_names_the_run(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(core, "PRAWDUCT_VERSION", "3.14.0-dev")  # a released build never pairs
         repo = _reviewed_then_base_merged(tmp_path)
         result = cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)
         assert result["status"] == "ok", result
