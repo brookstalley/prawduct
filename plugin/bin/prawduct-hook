@@ -5313,7 +5313,7 @@ def _rerun_failures(
             )
             try:
                 try:
-                    proc = subprocess.run(argv, cwd=str(project_dir))
+                    proc = _run_product_command(argv, project_dir)
                 except OSError as exc:
                     out["notes"].append(f"rerun could not launch {argv[0]!r} ({exc}); not retried further")
                     break
@@ -6603,7 +6603,7 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
         def _launch(argv):
             started = _clock().now()
             try:
-                proc = subprocess.run(argv, cwd=str(project_dir))
+                proc = _run_product_command(argv, project_dir)
             except OSError as exc:
                 return None, exc, None
             return proc.returncode, None, (_clock().now() - started).total_seconds()
@@ -13106,6 +13106,19 @@ def _fallback_pytest_python() -> str:
     return origin or sys.executable
 
 
+#: ``GIT_OPTIONAL_LOCKS`` as the caller had it, before :func:`main` set it.
+_CALLER_OPTIONAL_LOCKS: "str | None" = None
+
+
+def _run_product_command(argv: "list[str]", project_dir: Path) -> subprocess.CompletedProcess:
+    """Run a product's own test command in the environment the caller gave us:
+    a suite must read the same recorded here as run by hand."""
+    env = {k: v for k, v in os.environ.items() if k != "GIT_OPTIONAL_LOCKS"}
+    if _CALLER_OPTIONAL_LOCKS is not None:
+        env["GIT_OPTIONAL_LOCKS"] = _CALLER_OPTIONAL_LOCKS
+    return subprocess.run(argv, cwd=str(project_dir), env=env)
+
+
 def main() -> int:
     """Dispatch. ``_dispatch`` is where the command table lives.
 
@@ -13130,7 +13143,17 @@ def main() -> int:
     then raise on the first such string any command prints. ``backslashreplace``
     prints an escape instead (byte ``0xE9`` shows as ``\\udce9``), on every
     command at once.
+
+    **A read never takes the index lock.** ``git status`` refreshes the index
+    as a side effect, and one killed by its timeout partway leaves
+    ``index.lock`` behind, which fails every later commit in that checkout. Set
+    here for every git a command starts; a git that must write the index still
+    locks it, and a product's own test command does not inherit it
+    (:func:`_run_product_command`).
     """
+    global _CALLER_OPTIONAL_LOCKS
+    _CALLER_OPTIONAL_LOCKS = os.environ.get("GIT_OPTIONAL_LOCKS")
+    os.environ["GIT_OPTIONAL_LOCKS"] = "0"
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
