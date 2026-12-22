@@ -46,7 +46,12 @@ class TestDoctorNumbering:
 
     def test_a_new_check_appends_and_no_check_is_renumbered(self):
         checks = _health_checks(DOCTOR.read_text(encoding="utf-8"))
-        assert sorted(checks) == [n for n in range(1, 27) if n not in self.RETIRED], sorted(checks)
+        assert sorted(checks) == [n for n in range(1, 28) if n not in self.RETIRED], sorted(checks)
+
+    def test_check_27_is_test_caching(self):
+        """Appended for the `Test caching` switch (wave B, 2026-12-02); nothing renumbered."""
+        check = _health_checks(DOCTOR.read_text(encoding="utf-8"))[27]
+        assert check.startswith("**Test caching") and "prawduct-hook test-caching" in check
 
     def test_check_26_is_the_python_floor(self):
         check = _health_checks(DOCTOR.read_text(encoding="utf-8"))[26]

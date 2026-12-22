@@ -37,7 +37,7 @@ backlog_service_repo: brookstalley/prawduct
 # Last full backlog grooming (stamped by /prawduct:backlog list/pick/groom).
 # Timestamp, not a count — counts are always re-derived (D14). Resolves the
 # backlog-overdue-grooming advisory.
-backlog_last_groomed_at: 2026-10-26
+backlog_last_groomed_at: 2026-11-23
 
 # Distribution model. `plugin` = this repo is governed by the Prawduct plugin
 # (v2.0.0), not file-sync. Set in Chunk 13 when the repo cut over to dogfood its
@@ -59,7 +59,8 @@ base_branch: develop
 # The pytest suite runs on the Testament pool (`.testament.toml`), which writes
 # the merged report as JUnit; with no coordinator it runs the same tests here.
 # The pool deselects `requires_history` and `requires_local_cache` tests
-# (runners have no git history and no backlog cache), so the third entry runs
+# (runners have no git history and no local prawduct state: backlog cache, evidence
+# store), so the third entry runs
 # exactly those here — together the three entries are the whole suite, and
 # evidence never silently covers a subset. The second entry is
 # the collector's suite (`collector/`, the stats collector for #950): node's
@@ -232,10 +233,6 @@ classification:
     multi_process_distributed:
       topology: monolith-with-workers
 
-# =============================================================================
-# DEPENDENCY GRAPH
-# =============================================================================
-
 dependency_graph:
   - decision_id: principles-plus-structural-gates
     description: "Principles govern how-to-work behaviors; structural gates (hooks) enforce process-interruption behaviors Claude can't self-regulate"
@@ -247,9 +244,6 @@ dependency_graph:
     description: "Critic invoked via Task tool as independent agent, not in main context"
     affects_artifacts: [agents/critic/SKILL.md, .prawduct/critic-review.md]
 
-# =============================================================================
-# DESIGN DECISIONS
-# =============================================================================
 # Recorded decisions for the exposed programmatic interface (the prawduct-hook
 # CLI + hook lifecycle). Detailed in artifacts/api-contract.md; mirrored here per
 # templates/project-state.yaml. The flat top-level `api_versioning_decided`
@@ -305,20 +299,12 @@ design_decisions:
     rationale: "declared at the backlog-service cutover alongside the architecture.md local-first amendment; recording it re-enables the Critic's infrastructure-coherence and real-dependency checks, which sit dormant while the field is null"
     date: 2026-07-21
 
-# =============================================================================
-# OPEN QUESTIONS
-# =============================================================================
-
 open_questions:
   - question: "Does the 5-structural-characteristic set adequately route artifact needs for all product types?"
     blocking: "Full product diversity coverage"
     waiting_on: research
     priority: low
     raised_at_stage: iteration
-
-# =============================================================================
-# USER EXPERTISE PROFILE
-# =============================================================================
 
 user_expertise:
   product_thinking: advanced
@@ -327,22 +313,11 @@ user_expertise:
   domain_knowledge: advanced
   operational_awareness: intermediate
 
-# =============================================================================
-# PROCESS STATE
-# =============================================================================
-
-# =============================================================================
-# HEALTH CHECK
-# =============================================================================
-
 health_check:
   last_session: null
   stale_artifacts: []
   known_issues: []
 
-# =============================================================================
-# CHANGE LOG
-# =============================================================================
 # Change log is in .prawduct/change-log.md (separate file to reduce merge conflicts).
 
 change_log_history:
@@ -477,177 +452,13 @@ change_log_history:
   # Older entries (2026-03-03 and earlier — v1/v2/v3 archaeology) trimmed to keep this
   # file small; they predate change-log.md and live in git history only.
 
-# =============================================================================
-# BUILD STATE
-# =============================================================================
-
 build_state:
   source_root: "."
 
-# Active build plan (optional). Names the in-progress plan file relative to
-# `.prawduct/` so the build-plan tooling (infer-critic-mode, record-lint, the
-# stop-hook gate) finds a scope-named plan instead of the conventional
-# artifacts/build-plan.md. Unset → falls back to artifacts/build-plan.md.
-#
-# The history of pointer moves lives in .prawduct/change-log.md + git; this
-# field holds only the current in-progress plan (absent/empty -> the gates
-# fall back to artifacts/build-plan.md).
-
-# Repoint this whenever the plan under active build changes. The slot is
-# single-valued and nothing checks that it agrees with the plan actually being
-# built, so a stale pointer sends record-lint, the stop-hook gate, the session
-# briefing and Critic mode inference at the wrong plan — silently, since each of
-# them reports confidently about whichever plan it was handed.
-#
-# It has now gone stale twice on consecutive branches: once pointing at
-# record-mechanization while the golive plan was being built (record-lint graded
-# the wrong plan; the golive plan's own "active_build_plan now points here" prose
-# was false), and once pointing at the golive plan while the upgrade-discovery
-# plan was being built (Critic mode inference misfired off it). The recurrence is
-# the argument that a reminder in a comment is not the fix — the check that the
-# pointer agrees with the plan under review is.
-# Third recurrence, 2026-08-01: it pointed at the upgrade-discovery plan while
-# junit-leaf-counting was under review, and the Critic's mode inference graded no
-# deliverables as a result. Repointed at the golive plan — the one actually still
-# in flight (Chunks 01, 05, 07, 08, 09 unchecked), per the departure recorded in
-# release-plan-v3.2.3.md. upgrade-discovery is complete; its plan is RETAINED
-# rather than deleted only because the develop->main release regenerates Status
-# for every release-pending plan.
-# Repointed 2026-08-02 on branch fix/critic-death-signals: this branch builds
-# the critic-death-signals plan; the golive plan continues on its own branch.
-# Cleared 2026-08-02 at v3.2.3 Phase 1 step 11. The two previous releases recorded
-# a departure here instead of clearing, on the ground that the pointer named a plan
-# with unchecked chunks and clearing it would orphan work mid-flight. That ground is
-# gone: the pointer names build-plan-critic-death-signals.md, whose only chunk flipped
-# to shipped in this release's regen-views, so nothing is in flight to orphan. It is
-# NOT repointed at the golive plan — that plan has 5 unchecked chunks but no one is
-# building them (07 and 08 were deferred out of v3.2.0 and never re-cut), and pointing
-# at a dormant plan is what produced all three stale-pointer incidents above. Next
-# work comes from /prawduct:backlog pick, which sets this.
-# Set 2026-08-03 on branch fix/silent-gates, doing exactly what the line above
-# prescribes: /prawduct:backlog pick produced the roster, the owner chose the
-# cluster, and the pointer now names the plan actually under build. This is the
-# first set since the slot was cleared, so it inherits none of the staleness the
-# incidents above record — and the gates resolve this branch's plan by `scope:`
-# anyway, which is what made the cleared state survivable.
-# Set 2026-08-04 on branch feat/release-integrity, same discipline as the line
-# above: this branch builds the release-integrity plan, and silent-gates merged
-# to develop before it started. Nothing is orphaned by the move.
-#
-# CLEARED 2026-08-04 resolving the review-loop-carriers -> develop merge, where
-# both sides had repointed this slot (branch: review-loop-carriers, develop:
-# release-integrity). Taking either verbatim would name a plan that has finished
-# building, which is the dormant-pointer state all three incidents above record
-# — so neither side won and the slot is empty, per the v3.2.3 precedent. Both
-# plans are RETAINED on disk: they are release-pending under gitflow and the
-# develop->main promotion regenerates the Status of every scope-tagged plan.
-# Nothing is in flight to orphan. Next work sets this via /prawduct:backlog pick.
-# Set 2026-08-04 on branch fix/release-verification-false-reds, the first set
-# since the slot was cleared at the review-loop-carriers merge. Same discipline
-# as every line above: this branch builds the plan named here, review-loop-carriers
-# merged to develop before it started, and nothing is orphaned by the move. The
-# CLEARED note above records the state this replaces — it is history now, not the
-# current reading.
-#
-# CLEARED 2026-08-04 in the release-verification-false-reds PR, at that plan's
-# completion rather than at the next merge conflict. Both its chunks are built
-# and reviewed, so carrying the pointer into develop would land precisely the
-# dormant-pointer state all three incidents above record — a finished plan that
-# record-lint, the stop-hook gate, regen-views and Critic mode inference each
-# report confidently about. The plan file itself is **RETAINED**: it is
-# release-pending under gitflow, and the develop->main promotion regenerates the
-# Status of every scope-tagged plan. Clearing the slot costs that nothing,
-# because this plan carries `scope: release-verification-false-reds` and the
-# gates resolve it by scope — which is the property the line above names as
-# what made the cleared state survivable last time. Next work sets this via
-# /prawduct:backlog pick.
-#
-# SET 2026-08-05 to the ephemeral-worktrees plan (#594), and this note is the
-# annotation the entry above went in without — caught by the cumulative's R-5,
-# which is the discipline working. Read the CLEARED note above as the argument
-# it is, not as a standing instruction: it cleared a finished plan at ITS
-# completion, and all three of this plan's chunks are likewise built.
-#
-# The retain-vs-clear call is NOT made here, deliberately. `skills/pr/SKILL.md`
-# step 4 states the rule for a `develop` base — RETAIN both the plan file and
-# this pointer, because the develop->main promotion regenerates the Status of
-# every scope-tagged plan and the pointer is the fallback for unscoped ones.
-# That is a different answer from the CLEARED note above, which cleared a
-# release-pending plan on the argument that `scope:` tagging made the slot
-# redundant. Two governance surfaces, two answers, and resolving that conflict
-# by hand at merge time is how the slot went stale twice before. So: annotate
-# now, let `/prawduct:pr` apply its documented rule at merge, and if the
-# conflict still stands afterwards it is a real one to settle once — not
-# per-branch, and not by whoever is holding the merge.
-#
-# SET 2026-08-05 on branch fix/critic-review-identity to the plan this branch
-# builds. The slot was null when the branch was cut — v3.2.6 shipped and nothing
-# was in flight — so this is a fresh set inheriting none of the staleness the
-# incidents above record, and no plan is orphaned by the move. The work is part 2
-# of the concurrent-dispatch defect (#602/#171), sequenced by the owner.
-#
-# REPOINTED 2026-08-07 on branch feat/backlog-cache. The critic-review-identity
-# plan's chunks are all complete and shipped in v3.2.7 (tagged), which is the
-# release the plan-lifecycle rule waits for before repointing — so no plan is
-# orphaned and the stale-plan advisory this resolves was correct to fire.
-#
-# REPOINTED 2026-08-08 → build-plan-backlog-cache-write-path.md, and this one is a
-# DEPARTURE from the wait-for-the-release rule above, recorded rather than quiet
-# (two reviewers raised it independently). It repoints off
-# build-plan-backlog-cache.md while that plan is still RELEASE-PENDING for v3.2.8.
-# The argument: both plans are `scope:`-tagged, and release bookkeeping keys on the
-# change-log `scope=` tag rather than on this pointer, so nothing about v3.2.8's
-# cut depends on where it points. What DOES depend on it is Critic mode inference,
-# which grades the plan under review — and this file's own comment above records
-# three separate incidents of a stale pointer misgrading a review. Leaving it on
-# the finished plan for the duration of this branch would have reproduced exactly
-# those. The rule exists to stop a plan being orphaned before its release ships;
-# the backlog-cache plan is not orphaned, it is finished and awaiting a tag.
-#
-# REPOINTED 2026-08-08 → build-plan-governance-artifact-lifecycle.md, on the same
-# recorded argument as the entry directly above (one commit old, same conditions):
-# the write-path plan's three chunks are all shipped and MERGED (PR #628), it is
-# `scope:`-tagged so v3.2.8's cut keys on the change-log tag rather than on this
-# pointer, and leaving the slot on a merged plan would misgrade every Critic review
-# on this branch. The write-path plan is finished and awaiting a tag, not orphaned.
-#
-# Worth recording because this branch exists to fix it: the session briefing said
-# "Resume: Chunk 01" for the write-path plan AFTER all three chunks shipped and
-# merged, because its `## Status` boxes are a derived view that stays `[ ]` until a
-# release flips it. The false resume signal is DV7's stated yield, observed live on
-# the branch that removes its cause.
-# Repointed 2026-08-11 on branch fix/v3.3.4-batch: this branch builds the
-# v3.3.4 batch plan (four independent scopes plus two governance stamps).
-# REPOINTED 2026-08-12 on branch fix/durable-agent-worktrees: this branch builds
-# the durable-agent-worktrees plan (#648/#649 — the ephemeral guard's branch
-# conjunct plus the historical reader's reconciliation). The plan stays LIVE past
-# its merge to develop: the base is the integration branch, so the work is
-# release-pending and the plan is archived at the develop->main release, not here.
-# Repointed 2026-08-13 (purpose-and-cession Cycle 1) while durable-agent-worktrees
-# is release-pending — a recorded departure, mirroring 2026-08-08: the pointer must
-# track the plan under review or the gates grade the wrong plan, so it moves at the
-# NEW plan's birth; the release-pending plan STAYS LIVE in artifacts/ (gitflow RETAIN
-# rule, pr/SKILL.md) and is archived by the develop->main release, which stamps its
-# release=. An early archive here was made and reverted on a blocking Critic finding
-# (rev-20260813T042938Z-81decaea): plan-backfill refuses names already in archive/.
-#
-# DEMOTED TO SECOND 2026-08-13 (tactical-efficiency Chunk 06). A build plan may
-# now declare `branch: <name>` in its frontmatter, and resolution takes a live
-# plan claiming the checked-out branch BEFORE this scalar, falling back to
-# artifacts/build-plan.md after it. Several plans may claim one branch; the
-# scalar's remaining job is to break that tie, which is why it is kept.
-#
-# CLEARED 2026-08-13, and the null is the state rather than an oversight. It
-# named build-plan-tactical-efficiency.md, which declares its own (now merged
-# and deleted) branch. Keeping it aimed there put a finished plan back in force
-# on every branch with no plan of its own — including develop — where governance
-# then advised archiving a plan the gitflow RETAIN rule says to keep until the
-# release. That advisory had no correct action, which is the state a
-# branch-declaring plan exists to avoid. Since 2026-10-25
-# (branch-claimed-plan-no-fallback) a plan declaring `branch:` governs only that
-# branch, so a pointer left aimed at one is inert and there is no pointer step
-# at its merge. The plan is untouched: still live, still findable, archived by
-# scope at the release.
+# Leave this null. A build plan declares `branch:` and governs that branch; this
+# deprecated scalar is read only when no live plan does. A pointer left on a
+# finished plan misled every gate three times, so it is not repointed per branch
+# (`/prawduct:methodology project-state`; the pointer's history is in git).
 active_build_plan: null
 
 # =============================================================================
@@ -673,9 +484,6 @@ active_build_plan: null
 
 build_plan_ref_root: plugin
 
-# =============================================================================
-# RISK SURFACES
-# =============================================================================
 # Where a missed defect costs the most. Two consumers read this:
 # `prawduct-hook classify-diff-risk` (the review `tier`, telemetry-only today)
 # and the Critic's ROSTER derivation — a diff touching one of these gets the
@@ -711,55 +519,10 @@ risk_surfaces:
   - bin/*hook*
   - plugin/bin/*hook*
 
-# =============================================================================
-# COVERAGE EVIDENCE (opt-in, v1.4+)
-# =============================================================================
-# When true, the Critic requires every changed file to appear in
-# `.test-evidence.json`'s `changes_referenced` list and scales severity
-# language to the declared `coverage_level` (`referenced` floor vs.
-# `executed` real). See `/prawduct:building` "Coverage Evidence" + the
-# reference verifier at `bin/test-reference-verify`. Default off in
-# v1.4 — schema is checked but content is not enforced (Chunk 09 ships
-# the Critic check). The framework dogfoods the new evidence schema
-# regardless (every chunk emits the new fields) so drift surfaces early.
-
 coverage_required: false
 
-# =============================================================================
-# OPERATOR VERIFICATION (opt-in, v1.4+)
-# =============================================================================
-# When true, `/pr create` BLOCKS if `.prawduct/operator-verification.md`
-# has any entry with `**Status:** pending`. The framework itself ships
-# this gate disabled — Prawduct has no human-facing UI surface to
-# verify pre-merge; product repos that ship visual changes opt in by
-# setting `operator_verification_required: true`.
-
+# Off here: prawduct has no human-facing UI to verify before a merge.
 operator_verification_required: false
-
-# =============================================================================
-# REVIEW ROUND BUDGET (on by default)
-# =============================================================================
-# The most full review rounds one body of work may buy before `critic-begin`
-# refuses another (exit 4). `verify-resolutions` is never refused and never
-# counted — it is how a BLOCKING finding clears, so a ceiling that ate it would
-# strand findings with no command that resolves them.
-#
-# The unit is the build-plan SCOPE, not the branch: a branch may carry two
-# scopes (one would charge the other), and on a trunk-based repo the
-# merge-base span is zeroed by every push, so a branch-counted rule could
-# never fire. A dispatch that resolves no scope is not budgeted at all.
-#
-# At exhaustion the outstanding NON-blocking findings are auto-accepted with the
-# budget as their recorded reason and a census is rendered. BLOCKING is never
-# swept: the budget can end a review loop, never open a gate.
-#
-# ON by default, at 6 — an off-by-default terminating rule is a mechanism that
-# works and that nobody knows exists. Six because it sits above every measured
-# chain that ever produced a late BLOCKING finding, while still catching the
-# 20-to-34-round chains whose count is indefensible on any reading.
-#
-# Set to `null` to disable it entirely; raise it if this repo genuinely reviews
-# more. A budget that gets `--force`d past every time is a budget set wrong.
 
 review_round_budget: 6
 
@@ -826,9 +589,6 @@ norm_health:
     stalled_transitions: "4 in-transition norms (3 on LNG-5W8R, 1 on GOV-2R8K), each with the 2026-09-01 Stopgap expiring 2026-12-01. None can complete by then. _expired_stopgaps returns {} at 2026-12-01 and 3 keys covering all 4 at 2026-12-02 (re-run by the coordinator), so the stall advisory fires on its own 12-02. Both tracking items are past the 30-day stall floor (32 and 48 days); only the stopgaps keep it quiet. Owner renew-or-complete decisions pending."
     event_triggers_walked: "doctor #13/#13a Live exception: SUBJECT GONE since 6129733b (2026-09-02). check-branch-pushed Live exception: trigger FIRED (non-review ledger kinds since 2026-09-16 and the guard-refusal class sink exists), but the gate still records nothing. pr-scoped keep resolved 2026-11-10, so its sweep Clock has no subject. 4 stopgap expiries: not fired. Not norm-linked: #165 FIRED (10 duplicated review fact_ids 2026-08-02..09-10, none since) → backlog triage; #169 not fired; #323 not evaluated."
 
-# =============================================================================
-# DEPRECATED TERMS
-# =============================================================================
 # Track vocabulary changes to catch stale references.
 # Only terms that could still appear in active files.
 

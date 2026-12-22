@@ -34,12 +34,14 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import clock
 from . import buildplan_refs
 from . import change_fragments
 from . import change_log as change_log_mod
 from . import consumer_digest
 from . import gates
 from . import plan_index
+from .change_log import normalize_version
 
 _BACKLOG_REL_PATH = ".prawduct/backlog.md"
 _ARTIFACTS_REL_DIR = ".prawduct/artifacts"
@@ -357,7 +359,7 @@ def _blocker_liveness(project_dir: Path, blockers: set[str]) -> tuple[set[str], 
     them. Every direction still fails CLOSED.
     """
     from . import advisory_store  # noqa: PLC0415 -- lazy: keeps this module's import DAG light
-    from . import backlog_probes  # noqa: PLC0415
+    from . import backlog_selector  # noqa: PLC0415
 
     try:
         state = advisory_store.load_project_state(project_dir)
@@ -368,10 +370,20 @@ def _blocker_liveness(project_dir: Path, blockers: set[str]) -> tuple[set[str], 
             "unverifiable."
         )
         return set(), {blocker: reason for blocker in blockers}
-    if backlog_probes.post_cutover(state):
-        return _issues_blocker_liveness(
-            project_dir, str(state.get("backlog_service_repo")), blockers
-        )
+    repo = backlog_selector.issues_repo(state)
+    if repo is not None:
+        return _issues_blocker_liveness(project_dir, repo, blockers)
+    if not backlog_selector.markdown_is_live(state):
+        # An external tracker prawduct cannot read: every blocker is unverifiable,
+        # never closed — the file and the cache are both history here.
+        tracker = backlog_selector.external_tracker(state) or "an external tracker"
+        return set(), {
+            blocker: (
+                f"cannot-verify-blockers: this repo's backlog lives in {tracker}, which "
+                f"prawduct cannot read, so whether {blocker} is still open is unknown."
+            )
+            for blocker in blockers
+        }
 
     markdown = {blocker for blocker in blockers if _ITEM_ID_RE.fullmatch(blocker)}
     unverifiable = {
@@ -397,11 +409,10 @@ def _issues_blocker_liveness(
     procedure that must not depend on a live provider, and the cache already
     owns id resolution — bare ``#N`` against its own scope, aliases, redirects.
     A bare ``#N`` means an issue in ``scope``, the repo the cache holds."""
-    from datetime import datetime, timezone  # noqa: PLC0415
 
     from .backlog import cachequery  # noqa: PLC0415 -- lazy: only the post-cutover arm
 
-    now = datetime.now(timezone.utc)
+    now = clock.now()
     default_owner = scope.split("/", 1)[0] if "/" in scope else None
     open_blockers: set[str] = set()
     unverifiable: dict[str, str] = {}
@@ -429,16 +440,6 @@ def _issues_blocker_liveness(
         if not data.get("dead"):
             open_blockers.add(blocker)
     return open_blockers, unverifiable
-
-
-def normalize_version(release: str) -> str:
-    """``3.2.0`` and ``v3.2.0`` name the same release; tags carry the ``v``.
-
-    Public because ``release_verification`` needs the identical rule: the two
-    gates sit at opposite ends of the same release and must agree on what the
-    operator's argument means, and a second copy is how they would stop agreeing.
-    """
-    return release if release.startswith("v") else f"v{release}"
 
 
 def _resolve_version(project_dir: Path, release: str | None) -> str | None:
@@ -612,6 +613,84 @@ def _heading_first_warning(decl: consumer_digest.Declaration, read: consumer_dig
         f"heading, so consumers would be shown nothing. Make the first line "
         f"the headline itself."
     ]
+
+
+def _boundary_coverage_lines(project_dir: Path, report=None) -> "list[tuple[str, bool]]":
+    """``(line, to_stderr)`` for check-releasability's boundary-coverage advice,
+    the ``per_pr`` reading (:func:`_boundary_coverage_check` asks which applies).
+
+    Stdout gets the op's count line, because a control heard only when it fires
+    cannot be judged, so its passing reading is printed too. Stderr gets one
+    ``NOTE:`` per entry not covered (a scope, or a commit the walk since the release
+    anchor found), and one when the op could not evaluate. NOTE is
+    advice's prefix, and every line is advice: `check-boundary-coverage` is the
+    detail. ``report`` is the classification when the caller already holds it."""
+    from . import boundary_coverage  # noqa: PLC0415 — lazy: it imports the consolidator
+
+    try:
+        report = report or boundary_coverage.classify_pending(project_dir)
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- advice beside a release gate: any fault in it is reported as a NOTE and must never become the gate's exit
+        return [(f"NOTE: boundary-coverage: could not evaluate — {type(exc).__name__}: {exc}.", True)]
+    if report.status != "ok":
+        return [(f"NOTE: boundary-coverage: could not evaluate — {report.reason}.", True)]
+    # No refusal line: this runs below check-releasability's refusal return, so a
+    # pending set with a refused fragment never reaches it.
+    lines = [(f"  {boundary_coverage.count_line(report)}.", False)]
+    for entry in report.entries:
+        if entry.classification not in boundary_coverage.COVERED:
+            lines.append((
+                f"NOTE: boundary-coverage: {entry.label} is {entry.classification}, not covered — "
+                f"{entry.reason} (`prawduct-hook check-boundary-coverage` lists every entry).",
+                True,
+            ))
+    return lines
+
+
+def _boundary_coverage_check(project_dir: Path, pending: bool) -> "tuple[list[tuple[str, bool]], bool]":
+    """``(lines, refused)``: the boundary-coverage lines check-releasability
+    prints, and whether they refuse the release (#1232).
+
+    Under ``per_pr`` (the policy ``review_lane.release_policy`` reads at the
+    integration branch's tip) the lines are :func:`_boundary_coverage_lines`'
+    advice, and only a fix tail deferred under ``per_release``
+    (``tail-deferred``) refuses, by ``boundary_coverage.release_gate``. Under ``per_release`` the verdict is
+    ``boundary_coverage.release_gate``'s, the one ``check-boundary-coverage
+    --gate`` exits with: an entry not covered refuses as
+    ``boundary-uncovered:``, an answer it could not give (a missing release
+    anchor included) as ``boundary-unevaluable:``, each with its remedy and the
+    entries it names. A policy whose read fails is ``review_lane``'s to answer
+    (``release_policy`` never raises; under a ``per_release`` checkout the
+    gate then refuses as unevaluable), so this check and ``--gate`` agree.
+    ``pending`` is whether anything is release-pending: under ``per_pr`` a
+    release with nothing pending prints no advice, so nothing is classified
+    unless ``per_release`` was in force since the release anchor
+    (``boundary_coverage.deferral_possible``), when a deferred tail may be held."""
+    from . import boundary_coverage, review_lane  # noqa: PLC0415 — lazy: they import the consolidator
+
+    policy = review_lane.release_policy(project_dir)
+    note = [(f"NOTE: boundary-coverage: {policy.note}.", True)] if policy.note else []
+    if not policy.per_release:
+        try:
+            if not pending and not boundary_coverage.deferral_possible(project_dir):
+                return [], False
+            report = boundary_coverage.classify_pending(project_dir)
+            gate = boundary_coverage.release_gate(report, policy)
+        except Exception as exc:  # prawduct:allow prawduct/broad-except -- per_pr advice beside a release gate: any fault in it is reported as a NOTE and must never become the gate's exit
+            return [(f"NOTE: boundary-coverage: could not evaluate — {type(exc).__name__}: {exc}.", True)] + note, False
+        lines = _boundary_coverage_lines(project_dir, report) + note if pending else []
+        if gate.exit == 1:
+            lines.append((f"{gate.message}.", True))
+            lines += [(f"  {e.label} is {e.classification} — {e.reason}", True) for e in gate.owed]
+        return lines, gate.exit == 1
+    report = boundary_coverage.classify_pending(project_dir)
+    gate = boundary_coverage.release_gate(report, policy)
+    lines = [(f"  {boundary_coverage.count_line(report)}.", False)] if report.status == "ok" else []
+    # A failed read's refusal already carries the note; printing it twice adds nothing.
+    lines += [] if policy.read_failed else note
+    if gate.message:
+        lines.append((f"{gate.message}.", True))
+        lines += [(f"  {e.label} is {e.classification} — {e.reason}", True) for e in gate.owed]
+    return lines, gate.exit != 0
 
 
 def _digest_advisories(
@@ -817,7 +896,9 @@ def pending_scopes(project_dir: Path) -> PendingSet:
 
 
 def check_releasability(project_dir: Path, release: str | None = None) -> int:
-    """Phase 0 gate. Exit 0 when every release-pending scope is classified.
+    """Phase 0 gate. Exit 0 when every release-pending scope is classified
+    (and, under ``boundary_review: per_release``, every release entry is
+    covered: :func:`_boundary_coverage_check`).
 
     Every failure path returns 1 with a named reason on stderr. Un-evaluable
     state (no change record, missing release plan) fails closed — the whole
@@ -850,7 +931,18 @@ def check_releasability(project_dir: Path, release: str | None = None) -> int:
     pending = pending_set.scopes
     accounting = _scan_accounting(len(pending_set.fragment_scopes), entries)
 
+    # Under `boundary_review: per_release` the boundary check refuses, and it
+    # reads every commit since the release anchor, not only the pending set, so
+    # it is asked on the no-pending branch too: unreviewed work committed with
+    # no fragment would otherwise ship through "nothing to classify". Under
+    # per_pr it is advice, asked below, where it always was.
+    boundary_lines, boundary_refused = _boundary_coverage_check(project_dir, bool(pending))
+
     if not pending:
+        for line, to_stderr in boundary_lines:  # none under per_pr with nothing pending
+            print(line, file=sys.stderr if to_stderr else sys.stdout)
+        if boundary_refused:
+            return 1
         # Name the denominator, and split it further: an empty pending set is
         # either everything already shipped in past releases, or Phase 1 step 3
         # just ran and emptied it out from under a re-run, and only the count of
@@ -884,6 +976,13 @@ def check_releasability(project_dir: Path, release: str | None = None) -> int:
         print(f"NOTE: {digest_note}", file=sys.stderr)
     for emission in digest_emissions:
         print(f"  {emission}.")
+
+    # Which pending merges a boundary review covered (#1223 wave 1). Under per_pr
+    # it is advice beside the other advisories and cannot move the exit; under
+    # per_release (#1232) it refuses, and like the suite verdict the refusal is
+    # printed here and returned at the bottom, so every other check still runs.
+    for line, to_stderr in boundary_lines:
+        print(line, file=sys.stderr if to_stderr else sys.stdout)
 
     # The suite verdict is REPORTED here and RETURNED at the bottom, and the
     # split is deliberate. Printing it here is what makes it reachable at all:
@@ -1076,6 +1175,11 @@ def check_releasability(project_dir: Path, release: str | None = None) -> int:
         # rest of the gate's output; this is only the verdict it earns. Nothing
         # is re-said here — a second copy of the sentence would read as a second
         # problem.
+        return 1
+
+    if boundary_refused:
+        # Printed above beside the advisories, as the suite's is; only the
+        # verdict it earns is returned here.
         return 1
 
     shipping = sorted(s for s in pending if classification[s][0] == SHIPS)

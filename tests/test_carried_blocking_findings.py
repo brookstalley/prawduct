@@ -403,3 +403,204 @@ def test_the_dispatch_roll_call_names_every_inherited_blocker():
 def test_the_dispatch_roll_call_is_silent_when_there_is_nothing_to_account_for():
     """A directive that fires on every dispatch trains its reader to skip it."""
     assert cc.account_for_prior_blockers_directive([]) == ""
+
+
+# ---------------------------------------------------------------------------
+# A likely-duplicate group of carried blockers is one line of the roll-call
+# ---------------------------------------------------------------------------
+
+#: Two blockers that the duplicate matcher groups by title (one defect filed
+#: under two goals), and one that is a different defect.
+_SAME_DEFECT = (
+    {"fid": "R-1", "goal": "Nothing Is Broken", "severity": "blocking",
+     "title": "The census renders a truncated summary line", "files": ["a.py"]},
+    {"fid": "R-2", "goal": "The Design Is Sound", "severity": "blocking",
+     "title": "A clean census renders a truncated summary", "files": ["a.py"]},
+    {"fid": "R-3", "goal": "Everything Is Coherent", "severity": "blocking",
+     "title": "Exit codes are absent from the contract table", "files": ["b.py"]},
+)
+
+
+def test_carried_blockers_of_one_review_that_group_are_marked():
+    facts = [_review("rev-A", "t0", "t1", _SAME_DEFECT)]
+
+    carried = cc.carried_blocking(facts, "t1", "rev-B")
+
+    by_fid = {c["fid"]: c for c in carried}
+    assert by_fid["R-1"]["same_defect_as"] == ["R-2"]
+    assert by_fid["R-2"]["same_defect_as"] == ["R-1"]
+    assert "same_defect_as" not in by_fid["R-3"]
+
+
+def test_the_counted_path_marks_groups_too():
+    """The path #334 made the usual one: the gate's composition lists the
+    blockers, and the recorded findings supply what the matcher reads."""
+    facts = [_review("rev-A", "t0", "t1", _SAME_DEFECT)]
+    counted = _counted(*(("rev-A", f["fid"], f["title"]) for f in _SAME_DEFECT))
+
+    carried = cc.carried_blocking(facts, "t1", "rev-B", counted)
+
+    assert {c["fid"]: c.get("same_defect_as") for c in carried} == {
+        "R-1": ["R-2"], "R-2": ["R-1"], "R-3": None,
+    }
+
+
+def test_a_resolved_member_is_not_named_as_still_owed():
+    """Grouped over the review's whole finding list, narrowed to what is
+    carried: R-1 resolved, so R-2 stands alone and names nobody."""
+    facts = [
+        _review("rev-A", "t0", "t1", _SAME_DEFECT),
+        _resolution("res-1", "rev-A", "R-1"),
+    ]
+
+    carried = cc.carried_blocking(facts, "t1", "rev-B")
+
+    assert [c["fid"] for c in carried] == ["R-2", "R-3"]
+    assert all("same_defect_as" not in c for c in carried)
+
+
+def test_blockers_from_different_reviews_are_never_grouped():
+    """Their ids answer to different review facts."""
+    facts = [
+        _review("rev-1", "t0", "t1", [_SAME_DEFECT[0]]),
+        _review("rev-2", "t1", "t2", [_SAME_DEFECT[1]]),
+    ]
+    counted = _counted(("rev-1", "R-1", "x"), ("rev-2", "R-2", "y"))
+
+    carried = cc.carried_blocking(facts, "t2", "rev-v", counted)
+
+    assert len(carried) == 2
+    assert all("same_defect_as" not in c for c in carried)
+
+
+def test_the_roll_call_lists_a_group_on_one_line_and_still_names_every_id():
+    facts = [_review("rev-A", "t0", "t1", _SAME_DEFECT)]
+
+    text = cc.account_for_prior_blockers_directive(cc.carried_blocking(facts, "t1", "rev-B"))
+
+    roll_call = text.split("verdict:\n", 1)[1].split("\nFor each:", 1)[0]
+    assert roll_call.splitlines() == [
+        "  - rev-A/R-1 (+R-2) — The census renders a truncated summary line",
+        # The folded id keeps its title: the grouping is a fuzzy match, and the
+        # verifier can only judge whether R-2 is really the same defect by
+        # reading what R-2 says.
+        "      likely the same defect: R-2 — A clean census renders a truncated summary",
+        "  - rev-A/R-3 — Exit codes are absent from the contract table",
+    ]
+    # The per-id rule is unchanged: the fold is one check, not one resolution.
+    assert "still its own entry" in text
+
+
+def test_without_groups_the_roll_call_is_one_line_per_blocker():
+    """Control for the test above: the same three with nothing grouped."""
+    text = cc.account_for_prior_blockers_directive([
+        {"review_id": "rev-A", "fid": f["fid"], "title": f["title"]} for f in _SAME_DEFECT
+    ])
+
+    assert [line for line in text.splitlines() if line.startswith("  - ")] == [
+        f"  - rev-A/{f['fid']} — {f['title']}" for f in _SAME_DEFECT
+    ]
+    assert "likely the same defect" not in text
+
+
+def test_a_member_with_its_own_member_list_keeps_its_own_line():
+    """A finding that enumerated members needs each answered (#847), so
+    folding it into a neighbour's line would hide the list it must answer."""
+    carried = [
+        {"review_id": "rev-A", "fid": "R-1", "title": "one", "same_defect_as": ["R-2"]},
+        {"review_id": "rev-A", "fid": "R-2", "title": "two", "same_defect_as": ["R-1"],
+         "scope": "class", "closure": "every writer",
+         "members": [{"id": "m1", "site": "a.py:f"}]},
+    ]
+
+    text = cc.account_for_prior_blockers_directive(carried)
+
+    assert "  - rev-A/R-1 — one" in text
+    assert "  - rev-A/R-2 — two" in text
+    assert "m1 `a.py:f`" in text
+
+
+def test_an_id_repeated_in_another_review_is_not_pulled_into_a_group():
+    """Every review numbers from R-1, so a group in one review must not claim
+    a same-numbered blocker of another: rev-2's R-2 is a different defect."""
+    facts = [
+        _review("rev-1", "t0", "t1", _SAME_DEFECT[:2]),
+        _review("rev-2", "t1", "t2", [_SAME_DEFECT[2] | {"fid": "R-2"}]),
+    ]
+    counted = _counted(
+        ("rev-1", "R-1", _SAME_DEFECT[0]["title"]),
+        ("rev-1", "R-2", _SAME_DEFECT[1]["title"]),
+        ("rev-2", "R-2", _SAME_DEFECT[2]["title"]),
+    )
+
+    carried = cc.carried_blocking(facts, "t2", "rev-v", counted)
+
+    assert [(c["review_id"], c["fid"], c.get("same_defect_as")) for c in carried] == [
+        ("rev-1", "R-1", ["R-2"]), ("rev-1", "R-2", ["R-1"]), ("rev-2", "R-2", None),
+    ]
+    listed = [
+        line for line in cc.account_for_prior_blockers_directive(carried).splitlines()
+        if line.startswith("  - ")
+    ]
+    assert listed == [
+        f"  - rev-1/R-1 (+R-2) — {_SAME_DEFECT[0]['title']}",
+        f"  - rev-2/R-2 — {_SAME_DEFECT[2]['title']}",
+    ]
+
+
+def test_a_finding_not_carried_cannot_link_two_blockers_that_do_not_match():
+    """Grouping is transitive. R-1 resembles R-2 by title and R-2 resembles R-3
+    by recommendation, but R-1 and R-3 resemble nothing of each other. R-2 is
+    a warning, so it is not carried, and must not join the two blockers."""
+    shared_rec = (
+        "Derive the declared command list through the recorder's own reader "
+        "instead of re-reading project-state with a second parser"
+    )
+    findings = [
+        {"fid": "R-1", "goal": "Nothing Is Broken", "severity": "blocking",
+         "title": "The census renders a truncated summary line", "files": ["a.py"],
+         "recommendation": "Fix it."},
+        {"fid": "R-2", "goal": "The Design Is Sound", "severity": "warning",
+         "title": "A clean census renders a truncated summary", "files": ["a.py"],
+         "recommendation": shared_rec},
+        {"fid": "R-3", "goal": "Everything Is Coherent", "severity": "blocking",
+         "title": "Exit codes are absent from the contract table", "files": ["a.py"],
+         "recommendation": shared_rec},
+    ]
+    # Precondition: over the whole list, the three form one group.
+    assert cc.likely_duplicate_groups(findings) == [["R-1", "R-2", "R-3"]]
+
+    carried = cc.carried_blocking([_review("rev-A", "t0", "t1", findings)], "t1", "rev-B")
+
+    assert [c["fid"] for c in carried] == ["R-1", "R-3"]
+    assert all("same_defect_as" not in c for c in carried)
+
+
+def _grouped_blockers_fact():
+    title = "The census renders a truncated summary line"
+    goals = ("Nothing Is Broken", "The Design Is Sound", "Everything Is Coherent")
+    findings = [
+        {"fid": f"R-{i}", "goal": goal, "severity": "blocking", "title": title, "files": ["a.py"]}
+        for i, goal in enumerate(goals, start=1)
+    ]
+    fact = _review("rev-A", "t0", "t1", findings)
+    fact["body"]["counts"] = {"blocking": 3, "warning": 0, "note": 0}
+    return fact
+
+
+def test_next_action_names_a_group_only_by_the_ids_still_owed(monkeypatch):
+    """A blocker waived as inherited is owed no fix or round, and the sentence
+    says so first; a group clause naming it would tell the builder to fix it."""
+    fact = _grouped_blockers_fact()
+    control = cc.fact_to_cache_record(fact, store=_NO_FACTS)
+    assert control["next_action"].endswith(cc.duplicate_groups_clause([["R-1", "R-2", "R-3"]]))
+
+    monkeypatch.setattr(cc.dispositions, "inherited_waivers", lambda store, review: ["R-1"])
+    partly = cc.fact_to_cache_record(fact, store=_NO_FACTS)
+    assert partly["next_action"].endswith(cc.duplicate_groups_clause([["R-2", "R-3"]]))
+    # The view still describes the findings as they are: R-1 is the same defect.
+    assert {f["fid"]: f.get("same_defect_as") for f in partly["findings"]}["R-1"] == ["R-2", "R-3"]
+
+    monkeypatch.setattr(cc.dispositions, "inherited_waivers", lambda store, review: ["R-1", "R-2"])
+    mostly = cc.fact_to_cache_record(fact, store=_NO_FACTS)
+    assert "filed by more than one reviewer" not in mostly["next_action"]

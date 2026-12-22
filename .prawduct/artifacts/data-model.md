@@ -46,7 +46,7 @@ out where reality still lags.
    decided — `project-state.yaml`) are distinct from per-clone, gitignored *nags and caches*
    (`.advisories.json`, the evidence store, session state). A teammate's committed decision resolves
    an advisory for everyone; local nag state never pollutes the shared record. The evidence store
-   stays per clone, but its review, resolution and chunk-imported facts are shared *answers* too:
+   stays per clone, but its review, resolution, disposition and chunk-imported facts are shared *answers* too:
    they travel as notes on `refs/notes/prawduct` (Evidence Store, below), never as a committed file.
 
 ## Direction
@@ -56,7 +56,7 @@ out where reality still lags.
 
 - **Governance verdicts on the Critic data plane are computed from the append-only fact ledger, never from mutable model-written state — no model sits in a fact's write path.** Facts are written by deterministic code; a reviewer's judgment enters only as validated content inside a partial that code checks against a code-written manifest before it becomes a fact.
   Why: the governed party must never be able to certify itself — deriving every verdict from code-written facts is what keeps model judgment out of the authority path and lets any worktree reconstruct the same verdict from the same log.
-  Status: steady-state — scoped to the Critic data plane (kernel v3). Test runs are indexed on the store as `test-run` facts (#653, owner decision 2026-09-23) — the test-evidence freshness fallback and the inherited-baseline waiver (`evidence.newest_suite_run`, on the base tree and the reviewed one) are the readers that decide anything by them (`evidence list` only displays them), and the per-worktree `.test-evidence.json` remains the run's primary record; PR-review evidence still lives in its own file. Extending the store to subsume the rest (reserved kinds `pr-review`/`promotion`) is design direction, not yet a ratified norm.
+  Status: steady-state — scoped to the Critic data plane (kernel v3). Test verdicts are composed per declared command from `test-run` and `test-command-run` facts by `suite_ledger.compose` (#653, owner decision 2026-09-23; #1289, owner ruling 2026-12-02): the test-evidence freshness gate and the branch-run check ask it, and the worktree's `.test-evidence.json` is weighed among them as a whole-suite run. The inherited-baseline waiver (`evidence.newest_suite_run`, on the base tree and the reviewed one) reads the suite's `test-run` facts, and `evidence list` only displays them; PR-review evidence still lives in its own file. Extending the store to subsume the rest (reserved kinds `pr-review`/`promotion`) is design direction, not yet a ratified norm.
   Amended: 2026-11-10, owner ruling (`.prawduct/owner-rulings.md`): "yes fold PR reviewer in". `/prawduct:pr` dispatches no reviewer and nothing writes PR-review evidence, so the Status line's "PR-review evidence still lives in its own file" and the reserved `pr-review` kind describe nothing; `promotion` is the one reserved kind. The PR gate's verdict is composed Critic coverage over this store, so the PR boundary is inside this norm's scope rather than beside it. The Status line keeps its words.
 - **Facts are immutable and append-only; a state change is expressed as a new fact, never an edit or delete in place.**
   Why: append-only history is what lets any checkout replay the same verdict from the same log — an in-place edit or delete would make the ledger unreproducible and a verdict unauditable.
@@ -67,6 +67,7 @@ out where reality still lags.
   Rulings: none live. **[[regen-views-is-advice]] retired 2026-08-08 — subject removed, recorded here rather than deleted (GD4).** It extended this norm from who may **read** a view to what posture a view *writer* holds, for the one writer that existed. `regen-views` and the three views it wrote are gone; the build-plan `## Status` block that was the contested one is no longer state of any kind (Ruled 2026-10-24, below): chunk state is computed from facts, and `prawduct-hook plan status` is its view, which no gate reads. **This norm is strengthened rather than weakened by the retirement** — it now has no subsystem in which a governance-relevant derived view exists to be trusted. Its live subject is `.critic-findings.json` and kin, and the read-side rule below is unchanged. The writer-posture question returns only if a view writer does, and the sentence that answers it now sits on `architecture.md`'s side of the old collision.
   Ruled 2026-10-24 (owner, ruling D1 — `documentation/issues/1050-design.md` "Rulings recorded"; `documentation/issues/1050-requirements.md` DV3): **the `## Status` block is no longer hand-authored authoritative state; the governance event's review fact is the carrier.** A chunk is done when a `review` fact names it with no unresolved blocking finding and its anchor commit is in the branch's history, computed by `plan_status.chunk_states`; a chunk the plan will not build is declared in its frontmatter `dropped:` with a reason. DV3's why is preserved verbatim, and it is why the carrier is a governance event and not a commit: *"a chunk's last commit lands before its Critic pass and its reflection."* A commit marks the end of coding, not governance, so nothing here reads a commit as completion. What changes is only that a hand edit is no longer the carrier — the tick's roles (arming the gate, picking the current chunk, feeding advisory readers) were never a verdict. A live plan's ticked boxes are carried as `chunk-imported` facts (in memory until `doctor`'s import writes them), so no plan is reinterpreted. Extended 2026-10-27 by the owner's ruling on #1082 (https://github.com/brookstalley/prawduct/issues/1082#issuecomment-6456663316): a chunk is also done when a clean review fact that is a coverage edge has, in its own interval and on the branch's first-parent history, a commit whose subject carries the plan's scope and the chunk (`<type>(<scope>): … (Chunk N)`), though the fact does not name it. Touching a Deliverables path gives no such credit; a chunk whose commit does not name it still needs a review that names it. `methodology/planning.md` "Chunk state" states the rule.
   Departure, 2026-11-18 (#1199, builder-drafted; **confirmed by the owner the same day**, `.prawduct/owner-rulings.md`; the ruled wording above is left as ruled): `[DECISION: a merge in a clean edge review's interval also offers, for span credit, the first-parent commits of its merged-in side, unless that side's tip is on the plan base's first-parent history | a delegate's `(Chunk N)` commit merged `--no-ff` into the plan branch is that branch's own work, but sits on the merge's second parent, so the first-parent letter left the chunk open after a clean review (#1199). The ruling's reason — base merges and Deliverables paths certified work that was not the commit's — still holds: a base merge carries nothing (row C15) and credit is still subject-scoped to this plan's scope and chunk | user can veto/override]` Code: `plan_status._Spans`. Also from this change (#1191, inside the ruled letter): a verify-resolutions fact with no base commit takes its base from the review chain it extends, and every review on that line must itself be a clean edge.
+  Narrowed, 2026-12-21 (owner ruling, `.prawduct/owner-rulings.md`): a merged-in side offers no commit the review's own `base_commit` already reaches, because the review began from that commit and read none of it. A side that forked earlier but was merged inside the interval still counts.
 - **A governance document reaches a terminal state; it is never deleted. Archival records what became of it and moves it out of the live directory — and a live document always outranks an archived namesake.** Three rules, one norm, because they are only correct together: (1) a build plan ends in one of exactly two terminal states — *completed* (shipped) or *superseded* (stopped, descoped, absorbed elsewhere) — stamped into its own frontmatter AND moved under `archive/`; (2) every reader that scans `artifacts/` treats `archive/` as history, never as a live assertion, and prunes it at directory level rather than walking and filtering; (3) a reader resolving a document by *name or scope* searches live first, then archive, and a live file wins.
   Why: the framework had assigned these documents the wrong lifetime, and both halves of the mistake cost real work. Deleting a completed plan stranded the requirements, hazards and findings that lived only in it — every reference into it dangled *by design*, and an authoring discipline (the ephemeral-ref firewall) existed solely to cope. Keeping every plan forever in the live directory is the mirror failure: `artifacts/` stops answering "what is in flight" and becomes a pile that has to be read to be sorted, and the scan that walks it runs at every session start and every session end. Two terminal states rather than one is load-bearing: a plan whose work stopped can never be finished, so a lifecycle with only *completed* leaves exactly those plans sitting live and reading as active — which is the confusion the norm exists to remove, and it is the common case, not a corner.
   Scope: documents under `.prawduct/artifacts/`. It does NOT reach the append-only evidence store, which is governed by the immutability norm above — archival moves a *document*, it never rewrites a fact.
@@ -94,6 +95,7 @@ out where reality still lags.
   Why: the markdown file survives the cutover intact, so every item archived at cutover still parses as open — a direct read answers with identical confidence whether it is right or months stale, and a confident wrong answer is indistinguishable from a clean bill of health. The gate, not a blanket ban, is the rule: banning direct reads outright would retire the janitor's full-body overlap read with no live replacement, which is the bespoke per-reader projection the read-through cache exists to avoid.
   Status: **steady-state** as of the 2026-09-16 Norm Health sweep — the condition this entry named for its own return was met and the entry had not been moved. It read "ratified but unenforced on `main` as of v3.1.1 … `backlog_service_repo` is read by no code and appears nowhere in `project-state.yaml` … returns to steady-state when v3.2.0 lands the adapter"; v3.2.0 shipped, the scalar is set in `project-state.yaml`, and 44 sites across `lib/` and `bin/` read it. Mechanism: the adapter routes on the scalar, `norm_probes` and `briefing` gate on it, `init_product._record_backlog_service_repo` writes it at onboarding, and `release_readiness` cites this Direction entry when it freezes the markdown file. The v3.1.1 text stood for roughly four releases after it stopped being true — a Status that names its own exit condition still needs a walker, and this sweep is it.
   Retroactivity: migrate — the reader inventory was swept across `skills/` and `lib/` at birth and every reader is gated (`lib/` probes and the briefing guard on the scalar; the Critic, PR reviewer, and janitor state dormancy). `skills/pr/SKILL.md` had overstated the rule as an unconditional ban and was corrected in the birthing changeset. No residual sites, so no tracking item.
+  Ruled 2026-12-08 (owner, `.prawduct/owner-rulings.md` "#1327, revised: one selector"): **`backlog_backend` is the setting that selects the authoritative store; `backlog_service_repo` names the Issues backend's repo.** Unset, the selection is exactly this clause's: a repo set selects Issues, otherwise the markdown file. `backlog_backend: external` selects a tracker prawduct neither reads nor writes; there the markdown file is frozen history as this clause says, and the Issues cache is not live either, whatever repo is still set. Mechanism: `lib/backlog_selector.py` is the one owner of the answer; every reader asks it, and `tests/test_backlog_selector.py` fails on a direct read of either key. The clause's wording is left as ratified; this line carries the change (#1327).
 
 ## Entities
 
@@ -109,23 +111,23 @@ by every worktree of a clone), so it is uncommitted by construction and shared a
 An absent file is the empty store.
 
 **Reach beyond the clone.** The kinds in `evidence.TRANSPORTED_KINDS` — `review`, `resolution`,
-`chunk-imported`, `chunk-retracted` — are also written, as their store lines with the actor's locator fields
+`disposition`, `chunk-imported`, `chunk-retracted` — are also written, as their store lines with the actor's locator fields
 reduced (the worktree's basename, or `.claude/worktrees/<name>` for a harness scratch tree; no
 session; never the path above it), into a note on
 `refs/notes/prawduct` on the fact's anchor commit (a review's `head_commit`, or its
-`dispatch_commit` for a dirty tree; a resolution on its verifying review's anchor; an import or
+`dispatch_commit` for a dirty tree; a resolution or a disposition on the anchor of the review it answers; an import or
 a retraction on the HEAD it was written at). `evidence ingest` appends note lines this store lacks, deduplicated by
 `(kind, id)`, bounded to the branch's commits from the merge base unless `--all`; a schema-ahead
 line is appended verbatim so the receiving clone blocks on it exactly as the writer's would.
 `evidence sync` fetches, merges (`cat_sort_uniq`), ingests and pushes the ref. A note is a copy
 and a locator: gates read only this store, and verdicts compose by the tree ids inside each fact,
-so a clone that lacks a fact's tree reads that interval as a gap. Every other kind stays in the
-clone that wrote it.
+so a clone that lacks a fact's tree reads that interval as a gap. The kinds that stay in the
+clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `session-start`.
 
 | Field | Type | Purpose |
 |-------|------|---------|
 | `schema` | int | Envelope schema version (guards forward-compat; a record from a newer plugin is surfaced, never silently dropped) |
-| `kind` | string | Fact namespace — `review`, `resolution`, `disposition`, `guard-refusal`, `test-run`, `session-start`, `chunk-imported`, `chunk-retracted` today; `promotion` reserved (intended) |
+| `kind` | string | Fact namespace — `review`, `resolution`, `disposition`, `guard-refusal`, `test-run`, `test-command-run`, `session-start`, `chunk-imported`, `chunk-retracted` today; `promotion` reserved (intended) |
 | `id` | string | Idempotency key, fixed at dispatch — re-running consolidation never double-appends |
 | `ts` | string | ISO-8601 UTC |
 | `actor` | object | `{session, worktree, plugin}` plus optional `branch` and `build` — provenance: which session, which worktree, which plugin version and build wrote it. `branch` is omitted (never null) on a detached/unreadable HEAD; it exists because the worktree path alone cannot say whether a tree was disposable (#648), and a reader cannot probe a tree that is usually already deleted. `build` is the plugin checkout's commit sha (12 hex), with `+dirty` when the plugin tree has uncommitted or untracked changes; omitted (never null) when the plugin is not a git checkout (a marketplace install, which its released `plugin` already identifies) or git fails. It exists because every dev build of one version shares `plugin` (#1086) |
@@ -135,9 +137,14 @@ clone that wrote it.
   `mode`, `stage` (`inner` | `boundary`, derived once at dispatch from the mode's interval; null on a
   fact consolidated from a manifest written before the field), `roster` (roles + models),
   `files_reviewed`/`files_changed`, `chunks[]` (the build-plan chunks this review **names**, each of which it certifies (as it
-  does an unnamed chunk a scoped commit subject in its interval names), in plan order — declared at dispatch with `critic-begin --chunks`, or exactly the code-derived
-  proposal when omitted; ST8 of #1050), `chunks_proposed[]` (that proposal, recorded beside the
-  declaration so an edit to it is visible on the record, never silent), `chunk` (on facts written
+  does an unnamed chunk a scoped commit subject in its interval names), in plan order — declared at dispatch with `critic-begin --chunks`, or the code-derived
+  proposal when omitted, in which a path proposes a chunk only while every earlier open chunk is
+  proposed (#1198); ST8 of #1050), `chunks_proposed[]` (that proposal, recorded beside the
+  declaration so an edit to it is visible on the record, never silent), `chunks_declared` (bool:
+  whether `--chunks` was passed) and `chunks_evidence` (per proposed chunk `{paths[≤3], paths_more,
+  commits[≤3]}`: what named it) — both optional, added 2026-11-23 (#1141), read for the route a
+  `done` row prints and by the bug-report intake. `chunks_declared` also decides state when `chunks` is empty:
+  `true` there is `--chunks none`, and the fact certifies nothing (`plan_status.declares_no_chunk`, 2026-12-17); `chunk` (on facts written
   by v3.8.1 and earlier only — `chunks[0]` or null, or alone on a fact from before `chunks`; new facts
   omit it, and `plan_status.fact_chunks` is the reader rule for both), `findings[]` (each with a
   stable `fid`, `goal`, `severity`, `title`, `recommendation`, and — on a test-failure finding —
@@ -145,7 +152,14 @@ clone that wrote it.
   (`instance`|`class`|`none`), `closure` (one sentence: the property that decides a class's
   membership) and `members[]` (`{id, site, note?}`, ids unique within the finding) — each absent
   when the reviewer gave none, and a malformed part dropped at consolidation, never refused),
-  `counts`, and `observations[]` —
+  `counts`, `verifies` (a `verify-resolutions` pass only: the id of the review it anchored to,
+  which every reader walking from a pass to its review follows; absent on a fact from a plugin
+  version before the field, which older clones keep writing, and such a fact links by tree. A
+  present value that does not resolve links to no review, never to the tree's: one that is not a
+  non-empty string, one naming the pass itself, one whose review's `head_tree` is not the pass's
+  `base_tree`, and one naming no review this store holds (when shaped like a review id, perhaps
+  another clone's not yet synced). A pass with no usable `base_tree` links to none either way), and
+  `observations[]` —
   what an inner-stage pass DEMOTED, each with an `oid`, `goal`, `title` and
   `recommendation` and no severity. A `verify-resolutions` pass keeps only observations whose
   `about: {review_id, fid}` names the finding or observation whose fix they judge; it counts the rest
@@ -210,12 +224,20 @@ clone that wrote it.
   (`ships`/`withheld`) and resolution (`fixed`/`waived`). **A disposition never resolves anything:**
   gate composition filters on `kind` before reading a body, so a BLOCKING finding stays blocking until
   a real resolution lands. Written by the builder via `prawduct-hook disposition` (validated join, no
-  reviewer in the loop); a changed answer is a newer fact under a sequenced id, and last-recorded
-  wins. **Droppability:** a disposition sits on no coverage path, so the store's reachability rule
+  reviewer in the loop); a changed answer is a newer fact under the id
+  `disp:<review_id>:<fid>:<seq>:<tag>`, where `seq` is one above the greatest the finding's history
+  holds and `tag` is the first 12 hex characters of SHA-256 over the canonical body. A finding's
+  winner is its answer with the greatest `(seq, id)` (`dispositions.answer_key`), never the
+  last-recorded by store order, so every clone holding the same facts shows the same answer: one
+  given after seeing another outranks it on any clock, two given without seeing each other are both
+  kept and ranked by id, and the same answer at one `seq` is one fact. Ids from before the tag
+  (`disp:<review_id>:<fid>:<n>`) still read; an id that does not parse ranks below every one that
+  does. **Droppability:** a disposition sits on no coverage path, so the store's reachability rule
   cannot speak to it — a disposition fact is droppable exactly when the review fact it targets is,
-  and never on its own. Compaction that violated this would silently un-answer a finding; the
-  sequenced id defends against it by stepping past ids already present rather than counting
-  surviving history.
+  and never on its own. Compaction that violated this would silently un-answer a finding; minting
+  `seq` from the greatest held, never from the count of surviving history, keeps a new answer above
+  the one it supersedes after a superseded line is pruned, and it steps past every `seq` already
+  held, so a live id is never recycled.
 - **Guard-refusal fact `body`** — that a **pre-dispatch guard** fired: a control that declined to
   spend something (a reviewer, a build) *before* spending it. Carries the `guard` name (the grouping
   key every yield query groups on, and the authority even if a caller's body offers its own), the
@@ -227,7 +249,7 @@ clone that wrote it.
   `critic-dispatch-stale-evidence` (exit 7, a `verify-resolutions` refused on stale or red saved test
   evidence) carries `mode`/`branch`, the freshness verdict's prose as `verdict`, and `reason` from its
   closed set `running` | `interrupted` | `failing` | `degraded` | `not-current` — the state
-  `gates.suite_remedy` reads off the record, the same reading that picks the remedy printed beside it. The PR gate's two guards are recorded the same way, a refusal declining to open a PR rather than to dispatch: `pr-hygiene` (reason the result's name: the refusing `credential-shape`, with file, line and shape class, never the matched text; or a warning that found something and declines nothing, `closes-unresolved` | `closes-still-open`, with its ids — an `unchecked` or information result records nothing) and `pr-body-template` (`missing-template-lines` | `ambiguous-template`). **The interval is nested under `interval`, never spread to the body's top level**, which
+  `gates.suite_remedy` reads off the record, the same reading that picks the remedy printed beside it. `critic-dispatch-credential-shape` (exit 9, a `cumulative` refused on a line the PR's credential check would refuse) carries `mode`/`branch` and the count of such `lines`, with `reason` `credential-shape`; the lines themselves are printed, never recorded. The PR gate's two guards are recorded the same way, a refusal declining to open a PR rather than to dispatch: `pr-hygiene` (reason the result's name: the refusing `credential-shape`, with file, line and shape class, never the matched text; or a warning that found something and declines nothing, `closes-unresolved` | `closes-still-open`, with its ids — an `unchecked` or information result records nothing) and `pr-body-template` (`missing-template-lines` | `ambiguous-template`). **The interval is nested under `interval`, never spread to the body's top level**, which
   is where a coverage edge carries `base_tree`/`head_tree`: one level down, no reader walking bodies
   for edges can mistake a refusal for one. **This kind is purely observational and CANNOT become
   authoritative** — composition derives edges from `kind == "review"` alone, so a refusal contributes
@@ -280,21 +302,99 @@ clone that wrote it.
   returned it just before a live run started — a run records no fact when that capture failed or
   when `gates._test_evidence_tree_valid` cannot confirm the tree held until it ended — or at ingest
   for `--from-junit`), `passed`/`failed`/`skipped`, `duration_seconds`, `source` (`run` | `from-junit`),
-  `head` (the commit checked out, omitted on an unborn branch), `degraded` when the run reported
-  itself so, and `failed_tests` (the evidence record's failing ids under its 100-id cap, omitted when
-  none). Written by `test-evidence record` through `evidence.append_test_run` — never by a
+  `head` (the commit checked out, omitted on an unborn branch), `attempt` (the record attempt its
+  `test-command-run` facts also name, so `tools/measure-test-runs.py` counts the two as one run; no
+  gate reads it), `degraded` when the run reported itself so, and `failed_tests` (the evidence record's failing ids under its 100-id cap, omitted when
+  none). With the `Test caching` switch on, a whole-suite run whose report carried the runner's cache
+  verdict (`docs/test-report-contract.md` § Cache verdict) also holds `cache_judged: true` and
+  `uncacheable`: `[{kind, site, scope, count, tests}]`, at most 50 causes and 5 test ids each, with
+  `causes_left_out` (causes past the cap) and `values_dropped` (property values a check refused: a
+  token, or an id naming no test) when either is non-zero, and `unjudged` with `unjudged_tests` (tests a judged suite left
+  unjudged) when there are any. Never on a degraded or narrowed run. Absent `cache_judged`
+  means no data; an empty `uncacheable` means zero undeclared causes. A `--narrow` fact (#1277)
+  carries `narrowed: true`, `cleared` and `ran_at` instead; only an older plugin reads it, and
+  this one reads the narrowed `test-command-run` fact written beside it. Written by `test-evidence record` through `evidence.append_test_run` — never by a
   restamp, which measured nothing, nor by `--from-counts`, which has no tree. Two readers decide
-  anything by it (`evidence list` only displays it). The test-evidence freshness fallback
-  (`gates._store_run_vouching`) lets a run recorded from
-  another branch or worktree vouch for a tree judgeably identical to the one it met, once this
-  worktree's own record has declined; among the candidates, the newest run that met the tree
-  decides it. `evidence.newest_suite_run` finds the newest non-narrowed run on a tree: on the
+  anything by it (`evidence list` only displays it). The suite composition
+  (`gates._suite_composition`, through `suite_ledger.compose`) lets a run recorded from
+  another branch or worktree vouch for a tree judgeably identical to the one it met, weighed with
+  this worktree's own record and the command runs; among the candidates, the newest run that met
+  the tree decides it. `evidence.newest_suite_run` finds the newest non-narrowed run on a tree: on the
   merge-base's tree its `failed_tests` are what an inherited-baseline waiver may cover, and on the
   reviewed tree they must all be accounted for. **Observational to the coverage data plane**: composition never reads
   it, and it is one of `evidence.OBSERVATIONAL_KINDS`, which the verdict cache's key leaves out.
-  **Droppability:** coverage-neutral, not freshness-neutral — `gates._store_run_vouching` reads it,
+  **Droppability:** coverage-neutral, not freshness-neutral — `gates._suite_composition` reads it,
   and among the candidates the newest run that met a tree decides it, so dropping one can flip a
   freshness verdict (#953). Nothing drops one today.
+- **Test-command-run fact `body`** — one run of ONE declared test command (#1289; design and its
+  consumers' questions: `test-evidence-ledger-design.md`). A kind of its own because every
+  `test-run` reader takes a fact as the whole suite: an older plugin keeps this kind and never
+  vouches from it. `command_id` (the first 12 hex of the SHA-256 of the command as declared, or
+  `default` for the interpreter fallback), `command` (that text), `tree` (as for `test-run`; omitted
+  when the run met no tree), `head`, `passed`/`failed`/`skipped` (that command's report alone),
+  `tests_seconds` (the sum of its per-test times), `wall_seconds` (measured around a run the
+  recorder executed; absent on an ingest), `source`, `degraded`, `failed_tests` (ids under
+  the 100-id cap, omitted when none; a retry-pass is an `r` in the results file), and what the
+  runner's cache served of the run: `cache_served` and `cache_ran` (integers) and
+  `cache_time_served_seconds`, present only when every suite holding tests in its report is judged
+  and carries the counts (`caching_switch.cache_share`; testament from v0.103.0) and the run is not
+  degraded. Absent means no data, never zero; read by `tools/measure-test-runs.py`. `tests` points at the per-test
+  results: `{manifest, results, count}`, two SHA-256 addresses of gzipped canonical JSON under
+  `<git-common-dir>/prawduct/test-runs/` — the manifest `{v, ids, files}` (sorted ids, each one's
+  repo-relative file or null) and the results `{v, manifest, columns, outcome, seconds}`, aligned to
+  it, `outcome` one code per test (`p` pass, `f` fail, `e` error, `s` skip, `r` passed on a retry
+  within the run). A file missing or not hashing to its name is no data; `tests` is absent when the
+  report's cases do not account for its counts. Written by `test-evidence record` for each declared
+  command whose report it read (`--command` records one alone), beside the suite's `test-run`
+  fact; `attempt` names the record attempt that wrote it, as the worktree's record does. Read by
+  the suite readers through `suite_ledger.compose`, the one place a suite verdict is derived:
+  `gates._suite_composition` (behind `tests_are_current` and `suite_vouches_for_tree`) and
+  `gates.branch_run_vouching` decide per declared command, newest run that met the tree first, a
+  whole-suite run answering for every command, and the suite vouches when every command does. A
+  fact with no `tree` is weighed on its commit and branch as "cannot tell": refused, it denies;
+  green, it proves nothing. The worktree's record is one candidate among the facts (the
+  `session` answer is asked only when no command's deciding run is refused), ordered by the run
+  whose counts it carries — `run_timestamp`, which a restamp writes and carries forward with the
+  run's `attempt`, else `timestamp` — and wins a tie in one second, except for a command a fact
+  of its own attempt can speak for (one naming a tree, or a tree-less one weighed there) — and
+  only a record that landed: a void or an attempt in flight names no attempt and denies every
+  command. A `--command` attempt voids its own command instead: a marker under
+  `<git-common-dir>/prawduct/command-attempts/<worktree>/<command_id>.json`, written before the
+  run and removed when its fact lands (a whole record removes them all), which the gates read as
+  that command's newest, refused run. Consolidate's `_stale_test_evidence` counts the fact as
+  evidence a suite exists. A **narrowed** fact (`narrowed: true`, and `ran_at`, when the run began)
+  is a `record --narrow` report of one command (`--command`, or the only one declared; with
+  several and none named, none is written), and is never a base: on the target tree, a command's
+  narrow runs begun no earlier than its base overlay it per test, the latest result winning; a
+  test that failed there and then passed is flaky, judged by `flaky_policy` (`block` keeps it
+  failed; `warn` passes and names it); an id outside the base's manifest is reported, its pass not composed and its failure denying
+  the command; a rerun refused for more than its failures (`degraded`) composes no pass, though
+  its failures deny;
+  a base with no readable results takes no rerun's pass, though a red rerun still denies it, and
+  with no base on the tree a red rerun still decides its command, refused. It also answers a fix round
+  (`gates.fix_round_clearance`, design L6): `verify-resolutions` dispatches over a stale suite when
+  every command's newest whole run on this branch names its failures, each command's own narrow
+  runs that met the current tree are green and passed all of that command's failures (another
+  command's pass of the same id reruns nothing; a command no longer declared is ignored), and
+  every test file changed since (one any manifest lists, or under `tests_dirs`) is in their
+  manifests; a changed test file no manifest maps refuses. The PR gate never reads it. **Retention** (design L8): after each record the
+  recorder prunes the per-test files (`suite_ledger.prune_sidecars`, best effort, a failure a
+  note): a results file is kept while its fact is the newest whole run or the newest narrow run
+  of its (command, branch) and that branch still exists, or was recorded within `RETENTION_DAYS`
+  (30), and a file written
+  within that window is kept whatever names it; a manifest while a kept results file names it.
+  An unreadable or unknown file is left alone, and nothing is pruned while the store holds a
+  newer plugin's facts. A pruned file reads as no per-test data, so a replayed verdict can only
+  read staler. The facts are never touched; the store's size probe and `evidence status` report
+  the directory's size. **The Critic's slow-test line** (design L9): `critic-begin` names on the
+  manifest (`slow_tests`, at most ten, `slow_tests_left_out` past them) and in its `signals`
+  line, as `test-economy:` evidence ("slow tests in changed test files": by file, since which
+  test functions a diff changed needs a parser per language), each test in a file the reviewed
+  diff changes whose time in
+  its command's newest whole run on the branch with readable files is over one second or in that
+  run's slowest decile (`suite_ledger.slow_changed_tests`); with none, nothing. Advice: it
+  refuses nothing. **Observational to the coverage data plane**, one of
+  `evidence.OBSERVATIONAL_KINDS`, and never transported.
 
 **Tree-keying (the load-bearing idea).** Facts reference git *tree SHAs*, captured via a temporary
 index that never touches the session's working tree or real index. Because a verbatim commit
@@ -441,7 +541,10 @@ release-pending entries into fragments.
   (briefing, builders), never for a verdict. It carries the fact's `observations` as well as its
   findings, because the `O-n` ids are assigned at consolidation — the reviewer wrote prose and
   never saw one — so this is the only surface on which a builder told it may ACCEPT an observation
-  can name the one it means. Between a `critic-begin` and the consolidation that
+  can name the one it means. A finding the advisory duplicate matcher groups with another carries
+  `same_defect_as` (the other ids), and `likely_duplicate_groups` lists the groups; both are
+  recomputed from the fact whenever the view is rendered, so nothing is persisted and an ingesting
+  clone renders the same groups. Between a `critic-begin` and the consolidation that
   replaces it the record holds the *previous* review, so `critic-begin` stamps it
   `superseded_by` / `superseded_at` / `superseded_notice` (first keys in the file) and leaves every
   other field untouched — the view says which review it is and which one displaced it, rather than

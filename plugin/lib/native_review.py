@@ -52,6 +52,7 @@ import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import clock
 from .core import atomic_write_text
 
 #: The per-clone, gitignored home of every native text and sidecar, under
@@ -508,11 +509,15 @@ HEAD_WATCH_SECONDS = 3600
 
 
 def _seconds_since(stamp) -> "float | None":
+    """Seconds from ``stamp`` (the sidecar's ``dispatched_at``) to now, on the plugin's
+    clock: the clock ``critic-begin`` stamped it by and the ledger event's ``ts`` reads,
+    so the duration recorded here and the interval a reader measures from the event
+    are the same span."""
     try:
         then = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     except (TypeError, ValueError):
         return None
-    return round((datetime.now(timezone.utc) - then).total_seconds(), 1)
+    return round((clock.now() - then).total_seconds(), 1)
 
 
 def _tree_moved(project_dir: Path, sidecar: dict) -> "bool | None":
@@ -533,11 +538,13 @@ def _tree_moved(project_dir: Path, sidecar: dict) -> "bool | None":
     capture = evidence.capture_tree(project_dir)
     if capture.get("status") != "ok":
         return None
-    rc_a, reviewed, _ = evidence.run_git(project_dir, "diff", "--name-only", base, head)
-    rc_b, moved, _ = evidence.run_git(project_dir, "diff", "--name-only", head, capture["tree"])
+    rc_a, reviewed, _ = evidence.run_git(project_dir, "diff", "--name-only", base, head, strip=False)
+    rc_b, moved, _ = evidence.run_git(project_dir, "diff", "--name-only", head, capture["tree"], strip=False)
     if rc_a != 0 or rc_b != 0:
         return None
-    both = (set(reviewed.split("\n")) & set(moved.split("\n"))) - {""}
+    from . import gitstate  # noqa: PLC0415 — lazy; one reader here decodes git's names
+
+    both = set(gitstate.git_path_lines(reviewed)) & set(gitstate.git_path_lines(moved))
     return any(not path.startswith(".prawduct/") for path in both)
 
 

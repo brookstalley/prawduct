@@ -20,6 +20,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from lib import plan_archive, plan_index  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 _HOOK_PATH = _REPO_ROOT / "bin" / "prawduct-hook"
 
@@ -49,13 +50,7 @@ def _artifacts(project: Path) -> Path:
 
 
 def _run_hook(project: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(_HOOK_PATH), "archive-plan", *args],
-        cwd=str(project),
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    return run_hook("archive-plan", *args, cwd=project)
 
 
 # =============================================================================
@@ -384,7 +379,9 @@ class TestArchivePlan:
             _artifacts(project) / "build-plan-demo.md", repo_dir=project
         )
         assert stamp is not None
-        assert stamp.startswith("2 of 3 chunks not done (Chunk 01, Chunk 02)")
+        assert stamp.startswith("no review certifies 2 of 3 chunks (Chunk 01, Chunk 02)")
+        # A missing certification is not evidence that the work is missing.
+        assert "not done" not in stamp and "whether they were built" in stamp
         assert "Chunk 03" not in stamp
 
     @pytest.mark.parametrize("declared", ["release-plan", "discovery", "design"])
@@ -1272,12 +1269,11 @@ class TestTheWriteAndTheUnlinkAreSeparate:
         plan.write_text(PLAN, encoding="utf-8")
         return artifacts, plan
 
+    @pytest.mark.non_root
     def test_an_unremovable_source_rolls_the_archived_copy_back(self, tmp_path):
         import os
         import stat
 
-        if os.geteuid() == 0:
-            pytest.skip("root ignores directory write permissions")
         artifacts, plan = self._repo(tmp_path)
         destination = plan_archive.archive_destination(plan, artifacts)
         os.chmod(artifacts, stat.S_IRUSR | stat.S_IXUSR)  # unlink(plan) will fail
@@ -1294,6 +1290,7 @@ class TestTheWriteAndTheUnlinkAreSeparate:
         assert plan.is_file()
         assert plan.read_text(encoding="utf-8") == PLAN
 
+    @pytest.mark.non_root
     def test_the_reason_names_the_unlink_not_the_write(self, tmp_path):
         """The two failures need different fixes — a full disk on the archive
         side, a permission problem on the source side — so one message for both
@@ -1301,8 +1298,6 @@ class TestTheWriteAndTheUnlinkAreSeparate:
         import os
         import stat
 
-        if os.geteuid() == 0:
-            pytest.skip("root ignores directory write permissions")
         artifacts, plan = self._repo(tmp_path)
         os.chmod(artifacts, stat.S_IRUSR | stat.S_IXUSR)
         try:

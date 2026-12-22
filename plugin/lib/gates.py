@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import (
+    core,
     coverage,
     coverage_algebra,
     evidence,
@@ -51,11 +52,12 @@ from . import (
     host,
     plan_status,
     standing_block,
+    suite_ledger,
     tree_key_memo,
     verdict_cache,
     work_unit,
 )
-from .core import FLAG_UNREADABLE, read_bool_flag, suite_coupled_prefixes
+from .core import FLAG_UNREADABLE, read_bool_flag
 
 
 _EVIDENCE_REQUIRED_FIELDS: dict[str, tuple[type, ...]] = {
@@ -98,9 +100,9 @@ _EVIDENCE_OPTIONAL_FIELDS: dict[str, tuple[type, ...]] = {
     # SHA the recorded run ran against, captured via ``evidence.capture_tree`` just
     # before a live run starts (omitted when a path that affects the test outcome
     # changed before it ended — ``_test_evidence_tree_valid``'s test, a superset of
-    # judgeable), or at ingest for ``--from-junit`` and a restamp. Read by the
+    # judgeable except for declared static content), or at ingest for ``--from-junit`` and a restamp. Read by the
     # tree-validity clause of ``tests_are_current`` and ``suite_vouches_for_tree``
-    # (each directly and through ``_store_run_vouching``), and by the restamp guard
+    # (through ``_suite_composition``, where the record is one candidate), and by the restamp guard
     # in ``test-evidence record``. A str when present, always omitted (never null)
     # when capture failed or the on-ramp is ``--from-counts``, so old and
     # count-only records keep exactly their pre-clause timestamp-only behavior.
@@ -118,8 +120,8 @@ _EVIDENCE_OPTIONAL_FIELDS: dict[str, tuple[type, ...]] = {
     # why — and the emptiness check in ``_validate_evidence_schema`` makes that
     # true of ``""`` too. Omitted entirely (never null, never false) on an
     # ordinary run, which is what keeps every pre-existing record's behavior
-    # exactly what it was. Both evidence readers refuse a record carrying it
-    # (:func:`_load_test_evidence`), so a degraded run reads as stale rather
+    # exactly what it was. Every evidence reader refuses a record carrying it
+    # (:func:`run_refusal`), so a degraded run reads as stale rather
     # than as a pass.
     #
     # **It moves a verdict current → stale, which is the direction the standing
@@ -271,42 +273,17 @@ def saved_flaky_lines(project_dir: Path, *, prefix: str = "flaky: ") -> list[str
     return flaky_lines((record or {}).get("flaky"), prefix=prefix)
 
 
-def _load_test_evidence(prawduct_dir: Path) -> "tuple[dict | None, str]":
-    """The saved test-evidence record, or ``(None, reason)`` saying why not.
-
-    The prologue both evidence readers need: on disk, parseable, an object, a
-    valid schema, no failures, and not self-reported ``degraded``. It lives here
-    rather than in each because the two gates that read it — session-freshness
-    and the base-advance transfer — must agree about what a saved run SAYS
-    before they can disagree about what it vouches FOR; a new schema field or a
-    different reading of ``failed`` landing in one reader and not the other is
-    how they come to answer differently about the same file.
-
-    ``degraded`` belongs here for exactly that reason. A run that dropped part
-    of its suite is not evidence for either question — neither "may this session
-    stop re-running" nor "did a run meet this tree" — so both readers have to
-    refuse it, and refusing in one body is what makes them agree.
+def _parse_test_evidence(prawduct_dir: Path) -> "tuple[dict | None, str]":
+    """The saved test-evidence record, or ``(None, reason)`` saying why there is none: on
+    disk, parseable, an object, a valid schema — WHAT the saved run says, before anything
+    decides whether it may vouch (:func:`run_refusal`) or is current (the composition,
+    :func:`_suite_composition`, where a refused record is still a candidate and so is parsed
+    through this same validation rather than a second, laxer one).
 
     The schema check catches writer typos (``ran_at`` for ``timestamp``,
     ``num_passed`` for ``passed``): without it a missing field falls through
     ``.get()`` and the record parses as "no failures, no timestamp", which the
-    caller then rejects for the wrong reason.
-    """
-    record, why_not = _parse_test_evidence(prawduct_dir)
-    if record is None:
-        return None, why_not
-    refusal = run_refusal(record)
-    if refusal:
-        return None, refusal
-    return record, ""
-
-
-def _parse_test_evidence(prawduct_dir: Path) -> "tuple[dict | None, str]":
-    """The first half of :func:`_load_test_evidence`: on disk, parseable, an
-    object, a valid schema — WHAT the saved run says, before anything decides
-    whether it may vouch. Split out so a reader that needs a refused record's
-    timestamp (the store fallback, :func:`_store_run_vouching`) gets it through
-    the same validation rather than a second, laxer parse."""
+    caller then rejects for the wrong reason."""
     evidence_path = prawduct_dir / ".test-evidence.json"
     if not evidence_path.is_file():
         return None, "no .test-evidence.json on disk"
@@ -454,10 +431,285 @@ def suite_remedy(project_dir: Path) -> SuiteStep:
     return SuiteStep(SUITE_NOT_CURRENT, RUN_AND_RECORD)
 
 
+#: ``test-status``'s line when :func:`fix_round_clearance` clears the tree; the
+#: Critic's protocol keys on it, so a verify pass does not rate failures the
+#: fix round's narrow runs showed fixed.
+NARROW_CLEARED_LABEL = "narrow-cleared"
+
+
+def flaky_policy(project_dir: Path) -> str:
+    """``flaky_policy:`` from ``project-state.yaml``, as the recorder reads it
+    (default ``warn``). A value the recorder would refuse reads ``block``: a
+    gate composing a flake must not relax a repo that may have asked for the
+    strictest answer."""
+    raw = core.read_str_yaml_key(
+        gitstate.get_prawduct_dir(project_dir) / "project-state.yaml", "flaky_policy"
+    )
+    policy = (raw or "warn").strip()
+    return policy if policy in suite_ledger.FLAKY_POLICIES else "block"
+
+
+def _tests_dirs(project_dir: Path) -> "list[str]":
+    """``tests_dirs:`` as the recorder reads it (whitespace-separated), or the
+    reference verifier's default, ``tests``."""
+    raw = core.read_str_yaml_key(
+        gitstate.get_prawduct_dir(project_dir) / "project-state.yaml", "tests_dirs"
+    )
+    dirs = [d.strip("/") for d in raw.split()] if raw else []
+    return [d for d in dirs if d] or ["tests"]
+
+
+class FixRound(NamedTuple):
+    """:func:`fix_round_clearance`'s answer. ``cleared``: a verify pass may
+    dispatch on this tree. ``why``: what cleared it, or everything still
+    missing. ``route``: every declared command has a base on this branch, so a
+    narrow run could clear the round (the refusal then says how). ``facts``:
+    the narrow runs that cleared it."""
+
+    cleared: bool
+    why: str
+    route: bool
+    facts: "tuple[str, ...]" = ()
+
+
+def fix_round_clearance(project_dir: Path) -> FixRound:
+    """Whether a fix round on this tree is covered by narrow runs (design L6,
+    owner-ruled F2), so ``verify-resolutions`` may dispatch over a stale suite.
+
+    The current tree T1 clears when all three hold, per declared command:
+
+    (a) every declared command has a BASE on this branch: its newest whole run
+        recorded on the current branch (``actor.branch``; a whole-suite
+        ``test-run`` fact counts for every command, as in
+        :func:`suite_ledger.compose`), not degraded, naming every test it
+        failed (that command's set F), and not red on T1 itself (a rerun on the
+        tree that failed is the flaky guard's question, never a fix);
+    (b) that command's OWN narrow runs (``record --narrow --command``) that met
+        T1 and began no earlier than its base are read through their per-test
+        files, are all green, and together passed every id in its F. A pass of
+        the same id by another command's narrow run reruns nothing here: the
+        commands a repo declares are often one suite under two environments,
+        sharing ids (review rev-20261203T070937Z-97a6935d R-2). A narrow run of
+        a command no longer declared is ignored, as the composer ignores it;
+    (c) every test file the diff T0→T1 changes, and T1 still holds, is in
+        the manifests of those narrow runs (any declared command's). A changed
+        path is a test file when any base or narrow manifest lists it, or when
+        it lies under ``tests_dirs`` (default ``tests``); one no manifest maps
+        is unchecked, and refuses: authority fails closed. So does a T1 whose
+        files cannot be listed, since a changed file it holds would otherwise
+        read as deleted.
+
+    The refusal names everything missing: a command with no base, a failure
+    not rerun (by its command, when several are declared), a changed test file
+    not covered. A code-only fix is checked only for the failures it was
+    fixing; which tests exercise a source line is not knowable from the ledger.
+    The PR gate never reads this: it asks :func:`tests_are_current`, so the
+    whole suite is still owed, once, at the boundary. ``test-status`` prints
+    :data:`NARROW_CLEARED_LABEL` when this clears, and leaves its exit code
+    alone.
+    """
+    read = evidence.read_facts(project_dir)
+    if read.get("status") == "empty":
+        return FixRound(False, "this clone's evidence store records no test run", False)
+    precheck = _store_precheck(read)
+    if precheck is not None:
+        return FixRound(False, f"evidence store not consulted: {precheck[1]}", False)
+    branch = gitstate.current_branch(project_dir)
+    if not branch:
+        return FixRound(False, "no branch is checked out, so no run is this branch's", False)
+    record, _ = _parse_test_evidence(gitstate.get_prawduct_dir(project_dir))
+    progress = record_in_progress(record) if record is not None else None
+    if progress is not None:
+        return FixRound(False, progress[1], False)
+    unfinished = suite_ledger.unfinished_attempt(project_dir, record)
+    if unfinished:
+        return FixRound(False, f"{unfinished}, so the newest word on the tests is unknown", False)
+    capture = evidence.capture_tree(project_dir)
+    if capture.get("status") != "ok":
+        return FixRound(
+            False, f"cannot capture the working tree ({capture.get('reason', 'unknown')})", False
+        )
+    current = capture["tree"]
+    commands = suite_ledger.declared_commands(project_dir)
+    several = len(commands) > 1
+
+    bases: dict = {}  # command -> the newest whole run of it on this branch
+    narrow: dict = {command: [] for command in commands}  # command -> its narrow runs
+    for fact in read.get("facts") or []:
+        weighed, scope = suite_ledger.run_scope(fact)
+        if weighed:
+            actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+            if actor.get("branch") == branch:
+                for command in commands if scope is None else (scope,):
+                    if command in commands:
+                        bases[command] = fact  # store order is append order
+        elif suite_ledger.narrow_scope(fact) in narrow:
+            narrow[suite_ledger.narrow_scope(fact)].append(fact)
+    missing = [c for c in commands if c not in bases]
+    if missing:
+        return FixRound(False, (
+            f"no whole run of {', '.join(suite_ledger.command_label(c) for c in missing)} "
+            f"is recorded on {branch}, so nothing says what a fix round fixed"
+        ), False)
+    newest_base = max(str(f.get("ts") or "") for f in bases.values())
+    # Ordered by the run its counts came from: a restamp measured nothing and wrote no fact,
+    # so its own moment would read as a run the store does not hold (native review #6).
+    stamp = _run_stamp(record) if record is not None else None
+    if stamp is not None and stamp > newest_base:
+        # A record that met a tree writes its run to the store in the same
+        # second; one newer than every base wrote none, so its failures are
+        # nowhere a fix round can read them.
+        return FixRound(False, (
+            f"this worktree's newest record ({stamp}) wrote no run this branch's store "
+            "holds, so what it failed cannot be shown rerun"
+        ), False)
+
+    met_memo: dict = {}
+
+    def met(tree):
+        if tree not in met_memo:
+            met_memo[tree] = _tree_met(project_dir, tree, current)
+        return met_memo[tree]
+
+    problems: list[str] = []
+    failures: dict = {}  # command -> the ids its base failed
+    mapped: set = set()  # every path a manifest names as a test's file
+    base_trees: list = []
+    for command, fact in bases.items():
+        body, label = fact["body"], suite_ledger.command_label(command)
+        degraded = body.get("degraded")
+        if isinstance(degraded, str) and degraded.strip():
+            problems.append(
+                f"the branch's newest whole run of {label} reports itself degraded "
+                f"({degraded.strip()})"
+            )
+            continue
+        rows = suite_ledger.read_results(project_dir, body)
+        if rows is not None:
+            ids = suite_ledger.failing_ids(rows, body)
+            mapped |= {path for _o, _s, path in rows.values() if path}
+        else:
+            named = body.get("failed_tests") if isinstance(body.get("failed_tests"), list) else []
+            ids = {i for i in named if isinstance(i, str)}
+        failed = body.get("failed")
+        if not isinstance(failed, int) or isinstance(failed, bool) or failed > len(ids):
+            problems.append(
+                f"the branch's newest whole run of {label} does not name every test it failed, "
+                "so a narrow run cannot show them rerun"
+            )
+            continue
+        tree = body.get("tree")
+        met_it = met(tree)[0] if isinstance(tree, str) and tree else None
+        if met_it is True and ids:
+            problems.append(
+                f"the branch's newest whole run of {label} failed on this very tree: a rerun "
+                "here is judged as flaky (flaky_policy), never as a fix"
+            )
+            continue
+        failures[command] = ids
+        if met_it is not True:
+            base_trees.append((label, tree))
+
+    covered: set = set()
+    cleared_by: list = []
+    narrow_problem = False
+    rerun_total = 0
+    unrerun: list[str] = []
+    for command in commands:
+        base_at = str(bases[command].get("ts") or "")
+        passed: set = set()
+        for fact in narrow[command]:
+            body = fact["body"]
+            ran_at, tree = body.get("ran_at"), body.get("tree")
+            # A run naming no start is not trusted to have come after its command's base.
+            if not (isinstance(ran_at, str) and ran_at >= base_at and isinstance(tree, str) and tree):
+                continue
+            if met(tree)[0] is not True:
+                continue
+            rows = suite_ledger.read_results(project_dir, body)
+            if rows is None:
+                narrow_problem = True
+                problems.append(
+                    f"the --narrow run {fact.get('id')} on this tree has no readable per-test results"
+                )
+                continue
+            red = suite_ledger.failing_ids(rows, body)
+            refused = run_refusal(body)
+            if red or refused:
+                narrow_problem = True
+                problems.append(
+                    f"the --narrow run {fact.get('id')} on this tree is not green: "
+                    + (", ".join(sorted(red)) if red else refused)
+                )
+                continue
+            cleared_by.append(str(fact.get("id")))
+            passed |= {i for i, (outcome, _s, _f) in rows.items() if outcome == suite_ledger.PASS}
+            files = {path for _o, _s, path in rows.values() if path}
+            covered |= files
+            mapped |= files
+        owed = failures.get(command, set())
+        rerun_total += len(owed)
+        not_rerun = sorted(owed - passed)
+        if not_rerun:
+            by = f" by {suite_ledger.command_label(command)}" if several else ""
+            unrerun.append(
+                f"not rerun green on this tree{by}: {', '.join(not_rerun[:10])}"
+                + ("…" if len(not_rerun) > 10 else "")
+            )
+    if not cleared_by and not narrow_problem:
+        problems.append(
+            "no --narrow run of a declared command met this tree after the branch's last whole run"
+        )
+    problems.extend(unrerun)
+
+    present: "set | None" = None
+    changed_tests: set = set()
+    tests_dirs = _tests_dirs(project_dir)
+    for label, tree in base_trees:
+        changed = (
+            evidence.tree_diff(project_dir, tree, current) if isinstance(tree, str) and tree else None
+        )
+        if changed is None:
+            problems.append(f"what changed since the branch's newest whole run of {label} cannot be read")
+            continue
+        if changed and present is None:
+            entries = evidence.tree_entries(project_dir, current)
+            if entries is None:
+                # Unlisted, every changed path would read as deleted and owe no rerun.
+                problems.append(
+                    "this tree's files cannot be listed, so which changed test files remain is unknown"
+                )
+                break
+            present = {path for _m, _o, path in entries}
+        for path in changed:
+            if path not in (present or set()):
+                continue  # deleted: nothing left on this tree to rerun
+            if path in mapped or any(path.startswith(d + "/") for d in tests_dirs):
+                changed_tests.add(path)
+    uncovered = sorted(p for p in changed_tests if p in mapped and p not in covered)
+    unmapped = sorted(p for p in changed_tests if p not in mapped)
+    if uncovered:
+        problems.append(
+            f"changed test file(s) no narrow run on this tree selected: {', '.join(uncovered)}"
+        )
+    if unmapped:
+        problems.append(
+            "changed test file(s) no run's manifest maps to a test, so unchecked: "
+            + ", ".join(unmapped)
+        )
+    if problems:
+        return FixRound(False, "; ".join(problems), True)
+    return FixRound(True, (
+        f"narrow run(s) {', '.join(cleared_by)} on this tree reran green the "
+        f"{rerun_total} test(s) the branch's last whole run failed and the "
+        f"{len(changed_tests)} test file(s) changed since"
+    ), True, tuple(cleared_by))
+
+
 def run_refusal(run: dict) -> str:
     """Why a recorded run may not vouch for anything, or ``""`` if it may.
 
-    The second half of :func:`_load_test_evidence`, and the ONE statement of the
+    The ONE statement of the
     rule for every run a freshness check can consult — the worktree's record
     and a ``test-run`` fact alike — so the store cannot come to trust a run the
     record's own reader would refuse. A count that is not an integer refuses:
@@ -503,141 +755,98 @@ CURRENT_SESSION_LABEL = "current (session-fresh, not tree-vouched)"
 def tests_are_current(project_dir: Path) -> tuple[bool, str, str]:
     """Decide whether saved test evidence is fresh enough to trust.
 
-    Two ways evidence is current, either sufficient (a disjunction), with
-    ``failed == 0`` and no self-reported ``degraded`` required for both:
+    One composition answers (:func:`_suite_composition`: this worktree's record and the
+    clone's store, per declared command, by :func:`suite_ledger.compose`), and ``clause`` says
+    which of three things it showed:
 
-    1. **Session-fresh** — written during this session (timestamp >= session
-       start). The "trust the cycle" model: write code → run tests → Critic
-       reviews is the trust boundary.
-    2. **Tree-valid** — the judgeable-scoped working tree is byte-identical to
-       the tree the recorded run ran against (:func:`_test_evidence_tree_valid`).
-       An *additive* clause (spike-tree-validated-test-evidence.md) that only
-       ever relaxes a timestamp-stale verdict to current, never the reverse:
-       structurally incapable of a false stale, the failure class that retired
-       the removed content-hash "fingerprint" and ``git_sha`` mechanisms. It
-       classifies *paths* (git tree-diff + ``affects_test_outcome``, which is
-       a strict superset of ``is_judgeable_path`` and the predicate
-       :func:`_test_evidence_tree_valid` actually calls), never file
-       *contents* — the standing ``coverage_algebra`` rule that kept those
-       mechanisms dead. Records without ``evidence_tree`` (pre-clause, or a
-       ``--from-counts`` on-ramp) skip clause 2 and behave exactly as before.
-       When this worktree's own record does not vouch — or there is none —
-       clause 2 also asks the shared store's ``test-run`` facts
-       (:func:`_store_run_vouching`), so a run recorded from another branch or
-       worktree of the clone that met this tree still counts. Same diff, same
-       relax-only direction: the store can turn stale into current, never the
-       reverse.
+    - ``"tree"``: every declared command is vouched for by a run that met the working tree.
+      A run *met* the tree when the judgeable-scoped diff between them is empty
+      (:func:`_tree_met`, the comparison the review gates trust). This is the additive clause
+      (spike-tree-validated-test-evidence.md) that only ever relaxes a timestamp-stale verdict
+      to current, never the reverse: structurally incapable of a false stale, the failure class
+      that retired the removed content-hash "fingerprint" and ``git_sha`` mechanisms. It
+      classifies *paths* (git tree-diff + ``affects_test_outcome``), never file *contents* — the
+      standing ``coverage_algebra`` rule that kept those mechanisms dead. A run recorded from
+      another branch or worktree of the clone that met this tree counts like this worktree's
+      own, and the newest run that met it decides, so a red run newer than a green one denies
+      wherever it was recorded.
+    - ``"session"``: the weaker answer. No command's deciding run is refused (no red, void,
+      attempt or unfinished run, and no failing narrow rerun on this tree, decided any
+      command), and this worktree's record is green and was written during this session
+      (timestamp >= session start). The "trust the cycle" model: write code → run tests →
+      Critic reviews is the trust boundary.
+    - ``"none"`` otherwise.
 
-    **With no session-start marker, clause 2 is the only clause** (STH-6D4Q).
-    An unanchored working copy has no session clock to compare against, so
-    clause 1 cannot be asked — and the answer used to be an unconditional
-    ``True`` on nothing but a schema check, a zero failure count, and the
-    presence of a timestamp. That fail-open was survivable only while the old
-    boundary reset accidentally re-anchored a worktree on its way through
-    ``resume``; that repair is gone by design, so the path is now reachable
-    indefinitely. Clause 2 answers "has anything judgeable changed since the
-    recorded run" without needing a clock, which is exactly the question the
-    missing marker made unaskable. Evidence with no ``evidence_tree`` (a
-    ``--from-counts`` on-ramp, or a pre-clause record) therefore reads STALE
-    on the unanchored path — nothing about it can be verified, and the
-    documented commitment for an absent anchor is that freshness gates fail
-    closed. The remedy is one command: re-record the run.
+    **With no session-start marker, ``"session"`` cannot be answered** (STH-6D4Q). An
+    unanchored working copy has no session clock to compare against, and the answer used to
+    be an unconditional ``True`` on nothing but a schema check, a zero failure count, and the
+    presence of a timestamp. That fail-open was survivable only while the old boundary reset
+    accidentally re-anchored a worktree on its way through ``resume``; that repair is gone by
+    design, so the path is reachable indefinitely. The tree question needs no clock, which is
+    exactly the question the missing marker made unaskable. Evidence with no ``evidence_tree``
+    (a ``--from-counts`` on-ramp, or a pre-clause record) therefore reads STALE on the
+    unanchored path: nothing about it can be verified, and the documented commitment for an
+    absent anchor is that freshness gates fail closed. The remedy is one command: re-record.
 
-    Returns ``(is_current, reason, clause)``. ``reason`` is a short
-    human-readable string suitable for printing back to the agent — the finding
-    only; the remedy is :func:`suite_remedy`'s, appended by whoever prints it. ``clause``
-    names which disjunct answered — ``"session"``, ``"tree"``, or ``"none"``
-    when neither did — because the two are **different guarantees** and a
-    caller that prints only "current" tells its reader the stronger one.
-    Clause 1 answers *when* a run happened; clause 2 answers *which tree* it
-    covered. Both are sufficient to skip a re-run under the trust-the-cycle
-    model, and the field exists so a surface can say which it rests on rather
-    than implying tree coverage it does not have.
+    Returns ``(is_current, reason, clause)``. ``reason`` is a short human-readable string
+    suitable for printing back to the agent — the finding only; the remedy is
+    :func:`suite_remedy`'s, appended by whoever prints it. ``clause`` exists because the two
+    current answers are **different guarantees** and a caller that prints only "current" tells
+    its reader the stronger one: ``"session"`` answers *when* a run happened, ``"tree"`` *which
+    tree* it covered. The tree question is always asked first, so ``"session"`` means it was
+    ASKED and could not vouch, never that nobody looked; reporting "session-fresh" of evidence
+    that is also tree-identical under-claims, and a caller reading an under-claim pays the
+    re-run this exists to avoid. A structural field rather than a marker inside ``reason``:
+    ``reason`` is prose a later wording pass is free to change.
 
-    **Clause 2 is asked first and unconditionally**, so ``"session"`` means the
-    tree question was ASKED and could not vouch — never that nobody looked.
-    That ordering is what makes the weaker label honest: reporting
-    "session-fresh" of evidence that is ALSO tree-identical under-claims, and a
-    caller reading an under-claim pays the re-run this disjunction exists to
-    avoid.
-
-    A structural field rather than a marker inside ``reason``: ``reason`` is
-    human-readable prose that a later wording pass is free to change, and a
-    consumer branching on it would break silently.
+    When the runs that decided every command are this worktree's own record and the facts its
+    attempt wrote, the reason reads as the record's ("tree-valid, and recorded this session
+    …"), as it always has for a one-command repo; otherwise it names the runs that answered.
     """
     prawduct_dir = gitstate.get_prawduct_dir(project_dir)
-    evidence, why_not = _load_test_evidence(prawduct_dir)
-    if evidence is None:
-        # No usable run of this worktree's own — a fresh worktree has none at
-        # all — but a run recorded from another branch or worktree of the
-        # clone may still have met this tree.
-        stored, stored_reason = _store_run_vouching(project_dir)
-        if stored:
-            return True, stored_reason, "tree"
-        return False, why_not + (f"; {stored_reason}" if stored_reason else ""), "none"
+    suite = _suite_composition(project_dir)
+    record, refusal = suite["record"], suite["refusal"]
+    vouched, composed = _composed_answer(suite["verdicts"])
+    if vouched and not suite["own"]:
+        return True, composed, "tree"
+    if record is None or refusal:
+        refused = _refused_runs(suite["verdicts"], skip_own=True)
+        note = "; ".join(x for x in (refused, suite["note"], composed) if x)
+        return False, refusal + (f"; {note}" if note else ""), "none"
 
-    # Timestamp check — evidence must have been written during this session.
-    evidence_ts = evidence.get("timestamp")
+    evidence_ts = record.get("timestamp")
     if not isinstance(evidence_ts, str) or not evidence_ts:
         return False, "no timestamp in evidence", "none"
-
     session_start = _read_session_start(prawduct_dir)
     session_fresh = bool(session_start and evidence_ts >= session_start)
-
-    # Clause 2, asked on BOTH paths — including the session-fresh one, which
-    # used to short-circuit before reading ``evidence_tree`` at all. Asking it
-    # there buys the STRONGER answer whenever it is available: evidence that is
-    # both session-fresh and tree-identical is tree-valid, and saying only
-    # "session-fresh" of it under-claims, which costs a caller the suite re-run
-    # this disjunction exists to avoid. The check is a git tree-diff plus a path
-    # classification — ~0.1s on this repo, ~0.4s on a 42k-file worktree —
-    # against minutes for the run a false under-claim invites, so it is paid
-    # unconditionally rather than saved on the common path.
-    recorded_tree = evidence.get("evidence_tree")
-    if isinstance(recorded_tree, str) and recorded_tree:
-        tree_valid, tree_reason = _test_evidence_tree_valid(project_dir, recorded_tree)
-    else:
-        tree_valid, tree_reason = False, (
-            "the saved run records no evidence_tree, so nothing can say which "
-            "tree it ran against"
-        )
-
-    if tree_valid:
+    if vouched:
+        why = suite["own_why"]
         if session_fresh:
-            return (
-                True,
-                f"tree-valid, and recorded this session ({evidence_ts}): {tree_reason}",
-                "tree",
-            )
+            return True, f"tree-valid, and recorded this session ({evidence_ts}): {why}", "tree"
         if session_start:
-            return True, f"tree-valid despite predating session: {tree_reason}", "tree"
-        return (
-            True,
-            f"tree-valid, no session marker to date it against: {tree_reason}",
-            "tree",
-        )
+            return True, f"tree-valid despite predating session: {why}", "tree"
+        return True, f"tree-valid, no session marker to date it against: {why}", "tree"
 
-    # The stronger answer first: a run recorded elsewhere in the clone that met
-    # this tree is tree-valid, which a session-fresh label would under-claim.
-    stored, stored_reason = _store_run_vouching(project_dir)
-    if stored:
-        return True, stored_reason, "tree"
-
+    # A refused run decided some command: the newest word on it is not green, whenever this
+    # worktree's record was written, so the weaker clause is not asked.
+    refused = _refused_runs(suite["verdicts"], skip_own=False)
+    if refused:
+        note = "; ".join(x for x in (suite["note"], composed) if x)
+        return False, refused + (f"; {note}" if note else ""), "none"
     if session_fresh:
-        return (
-            True,
-            f"evidence from this session ({evidence_ts}), but {tree_reason}",
-            "session",
+        tree_reason = suite["record_why"] if suite["record_met"] is not True else (
+            composed or "not every declared command has a run that met this tree"
         )
+        return True, f"evidence from this session ({evidence_ts}), but {tree_reason}", "session"
 
-    store_note = f"; {stored_reason}" if stored_reason else ""
+    note = "; ".join(x for x in (suite["note"], composed) if x)
+    store_note = f"; {note}" if note else ""
     if session_start:
         return (
             False,
             f"evidence predates session ({evidence_ts} < {session_start}){store_note}",
             "none",
         )
-
     return False, (
         f"no session marker to date the evidence against ({evidence_ts}), and "
         f"it does not vouch for the current tree{store_note}"
@@ -647,15 +856,14 @@ def tests_are_current(project_dir: Path) -> tuple[bool, str, str]:
 def _test_evidence_tree_valid(
     project_dir: Path, recorded_tree: str, target_tree: "str | None" = None
 ) -> tuple[bool, str]:
-    """Additive tree-validity clause for :func:`tests_are_current` (clause 2).
+    """Did the saved record's run, on ``recorded_tree``, meet the tree? The recorder's question
+    (the restamp guard, and a live record's stamp: see below); the suite readers ask the same
+    comparison of the record, in the same words (:func:`_record_wording`), as one candidate
+    among the store's runs (:func:`_suite_composition`).
 
     ``target_tree`` names the tree the recorded run is compared AGAINST;
-    ``None`` (the default, and every ``tests_are_current`` call) captures the
-    current working tree. :func:`suite_vouches_for_tree` passes the tree its
-    calling gate composes to, which is not always the working tree — so the two
-    differ only in *which* tree, and share this one body. They read the same
-    comparison because it is the same comparison; the wording differs because
-    the reason is printed to a builder who needs to know which tree was meant.
+    ``None`` (the default) captures the current working tree. The wording differs by target
+    because the reason is printed to a builder who needs to know which tree was meant.
 
     Test evidence is *tree-valid* when the judgeable-scoped diff between the
     working tree the recorded run ran against (``recorded_tree``) and the
@@ -672,7 +880,7 @@ def _test_evidence_tree_valid(
     **The question here is the suite's, not the reviewer's (COV-4H7N).** This
     asks ``affects_test_outcome``, not ``is_judgeable_path``, because a
     non-hermetic test reads live repo state that needs no review: a
-    ``.prawduct/project-state.yaml`` edit is free to write mid-review and can
+    ``.prawduct/project-state.yaml`` edit costs no new review between rounds and can
     still turn ``test_norm_probes`` red, so evidence recorded before it does
     not vouch for the tree after it.
 
@@ -693,23 +901,32 @@ def _test_evidence_tree_valid(
     ``False``. Read this before widening the ``False`` cases: each one is now a
     refusal or a withheld stamp somewhere, not only a stale verdict.
     """
+    wording = _record_wording(recorded_tree, target_tree)
     if target_tree is None:
         capture = evidence.capture_tree(project_dir)
         if capture.get("status") != "ok":
             return False, f"cannot capture the working tree ({capture.get('reason', 'unknown')})"
         target_tree = capture["tree"]
-        same = f"working tree identical to the recorded run ({recorded_tree[:12]})"
-        differ = "changed since the run"
-        clean = "only non-judgeable paths changed since the run"
-    else:
-        same = f"the suite ran against this exact tree ({recorded_tree[:12]})"
-        differ = "differ between the saved run and the tree this gate vouches for"
-        clean = (
-            "only non-judgeable paths differ between the saved run and "
-            f"{target_tree[:12]}"
-        )
-    met, reason = _tree_met(project_dir, recorded_tree, target_tree, same, differ, clean)
+    met, reason = _tree_met(project_dir, recorded_tree, target_tree, *wording)
     return bool(met), reason
+
+
+def _record_wording(recorded_tree: str, target_tree: "str | None") -> "tuple[str, str, str]":
+    """:func:`_tree_met`'s ``(same, differ, clean)`` for the saved record's run, as a builder
+    reads it: against the working tree when ``target_tree`` is ``None``, else against the tree
+    a gate vouches for. One home, so the recorder's guard and the suite readers say the same."""
+    if target_tree is None:
+        return (
+            f"working tree identical to the recorded run ({recorded_tree[:12]})",
+            "changed since the run",
+            "only paths that cannot change the suite's outcome changed since the run",
+        )
+    return (
+        f"the suite ran against this exact tree ({recorded_tree[:12]})",
+        "differ between the saved run and the tree this gate vouches for",
+        "only paths that cannot change the suite's outcome differ between the "
+        f"saved run and {target_tree[:12]}",
+    )
 
 
 def _tree_met(
@@ -718,178 +935,343 @@ def _tree_met(
     target_tree: str,
     same: str = "the run met this exact tree",
     differ: str = "differ between the run and the target",
-    clean: str = "only non-judgeable paths differ between the run and the target",
+    clean: str = "only paths that cannot change the suite's outcome differ between the run and the target",
+    *,
+    base: "coverage.IntegrationBase | None" = None,
 ) -> "tuple[bool | None, str]":
     """Did a run on ``recorded_tree`` meet ``target_tree``? ``True`` / ``False``,
     or ``None`` when the comparison itself could not run (a missing object, a
     git failure) — the third answer :func:`_test_evidence_tree_valid` folds into
-    ``False`` for its callers, and :func:`_store_run_vouching` must keep apart:
-    "cannot tell" has to deny a red run's claim to this tree, never waive it."""
+    ``False`` for its callers, and :func:`_suite_composition` must keep apart:
+    "cannot tell" has to deny a red run's claim to this tree, never waive it.
+    ``base`` is the integration base when the caller already resolved it."""
     if target_tree == recorded_tree:
         return True, same
     changed = evidence.tree_diff(project_dir, recorded_tree, target_tree)
     if changed is None:
         return None, "tree diff unavailable (missing object or git failure)"
-    # The repo's own declaration is passed HERE and NOT at the doc-only PR
-    # gate: this is the freshness question. See `affects_test_outcome`.
-    coupled = coverage_algebra.suite_coupled_files(
-        changed, suite_coupled_prefixes(project_dir / ".prawduct")
-    )
+    # The repo's own declarations are passed HERE and NOT at the doc-only PR
+    # gate: this is the freshness question. See `affects_test_outcome`. Read
+    # whenever anything changed: the coupling in force is a union reaching past
+    # the working tree, so no working-tree-only answer can be trusted first.
+    declared = coverage.suite_declarations(project_dir, recorded_tree, base=base)
+    coupled = coverage_algebra.suite_coupled_files(changed, declared.coupled, declared.static)
     if coupled:
         preview = ", ".join(coupled[:3]) + ("…" if len(coupled) > 3 else "")
-        return False, f"{len(coupled)} suite-coupled path(s) {differ} ({preview})"
+        why_not = declared.note_for(coupled)
+        why_not = f"; {why_not}" if why_not else ""
+        return False, f"{len(coupled)} suite-coupled path(s) {differ} ({preview}){why_not}"
+    n_static = sum(
+        1 for p in changed
+        if coverage_algebra.is_static_content(p, declared.static, declared.coupled)
+    )
+    if n_static:
+        return True, (
+            f"{clean} ({len(changed) - n_static} metadata/doc and "
+            f"{n_static} declared-static file(s))"
+        )
     return True, f"{clean} ({len(changed)} metadata/doc file(s))"
 
 
-def _store_run_vouching(
-    project_dir: Path, target_tree: "str | None" = None
-) -> "tuple[bool, str]":
-    """Does a run recorded elsewhere in the clone vouch for this tree?
+def _run_stamp(record: dict) -> "str | None":
+    """When the run whose counts ``record`` carries began to be recorded: its ``run_timestamp``,
+    which a restamp carries forward from the run it reuses, else its ``timestamp`` (a record
+    that ran, or one written before the field existed). A restamp measured nothing, so it is
+    ordered by the run it restamped, never by the moment it rewrote the file."""
+    stamp = record.get("run_timestamp")
+    # A void (an older plugin's voider keeps every field) is the moment its attempt began.
+    if isinstance(stamp, str) and stamp and not record.get("void"):
+        return stamp
+    stamp = record.get("timestamp")
+    return stamp if isinstance(stamp, str) and stamp else None
 
-    ``.test-evidence.json`` holds one run per worktree, so a branch switch
-    replaces it; the shared store keeps every recorded run as a ``test-run``
-    fact, for every worktree of the clone. This is the fallback both evidence
-    readers ask AFTER this worktree's own record has declined to vouch for
-    ``target_tree`` (the working tree when ``None``). A green record that met
-    the tree answers first and is never overruled from here: it is this
-    worktree's own evidence for its own environment, and a red run on the same
-    judgeable tree elsewhere says "flaky, or environment-specific", not "wrong".
 
-    **One decision, one loop.** The candidates are this worktree's own record
-    plus at most three facts — the newest for the exact target tree, for the
-    commit checked out, and for the current branch (a working tree rarely
-    matches a run byte-for-byte, a second worktree is often detached, and the
-    commit is what both share; diffing every fact would be O(store)). Newest
-    first, each is asked whether it met the target by :func:`_tree_met`, the
-    judgeable diff the worktree's own record is judged by, and the first that
-    did DECIDES: green vouches, anything :func:`run_refusal` refuses denies.
-    Two runs on the same code rarely share a byte-identical tree (the record
-    itself is in it), so "newest that met" is what lets a red re-run supersede
-    an earlier green.
+def _fact_candidate(index: int, fact: dict, elsewhere: str) -> dict:
+    """One store fact as a :func:`suite_ledger.compose` candidate — the ONE conversion every
+    suite reader uses, so no reader can come to drop a kind of run another weighs. A fact that
+    names no tree (its tree moved while it ran) becomes a candidate with ``tree`` ``None``:
+    "cannot tell", which denies when refused and proves nothing when green. ``elsewhere`` is the
+    phrase for a fact whose actor names no branch."""
+    body = fact["body"]
+    actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+    tree = body.get("tree")
+    return {
+        "order": (fact.get("ts") if isinstance(fact.get("ts"), str) else "", index),
+        "tree": tree if isinstance(tree, str) and tree else None,
+        "run": body,
+        "where": f"on {actor['branch']}" if isinstance(actor.get("branch"), str) else elsewhere,
+        "command": suite_ledger.run_scope(fact)[1],
+    }
 
-    **"Cannot tell" is never a waiver.** A run that names no tree (a
-    ``--from-counts`` record), or whose comparison could not be made, is
-    treated as having met the target when it is refused — it may be this
-    tree's newest word, so it denies — and as not having met it when it is
-    green, because nothing can show it covered this tree.
 
-    Fails toward *not vouching*: a store the gate precheck refuses (unreadable,
-    or holding a fact written by a newer schema, which this reader cannot
-    interpret and so must not pass over), a failed capture, or a record that
-    cannot be validated all answer ``False``. The reason is returned when there
-    is one worth printing, for the caller to add to its own.
+def _suite_composition(project_dir: Path, target_tree: "str | None" = None) -> dict:
+    """Every suite verdict's one path: this worktree's record and the clone's store, composed
+    per declared command by :func:`suite_ledger.compose` (design L4) against ``target_tree``
+    (the working tree when ``None``). :func:`tests_are_current` and
+    :func:`suite_vouches_for_tree` render its answer; nothing decides currency beside it.
+
+    ``.test-evidence.json`` holds one run per worktree, so a branch switch replaces it; the
+    shared store keeps every recorded run as a ``test-run`` fact (a whole-suite run, which
+    answers for every command) or a ``test-command-run`` fact (one command's), for every
+    worktree of the clone. **The record is one candidate among them**, ordered by the run it
+    carries (:func:`_run_stamp`) and winning a tie in one second, as this worktree's newest
+    word: so a red run of one command recorded after a green record, here or elsewhere, denies
+    that command (review rev-20261203T070937Z-97a6935d R-1/R-4: the record used to answer
+    alone, ahead of the store, and a newer red run went unweighed). It steps aside, command
+    by command, only where a fact its own attempt wrote is itself a candidate: that fact says
+    the same moment command by command, so a suite record red in one command does not deny the
+    others its attempt ran green. Each ``--command`` attempt still open here denies its command
+    (an unreadable marker, every command), as the void denies the suite.
+
+    From the store, per (scope, key), the newest fact for the exact target tree, for the commit
+    checked out, and for the current branch (a working tree rarely matches a run byte-for-byte,
+    a second worktree is often detached, and the commit is what both share; diffing every fact
+    would be O(store)). A fact that names no tree (its tree moved while it ran) is a candidate
+    on the same commit and branch keys, as "cannot tell": refused, it denies, since it may be
+    this tree's newest word; green, it proves nothing. A command's ``--narrow`` reruns are never
+    candidates: on the same keys they are overlays on that command's base (``flaky_policy``).
+
+    Fails toward *not vouching*: a record on disk that cannot be validated lets nothing through,
+    and a capture that fails leaves every run "cannot tell". A store the gate precheck refuses
+    (unreadable, or holding a fact a newer schema wrote) is not consulted, and ``note`` says
+    why; the record and open attempts are then the only candidates.
+
+    Returns ``record`` (parsed, or ``None``), ``refusal`` (why the record may not vouch, or why
+    there is none: ``run_refusal``'s finding or the parse failure), ``verdicts`` (compose's, each
+    with ``own``: decided by the record or a fact of its attempt), ``own`` (the record is usable
+    and decided every command, itself or through its attempt's facts), ``own_why`` (their
+    reasons), ``record_met`` / ``record_why`` (the record's run against the target, or why it
+    names no tree) and ``note``.
     """
+    prawduct_dir = gitstate.get_prawduct_dir(project_dir)
+    record, parse_failure = _parse_test_evidence(prawduct_dir)
+    answer: dict = {
+        "record": record, "refusal": parse_failure if record is None else run_refusal(record),
+        "verdicts": [], "own": False, "own_why": "", "record_met": None,
+        "record_why": "", "note": "",
+    }
+    if record is None and (prawduct_dir / ".test-evidence.json").exists():
+        return answer  # a record that cannot be validated lets nothing through
     read = evidence.read_facts(project_dir)
-    if read.get("status") == "empty":
-        return False, ""
-    precheck = _store_precheck(read)
-    if precheck is not None:
-        return False, f"evidence store not consulted: {precheck[1]}"
-    record_path = gitstate.get_prawduct_dir(project_dir) / ".test-evidence.json"
-    local = None
-    if record_path.exists():
-        local, _ = _parse_test_evidence(gitstate.get_prawduct_dir(project_dir))
-        if local is None:
-            return False, ""
+    facts: list = []
+    if read.get("status") != "empty":
+        precheck = _store_precheck(read)
+        if precheck is not None:
+            answer["note"] = f"evidence store not consulted: {precheck[1]}"
+        else:
+            facts = read.get("facts") or []
 
-    newest_for_tree: dict[str, dict] = {}
-    newest_for_head: dict[str, dict] = {}
-    newest_for_branch: dict[str, dict] = {}
-    for fact in evidence.facts_of_kind(read, "test-run"):
-        body = fact.get("body")
-        if not isinstance(body, dict):
-            continue
-        if body.get("narrowed") is True:
-            # A scratch worktree's run of a few files (DG2) is attribution
-            # only: it neither vouches — a green 3-file run is not the suite —
-            # nor denies, which would let the newest narrowed fact overrule a
-            # real run on the same tree.
-            continue
-        tree = body.get("tree")
-        if not isinstance(tree, str) or not tree:
-            continue
-        # Store order is append order, so the last write per key is the newest.
-        newest_for_tree[tree] = fact
-        head = body.get("head")
-        if isinstance(head, str) and head:
-            newest_for_head[head] = fact
-        actor = fact.get("actor")
-        branch = actor.get("branch") if isinstance(actor, dict) else None
-        if isinstance(branch, str) and branch:
-            newest_for_branch[branch] = fact
-    if not newest_for_tree:
-        return False, ""
-
+    explicit = target_tree is not None
+    cannot = ""
     if target_tree is None:
         capture = evidence.capture_tree(project_dir)
-        if capture.get("status") != "ok":
-            return False, ""
-        target_tree = capture["tree"]
-    rc, head_out, _ = evidence.run_git(project_dir, "rev-parse", "--verify", "-q", "HEAD")
-    head = head_out.strip() if rc == 0 else ""
-    branch = gitstate.current_branch(project_dir) or ""
+        if capture.get("status") == "ok":
+            target_tree = capture["tree"]
+        else:
+            cannot = f"cannot capture the working tree ({capture.get('reason', 'unknown')})"
+    record_tree = record.get("evidence_tree") if record is not None else None
+    record_tree = record_tree if isinstance(record_tree, str) and record_tree else None
+    base: "list[coverage.IntegrationBase]" = []  # resolved once, on first use
+    memo: dict = {}
+
+    def met(tree):
+        if tree not in memo:
+            if target_tree is None:
+                memo[tree] = (None, cannot)
+            else:
+                if not base:
+                    base.append(coverage.integration_base(project_dir))
+                wording = _record_wording(tree, target_tree if explicit else None) if tree == record_tree else ()
+                memo[tree] = _tree_met(project_dir, tree, target_tree, *wording, base=base[0])
+        return memo[tree]
 
     candidates: list[dict] = []
-    if local is not None and isinstance(local.get("timestamp"), str):
-        local_tree = local.get("evidence_tree")
+    picked: dict = {}
+    reruns: list = []
+    if facts:
+        rc, head_out, _ = evidence.run_git(project_dir, "rev-parse", "--verify", "-q", "HEAD")
+        head = head_out.strip() if rc == 0 else ""
+        branch = gitstate.current_branch(project_dir) or ""
+        wanted = {key for key in (("tree", target_tree), ("head", head), ("branch", branch)) if key[1]}
+        newest: dict = {}  # (scope, names a tree, key kind, value) -> (index, fact)
+        for index, fact in enumerate(facts):
+            weighed, scope = suite_ledger.run_scope(fact)
+            body = fact.get("body") if isinstance(fact.get("body"), dict) else {}
+            actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+            keys = (("tree", body.get("tree")), ("head", body.get("head")), ("branch", actor.get("branch")))
+            if not weighed:
+                # A narrowed run of a few files (a scratch worktree's, DG2, or a `--narrow` report,
+                # #1277) is never a base: a green 3-file run is not the suite. One attributed to a
+                # command overlays that command's base, bounded by the same keys.
+                if suite_ledger.narrow_scope(fact) is not None and any(k in wanted for k in keys):
+                    reruns.append(fact)
+                continue
+            treed = isinstance(body.get("tree"), str) and bool(body["tree"])
+            for kind, value in keys:
+                if isinstance(value, str) and value:
+                    # Store order is append order, so the last write per key is the newest.
+                    newest[(scope, treed, kind, value)] = (index, fact)
+        picked = {hit[0]: hit[1] for (_s, _t, kind, value), hit in newest.items() if (kind, value) in wanted}
+        for index, fact in sorted(picked.items()):
+            actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+            candidates.append(
+                _fact_candidate(index, fact, f"in {actor.get('worktree', 'another worktree')}")
+            )
+
+    # Only a record that LANDED names a run its facts speak for: a void or an attempt in flight
+    # is this worktree's newest word on every command.
+    landed = record is not None and not record.get("void") and record_in_progress(record) is None
+    attempt = record.get("attempt") if landed and isinstance(record.get("attempt"), str) else None
+    stamp = _run_stamp(record) if record is not None else None
+    if stamp is not None:
         candidates.append({
-            "ts": local["timestamp"],
-            "tree": local_tree if isinstance(local_tree, str) and local_tree else None,
-            "run": local,
+            # Ordered by the run it carries, and winning a tie in one second: this worktree's
+            # newest word, so a red one whose fact never landed still denies.
+            "order": (stamp, float("inf")),
+            "tree": record_tree,
+            "run": record,
             "where": "in this worktree",
-        })
-    for fact in (
-        newest_for_tree.get(target_tree),
-        newest_for_head.get(head) if head else None,
-        newest_for_branch.get(branch) if branch else None,
-    ):
-        if fact is None:
-            continue
-        actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
-        candidates.append({
-            "ts": fact.get("ts") if isinstance(fact.get("ts"), str) else "",
-            "tree": fact["body"]["tree"],
-            "run": fact["body"],
-            "where": (
-                f"on {actor['branch']}" if isinstance(actor.get("branch"), str)
-                else f"in {actor.get('worktree', 'another worktree')}"
+            "command": None,
+            # A whole-suite run, except for a command a fact of its own attempt can speak for:
+            # one naming the record's own tree, or one weighed here as "cannot tell". A
+            # tree-less fact this composition does not weigh speaks for nothing, so there the
+            # record answers (review rev-20261203T070937Z-97a6935d, native #2).
+            "excludes": frozenset(
+                fact["body"]["command"] for index, fact in enumerate(facts)
+                if attempt is not None and fact.get("kind") == suite_ledger.KIND
+                and suite_ledger.run_scope(fact)[0] and fact["body"].get("attempt") == attempt
+                and (isinstance(fact["body"].get("tree"), str) and fact["body"]["tree"] or index in picked)
             ),
         })
-    candidates.sort(key=lambda c: c["ts"], reverse=True)
+    for unfinished in suite_ledger.open_attempts(project_dir):
+        candidates.append({
+            "order": (unfinished["timestamp"], float("inf")),
+            "tree": None,
+            "run": {"failed": 0, "degraded": (
+                f"a `--command` record attempt at "
+                f"{unfinished['timestamp'] if unfinished['command'] else '(unreadable marker)'} "
+                "did not finish, or is still running"
+            )},
+            "where": "in this worktree",
+            "command": unfinished["command"],
+        })
 
-    seen: set = set()
-    for candidate in candidates:
-        tree = candidate["tree"]
-        key = tree if tree is not None else ("no-tree", candidate["ts"])
-        if key in seen:
-            continue
-        seen.add(key)
-        refused = bool(run_refusal(candidate["run"]))
-        met, why = (None, "") if tree is None else _tree_met(project_dir, tree, target_tree)
-        if met is None:
-            met = refused  # cannot tell: a refused run denies, a green one proves nothing
-        if not met:
-            continue
-        if refused:
-            return False, ""
-        return True, (
-            f"a run recorded {candidate['where']} at {candidate['ts'] or '(unknown)'} "
-            f"(evidence store): {why}"
+    verdicts = suite_ledger.compose(
+        suite_ledger.declared_commands(project_dir), candidates, met, run_refusal,
+        **_overlay_inputs(project_dir, reruns),
+    )
+
+    def is_own(verdict) -> bool:
+        run = verdict["run"]
+        return verdict["where"] is not None and (
+            run is record or (attempt is not None and isinstance(run, dict) and run.get("attempt") == attempt)
+        )
+
+    answer["verdicts"] = [{**v, "own": is_own(v)} for v in verdicts]
+    usable = record is not None and not answer["refusal"]
+    answer["own"] = usable and bool(verdicts) and all(v["own"] for v in answer["verdicts"])
+    whys: list = []
+    for v in answer["verdicts"]:
+        if v["own"] and v["why"] not in whys:
+            whys.append(v["why"])
+    answer["own_why"] = "; ".join(whys)
+    if usable:
+        if record_tree is not None:
+            answer["record_met"], answer["record_why"] = met(record_tree)
+        else:
+            answer["record_why"] = (
+                "the saved run records no evidence_tree, so nothing can say which "
+                "tree it ran against"
+            )
+    return answer
+
+
+def _overlay_inputs(project_dir: Path, reruns: "list[dict]") -> dict:
+    """:func:`suite_ledger.compose`'s overlay arguments for these narrowed command-run
+    facts: the overlays as data, a reader of per-test files that the composer calls only
+    once an overlay applies, and the repo's ``flaky_policy``. Bounded by the caller to the
+    reruns that could have met its target, as its bases are, so a gate diffs no more
+    trees than it did."""
+    if not reruns:
+        return {}
+    overlays = []
+    for fact in reruns:
+        actor = fact.get("actor") if isinstance(fact.get("actor"), dict) else {}
+        overlays.append({
+            "command": suite_ledger.narrow_scope(fact),
+            "tree": fact["body"]["tree"] if isinstance(fact["body"].get("tree"), str) else None,
+            "ran_at": fact["body"].get("ran_at"),
+            "run": fact["body"],
+            "where": (
+                f"by a narrow rerun on {actor['branch']}" if isinstance(actor.get("branch"), str)
+                else "by a narrow rerun"
+            ),
+        })
+    return {
+        "overlays": overlays,
+        "results": lambda run: suite_ledger.read_results(project_dir, run),
+        "flaky_policy": flaky_policy(project_dir),
+    }
+
+
+def _composed_answer(verdicts: "list[dict]") -> "tuple[bool, str]":
+    """:func:`suite_ledger.compose`'s verdicts as a reader's ``(vouches, reason)``: every
+    declared command vouched for, with the run(s) that did; else ``False``, naming the commands
+    left uncovered when some were covered (one command's answer reads as it always has)."""
+    vouched = [v for v in verdicts if v["vouches"]]
+    if verdicts and len(vouched) == len(verdicts):
+        reasons = []
+        for v in vouched:
+            reason = (
+                f"a run recorded {v['where']} at {v['order'][0] or '(unknown)'} "
+                f"(evidence store): {v['why']}"
+            )
+            if reason not in reasons:
+                reasons.append(reason)
+        return True, "; ".join(reasons)
+    if vouched:
+        missing = ", ".join(
+            suite_ledger.command_label(v["command"]) for v in verdicts if not v["vouches"]
+        )
+        return False, (
+            f"runs vouch for {len(vouched)} of {len(verdicts)} declared commands; "
+            f"not for {missing}"
         )
     return False, ""
+
+
+def _refused_runs(verdicts: "list[dict]", *, skip_own: bool) -> str:
+    """The refused runs that decided a command, as one clause each, or ``""``: the reason a
+    newer red, void, unfinished or failing narrow run denies. ``skip_own`` leaves out those the
+    record's own refusal already states. A run deciding several commands is named once; its
+    commands are named only when it did not decide them all."""
+    grouped: dict = {}
+    for v in verdicts:
+        if v["vouches"] or v["where"] is None or (skip_own and v.get("own")):
+            continue
+        order = v.get("order") or ("",)
+        grouped.setdefault((v["where"], str(order[0]), v["why"]), []).append(v["command"])
+    parts = []
+    for (where, stamp, why), commands in grouped.items():
+        of = (
+            "" if len(commands) == len(verdicts)
+            else " of " + ", ".join(suite_ledger.command_label(c) for c in commands)
+        )
+        at = f" at {stamp}" if stamp[:1].isdigit() else ""
+        parts.append(f"the newest run{of} that could have met this tree, recorded {where}{at}, is refused: {why}")
+    return "; ".join(parts)
 
 
 def suite_vouches_for_tree(
     project_dir: Path, target_tree: "str | None" = None
 ) -> tuple[bool, str]:
-    """Did the saved suite run actually run against *this* tree?
+    """Did a suite run actually run against *this* tree?
 
     Deliberately STRICTER than :func:`tests_are_current`, and the difference is
-    the whole point. That function is a disjunction, and its first disjunct —
-    session-freshness — asks only *when* the run happened. That is the right
-    question for "should this session re-run the suite": the trust model there
-    is write code → run tests → Critic reviews, and a run from earlier in the
-    same session is inside the cycle.
+    the whole point. That function's weaker answer — session-freshness — asks only *when*
+    the run happened. That is the right question for "should this session re-run the suite":
+    the trust model there is write code → run tests → Critic reviews, and a run from earlier
+    in the same session is inside the cycle.
 
     It is the wrong question for the base-advance transfer
     (:func:`coverage.diagnose_base_advance_transfer`), whose third condition
@@ -900,14 +1282,12 @@ def suite_vouches_for_tree(
     cover, and the pass message's "suite current" would be true of the clock and
     false of the repo.
 
-    So only the tree-validity clause counts here: the run's recorded
-    ``evidence_tree`` must be judgeable-identical to the tree in question — see
-    ``target_tree`` below for which tree that is. Evidence with no ``evidence_tree`` —
-    pre-clause records, and the ``--from-counts`` on-ramp — cannot answer the
-    question at all, so it denies rather than falling back to timing. When the
-    worktree's own record declines, a ``test-run`` fact on the shared store may
-    still answer (:func:`_store_run_vouching`) — the same tree question, asked
-    of a run recorded from another branch or worktree, never a timing one.
+    So only the tree question counts here, asked through the same composition
+    (:func:`_suite_composition`): every declared command vouched for by a run, this
+    worktree's record or a run recorded from another branch or worktree of the clone, that
+    met the tree in question — see ``target_tree`` below for which tree that is. Evidence
+    with no ``evidence_tree`` — pre-clause records, and the ``--from-counts`` on-ramp —
+    cannot answer the question at all, so it never vouches, and a refused one denies.
 
     **``target_tree`` is the tree the CALLING GATE vouches for, and the two
     gates do not agree on it.** The PR gate composes to ``HEAD^{tree}``; the
@@ -921,29 +1301,155 @@ def suite_vouches_for_tree(
     denial here is the cheapest remedy the gate has to offer. The reason is the
     finding only: :func:`transfer_remedy` writes the remedy after it.
     """
-    prawduct_dir = gitstate.get_prawduct_dir(project_dir)
-    record, why_not = _load_test_evidence(prawduct_dir)
-    if record is not None:
-        recorded_tree = record.get("evidence_tree")
-        if not isinstance(recorded_tree, str) or not recorded_tree:
-            why_not = (
-                "the saved run records no evidence_tree, so nothing can say which "
-                "tree it ran against"
-            )
-        else:
-            # `None` means the working tree, which is the Stop gate's own target
-            # and which the comparison captures for itself.
-            vouches, why_not = _test_evidence_tree_valid(
-                project_dir, recorded_tree, target_tree
-            )
-            if vouches:
-                return True, why_not
-    # This worktree's own run does not vouch; a run recorded from another
-    # branch or worktree of the clone may.
-    stored, stored_reason = _store_run_vouching(project_dir, target_tree)
-    if stored:
-        return True, stored_reason
-    return False, why_not + (f"; {stored_reason}" if stored_reason else "")
+    suite = _suite_composition(project_dir, target_tree)
+    vouched, composed = _composed_answer(suite["verdicts"])
+    if vouched:
+        return True, suite["own_why"] if suite["own"] else composed
+    usable = suite["record"] is not None and not suite["refusal"]
+    record_part = suite["refusal"] or (suite["record_why"] if suite["record_met"] is not True else "")
+    refused = _refused_runs(suite["verdicts"], skip_own=not usable)
+    reason = "; ".join(x for x in (record_part, refused, suite["note"], composed) if x)
+    return False, reason
+
+
+def branch_run_vouching(
+    project_dir: Path, target_tree: str, commits: "frozenset[str]"
+) -> "tuple[bool, str]":
+    """Did a suite run recorded for a BRANCH meet its tip ``target_tree``?
+
+    :func:`suite_vouches_for_tree` asks on behalf of a checkout: this
+    worktree's own record is one of its runs, and a void one (a record attempt in
+    flight, or one that died) denies every tree, by design, because it is the
+    checkout's newest word. A reader asking about a branch that already merged
+    (the release's boundary-coverage op) is not asking about its checkout, so
+    that record must neither answer nor deny here.
+
+    The candidates are the store's ``test-run`` and ``test-command-run`` facts
+    recorded at one of the branch's ``commits`` or on ``target_tree`` itself, newest
+    first, composed per declared command (:func:`suite_ledger.compose`), and each is
+    asked :func:`_tree_met`, the tolerance the PR gate's own check gives: a run
+    whose tree differs from the tip only in paths that cannot change a test
+    outcome (a records-only commit after the run) met it. The first that met
+    decides, as in :func:`_suite_composition`: green vouches, anything
+    :func:`run_refusal` refuses denies, and "cannot tell" denies a refused run
+    and proves nothing for a green one. Runs are clone-local (``test-run`` is
+    not a transported kind), so a denial may mean the run was recorded in
+    another clone. Returns ``(vouches, reason)``."""
+    read = evidence.read_facts(project_dir)
+    if read.get("status") == "empty":
+        return False, "this clone's evidence store records no suite run"
+    precheck = _store_precheck(read)
+    if precheck is not None:
+        return False, f"evidence store not consulted: {precheck[1]}"
+    candidates = []
+    reruns = []
+    for index, fact in enumerate(read.get("facts") or []):
+        weighed, scope = suite_ledger.run_scope(fact)
+        body = fact.get("body")
+        tree, head = (body.get("tree"), body.get("head")) if isinstance(body, dict) else (None, None)
+        if not weighed:
+            # Never a base, as in _suite_composition; a command's narrow rerun overlays.
+            if suite_ledger.narrow_scope(fact) is not None and (
+                tree == target_tree or (isinstance(head, str) and head in commits)
+            ):
+                reruns.append(fact)
+            continue
+        # A run that named no tree still names its commit: at one of the branch's commits it
+        # may be the newest word there, so it is a candidate ("cannot tell"), never skipped.
+        if (isinstance(tree, str) and tree and tree == target_tree) or (
+            isinstance(head, str) and head in commits
+        ):
+            candidates.append(_fact_candidate(index, fact, "for the branch"))
+    base: "list[coverage.IntegrationBase]" = []
+
+    def met(tree):
+        if not base:
+            base.append(coverage.integration_base(project_dir))
+        return _tree_met(project_dir, tree, target_tree, base=base[0])
+
+    verdicts = suite_ledger.compose(
+        suite_ledger.declared_commands(project_dir), candidates, met, run_refusal,
+        **_overlay_inputs(project_dir, reruns),
+    )
+    refused = next((v for v in verdicts if v["where"] is not None and not v["vouches"]), None)
+    if refused is not None:
+        return False, f"the newest run recorded {refused['where']} that met its tip is refused: {refused['why']}"
+    vouches, reason = _composed_answer(verdicts)
+    if vouches:
+        return True, reason
+    return False, reason or "no suite run recorded for the branch in this clone's evidence store met its tip"
+
+
+#: :func:`base_advance_transfer`'s decisions. Only ``granted`` grants.
+TRANSFER_GRANTED = "granted"
+#: The diagnosis matched (conditions 1 and 2) and no suite run met the tree.
+TRANSFER_SUITE_STALE = "suite-stale"
+#: The diagnosis did not match; ``kind`` says how (``absent``, ``unavailable``,
+#: ``unknown``).
+TRANSFER_DENIED = "denied"
+
+
+def base_advance_transfer(
+    project_dir: Path,
+    facts: "list[dict]",
+    base_tree: str,
+    head_tree: str,
+    diff_fn,
+    verdict_fn,
+    *,
+    suite_tree: "str | None",
+    suite_branch: "frozenset[str] | None" = None,
+    branch_commits: "frozenset[str] | None" = None,
+) -> dict:
+    """Does the span ``base_tree`` → ``head_tree``, uncovered by composition,
+    transfer across a base advance? The one decision function every reader of
+    the transfer calls: the PR gate (:func:`_branch_coverage`), the Stop gate
+    (:func:`_merge_base_verdict`), and the release's boundary-coverage op,
+    which calls it only when it finds no grant either gate recorded for the
+    merged span (:func:`recorded_transfer_grant`). A later re-decision can still
+    differ from the gate's: its evidence is this clone's store, and grants and
+    suite runs are clone-local.
+
+    Conditions 1 and 2 are :func:`coverage.diagnose_base_advance_transfer`'s,
+    read through :func:`coverage.classify_transfer`. Condition 3 is asked about
+    ``suite_tree``, the tree the caller vouches for. A gate asks
+    :func:`suite_vouches_for_tree` on behalf of its checkout (``None`` is the
+    working tree, the Stop gate's target); ``suite_tree`` is keyword-only with
+    no default for the reason that function states, that the callers do not
+    agree on the tree. A reader asking about a merged branch also passes the
+    branch's commits as ``suite_branch``, and condition 3 is then
+    :func:`branch_run_vouching`, which never reads the caller's own record.
+
+    Records nothing: a caller that is an authority records the grant
+    (:func:`record_transfer_grant`), and advice does not. Returns ``decision``
+    (``TRANSFER_GRANTED`` / ``TRANSFER_SUITE_STALE`` / ``TRANSFER_DENIED``),
+    ``kind`` (the classification), ``transfer`` (the diagnosis, ``None`` when
+    no prior span exists) and ``tests_reason`` (the suite's answer, ``None``
+    when the diagnosis did not match).
+
+    ``branch_commits`` is the branch's own commits
+    (:func:`coverage.branch_commits`), which let the diagnosis find a review
+    whose interval a base merge sits inside; ``None`` only narrows its search.
+    """
+    transfer = coverage.diagnose_base_advance_transfer(
+        project_dir, facts, base_tree, head_tree, diff_fn, verdict_fn,
+        branch_commits=branch_commits,
+    )
+    # Every transfer decision reads `coverage.classify_transfer`, so no reader
+    # can read one status two ways; anything but `match` lands on the deny side.
+    kind = coverage.classify_transfer(transfer)
+    if kind != "match":
+        return {"decision": TRANSFER_DENIED, "kind": kind, "transfer": transfer, "tests_reason": None}
+    if suite_branch is not None and suite_tree is not None:
+        tests_ok, tests_reason = branch_run_vouching(project_dir, suite_tree, suite_branch)
+    else:
+        tests_ok, tests_reason = suite_vouches_for_tree(project_dir, suite_tree)
+    return {
+        "decision": TRANSFER_GRANTED if tests_ok else TRANSFER_SUITE_STALE,
+        "kind": kind,
+        "transfer": transfer,
+        "tests_reason": tests_reason,
+    }
 
 
 def _read_session_start(prawduct_dir: Path) -> str:
@@ -1412,7 +1918,7 @@ def _session_untracked_paths(
         return []
     session_new = set(gitstate._get_session_changed_files(project_dir, current))
     paths: list[str] = []
-    for line in current.splitlines():
+    for line in current.split("\n"):
         if not line.startswith("??"):
             continue
         parsed = gitstate.parse_porcelain_line(line)
@@ -1506,7 +2012,7 @@ def session_work_span(
     # `-z` for the same reason `evidence.tree_diff` uses it: `--name-only`
     # honours `core.quotepath`, so a non-ASCII filename comes back C-quoted and
     # would be classified on a spelling that is not the path.
-    rc, out, _err = evidence.run_git(project_dir, "diff", "--name-only", "-z", base)
+    rc, out, _err = evidence.run_git(project_dir, "diff", "--name-only", "-z", base, strip=False)
     if rc != 0:
         return _span(porcelain, "porcelain")
     changed = [p for p in out.split("\0") if p]
@@ -1633,6 +2139,7 @@ def _paths_per_commit(
     rc, out, _err = evidence.run_git(
         project_dir, "diff-tree", "--stdin", "--name-only", "-z", *flags,
         input="\n".join(shas) + "\n",
+        strip=False,
     )
     if rc != 0:
         return None
@@ -1908,7 +2415,7 @@ def _session_authored_paths(
     started = _session_started_epoch(prawduct_dir)
     if started is None:
         return _cannot_tell("no readable .session-start stamp to bound the reflog walk")
-    stamp, started_at = started
+    started_at = started[1]
     rc, out, _err = evidence.run_git(
         project_dir, "reflog", "show", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD"
     )
@@ -1940,16 +2447,13 @@ def _session_authored_paths(
     if not reached_start:
         return _cannot_tell("the HEAD reflog does not reach back to the session start")
     authored: set[str] = set(untracked)
-    rc, out, _err = evidence.run_git(
-        project_dir, "log", "--no-merges", f"--since={stamp}", "--format=%H %ct", "HEAD",
-    )
-    if rc != 0:
+    listed = evidence.commits_since(project_dir, started_at, no_merges=True)
+    if listed is None:
         return _cannot_tell("the session's commits could not be listed")
-    for line in out.splitlines():
-        sha, _, committed_at = line.partition(" ")
-        if not (gitstate.is_object_id(sha) and committed_at.isdigit()):
+    for sha, _abbrev, committed_at, _subject in listed:
+        if not gitstate.is_object_id(sha):
             return _cannot_tell("the session's commits could not be listed")
-        commits.append((sha, int(committed_at)))
+        commits.append((sha, committed_at))
     found_dropped: list[dict] = []
     activity = _other_session_activity(transcript_path, started_at, prawduct_dir)
     if activity is not None:
@@ -1963,11 +2467,12 @@ def _session_authored_paths(
         rc, out, _err = evidence.run_git(
             project_dir, "diff-tree", "--stdin", "--no-commit-id", "--name-only", "-z",
             *flags, input="\n".join(shas) + "\n",
+            strip=False,
         )
         if rc != 0:
             return _cannot_tell("the session's commits could not be diffed")
         authored.update(p for p in out.split("\0") if p)
-    rc, out, _err = evidence.run_git(project_dir, "diff", "--name-only", "-z", "HEAD")
+    rc, out, _err = evidence.run_git(project_dir, "diff", "--name-only", "-z", "HEAD", strip=False)
     if rc != 0:
         return _cannot_tell("the working tree could not be diffed against HEAD")
     authored.update(p for p in out.split("\0") if p)
@@ -2174,6 +2679,7 @@ def record_transfer_grant(
             "prior_fact_id": transfer.get("prior_fact_id"),
             "prior_reviews": transfer.get("prior_reviews"),
             "files": list(transfer.get("files") or []),
+            "surplus_files": list(transfer.get("surplus_files") or []),
             "advance_files": transfer.get("advance_files"),
         },
         dedupe_key="\0".join((base_tree, target_tree, prior_base, prior_head)),
@@ -2188,6 +2694,70 @@ def record_transfer_grant(
             file=sys.stderr,
         )
     return recorded
+
+
+#: The gates that record a base-advance transfer grant (:func:`record_transfer_grant`).
+_PR_GATE = "check-cumulative-critic"
+_STOP_GATE = "session-review-verdict"
+#: Whose recorded grant decides a merge's transfer at the release: either gate's,
+#: for exactly the merged span. Both decide by :func:`base_advance_transfer` and
+#: ask the suite about the span's head tree (the Stop gate's working tree is that
+#: tree when the spans match), and the record is keyed on the span alone, so when
+#: the two coincide (a clean tree at session end) only the first gate's fact
+#: exists: reading the PR gate's alone would miss a grant the PR gate also made.
+_GRANT_GATES = frozenset({_PR_GATE, _STOP_GATE})
+
+
+def recorded_transfer_grant(
+    facts: "list[dict]", base_tree: str, head_tree: str
+) -> "dict | None":
+    """A gate's recorded base-advance transfer grant (``_GRANT_GATES``) for
+    exactly the span ``base_tree`` → ``head_tree``, or None. The reader of
+    :func:`record_transfer_grant`'s facts, beside it so the shape has one home.
+
+    A later reader of a merged branch (the release's boundary-coverage op) asks
+    this FIRST: the authority already decided, against the tree it vouched for,
+    and re-deciding later from another checkout asks the suite question of
+    different evidence. Both endpoints must match: the base is the merge-base
+    tree the PR gate saw, which a merge leaves in place, and the head is the
+    tree it passed. A branch that moved after the grant (a records-only commit,
+    say) has no grant for its tip, and the reader re-decides.
+
+    Returns the grant in :func:`coverage.diagnose_base_advance_transfer`'s
+    ``match`` shape (``prior_base``, ``prior_head``, ``prior_fact_id``,
+    ``prior_reviews``, ``files``, ``surplus_files``, ``advance_files``) plus
+    ``grant_id``, so a reader can treat both alike. Grants are clone-local:
+    ``guard-refusal`` is not a transported kind (``evidence.TRANSPORTED_KINDS``),
+    so None also means "granted in another clone, perhaps"."""
+    for fact in reversed(facts):
+        if fact.get("kind") != "guard-refusal":
+            continue
+        body = fact.get("body")
+        if not isinstance(body, dict) or body.get("guard") != _TRANSFER_GUARD:
+            continue
+        if body.get("gate") not in _GRANT_GATES:
+            continue
+        interval, prior = body.get("interval"), body.get("prior_interval")
+        if not isinstance(interval, dict) or not isinstance(prior, dict):
+            continue
+        if (interval.get("base_tree"), interval.get("head_tree")) != (base_tree, head_tree):
+            continue
+        prior_base, prior_head = prior.get("base_tree"), prior.get("head_tree")
+        if not (isinstance(prior_base, str) and prior_base and isinstance(prior_head, str) and prior_head):
+            continue
+        return {
+            "grant_id": fact.get("id"),
+            "gate": body.get("gate"),
+            "prior_base": prior_base,
+            "prior_head": prior_head,
+            "prior_fact_id": body.get("prior_fact_id"),
+            "prior_reviews": body.get("prior_reviews"),
+            "files": list(body.get("files") or []),
+            # A grant recorded before the surplus existed carried none.
+            "surplus_files": list(body.get("surplus_files") or []),
+            "advance_files": body.get("advance_files"),
+        }
+    return None
 
 
 def commit_coverage(project_dir: Path) -> dict:
@@ -2398,13 +2968,69 @@ SPAN_FULL_UNREADABLE = "unreadable"
 #: Not a decline: the dispatcher asked for the whole bundle
 #: (`/prawduct:critic cumulative full`, :data:`critic_mode.FULL_SPAN_RATIONALE`).
 SPAN_FULL_OVERRIDE = "override"
+#: A frontier was found, but :func:`read_sort` names a file outside the delta
+#: that is still owed a read: one no boundary review on this branch rated on
+#: every goal (what was read before the read record existed, which each live
+#: branch reads once), or one back at bytes a review failed. The whole bundle
+#: is the span that reads it with its whole change in view.
+SPAN_FULL_NEVER_READ = "never-read"
+#: Not a decline: the base moved, and every condition of :func:`carry_verdict`
+#: held, so the span is the whole bundle and the files a boundary review on this
+#: branch rated, unchanged since, are carried rather than rated again.
+SPAN_FULL_CARRIED = "carried"
+
+
+def _branch_boundary_reviews(
+    project_dir: Path, read: dict, lineage: "set[str]"
+) -> "list[tuple[dict, dict, str | None]]":
+    """This branch's boundary reviews, in store order, as ``(fact, body, bundle
+    base tree)``: the one answer :func:`boundary_frontier` and :func:`read_sort`
+    both walk, so they cannot disagree about which reviews exist.
+
+    A review counts when it is a ``review`` fact at the boundary stage whose
+    ``head_commit`` is one of this branch's commits since the merge-base
+    (``lineage``). The store is shared by every worktree of the clone, so a
+    sibling branch's review stands beside this branch's. A release batch review
+    never counts: it rates merges on the integration base, not this branch's
+    bundle, and is never an edge, so neither a frontier nor a read may rest on
+    it. The bundle base is the tree of the ``base_reviewed`` commit, else the
+    ``base_tree`` (a bounded fact's ``base_tree`` is its own frontier, which is
+    why the commit is asked first); ``None`` when git cannot resolve the commit.
+    """
+    from . import critic_consolidate  # noqa: PLC0415 — lazy: critic_consolidate imports this module
+
+    trees: "dict[str, str | None]" = {}
+    out: "list[tuple[dict, dict, str | None]]" = []
+    for fact in read.get("facts", []):
+        if fact.get("kind") != "review":
+            continue
+        body = fact.get("body") or {}
+        try:
+            stage = critic_consolidate.stage_of_manifest(body)
+        except ValueError:
+            continue
+        if stage != critic_consolidate.STAGE_BOUNDARY or body.get("head_commit") not in lineage:
+            continue
+        if body.get("span") == coverage_algebra.RELEASE_SPAN:
+            continue
+        commit = body.get("base_reviewed")
+        if isinstance(commit, str) and commit:
+            if commit not in trees:
+                rc, tree, _err = evidence.run_git(project_dir, "rev-parse", f"{commit}^{{tree}}")
+                trees[commit] = tree if rc == 0 and tree else None
+            bundle_base = trees[commit]
+        else:
+            tree = body.get("base_tree")
+            bundle_base = tree if isinstance(tree, str) and tree else None
+        out.append((fact, body, bundle_base))
+    return out
 
 
 def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
     """The boundary review a repeat ``cumulative`` can be bounded from.
 
-    A ``cumulative`` re-reviewing a long branch re-rates every file an earlier
-    boundary review already rated at full rigor. When that review still stands
+    Over the whole span, a ``cumulative`` re-reviewing a long branch would re-rate
+    every file an earlier boundary review already rated. When that review still stands
     for the bundle — same base, on this lineage, a clean path to it — the
     interval from its tree to HEAD is the only unrated work, and a fact over
     it composes with the earlier one to the same PR-gate verdict the whole
@@ -2418,8 +3044,8 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
        fact's ``base_tree`` is its own frontier, so that alone would refuse
        every second repeat;
     3. on this lineage: its ``head_commit`` is one of this branch's commits
-       since the merge-base. The store is shared by every worktree of the
-       clone, so a sibling branch's review stands beside this branch's;
+       since the merge-base, and not a release batch review
+       (:func:`_branch_boundary_reviews` owns 1 and 3);
     4. not already at HEAD's tree — then the bundle is boundary-reviewed and a
        dispatch is today's full span;
     5. reached from the merge-base tree with no unresolved blocker
@@ -2438,10 +3064,12 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
     ``SPAN_FULL_*`` constants, and ``reason`` the sentence the dispatch prints.
     Anything unreadable is ``full`` with :data:`SPAN_FULL_UNREADABLE` — the
     whole span is today's behaviour, so not finding a frontier never costs
-    coverage.
+    coverage. A :data:`SPAN_FULL_BASE_MOVED` answer also carries
+    ``last_review``: the newest boundary review on this lineage, as
+    ``{"fact_id", "head_tree", "base_tree"}`` with ``base_tree`` its bundle
+    base (``None`` when git cannot resolve it), which :func:`carry_verdict`
+    asks for a clean path.
     """
-    from . import critic_consolidate  # noqa: PLC0415 — lazy: critic_consolidate imports this module
-
     def _full(code: str, reason: str) -> dict:
         return {"status": "full", "code": code, "reason": reason}
 
@@ -2461,43 +3089,25 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
     # descends from the merge-base it was reviewed against, so lineage is
     # membership here — one git call, where an ancestry test per boundary fact
     # in a clone-wide store cost seconds per dispatch.
-    rc, out, err = evidence.run_git(project_dir, "rev-list", f"{resolved['merge_base']}..HEAD")
-    if rc != 0:
-        return _full(SPAN_FULL_UNREADABLE, f"the branch history could not be read ({err or 'git rev-list failed'})")
-    lineage = {line.strip() for line in out.splitlines() if line.strip()}
-
-    trees: dict[str, "str | None"] = {}
-
-    def _tree_of(commit: str) -> "str | None":
-        if commit not in trees:
-            rc, tree, _err = evidence.run_git(project_dir, "rev-parse", f"{commit}^{{tree}}")
-            trees[commit] = tree if rc == 0 and tree else None
-        return trees[commit]
+    commits, err = evidence.branch_lineage(project_dir, resolved["merge_base"])
+    if commits is None:
+        return _full(SPAN_FULL_UNREADABLE, f"the branch history could not be read ({err})")
+    lineage = set(commits)
 
     facts = read.get("facts", [])
     base_moved = False
     base_unreadable = False
-    for fact in reversed(facts):
-        if fact.get("kind") != "review":
-            continue
-        body = fact.get("body") or {}
-        try:
-            stage = critic_consolidate.stage_of_manifest(body)
-        except ValueError:
-            continue
-        if stage != critic_consolidate.STAGE_BOUNDARY:
-            continue
-        # Lineage before base: another branch's review says nothing about this
-        # one, so only a review on this branch may report the base as moved.
+    last_review: "dict | None" = None
+    # Lineage before base: another branch's review says nothing about this
+    # one, so only a review on this branch may report the base as moved.
+    for fact, body, bundle_base in reversed(_branch_boundary_reviews(project_dir, read, lineage)):
         fact_head = body.get("head_commit")
-        if fact_head not in lineage:
-            continue
         base_reviewed = body.get("base_reviewed")
-        bundle_base = (
-            _tree_of(base_reviewed)
-            if isinstance(base_reviewed, str) and base_reviewed
-            else body.get("base_tree")
-        )
+        if last_review is None:
+            last_review = {
+                "fact_id": fact.get("id"), "head_tree": body.get("head_tree"),
+                "base_tree": bundle_base,
+            }
         if bundle_base is None and isinstance(base_reviewed, str) and base_reviewed:
             # A base commit git cannot resolve (gc'd, or a shallow clone) says
             # nothing about whether the base moved.
@@ -2534,15 +3144,222 @@ def boundary_frontier(project_dir: Path, *, read: "dict | None" = None) -> dict:
             "the base this branch's last boundary review recorded could not be resolved",
         )
     if base_moved:
-        return _full(
-            SPAN_FULL_BASE_MOVED,
-            "the base has moved since this branch's last boundary review, so the "
-            "delta since it would carry the base's own changes",
-        )
+        return {
+            **_full(
+                SPAN_FULL_BASE_MOVED,
+                "the base has moved since this branch's last boundary review, so the "
+                "delta since it would carry the base's own changes",
+            ),
+            "last_review": last_review,
+        }
     return _full(
         SPAN_FULL_NO_BOUNDARY_REVIEW,
         "this branch has no boundary review against its current base yet",
     )
+
+
+#: The review-fact keys that record what a boundary review rated: the judgeable
+#: subject files it rated on every goal at boundary rigor, and those it rated at
+#: BLOCKING-only rigor. Only a boundary-stage review writes them. A fact written
+#: before they existed carries neither, and so records nothing as read: trusting
+#: its `files_reviewed` instead would trust a field written for another question.
+READ_FULL_KEY = "read_full"
+READ_BLOCKING_KEY = "read_blocking"
+#: The manifest and fact key carrying :func:`read_sort`'s answer for a repeat
+#: cumulative, so which class a later finding's files fell in is a store query.
+READ_SORT_KEY = "read_sort"
+#: A repeat cumulative's three classes of bundle file. NEVER: no boundary review
+#: on this branch rated it on every goal. CHANGED: one did, and the bytes differ
+#: from every rating of it at any rigor. UNCHANGED: byte-identical to a rating, at
+#: both ends of its change (HEAD and the bundle base it was rated against).
+READ_NEVER = "never_read"
+READ_CHANGED = "changed"
+READ_UNCHANGED = "unchanged"
+READ_CLASSES = (READ_NEVER, READ_CHANGED, READ_UNCHANGED)
+#: :func:`read_sort` found no boundary review on this branch: a first review,
+#: with nothing to sort against.
+READ_SORT_FIRST = "first"
+READ_SORT_OK = "ok"
+READ_SORT_UNAVAILABLE = "unavailable"
+
+
+def read_sort(project_dir: Path, head_tree: str, *, read: "dict | None" = None) -> dict:
+    """Sort the bundle's judgeable files by what this branch's boundary reviews rated.
+
+    The bundle is merge-base → ``head_tree``. Each judgeable review subject in
+    it is one of :data:`READ_CLASSES`: the population a review's read record is
+    written from, so a judgeable record (oracle, never rated) is not sorted
+    and cannot sit in never-read for good. The reviews that count are
+    :func:`_branch_boundary_reviews`, the walk the frontier shares. Unlike the
+    frontier, the base they were reviewed against is not asked, so a read
+    survives a base advance.
+
+    What a review rated is read only from :data:`READ_FULL_KEY` and
+    :data:`READ_BLOCKING_KEY`; absent keys rate nothing. "Unchanged since
+    rated" is git's own tree comparison at BOTH ends of the file's change: the
+    path is absent from the diff of the rating review's ``head_tree`` against
+    ``head_tree``, and from the diff of the bundle base it was rated against
+    against the current merge-base. Matching bytes at HEAD alone are not the
+    change that was read once the base moved: a merge resolved to the branch's
+    side keeps the bytes and reverts the base's edit, which nobody rated.
+    A rating whose head tree git cannot diff is dropped, so its files fall to
+    never read; one whose base side cannot be read vouches for no file as
+    unchanged, so they fall to changed. A renamed file is a new path, and so
+    is never read. A rating never vouches as unchanged for a file a BLOCKING
+    finding of its own review names: that review read the file and failed it,
+    and a resolution is a fact about a fix, so bytes back at the failed ones
+    (a reverted fix) are changed, and read again.
+
+    Returns ``{"status": "ok", "sort": {class: [path, ...]}, "reviews": n}``
+    (paths in bundle order, ``reviews`` the boundary reviews consulted),
+    ``{"status": "first"}`` when the branch has no boundary review, or
+    ``{"status": "unavailable", "reason"}``. Unavailable means no sort, and the
+    dispatch is what it would have been without one.
+    """
+    from . import critic_consolidate  # noqa: PLC0415 — lazy: critic_consolidate imports this module
+
+    def _unavailable(reason: str) -> dict:
+        return {"status": READ_SORT_UNAVAILABLE, "reason": reason}
+
+    if read is None:
+        read = evidence.read_facts(project_dir)
+    precheck = _store_precheck(read)
+    if precheck is not None:
+        return _unavailable(f"the evidence store could not be read ({precheck[1]})")
+    resolved = coverage.resolve_merge_base_tree(project_dir)
+    if resolved["status"] != "ok":
+        return _unavailable(f"the merge-base could not be resolved ({resolved['reason']})")
+    commits, err = evidence.branch_lineage(project_dir, resolved["merge_base"])
+    if commits is None:
+        return _unavailable(f"the branch history could not be read ({err})")
+    lineage = set(commits)
+    bundle = evidence.tree_diff(project_dir, resolved["tree"], head_tree)
+    if bundle is None:
+        return _unavailable(f"the bundle {resolved['tree'][:12]}..{head_tree[:12]} could not be diffed")
+    files = coverage_algebra.judgeable_files(coverage_algebra.review_subjects(bundle))
+
+    def _paths(value) -> "set[str]":
+        return {p for p in value if isinstance(p, str)} if isinstance(value, list) else set()
+
+    reviews = _branch_boundary_reviews(project_dir, read, lineage)
+    if not reviews:
+        return {"status": READ_SORT_FIRST}
+    # (head_tree, bundle base tree or None, rated on every goal, rated BLOCKING-only,
+    # failed by the review's own BLOCKING findings), one per review that rated anything.
+    ratings: "list[tuple[str, str | None, set[str], set[str], set[str]]]" = []
+    for _fact, body, bundle_base in reviews:
+        full, blocking = _paths(body.get(READ_FULL_KEY)), _paths(body.get(READ_BLOCKING_KEY))
+        tree = body.get("head_tree")
+        if (full or blocking) and isinstance(tree, str) and tree:
+            failed: "set[str]" = set()
+            for finding in body.get("findings") or []:
+                if isinstance(finding, dict) and finding.get("severity") == "blocking":
+                    failed |= critic_consolidate.named_files(finding)
+            ratings.append((tree, bundle_base, full, blocking, failed))
+
+    rated_paths = sorted({f for f in files if any(f in a or f in b for _t, _b0, a, b, _x in ratings)})
+    diffs: "dict[tuple[str, str], list[str] | None]" = {}
+    mb_tree = resolved["tree"]
+    if rated_paths:
+        pairs = {(tree, head_tree) for tree, _b0, _a, _b, _x in ratings}
+        pairs |= {(base, mb_tree) for _t, base, _a, _b, _x in ratings if base is not None}
+        diffs = evidence.tree_diffs(project_dir, sorted(pairs), rated_paths)
+
+    def _differ(pair: "tuple[str | None, str]") -> "set[str] | None":
+        if pair[0] is None:
+            return None
+        got = diffs.get(pair)
+        return None if got is None else set(got)
+
+    # Per readable rating: the paths whose bytes differ from it at HEAD, and the
+    # paths whose base side differs from the bundle base it was rated against
+    # (None when that cannot be read, which vouches for no file's bytes).
+    readable = []
+    for tree, base, full, blocking, failed in ratings:
+        head_differ = _differ((tree, head_tree))
+        if head_differ is not None:
+            readable.append((head_differ, _differ((base, mb_tree)), full, blocking, failed))
+    sort: "dict[str, list[str]]" = {cls: [] for cls in READ_CLASSES}
+    for f in files:
+        if not any(f in full for _d, _bd, full, _b, _x in readable):
+            sort[READ_NEVER].append(f)
+        elif any(
+            (f in full or f in blocking) and f not in failed and f not in differ
+            and base_differ is not None and f not in base_differ
+            for differ, base_differ, full, blocking, failed in readable
+        ):
+            sort[READ_UNCHANGED].append(f)
+        else:
+            sort[READ_CHANGED].append(f)
+    return {"status": READ_SORT_OK, "sort": sort, "reviews": len(reviews)}
+
+
+def carry_verdict(
+    project_dir: Path, frontier: dict, head_tree: str, sort: "dict | None",
+    *, read: "dict | None" = None,
+) -> dict:
+    """May a base-moved repeat ``cumulative`` carry what this branch already read?
+
+    A repeat whose merge-base moved cannot be bounded: the delta since the last
+    boundary review would carry the base's own changes. Its span is the whole
+    bundle, new merge-base → HEAD, so the base's files never enter it. Carrying
+    lets :func:`read_sort` decide the subject inside that span: a file a
+    boundary review on this branch rated, unchanged since at both ends, is listed as
+    carried (``coverage_algebra.FILES_CARRIED_KEY``) and not rated again. That
+    is the claim :func:`coverage.diagnose_base_advance_transfer` makes for the
+    whole diff, made per file, and it rests on the same soundness boundary: git's
+    own byte comparison, nothing normalised, and a suite run that met the merged
+    tree to price the one thing no re-read of unchanged bytes would catch, those
+    bytes meeting the new base. Three conditions, every one asked so the
+    dispatch can name all that failed:
+
+    1. ``sort`` was derived (:func:`read_sort` answered ``ok``);
+    2. the path from the last boundary review's own bundle base to its head is
+       clean (``coverage_verdict`` ``covered``). The new fact spans the bundle
+       from the new merge-base, so no tree on that older path is a node of it,
+       and without this a blocker on a file it carried would be routed around
+       by a review that never re-read the file. Earlier reviews are reached by
+       induction: the last one was itself full, bounded from a clean path, or
+       carried only under this condition;
+    3. a suite run vouches for HEAD's tree (:func:`suite_vouches_for_tree`).
+
+    ``frontier`` is :func:`boundary_frontier`'s ``base-moved`` answer, whose
+    ``last_review`` names the review condition 2 asks of. Returns
+    ``{"status": "carried"}`` or ``{"status": "declined", "reasons": [...]}``,
+    each reason a clause the dispatch prints, the suite's with its remedy.
+    Anything unreadable declines: the whole span is today's behaviour.
+    """
+    if read is None:
+        read = evidence.read_facts(project_dir)
+    reasons: list[str] = []
+    if sort is None:
+        reasons.append("the read sort could not be derived")
+    last = frontier.get("last_review") or {}
+    last_base, last_head = last.get("base_tree"), last.get("head_tree")
+    if not (isinstance(last_base, str) and last_base and isinstance(last_head, str) and last_head):
+        reasons.append("the base this branch's last boundary review recorded could not be resolved")
+    elif _store_precheck(read) is not None:
+        reasons.append("the evidence store could not be read")
+    else:
+        verdict = coverage_algebra.coverage_verdict(
+            read.get("facts", []), last_base, last_head,
+            _cached_diff_fn(project_dir), _tree_key_fn(project_dir),
+        )
+        if verdict["status"] != "covered":
+            reasons.append(
+                f"the path to this branch's last boundary review ({last.get('fact_id')}) is "
+                f"{verdict['status']}, and only a review spanning the whole bundle can route "
+                "around a blocker on it"
+            )
+    vouches, why = suite_vouches_for_tree(project_dir, head_tree)
+    if not vouches:
+        reasons.append(
+            f"no suite run has met HEAD's tree ({why or 'no run recorded'}): "
+            f"{suite_remedy(project_dir).remedy}, then ask for this cumulative again"
+        )
+    if reasons:
+        return {"status": "declined", "reasons": reasons}
+    return {"status": "carried"}
 
 
 def session_review_verdict(project_dir: Path, *, record_grants: bool = False) -> dict:
@@ -2701,7 +3518,8 @@ def _imported_history_verdict(
     did not apply. Silent only when HEAD's tree never moved, where no sync
     brought anything in to excuse."""
     rc, out, _err = evidence.run_git(
-        project_dir, "ls-files", "--others", "--exclude-standard", "-z"
+        project_dir, "ls-files", "--others", "--exclude-standard", "-z",
+        strip=False,
     )
     if rc != 0:
         return _excuse_declined(verdict, "untracked files could not be listed")
@@ -2802,6 +3620,52 @@ def session_uncovered_cause(project_dir: Path) -> str:
     return coverage.format_uncovered_cause(explained, gate="stop")
 
 
+def session_fix_tail_deferral(
+    project_dir: Path, why: "list[str] | None" = None
+) -> "dict | None":
+    """:func:`fix_tail_deferral` asked for the Stop gate: the span is the PR
+    gate's with the working tree in place of HEAD's tree, as
+    :func:`_merge_base_verdict`'s is, so a tail the PR gate would defer does not
+    block session end, and uncommitted work outside the named files does.
+
+    Asked only once :func:`session_review_verdict` reads ``uncovered``, never
+    inside it: the session-start briefing reads that verdict too. None when it
+    does not defer or anything could not be read; ``why`` gets the predicate's
+    could-not-evaluate sentence (:func:`fix_tail_deferral`).
+
+    The policy is asked first, before the store read, the merge-base, the tree
+    capture and the composition: condition 1 is the cheap one, and in a
+    ``per_pr`` repo it is the whole answer, so every uncovered Stop there must
+    not pay the rest to learn it."""
+    from . import review_lane  # noqa: PLC0415 — lazy, as in _fix_tail_deferral
+
+    if not review_lane.boundary_review_policy(project_dir).per_release:
+        return None
+    read = evidence.read_facts(project_dir)
+    if _store_precheck(read) is not None:
+        return None
+    resolved = coverage.resolve_merge_base_tree(project_dir)
+    if resolved["status"] != "ok":
+        return None
+    capture = evidence.capture_tree(project_dir)
+    if capture.get("status") != "ok" or not capture.get("tree"):
+        return None
+    diff_fn, key_fn = _cached_diff_fn(project_dir), _tree_key_fn(project_dir)
+
+    def verdict_fn(f: list[dict], base: str, tgt: str) -> dict:
+        return coverage_algebra.coverage_verdict(f, base, tgt, diff_fn, key_fn)
+
+    facts = read.get("facts", [])
+    # The span must not compose, or there is nothing to defer: the session gate
+    # can read uncovered over a span the merge-base span covers or blocks.
+    if verdict_fn(facts, resolved["tree"], capture["tree"])["status"] != "uncovered":
+        return None
+    return fix_tail_deferral(
+        project_dir, facts, resolved["tree"], capture["tree"], resolved["merge_base"], verdict_fn,
+        why=why,
+    )
+
+
 def _merge_base_verdict(
     project_dir: Path,
     facts: list[dict],
@@ -2870,19 +3734,21 @@ def _merge_base_verdict(
     def verdict_fn(f: list[dict], base: str, tgt: str) -> dict:
         return coverage_algebra.coverage_verdict(f, base, tgt, diff_fn, key_fn)
 
-    transfer = coverage.diagnose_base_advance_transfer(
-        project_dir, facts, mb_tree, target, diff_fn, verdict_fn
+    # The one transfer decision (:func:`base_advance_transfer`), shared with the
+    # PR gate and the release op so none of them reads one span two ways;
+    # anything but `granted` reaches the deny path, the side a fail-closed
+    # control has to fall on. The suite is asked about the working tree, this
+    # gate's target.
+    decided = base_advance_transfer(
+        project_dir, facts, mb_tree, target, diff_fn, verdict_fn, suite_tree=None,
+        branch_commits=coverage.branch_commits(project_dir, resolved.get("merge_base")),
     )
-    # Every transfer decision reads `coverage.classify_transfer`, so this gate
-    # and the PR gate cannot read one status two ways; anything but `match`
-    # reaches the deny path, the side a fail-closed control has to fall on.
-    kind = coverage.classify_transfer(transfer)
-    if kind != "match":
-        if kind == "unavailable":
+    transfer, tests_reason = decided["transfer"], decided["tests_reason"]
+    if decided["decision"] == TRANSFER_DENIED:
+        if decided["kind"] == "unavailable":
             verdict["transfer_note"] = transfer_remedy(transfer, None)
         return verdict
-    tests_ok, tests_reason = suite_vouches_for_tree(project_dir)
-    if not tests_ok:
+    if decided["decision"] != TRANSFER_GRANTED:
         verdict["transfer_note"] = transfer_remedy(
             transfer, tests_reason, suite_step=suite_remedy(project_dir)
         )
@@ -2896,7 +3762,7 @@ def _merge_base_verdict(
     # nothing.
     if record_grants:
         record_transfer_grant(
-            project_dir, facts, transfer, mb_tree, target, "session-review-verdict"
+            project_dir, facts, transfer, mb_tree, target, _STOP_GATE
         )
     return {
         "status": "covered",
@@ -2912,34 +3778,88 @@ def _merge_base_verdict(
             "prior_fact_id": transfer["prior_fact_id"],
             "prior_reviews": transfer["prior_reviews"],
             "files": transfer["files"],
+            "surplus_files": transfer["surplus_files"],
             "advance_files": transfer["advance_files"],
             "tests_reason": tests_reason,
         },
     }
 
 
-#: The modes that run the end-of-cycle goals; any other latest mode on a
-#: finished plan earns the synthesis nudge.
+#: The modes that run the end-of-cycle goals. ``verify-resolutions`` is not
+#: among them and is not their opposite either: it resolves an earlier review's
+#: findings, so whether synthesis ran is read off the review it resolves
+#: (:func:`_review_verified_passes_stand_on`), never off the pass itself.
 _CRITIC_MODE_SYNTHESIS = frozenset({
     _CRITIC_MODE_FINAL,
     _CRITIC_MODE_CUMULATIVE,
 })
 
 
+def _review_mode(fact: dict) -> str:
+    """A review fact's persisted mode; a fact with none predates the field and
+    was a ``final`` (legacy hooks pre-v1.3.13 recorded no mode).
+
+    ``evidence.read_facts`` keeps a review whose body is a dict whatever its
+    fields hold, and this feeds the Stop hook, so a mode that is not a string
+    (a list or a dict would raise on the set lookup the caller makes) reads as
+    ``""``: no known mode, so not synthesis."""
+    mode = (fact.get("body") or {}).get("mode", _CRITIC_MODE_FINAL)
+    return mode if isinstance(mode, str) else ""
+
+
+def _review_verified_passes_stand_on(
+    reviews: list[dict], fact: dict
+) -> "tuple[dict | None, dict]":
+    """``(stands_for, last)``: the review whose goals ``fact`` stands for, and
+    the fact the walk stopped at. ``stands_for`` is ``fact`` itself unless it
+    is a ``verify-resolutions`` pass, else — walked back over every such pass —
+    the review the first of them resolves, or ``None`` when the walk reaches no
+    review that is not a verify pass; then ``last`` is the pass whose link
+    ended it, which the caller asks why (:func:`coverage_algebra.missing_anchor`).
+
+    The walk follows the recorded LINK, not store position:
+    ``coverage_algebra.prior_review`` is the one owner of "which review does
+    this pass verify" — the review the pass recorded as its anchor, else, on a
+    fact from before that record, the newest earlier review at its
+    ``base_tree`` — and ``carried_blocking`` takes the same hop to find the
+    findings a pass rolls call over. Position would answer a nearby question
+    ("what ran before the pass") and differ from it whenever another review
+    was recorded between the reviewed one and its verification; the tree alone
+    differs from it whenever another worktree reviewed the same tree.
+    ``reviews`` is the store's review facts in store order. The steps and the
+    walk's end are ``coverage_algebra.walk_links``': a recorded anchor is found
+    wherever it sits, so a store naming a cycle of passes ends the walk at a
+    revisit, and that reaches no review.
+    """
+    last = fact
+    for current in coverage_algebra.walk_links(reviews, fact):
+        if _review_mode(current) != _CRITIC_MODE_VERIFY_RESOLUTIONS:
+            return current, last
+        last = current
+    return None, last
+
+
 def _critic_session_satisfies_gate(project_dir: Path) -> tuple[bool, str]:
-    """Check whether the latest Critic review satisfies end-of-cycle synthesis.
+    """Check whether end-of-cycle synthesis has run on a finished plan.
 
     Returns ``(True, "")`` when the gate is satisfied, ``(False, reason)``
     otherwise. The gate is advisory: it fires when a multi-chunk build plan
     is finished — every chunk ``done`` or ``dropped`` by
-    ``plan_status.is_finished``, never by a ticked box (#1051) — but the most
-    recent Critic review was not a ``final`` or ``cumulative`` one, so the
-    end-of-cycle goals (Coherence, Design, the Records Pass, Framework-Specific
-    Checks) have not run. The mode is
-    telemetry read from the latest ``review`` FACT in the evidence store
-    (kernel-v3 chunk 04: no gate — even an advisory one — reads the
-    ``.critic-findings.json`` cache); it steers a workflow nudge, never
-    evidence acceptance (D4).
+    ``plan_status.is_finished``, never by a ticked box (#1051) — but the
+    review this session's latest one stands for was not a ``final`` or
+    ``cumulative``, so the end-of-cycle goals (Coherence, Design, the Records
+    Pass, Framework-Specific Checks) have not run. The mode is telemetry read
+    from ``review`` FACTS in the evidence store (kernel-v3 chunk 04: no gate —
+    even an advisory one — reads the ``.critic-findings.json`` cache); it
+    steers a workflow nudge, never evidence acceptance (D4).
+
+    "The review the latest one stands for" is the latest review fact from this
+    worktree and branch, unless it is a ``verify-resolutions`` pass: a pass
+    resolves an earlier review's findings and does not undo that review's
+    synthesis, so the walk follows each pass back to the review it verifies
+    (:func:`_review_verified_passes_stand_on`). Read off the pass itself, every
+    clean close of a boundary review that raised findings drew a nudge to run a
+    ``final`` nobody owed.
 
     Specific cases (in order):
     0. A broken work-unit binding (two live plans claim this branch) →
@@ -2947,12 +3867,24 @@ def _critic_session_satisfies_gate(project_dir: Path) -> tuple[bool, str]:
     1. No build plan bound, or no chunks declared → satisfied (non-chunked work).
     2. Single-chunk plan → satisfied (the one Critic run is the final).
     3. Multi-chunk plan not finished → satisfied (mid-cycle).
-    4. Finished multi-chunk plan, latest review fact from this worktree and
-       branch is neither ``final`` nor ``cumulative`` → unsatisfied. Run
+    4. Finished multi-chunk plan, no review fact from this worktree and branch
+       → satisfied (nothing to judge).
+    5. Finished multi-chunk plan, the review the latest one stands for is
+       ``final`` or ``cumulative`` → satisfied. A trailing chain of verify
+       passes over a ``cumulative`` is this case.
+    6. Finished multi-chunk plan, that review is anything else (a ``chunk``,
+       directly or under verify passes — including a ``chunk`` recorded after
+       a ``cumulative``, which the walk reaches first) → unsatisfied. Run
        ``/prawduct:critic final`` for end-of-cycle synthesis.
-    5. Finished multi-chunk plan, latest mode is final/cumulative (or no
-       review fact from this worktree and branch — nothing to judge)
-       → satisfied.
+    7. Finished multi-chunk plan, the latest review is a verify pass whose
+       links reach no other review → unsatisfied. A verify pass runs Goals 1-3
+       over a delta; the walk is how it inherits synthesis, and with nothing at
+       the end of it there is no record that synthesis ran. Unlike case 4 this
+       session DID review, so "nothing to judge" does not apply. When the pass
+       that ends the walk names, by a review id's shape, a review this store
+       does not hold, the NOTE names that review (and the pass that recorded
+       it, when that pass is not the latest review) and offers both repairs: sync it in if another clone recorded it, else
+       run a ``final``, since a dropped or unreadable fact never arrives.
     """
     binding = work_unit.resolve(project_dir)
     if binding.state == "broken":
@@ -2982,25 +3914,66 @@ def _critic_session_satisfies_gate(project_dir: Path) -> tuple[bool, str]:
     # recorded from THIS worktree on THIS branch, so another worktree's review
     # never steers this advisory. A fact with no `actor.branch` (written before
     # it was recorded) is matched on its worktree alone.
+    #
+    # Only the LATEST review is filtered so. The walk back from a verify pass
+    # follows its link over the whole store: the review a pass verifies is the
+    # one it stands on wherever it was recorded (a fresh worktree of a reviewed
+    # branch verifies a review recorded elsewhere — `verify_anchor`), and that
+    # is not a sibling's newer review steering this one.
     here = str(project_dir)
     branch = gitstate.current_branch(project_dir)
+    reviews = evidence.facts_of_kind(facts, "review")
     review_facts = [
         f
-        for f in evidence.facts_of_kind(facts, "review")
+        for f in reviews
         if (f.get("actor") or {}).get("worktree") == here
         and (f.get("actor") or {}).get("branch", branch) == branch
     ]
     if not review_facts:
         return True, ""
-    latest_body = review_facts[-1].get("body") or {}
-    mode = latest_body.get("mode", _CRITIC_MODE_FINAL)
-    if mode not in _CRITIC_MODE_SYNTHESIS:
+    latest = review_facts[-1]
+    stands_for, stopped_at = _review_verified_passes_stand_on(reviews, latest)
+    if stands_for is None:
+        missing = coverage_algebra.missing_anchor(reviews, stopped_at)
+        if missing is not None:
+            # The pass names a review this store does not hold. It may be
+            # another clone's, not yet synced, or a fact this store dropped or
+            # could not read, which no sync brings back, so the NOTE offers
+            # both repairs rather than waiting for one that may never come.
+            # The pass that named it is the one the walk stopped at, which is
+            # the latest only when no other pass stands between them.
+            who = (
+                "the review it verifies" if stopped_at is latest
+                else f"the review that {stopped_at.get('id')}, a pass on its chain, verifies"
+            )
+            return False, (
+                f"All {total} chunks done or dropped; last Critic review was "
+                f"'{_CRITIC_MODE_VERIFY_RESOLUTIONS}', and {who} ({missing}) is not "
+                "in this clone's evidence store, so nothing here shows end-of-cycle "
+                "synthesis ran. If that review was recorded in another clone, run "
+                "`prawduct-hook evidence sync` to ingest it and this NOTE re-judges; "
+                "otherwise run /prawduct:critic final for end-of-cycle synthesis "
+                "(Coherence, Design, the Records Pass) before pushing."
+            )
         return False, (
             f"All {total} chunks done or dropped; last Critic review was "
-            f"'{mode}'. Run /prawduct:critic final for end-of-cycle "
-            "synthesis (Coherence, Design, the Records Pass) before pushing."
+            f"'{_CRITIC_MODE_VERIFY_RESOLUTIONS}', and no review it verifies is "
+            "on record, so nothing shows end-of-cycle synthesis ran. Run "
+            "/prawduct:critic final for end-of-cycle synthesis (Coherence, "
+            "Design, the Records Pass) before pushing."
         )
-    return True, ""
+    mode = _review_mode(stands_for)
+    if mode in _CRITIC_MODE_SYNTHESIS:
+        return True, ""
+    last = (
+        f"'{mode}'" if stands_for is latest
+        else f"a verify-resolutions pass over a '{mode}' review"
+    )
+    return False, (
+        f"All {total} chunks done or dropped; last Critic review was {last}. "
+        "Run /prawduct:critic final for end-of-cycle synthesis (Coherence, "
+        "Design, the Records Pass) before pushing."
+    )
 
 
 def _repo_relative(project_dir: Path, path: Path) -> str:
@@ -3159,6 +4132,31 @@ def _transfer_missing_input(transfer: dict) -> str:
     )
 
 
+def _transfer_advance_clause(transfer: dict) -> str:
+    """What a granted transfer can say about the base advance: its size (or
+    that it was unreadable), and, when the reviewed span changed more than the
+    branch's own diff, that the extra files are the base's own bytes.
+
+    "None of them yours" holds only with no surplus: a base merge inside the
+    reviewed span (or a stacked branch reviewed from below its parent) puts
+    some of the advance's files in that span, so the claim narrows to the
+    branch's own diff and the surplus clause states what was checked."""
+    advance = transfer.get("advance_files")
+    surplus = transfer.get("surplus_files") or []
+    if advance is None:
+        clause = "the advance's own diff was unreadable, so its size is unknown"
+    elif surplus:
+        clause = f"the advance touched {len(advance)} judgeable file(s), none in the branch's own diff"
+    else:
+        clause = f"the advance touched {len(advance)} judgeable file(s), none of them yours"
+    if surplus:
+        clause += (
+            f"; the reviewed span also changed {len(surplus)} surplus file(s), "
+            "each byte-identical to the new base at its head"
+        )
+    return clause
+
+
 def transfer_remedy(
     transfer: dict,
     tests_reason: "str | None",
@@ -3215,10 +4213,15 @@ def transfer_remedy(
             "that is not a finding that this gap is genuine work, only that the "
             "cheap check was unavailable" + _transfer_missing_input(transfer)
         )
+    surplus = transfer.get("surplus_files") or []
+    carried = (
+        f"; that span's {len(surplus)} other file(s) are the new base's own bytes"
+        if surplus else ""
+    )
     lead = (
         f"the branch's own diff is byte-identical to the span review "
         f"{transfer['prior_fact_id']} already covered ({len(transfer['files'])} "
-        "judgeable file(s)), and the base advance touched none of them — the ONLY "
+        f"judgeable file(s){carried}), and the base advance touched none of them — the ONLY "
         "condition denying the transfer is that no saved suite run has met this "
         f"tree ({tests_reason})."
     )
@@ -3628,13 +4631,21 @@ def check_cumulative_critic(project_dir: Path) -> int:
       reviews that delta and closes the gap.
 
     One computed exception precedes that verdict: when the span went uncovered
-    only because the BASE ADVANCED, coverage **transfers** — conditions and
-    their rationale in :func:`coverage.diagnose_base_advance_transfer` and
+    only because the BASE ADVANCED, coverage **transfers** — decided by
+    :func:`base_advance_transfer`, with the conditions and their rationale in
+    :func:`coverage.diagnose_base_advance_transfer` and
     :func:`suite_vouches_for_tree`, which own them. All hold → exit 0
     with the transfer named, and the firing recorded
     (:func:`record_transfer_grant` — the transfer's yield has to be countable).
     Any unverifiable → no transfer and the remedy above stands unchanged,
     because authority fails closed.
+
+    A second, after the transfer and only under ``boundary_review: per_release``:
+    a blocker-free fix tail is **deferred** to the release check
+    (:func:`fix_tail_deferral`) → exit 0, ``satisfied (fix tail deferred to the
+    release)`` on stdout and a ``NOTE:`` on stderr naming the review, the tail's
+    files and the release check that owes them a read. Never for a BLOCKING
+    finding, and never coverage.
 
     Composed verdicts are memoized across calls (:mod:`verdict_cache`), because
     the gate is polled several times a session and a cold verdict pays for its
@@ -3668,6 +4679,156 @@ def check_cumulative_critic(project_dir: Path) -> int:
                 "the next call. The verdict itself is unaffected.",
                 file=sys.stderr,
             )
+
+
+def fix_tail_deferral(
+    project_dir: Path,
+    facts: "list[dict]",
+    base_tree: str,
+    tip_tree: str,
+    merge_base: str,
+    verdict_fn,
+    *,
+    tip: str = "HEAD",
+    base_tip: "str | None" = None,
+    why: "list[str] | None" = None,
+) -> "dict | None":
+    """May the uncovered span ``base_tree`` → ``tip_tree`` merge now, its fix
+    tail owed to the release check rather than to a verify round? (#1222, #1232
+    decisions 1 and 5.) The one predicate: the PR gate (:func:`_branch_coverage`)
+    and the Stop gate ask it of a live branch (``tip`` is ``HEAD``; the Stop
+    gate's ``tip_tree`` is the working tree), and the release's
+    boundary-coverage op asks it of a merged branch (``tip`` is the merge's
+    second parent, ``base_tip`` its first), so all three read one span one way.
+
+    A DEFERRAL, never coverage: nothing composes over the tail, and the release
+    check reads it not covered (``tail-deferred``) until a release batch review
+    has read it. Every condition must hold, and each is asked here:
+
+    1. **The policy is ``per_release``**, read where a governance change cannot
+       supply its own authority: for a live branch
+       :func:`review_lane.boundary_review_policy` (the merge-base with the
+       repo's integration branch, its tip, and the working tree); for a merged
+       one, the merge-base, the merge's first parent and the tip.
+    2. **The tail is fix churn** by :func:`coverage.diagnose_fix_churn`: an
+       anchor review taken on this branch after the merge-base, coverage
+       composing base → anchor with no blocker, and every judgeable file of the
+       tail named by that review's findings (file-level evidence, which is why
+       this defers and never grants).
+    3. **No BLOCKING finding stands on the branch.** No review whose head tree
+       is a tree of the branch (merge-base..tip, or ``tip_tree``) carries an
+       unresolved blocker. Condition 2 already refuses a blocked anchor or a
+       blocked prefix; this one also refuses a blocker recorded by a review the
+       composition never walked (one at the tip itself, say), because a
+       BLOCKING finding never defers.
+    4. **No tail path is a risk surface** (:func:`risk.paths_touch_held_risk_surface`,
+       every path the tail changes, judgeable or not, against the surfaces this
+       checkout, the merge-base and the base's tip declare, the repo's
+       integration branch included for a stacked unit, so a branch cannot
+       remove one): a tail on a risk surface still buys its verify round.
+
+    Returns None when it does not defer, including whenever something could not
+    be read (a relaxation that cannot be evaluated relaxes nothing). Otherwise
+    ``{"fact_id", "files" (the tail's judgeable files), "path" (the review ids
+    composing base → anchor, with the anchor), "warning", "note"}``.
+
+    Never raises: it sits on the PR gate's and inference's path, which must
+    answer when a relaxation cannot be evaluated. A crash is None, and a caller
+    that passes ``why`` gets one sentence saying so, so it can say the deferral
+    never got a look rather than read as "not a fix tail".
+    """
+    try:
+        return _fix_tail_deferral(
+            project_dir, facts, base_tree, tip_tree, merge_base, verdict_fn, tip, base_tip
+        )
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- a relaxation that cannot be evaluated relaxes nothing
+        if why is not None:
+            why.append(f"the fix-tail deferral could not be evaluated ({type(exc).__name__}: {exc})")
+        return None
+
+
+def _fix_tail_deferral(project_dir, facts, base_tree, tip_tree, merge_base, verdict_fn, tip,
+                       base_tip=None):
+    """:func:`fix_tail_deferral`'s body, which may raise; see it for the contract."""
+    from . import review_lane, risk  # noqa: PLC0415 — lazy: only a per_release repo reaches past condition 1
+
+    if tip == "HEAD":
+        if not review_lane.boundary_review_policy(project_dir).per_release:
+            return None
+    elif not review_lane.boundary_review_policy_of_merge(project_dir, merge_base, tip,
+                                                         base_tip).per_release:
+        return None
+
+    churn = coverage.diagnose_fix_churn(
+        project_dir, facts, tip_tree, base_tree, merge_base, verdict_fn, tip=tip
+    )
+    if churn is None or churn.get("status") != "churn":
+        return None
+    anchor = next(
+        (f for f in facts if f.get("kind") == "review" and f.get("id") == churn["fact_id"]),
+        None,
+    )
+    anchor_tree = ((anchor or {}).get("body") or {}).get("head_tree")
+    if not anchor_tree:
+        return None
+
+    rc, trees, _err = evidence.run_git(project_dir, "log", "--format=%T", f"{merge_base}..{tip}")
+    if rc != 0:
+        return None
+    branch_trees = set(trees.split()) | {tip_tree}
+    resolved = coverage_algebra.resolution_index(facts)
+    for fact in facts:
+        if fact.get("kind") != "review":
+            continue
+        if ((fact.get("body") or {}).get("head_tree")) not in branch_trees:
+            continue
+        if coverage_algebra.unresolved_blocking(fact, resolved):
+            return None
+
+    # Renames off, so a risk surface the tail renamed away is matched by its old path.
+    tail = evidence.tree_diff(project_dir, anchor_tree, tip_tree, renames=False)
+    if tail is None:
+        return None
+    # Risk surfaces as the integration branch held them too (the merge-base,
+    # and the base's tip or the merged branch's tip and the merge's first
+    # parent), so a branch cannot rewrite its own surfaces to buy the deferral.
+    # A live branch also reads the repo's integration branch, never only a
+    # stacked unit's own base, which an unmerged branch can rewrite.
+    held_at = ((merge_base, *review_lane.integration_revs(project_dir)) if tip == "HEAD"
+               else (merge_base, base_tip, tip))
+    touched, _why = risk.paths_touch_held_risk_surface(
+        project_dir, gitstate.get_prawduct_dir(project_dir), tail, held_at
+    )
+    if touched:
+        return None
+
+    upstream = verdict_fn(facts, base_tree, anchor_tree)
+    path = [s["id"] for s in upstream.get("path") or [] if s.get("kind") == "review"]
+    return {
+        "fact_id": churn["fact_id"],
+        "files": churn["delta_files"],
+        "path": path + ([churn["fact_id"]] if churn["fact_id"] not in path else []),
+        "warning": churn["warning"],
+        "note": churn["note"],
+    }
+
+
+def fix_tail_deferral_note(deferral: dict) -> str:
+    """The sentence both gates print when :func:`fix_tail_deferral` defers: the
+    review, the tail's files, and the release check that now owes them a read.
+    One home, so the PR gate and the Stop gate cannot describe one deferral two
+    ways."""
+    files = deferral["files"]
+    shown = ", ".join(files[:4]) + (f" (+{len(files) - 4} more)" if len(files) > 4 else "")
+    return (
+        f"boundary_review is per_release, so this fix tail is DEFERRED to the "
+        f"release, not covered: no review has read {shown} since review "
+        f"{deferral['fact_id']} ({deferral['warning']} warning + {deferral['note']} "
+        f"note finding(s), 0 unresolved BLOCKING). The release check "
+        f"(`prawduct-hook check-boundary-coverage`) reads it `tail-deferred` "
+        f"until a release batch review (`/prawduct:critic cumulative` on the integration "
+        f"branch's own checkout at its tip, with a clean tree) has read it."
+    )
 
 
 def branch_coverage_verdict(
@@ -3731,8 +4892,15 @@ def _branch_coverage(
     - ``blocked`` — a path composes but carries unresolved BLOCKING findings.
     - ``transferred`` — uncovered by composition, granted by the base-advance
       transfer; ``transfer`` and ``tests_reason`` say what vouched.
-    - ``uncovered`` — nothing composes and no transfer holds. ``transfer_stale``
-      is the near-miss reason when byte identity held and the suite did not.
+    - ``deferred`` — uncovered by composition, no transfer, and the fix tail
+      after a blocker-free review is deferred to the release check
+      (:func:`fix_tail_deferral`, per_release only). Not coverage: the gate
+      passes, and ``deferral`` names the review and the tail's files a release
+      batch review owes a read. A reader that does not know this status must
+      not read it as covered.
+    - ``uncovered`` — nothing composes, no transfer holds and nothing defers.
+      ``transfer_stale`` is the near-miss reason when byte identity held and
+      the suite did not.
 
     Keys prefixed ``_`` are the rendering context: the verdict closure built
     over this invocation's diff/key memos. They are returned rather than
@@ -3779,50 +4947,64 @@ def _branch_coverage(
     # not move a byte reads as uncovered and buys a full re-review. Attempt the
     # transfer BEFORE anything is rendered: when it holds this is a pass, and
     # the remedy block the printer would otherwise write describes a problem the
-    # operator does not have. Condition 3 lives here rather than in the
-    # diagnosis because the test evidence is this module's — and because the
+    # operator does not have. Condition 3 lives in this module rather than in
+    # the diagnosis because the test evidence is this module's — and because the
     # near miss (byte identity holds, the suite has not met the merged tree) has
     # a remedy worth naming: a suite run, which is minutes against a
-    # cumulative's tens of them.
-    transfer = coverage.diagnose_base_advance_transfer(
+    # cumulative's tens of them. The decision is :func:`base_advance_transfer`'s,
+    # shared with the Stop gate and the release op.
+    decided = base_advance_transfer(
         project_dir,
         read.get("facts", []),
         base_tree,
         head_tree,
         diff_fn,
         verdict_fn,
+        suite_tree=head_tree,
+        branch_commits=coverage.branch_commits(project_dir, resolved.get("merge_base")),
     )
-    if coverage.classify_transfer(transfer) == "match":
-        tests_ok, tests_reason = suite_vouches_for_tree(project_dir, head_tree)
-        if tests_ok:
-            if record_grants:
-                record_transfer_grant(
-                    project_dir,
-                    read.get("facts", []),
-                    transfer,
-                    base_tree,
-                    head_tree,
-                    "check-cumulative-critic",
-                )
-            return {
-                "status": "transferred",
-                "verdict": verdict,
-                "transfer": transfer,
-                "tests_reason": tests_reason,
-                **common,
-            }
+    transfer, tests_reason = decided["transfer"], decided["tests_reason"]
+    if decided["decision"] == TRANSFER_GRANTED:
+        if record_grants:
+            record_transfer_grant(
+                project_dir,
+                read.get("facts", []),
+                transfer,
+                base_tree,
+                head_tree,
+                _PR_GATE,
+            )
         return {
-            "status": "uncovered",
+            "status": "transferred",
             "verdict": verdict,
             "transfer": transfer,
-            "transfer_stale": tests_reason,
+            "tests_reason": tests_reason,
             **common,
         }
+    # The transfer failed: a blocker-free fix tail may still merge, owed to the
+    # release check (per_release only). Asked after the transfer, the order the
+    # release op reads a merged span in too.
+    why: list[str] = []
+    deferral = fix_tail_deferral(
+        project_dir,
+        read.get("facts", []),
+        base_tree,
+        head_tree,
+        resolved.get("merge_base", ""),
+        verdict_fn,
+        why=why,
+    )
+    if deferral is not None:
+        return {"status": "deferred", "verdict": verdict, "deferral": deferral, **common}
     return {
         "status": "uncovered",
         "verdict": verdict,
         "transfer": transfer,
-        "transfer_stale": None,
+        # Said by the printer, so a deferral that never got a look does not read
+        # as one that looked and found no fix tail.
+        "deferral_unavailable": why[0] if why else None,
+        # The near miss: byte identity held and the suite had not met the tree.
+        "transfer_stale": tests_reason if decided["decision"] == TRANSFER_SUITE_STALE else None,
         **common,
     }
 
@@ -3904,12 +5086,7 @@ def _cumulative_critic_verdict(project_dir: Path, read: dict, cache) -> int:
 
     transfer = answer.get("transfer")
     if status == "transferred":
-        advance = transfer["advance_files"]
-        advanced = (
-            "the advance's own diff was unreadable, so its size is unknown"
-            if advance is None
-            else f"the advance touched {len(advance)} judgeable file(s), none of them yours"
-        )
+        advanced = _transfer_advance_clause(transfer)
         print(
             f"satisfied (transferred across base advance "
             f"{transfer['prior_base'][:12]}→{base_tree[:12]}; branch diff "
@@ -3922,6 +5099,17 @@ def _cumulative_critic_verdict(project_dir: Path, read: dict, cache) -> int:
         )
         return 0
 
+    if status == "deferred":
+        deferral = answer["deferral"]
+        print(
+            f"satisfied (fix tail deferred to the release): coverage composes "
+            f"{base_tree[:12]}..review {deferral['fact_id']} with 0 unresolved "
+            f"blocking, and the {len(deferral['files'])} judgeable file(s) changed "
+            "since it are all files its findings named."
+        )
+        print(f"NOTE: {fix_tail_deferral_note(deferral)}", file=sys.stderr)
+        return 0
+
     transfer_stale = answer.get("transfer_stale")
 
     print(
@@ -3930,6 +5118,8 @@ def _cumulative_critic_verdict(project_dir: Path, read: dict, cache) -> int:
         f"({verdict.get('reason', 'no path')}).",
         file=sys.stderr,
     )
+    if answer.get("deferral_unavailable"):
+        print(f"NOTE: {answer['deferral_unavailable']} — the gate is applied in full.", file=sys.stderr)
     # Everything else in this block is a pure function of the current tree, so
     # without this line round five reads exactly like round one — the measured
     # complaint from a six-round branch was that block #6 was indistinguishable
@@ -4060,7 +5250,7 @@ def _cumulative_critic_verdict(project_dir: Path, read: dict, cache) -> int:
     # this carrier once restated which tree a verify pass anchored, and #722's
     # wrong reading of that shipped here and in the PR skill at once (#723).
     print(
-        lead + "/prawduct:critic cumulative — it reviews the whole span and records "
+        lead + "/prawduct:critic cumulative — it covers the whole span and records "
         "the fact composition needs. When the gap follows a review of uncommitted "
         "work, a narrower route closes it: " + POST_FIX_COVERAGE,
         file=sys.stderr,
@@ -4089,8 +5279,10 @@ def verify_coverage(project_dir: Path) -> int:
     ``.test-evidence.json``'s ``changes_referenced`` list.
 
     Exit codes:
-      0 — check passed, or skipped (``coverage_required: false`` — the v1.4
-          default; opt-in by design).
+      0 — check passed; skipped (``coverage_required: false`` — the v1.4
+          default; opt-in by design); or ``unchecked:`` — no changed file was
+          judged and some the verifier did not read could execute, so nothing
+          was checked. Exit 0 is therefore never by itself a coverage pass.
       1 — at least one changed file the evidence can judge is missing from
           ``changes_referenced``, or a precondition failed (evidence
           missing/invalid, schema lacks F4a fields, git base unresolved).
@@ -4212,12 +5404,21 @@ def verify_coverage(project_dir: Path) -> int:
     # `coverage_algebra.is_executable_path` — the one predicate — so this stays
     # a reading of the CRT-5D8Q boundary rather than a second file-type table
     # beside it. `skipped` and `out_of_remit_changed` keep precedence: a file the
-    # verifier disclaimed is out of jurisdiction whatever its suffix.
+    # verifier disclaimed is out of jurisdiction whatever its suffix. A file the
+    # repo declares static content is not executable either, unless a test
+    # reads its prefix as data, which the coupling declaration says. The
+    # declarations in force are HEAD's, as the diff judged here is, and a
+    # static one only once the integration branch carries it
+    # (`coverage.suite_declarations`).
+    declared = coverage.suite_declarations(
+        project_dir, "HEAD", base=coverage.integration_base(project_dir, base)
+    )
+    static, coupled_prefixes = declared.static, declared.coupled
     nonexecutable = [
         f for f in changed
         if f not in skipped
         and f not in out_of_remit_changed
-        and not coverage_algebra.is_executable_path(f)
+        and not coverage_algebra.is_executable_path(f, static, coupled_prefixes)
     ]
     missing = [
         f for f in changed
@@ -4250,12 +5451,32 @@ def verify_coverage(project_dir: Path) -> int:
         )
         print(
             f"note: {len(nonexecutable)} changed file(s) no test can execute "
-            f"(prose / framework state) — reported, not gated ({preview})."
+            f"(prose / framework state / declared static content) — reported, not "
+            f"gated ({preview})."
         )
     if not missing:
+        judged = len(changed) - len(skipped) - len(out_of_remit_changed) - len(nonexecutable)
+        # A file the verifier never read but a test could execute (Swift under a
+        # symbol-grep verifier that reads Python, or a config file) is not gated,
+        # but closing on "ok … covered" when nothing at all was judged reads as a
+        # coverage pass, and architecture.md's per-file dispatch norm says a
+        # language without rules is never reported as passed. Prose needs no
+        # test and a deleted file has nothing left to test, so neither counts.
+        unread = [
+            f for f in out_of_remit_changed
+            if (project_dir / f).is_file()
+            and coverage_algebra.is_executable_path(f, static, coupled_prefixes)
+        ]
+        if judged == 0 and unread:
+            print(
+                f"unchecked: no changed file was judged; {len(unread)} of the "
+                f"{len(out_of_remit_changed)} out-of-remit file(s) could be executed "
+                f"by a test and were not read, so their coverage was not checked. "
+                f"Not a pass, and not gated (level: {coverage_level})."
+            )
+            return 0
         print(
-            f"ok: {len(changed) - len(skipped) - len(out_of_remit_changed) - len(nonexecutable)} judged "
-            f"changed file(s) covered (level: {coverage_level})"
+            f"ok: {judged} judged changed file(s) covered (level: {coverage_level})"
         )
         return 0
 

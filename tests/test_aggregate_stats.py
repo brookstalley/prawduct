@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
+from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -24,6 +25,8 @@ _ROOT = Path(__file__).resolve().parent.parent / "plugin"
 sys.path.insert(0, str(_ROOT))
 
 from lib import aggregate, contribution, evidence  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
+from conftest import TEST_NOW_EPOCH, suite_now  # noqa: E402
 
 SCHEMA = contribution.load_schema()
 #: A Wednesday; ISO 2026-W40 and every week before it have settled.
@@ -66,7 +69,7 @@ def _reviews(n, *, ts=W40, plugin="3.7.1", seconds=300):
 
 
 def _git(repo, *args):
-    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+    subprocess.run(["git", *args],
                    cwd=str(repo), check=True, capture_output=True, timeout=15)
 
 
@@ -361,13 +364,11 @@ class TestCommand:
 
 def test_the_hook_dispatches_the_command(tmp_path):
     """The wiring, end to end: the hook runs the lib body on a real store."""
-    stamp = (datetime.now(timezone.utc) - timedelta(weeks=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stamp = (suite_now() - timedelta(weeks=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
     repo = _repo(tmp_path, "a", _reviews(5, ts=stamp))
-    result = subprocess.run(
-        [sys.executable, str(_ROOT / "bin" / "prawduct-hook"), "aggregate-stats", str(repo), "--json"],
-        cwd=str(tmp_path), capture_output=True, text=True, timeout=60,
-        env={"CLAUDE_PLUGIN_ROOT": str(_ROOT), "HOME": str(tmp_path),
-             "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"},
+    result = run_hook(
+        "aggregate-stats", str(repo), "--json", cwd=tmp_path,
+        env={"HOME": str(tmp_path), "CLAUDE_PLUGIN_ROOT": str(_ROOT)},
     )
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
@@ -408,6 +409,10 @@ class _Collector(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def date_time_string(self, timestamp=None):
+        # The stock `Date` header reads the wall clock; the suite has one clock.
+        return formatdate(TEST_NOW_EPOCH, usegmt=True)
 
     def log_message(self, *args):
         pass
@@ -478,11 +483,17 @@ class TestCollectorFetch:
         assert "larger than 200 bytes" in err
 
     def test_an_unreachable_collector_exits_1(self, monkeypatch, capsys):
-        probe = socket.socket()
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-        probe.close()
-        monkeypatch.setattr(contribution, "COLLECTOR_ENDPOINT", f"http://127.0.0.1:{port}/v1/report")
+        import urllib.error
+        import urllib.request
+
+        def refused(self, *_a, **_k):
+            raise urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
+
+        # The opener `_get` builds fails as urllib fails on a closed port, with a URLError
+        # around the refusal; `_get`'s handling of it runs for real. A real refused connection
+        # is tested on the upload's transport (tests/preferences/test_stats_contribution_consent.py),
+        # not on this one.
+        monkeypatch.setattr(urllib.request.OpenerDirector, "open", refused)
         code, out, err = _run(["--collector"], capsys)
         assert code == 1 and out == ""
         assert "could not be fetched" in err

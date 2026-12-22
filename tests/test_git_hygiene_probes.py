@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import re
-import sys
+import shutil
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -18,9 +17,8 @@ from lib.advisory_store import (
     make_codebase,
     run_all_probes,
 )
+from conftest import scrubbed_env, set_suite_clock
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-HOOK = REPO_ROOT / "plugin" / "bin" / "prawduct-hook"
 DAY = 86400
 
 
@@ -33,8 +31,7 @@ def _isolated_registry():
 
 def git(cwd: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
-         "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *args],
+        ["git", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *args],
         cwd=str(cwd), capture_output=True, text=True, check=True,
     ).stdout
 
@@ -93,7 +90,7 @@ class TestFires:
         merged(clone, "feat/a")
         gone = tmp_path / "gone"
         git(clone, "worktree", "add", "-q", "--detach", str(gone))
-        subprocess.run(["rm", "-rf", str(gone)], check=True)
+        shutil.rmtree(gone)
         (c,) = probe(clone)
         assert c.trigger_summary.startswith("1 dead worktree entry, 1 merged local branch can")
 
@@ -102,9 +99,12 @@ class TestFires:
         and find each proposed removal in its output, with the command to do it."""
         merged(clone, "feat/a")
         (c,) = probe(clone)
-        result = subprocess.run(
-            [sys.executable, str(HOOK), *c.recommended_action.split()[1:]], cwd=str(clone),
-            capture_output=True, text=True, timeout=60, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "h")},
+        from _hook_inproc import run_hook
+
+        # In process: a `python3` child would make this test uncacheable.
+        result = run_hook(
+            *c.recommended_action.split()[1:], cwd=clone,
+            env=scrubbed_env(tmp_path / "h", PATH="/usr/bin:/bin"),
         )
         assert result.returncode == 0, result.stderr
         for line in c.evidence:
@@ -175,8 +175,8 @@ class TestSiblings:
         commit(wt, "side.txt")
         git(clone, "merge", "-q", "--no-ff", "-m", "merge side", "feat/side")
         assert probe(clone) == [], "just used: not proposed"
-        real = time.time
-        monkeypatch.setattr(git_hygiene.time, "time", lambda: real() + 8 * DAY)
+        # Past every file just written (their mtimes are real, after the suite clock's instant).
+        set_suite_clock(monkeypatch, 3650 * DAY)
         (c,) = probe(clone)
         assert f"remove-worktree {wt.resolve()}" in c.evidence
 

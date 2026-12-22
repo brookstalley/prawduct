@@ -40,20 +40,25 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from conftest import SHAPED_REFLECTION  # noqa: E402
+from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH, scrubbed_env  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = REPO_ROOT / "plugin"
 HOOK = PLUGIN / "bin" / "prawduct-hook"
 GOLDEN_DIR = Path(__file__).resolve().parent / "fixtures" / "host_seam_golden"
 UPDATE = os.environ.get("PRAWDUCT_UPDATE_GOLDENS") == "1"
+
+# Each case's subject is the entry point as the harness starts it: a fresh interpreter, its
+# exact streams and exit code. The in-process runner would test a different thing.
+pytestmark = pytest.mark.uncacheable(
+    "golden output of the hook entry points as the harness runs them, one real child per case"
+)
 
 # A standing block the Stop gate's verdict readers parse (see
 # `lib/gates.turn_declares_in_flight`).
@@ -71,7 +76,7 @@ _TASKS = [{"type": "workflow", "name": "review-changes", "id": "wf_abc123"}]
 
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        ["git", *args],
         cwd=str(repo), capture_output=True, text=True, timeout=30, check=True,
         env=_sealed_env(repo.parent),
     ).stdout.strip()
@@ -80,15 +85,12 @@ def _git(repo: Path, *args: str) -> str:
 def _sealed_env(tmp: Path) -> dict[str, str]:
     home = tmp / "home"
     home.mkdir(exist_ok=True)
-    return {
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "HOME": str(home),
-        "LANG": "C.UTF-8",
-        "LC_ALL": "C.UTF-8",
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
+    return scrubbed_env(
+        home,
+        PATH=os.environ.get("PATH", "/usr/bin:/bin"),
+        LANG="C.UTF-8",
+        LC_ALL="C.UTF-8",
+    )
 
 
 def _hook_env(tmp: Path, repo: Path | None, **extra: str) -> dict[str, str]:
@@ -270,7 +272,7 @@ class TestSessionStart:
         _git(repo, "worktree", "add", "-q", "-b", "wt", str(worktree))
         # Its reflog would read as fresh activity on its own; backdate it so the
         # transcript is the only recent signal.
-        month_ago = time.time() - 30 * 86400
+        month_ago = TEST_NOW_EPOCH - 30 * 86400  # the suite clock, which the hook ages it by
         os.utime(repo / ".git" / "worktrees" / "wt" / "logs" / "HEAD", (month_ago, month_ago))
         encoded ="".join(c if c.isalnum() else "-" for c in str(worktree.resolve()))
         transcripts = tmp_path / "config" / "projects" / encoded

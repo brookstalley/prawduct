@@ -6,7 +6,7 @@ how a product's architectural direction survives contact with a hundred future d
 
 The failure this spec exists to prevent: prawduct's coherence machinery keeps artifacts
 **fresh** — when code and artifact disagree, the artifact gets updated to describe reality
-(Principle 3, Living Documentation). Applied to a norm, that reflex runs backwards: work that
+(Principle 13, Coherent Artifacts). Applied to a norm, that reflex runs backwards: work that
 diverges from a declared direction gets *documented as the new reality*, and the divergence is
 laundered into legitimacy through the documentation-upkeep pipeline itself. Every reviewer
 correctly executes their instructions and the wrong outcome still ships, because the framework

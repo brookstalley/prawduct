@@ -86,7 +86,8 @@ deeper three-reviewer review at any size.
 Nothing asks for this list, and leaving it unset is a healthy state. Unset, two things escalate:
 prawduct's framework-shaped defaults (`skills/`, `lib/gates*`, `bin/*hook*`, plus any contract
 paths you list in boundary-patterns.md), which rarely match a product's own tree, and volume — 12
-or more judgeable files. There is no file-count fallback below that: prawduct will not review a
+or more judgeable files, not counting declared static content (`static_content_prefixes`). There
+is no file-count fallback below that: prawduct will not review a
 small change to your riskiest code more deeply unless you have named that code here.
 
 **A declared list REPLACES those defaults, it does not add to them** — the contract paths from
@@ -267,13 +268,17 @@ declared command that runs an in-repo shell script which runs `testament run` co
 `{junit_xml}` argument to pass on. Where no declared command runs testament, as far as prawduct can
 read, the session-start advisory `testament-evidence:declared-command-skips-testament` says so.
 
-**`test_commands:`** — the multi-environment form (backend + web + mobile): one canonical
-invocation per environment, each run under the same rules as `test_command:` (shlex-split,
+**`test_commands:`** — the several-suites form: one canonical invocation per suite (backend + web +
+mobile, or a slow suite beside a fast one), each run under the same rules as `test_command:` (shlex-split,
 mandatory `{junit_xml}`, an unquoted ` #` begins a comment); counts aggregate across all reports into ONE evidence
 record, and any launch failure or unparseable report fails the whole record. Declare it ONLY as
 this block-sequence-of-strings shape (flow style `[a, b]` and nested mappings are refused, not
 silently ignored). Mutually exclusive with `test_command:`. Ingest path: repeat `--from-junit` once
-per report.
+per report, in declaration order. Each command is also recorded on its own, with its per-test
+results: `record --command <n>` runs or ingests one alone, and `record --parallel` runs them side
+by side (opt-in: commands sharing one machine contend). The PR gate wants a current record of every
+declared command, so a suite owed only when some paths change has no declaration yet: declared, it
+runs on every PR.
 
 ```yaml
 test_commands:
@@ -304,10 +309,19 @@ classname (pytest's module path, or the class's own file in any language). One w
 diff cannot be read counts as touched, and its status line says why. The policy's answer is
 decided then and printed with the flake: `accept` notes it; `warn` has the boundary Critic warn;
 `block` leaves it failed, so the record stays red. A flake outside the branch's diff is noted
-under every policy. An unknown value is refused.
+under every policy. An unknown value is refused. A test that failed in a whole run and then
+passed in a `record --narrow` rerun of the same tree is a flake too, judged when the gates compose
+the rerun: `block` keeps it failed; `warn` and `accept` let it pass, and `warn` names it. Whatever
+the policy, a flake still in the tree that no backlog item names, in a test no branch touched,
+raises the session-start
+`unfiled-flaky-tests` advisory, whose action files one item per test under the title it shows; the
+policy decides what the flake does to this branch's record, the item gets it fixed. A test that
+fails on every attempt is not a flake: it is red, under every policy.
 
 **`tests_dirs:`** — whitespace-separated test trees for the coverage verifier (default: `tests`).
-One verifier run unions discovery across all of them.
+One verifier run unions discovery across all of them. A fix round reads it too: a changed file
+under it that no recorded run maps to a test keeps `verify-resolutions` from dispatching on narrow
+runs.
 
 ```yaml
 tests_dirs: engine/tests server/tests
@@ -330,6 +344,48 @@ costs suite runs, never a false `current`. Absent or `[]` couples nothing extra.
 suite_coupled_prefixes:
   - documentation/
   - .prawduct/artifacts/data-model.md
+```
+
+## static_content_prefixes (opt-in)
+
+Declare the paths that hold static content: files nothing in the product executes, serves as code
+or parses, such as stylesheets, static example pages or a file of design values kept with the
+documents. Without it a branch made of such files pays the whole code path at the PR boundary: a
+fresh whole-suite run, and a three-reviewer boundary review once enough of them change.
+
+A declared static file is still reviewed. It still needs review coverage, so the doc-only PR fast
+path still refuses it, and it still needs a change record. What the declaration changes:
+
+- a change confined to static content leaves recorded suite evidence `current`, so the suite is
+  not re-run for it;
+- the coverage floor (`coverage_required`) asks no test to reference a static file;
+- static files do not count toward the boundary review's volume escalator, so a static-heavy
+  branch gets one reviewer instead of three unless it touches a risk surface.
+
+A declaration lightens work only once it is on the integration branch. Each check reads the
+declarations from the tree it judges (the tree the suite ran against, `HEAD`, or the tree under
+review), and a static prefix counts only when the merge-base with the integration branch declares
+it or a prefix containing it. So the branch that adds or widens a declaration pays the full path for
+its own suite runs, coverage floor and boundary review, a branch may narrow one, and an uncommitted
+edit lightens nothing. A repo whose integration branch does not resolve (no `main`, `origin/main` or
+`base_branch:`) gets nothing lighter from a declaration. A declaration the
+reader refuses, or one not yet on the integration branch, is named in the `test-status` reason and
+the roster rationale when it is why nothing was lightened.
+
+A path under a `suite_coupled_prefixes` entry is never static: a test reads it as data, and that
+declaration wins any overlap. Governance-protected prose is never static either, because an agent
+executes it; that bound matches a path segment, so a file under any `skills/`, `templates/`,
+`methodology/` or `agents/` directory is judged in full however you declare it.
+
+Entries are repo-relative path PREFIXES, not globs, and the trailing slash is yours to write
+(`site/` does not match `site-assets/`). Declare it ONLY as a block sequence of strings. A
+declaration the reader cannot read whole declares NOTHING static, the reverse of
+`suite_coupled_prefixes`, because being static only lightens a change's cost: a typo costs suite
+runs and reviewers, never a lighter path. Absent or `[]` declares nothing.
+
+```yaml
+static_content_prefixes:
+  - design-system/
 ```
 
 ## learnings_budgets (opt-in override)
@@ -382,9 +438,21 @@ The most full review rounds one body of work may buy before `critic-begin` refus
 4). `verify-resolutions` is never refused by the budget and never counted — it is how a BLOCKING finding clears,
 so a ceiling that ate it would strand findings with no command that resolves them.
 
+A plan's cadence is not counted either: the scope's first boundary review (its first `cumulative`), and each
+chunk's first review in any other mode. The budget ends a review loop, and those reviews are the plan's own steps.
+Counted, they ran out any plan with more chunks than the budget before its boundary review (owner ruling
+2026-11-23). At the ceiling a dispatch that is itself one of them still runs. Its chunks are the ones it will
+name, `--chunks` or the proposal. A later review of a chunk, a second `cumulative`, and a review naming no chunk
+are counted. A release batch review (`span: release`) is never counted and takes no scope's boundary
+slot: it is the release's own step on the integration branch, and counting it would leave `--force` as the only
+route past a held `per_release` release (owner ruling 2026-11-26).
+
 The unit is the build-plan SCOPE, not the branch: a branch may carry two scopes (one would charge
 the other), and on a trunk-based repo the merge-base span is zeroed by every push, so a
-branch-counted rule could never fire. A dispatch that resolves no scope is not budgeted at all.
+branch-counted rule could never fire. A dispatch that resolves no scope, on a branch no plan claims, is
+budgeted by the branch's own unplanned rounds: those that resolved no scope either and were recorded on this
+branch's name, so neither a plan's rounds nor a merged-in branch's are charged (owner ruling 2026-12-17).
+On a detached HEAD there is no such branch, and nothing is refused.
 
 The scope's rounds are still bounded — the evidence store is shared by every worktree of the
 clone, and holds the rounds other clones ran on this branch once their notes are ingested, so
@@ -413,6 +481,64 @@ reading.
 
 Set to `null` to disable it entirely; raise it if this repo genuinely reviews more. A budget that
 gets `--force`d past every time is a budget set wrong.
+
+## boundary_review (opt-in)
+
+Where the boundary review runs. `per_pr`, the default, runs it at every PR. `per_release` is for a
+repo that releases often: eligible work takes its boundary review once per release batch instead
+of at its own PR. The review is moved, not skipped: the release check refuses the release until a
+boundary-stage review has read every merge since the last release, at its PR or in a release batch
+review.
+
+Eligible is derived, never declared: the branch's plan has at most three chunks, none declaring
+`Critic mode:` or `Type: cumulative-final`, nothing it changed is a risk surface, and it changes at
+most 10 judgeable files. That work's PR is covered by its inner review. In the same repo, a fix
+tail after a blocker-free review may merge before a review reads it, deferred to that release
+check; a tail on a risk surface still buys its verify round. BLOCKING findings clear only through
+`verify-resolutions`, at either point.
+
+The value in force is the repo's integration branch's, never a stacked unit's base: a PR needs
+it at both the merge-base and that branch's tip, the release check at the tip. So the branch that adds `per_release` is still judged
+`per_pr`, and so is one forked before the branch dropped it. A branch may drop it, never add it. Anything but exactly `per_release` (absent, null, a
+typo, another case) reads `per_pr`. A PR in a repo whose integration branch does not resolve is
+`per_pr`; the release check there takes this checkout's own value, the stricter reading for it.
+The lane and the deferral read risk surfaces the same way: `risk_surfaces:` and
+`boundary-patterns.md` as the integration branch holds them too, so a branch can add a surface,
+never remove one.
+
+**The release check blocks.** `check-releasability` refuses a `per_release` release, nothing
+pending or not, with `boundary-uncovered:` while any entry `check-boundary-coverage` lists is not
+covered, and `boundary-unevaluable:` when it cannot answer; `check-boundary-coverage --gate` exits
+1 and 3 on the same verdict. Under `per_pr` both stay advice, except that `--gate` exits 3 on a
+report it could not evaluate, and a `tail-deferred` tail (merged unread under `per_release`) still
+refuses, exit 1. The route out of
+`boundary-uncovered` is the release batch review: `/prawduct:critic cumulative` on the integration
+branch's own checkout at its tip with a clean tree, where `critic-begin --mode cumulative` derives
+the release span (`--span release` is the explicit form). It rates what no boundary review read
+since the release anchor, or since the oldest such entry when one sits before the anchor. A blocker
+it raises is fixed there and cleared by `verify-resolutions`. A merged branch's own blocker is not
+re-checked: merging over it was the owner's call at the PR.
+
+What a correct release can still meet, now that this blocks (each reads not covered unless said):
+
+| Class | Blocks? | Route out |
+|---|---|---|
+| Squash merge (`direct`) | Yes, unless its PR review spans exactly the trees it landed (`batch-covered`) | The release batch review |
+| Work committed on the base, a hotfix (`direct`) | Yes | The release batch review |
+| A reopen commit's version bump | Only when `release_version_files:` was not declared at the anchor (`direct`) | Declare it (it counts from the next release); the batch review this time |
+| Octopus merge (`unknown`) | Yes | The release batch review, which credits it like any merge |
+| A merge of a history sharing no merge-base with the base (`--allow-unrelated-histories`, a subtree import), or one git could not diff or read (`unknown`) | Yes | The release batch review, which credits it by what it brought onto the base |
+| A fragment no commit on the base added (untracked, or its branch unmerged): `unknown`, no commit | Yes, and no review can credit it | Commit or merge it, or delete a stray one |
+| A pruned release's withheld scope, merged before the anchor | Yes | The release batch review, whose span then starts at that scope's first parent |
+| #1250's base-advance transfer (`pr-transferred`) | No, covered. A transfer whose suite condition failed reads `uncovered` and blocks | The batch review, or the suite run its reason names |
+| A boundary review recorded in another clone | Yes until synced | `prawduct-hook evidence sync` |
+| Owed work whose every change is back to its content both at the release anchor and where the release span starts, or a merge that brought no judgeable change onto the base (`reverted`) | No, covered: nothing of it ships. A partial revert, or a revert of work the last release shipped, stays owed | — |
+| No release anchor (no release file, no version tag) | Yes, `boundary-unevaluable` | Tag the commit your last release shipped (`git tag vX.Y.Z <commit>`) or cut with `cut-change-log`; with no release yet, opt in after the first |
+| The walk since the anchor failed (`walk-failed`), an unreadable or newer-schema store, a refused fragment, an unresolvable base | Yes, `boundary-unevaluable` | Fix what the reason names (update the plugin for newer facts, `base_branch:` for the base) |
+
+```yaml
+boundary_review: per_release
+```
 
 ## native_review_pairing (development builds only, on by default)
 
@@ -466,16 +592,40 @@ facts auto-resolve a teammate's advisory on next sync.
   `legacy-backlog-format` probe may nudge.
 - **`backlog_prefixes`** — OPTIONAL declared prefix vocabulary for /prawduct:backlog validation
   (e.g. [STH, CRT, SYN]). Emergent by default; declare only if you want validation.
-- **`backlog_backend`** — set to `markdown` to declare that this product is staying on the
-  markdown backlog PERMANENTLY: no GitHub remote, another forge, air-gapped, or an owner who does
-  not want an Issues tracker. It resolves `backlog-service-migration-required` and NOTHING else —
-  the format, schema and grooming nudges keep running, because a product staying on the file needs
-  its hygiene more, not less. Absent means undecided, which is the default and keeps the migration
-  nudge. `markdown` is the only defined value. Set it with
-  `/prawduct:backlog decline-migration <reason>`, which records the reason as a comment directly
-  above the field; unset it by deleting the line. An actual cutover (the backlog-service repo
-  scalar, written by `scrub`) wins outright if both are set — having migrated beats declaring you
-  never will.
+- **`backlog_backend`** — which backlog is live; one owner, `lib/backlog_selector.py`, answers it
+  for every reader. Absent, it is inferred: GitHub Issues when `backlog_service_repo` is set, the
+  markdown file otherwise — which is every product that has never set it. Values:
+  - `markdown` — the product is staying on the markdown backlog PERMANENTLY: no GitHub remote,
+    another forge, air-gapped, or an owner who does not want an Issues tracker. It resolves
+    `backlog-service-migration-required` and NOTHING else — the format, schema and grooming nudges
+    keep running, because a product staying on the file needs its hygiene more, not less. Set it
+    with `/prawduct:backlog decline-migration <reason>`, which records the reason as a comment
+    directly above the field; unset it by deleting the line. An actual cutover (the backlog-service
+    repo scalar, written by `scrub`) wins if both are set — having migrated beats declaring you
+    never will.
+  - `issues` — GitHub Issues, stated rather than inferred; `backlog_service_repo` names the repo.
+  - `external` — the backlog lives in a tracker prawduct cannot read, such as Jira, worked through
+    the agent's connector for it. It wins over a `backlog_service_repo` left from an earlier
+    cutover: prawduct then reads and writes neither GitHub Issues nor `.prawduct/backlog.md`, the
+    advisories that read either store go quiet (a stray `TODO.md` is offered to the tracker
+    instead of imported), the session briefing names the tracker instead of a count, and the
+    adapter refuses its ops (`external-backend`) except `file-upstream`, which reports bugs to
+    prawduct's own tracker. Name the tracker with `backlog_external_tracker`. How the tracker
+    carries prawduct's items is the product's own, written by its agent to
+    `.prawduct/backlog-tracker.md` from the questions in `docs/backlog-tracker-definitions.md`
+    (`/prawduct:backlog define`); until it exists, the `backlog-tracker-definitions` advisory
+    (`info`) says so.
+
+  The value is read case-insensitively. Any other value is read as `external` — prawduct then uses
+  neither of its own backlogs, so a typo cannot mean GitHub writes the owner asked to stop — and
+  raises the `backlog-backend-declaration` advisory at `warn`. `external` with no tracker named, or
+  `issues` with no repo, raises it at `info`. Either way it names what is wrong.
+- **`backlog_external_tracker`** — under `backlog_backend: external`, the tracker's name as the
+  owner says it (`Jira`, `Linear`); the briefing, the PR gate and `/prawduct:backlog` say it.
+  Ignored on the other backends.
+- **`backlog_external_item_url`** — OPTIONAL, under `backlog_backend: external`: a link template
+  for one item, with `{key}` where the key goes (`https://acme.atlassian.net/browse/{key}`). The PR
+  gate's `close-owed-at-merge` lines carry the link; without it they name the key alone.
 
 - **`backlog_archive_scope`** — set to `open` by hand at cutover (beside `backlog_service_repo`)
   when the import ran with `--archive-scope open`, so the closed/archived items stayed off the
@@ -493,6 +643,8 @@ Also read by the backlog probes:
 ```yaml
 backlog_format_version:
 backlog_backend:
+backlog_external_tracker:
+backlog_external_item_url:
 backlog_prefixes: []
 backlog_external_imports: []
 backlog_last_groomed_at:

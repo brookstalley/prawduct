@@ -39,6 +39,7 @@ import json
 import sys
 from pathlib import Path
 
+from .. import clock
 from . import context, core, ids, query, upstream
 
 # GitHub-mutating ops — refused under an untrusted-triggered Actions run absent an
@@ -103,7 +104,15 @@ _EXIT_CLASS: dict[str, int] = {
     # The in-repo `file` op's own-target check, classified the same way and for
     # the same reason.
     "foreign-target": 2,
+    # The product's backlog lives in an external tracker (`backlog_backend:
+    # external`), so this adapter has no backlog to act on. Not retryable: the
+    # declaration is committed state, and the answer is the tracker's connector.
+    "external-backend": 2,
 }
+
+#: Ops that still run when the backlog lives in an external tracker. Filing a
+#: report upstream goes to prawduct's own tracker, not the product's backlog.
+_EXTERNAL_BACKEND_OPS: frozenset[str] = frozenset({"file-upstream"})
 
 #: Per-op usage, keyed by the op name — **the usage table**. It is the referent
 #: every instruction surface points at when it bounds a caller to "the ops the
@@ -407,6 +416,27 @@ def is_help_request(argv: list[str]) -> bool:
     return _take_global_flag(argv, "--help", resolve_op(argv))[0]
 
 
+def _external_backend_refusal(project_dir) -> dict | None:
+    """The refusal envelope when the backlog lives in an external tracker."""
+    from .. import backlog_selector  # noqa: PLC0415 — lazy, like the transport
+
+    if project_dir is None:
+        return None
+    state_path = Path(project_dir) / ".prawduct" / "project-state.yaml"
+    if backlog_selector.backend_at(state_path) != backlog_selector.EXTERNAL:
+        return None
+    tracker = backlog_selector.external_tracker_at(state_path)
+    where = tracker or "an external tracker (`backlog_external_tracker` is unset)"
+    definitions, pointer = backlog_selector.definitions_answer(Path(project_dir))
+    return core.error(
+        "external-backend",
+        f"this product's backlog lives in {where}, not in a tracker this adapter "
+        f"reads or writes; file, update and close items there with its connector, and {pointer}",
+        retryable=False,
+        details={"tracker": tracker, "definitions": definitions},
+    )
+
+
 def run(project_dir, argv: list[str], *, transport=None) -> int:
     """Dispatch ``backlog <op> ...``; emit the envelope, return an exit code.
 
@@ -439,6 +469,16 @@ def run(project_dir, argv: list[str], *, transport=None) -> int:
 
     op = argv[0]
     rest = argv[1:]
+
+    # A product whose backlog lives in an external tracker gets no backlog from
+    # this adapter: every op on the product's own backlog would read or write a
+    # GitHub tracker that is not live, which is how mixed tickets happen.
+    # An op that does not exist is answered as one first: a typo should hear "no
+    # such op", not a reason that would hold only for a real one.
+    if op in _ALL_OPS and op not in _EXTERNAL_BACKEND_OPS:
+        refusal = _external_backend_refusal(project_dir)
+        if refusal is not None:
+            return _emit(refusal, json_mode=json_mode)
 
     # SEC-5 — withhold writes under an untrusted-triggered Actions run (pwn-request
     # defense). Checked before dispatch so no mutating path can run at all.
@@ -1159,7 +1199,6 @@ def _run_cache_query(rest: list[str], project_dir):
         return core.error("validation", "cache-query requires --repo owner/repo")
     scope = f"{parsed[0]}/{parsed[1]}"
 
-    from datetime import datetime, timezone  # noqa: PLC0415 — only this op needs a clock
     from pathlib import Path  # noqa: PLC0415 — only this op needs a path
 
     from . import cachequery  # noqa: PLC0415 — lazy; no other op reads the store
@@ -1183,7 +1222,7 @@ def _run_cache_query(rest: list[str], project_dir):
         return core.error("validation", f"{name} requires at least one argument")
 
     common = {"project_dir": Path(project_dir), "scope": scope,
-              "now": datetime.now(timezone.utc)}
+              "now": clock.now()}
     open_only = not flags.get("all")
 
     if name == "open":
@@ -2090,6 +2129,10 @@ def _print_human_ok(data) -> None:
             _print_item_line(cand)
             if cand.get("why"):
                 print(f"    {cand['why']}")
+            # Advice from the base branch's history, on the same footing as the
+            # why: a candidate whose legs already shipped must not read as clean.
+            if (cand.get("base_history") or {}).get("note"):
+                print(f"    history: {cand['base_history']['note']}")
         print(f"  {data.get('count', len(candidates))} candidate(s)")
     elif "items" in data:
         # A list result.

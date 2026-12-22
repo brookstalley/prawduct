@@ -199,6 +199,52 @@ Why the conclusion stands for now:
 Next: re-run from about 2026-12-01 for the full October batch, and run the fix-share
 classification on its edges before calling the direction.
 
+## Escape re-run 2026-12-03 (full)
+
+This run supersedes the partial run above. With the October batch scored and the fix share
+measured, repo F's fast work escapes no more than governed work, and the point estimate is lower.
+The study's first conclusion holds. The partial run's apparent reversal was rework, and nearly all
+of repo F's rework is planned change, not defect fixes.
+
+- **Instrument:** `escape.py` at `4dc24e947d05`, unchanged, run over fresh clones of the same repo
+  list. Repo F's October integration branches no longer existed apart from its default branch, so the
+  default-branch run covered them. Repo F was ungoverned in every scored landing. Scored with `rerun.py`, with now pinned at 2026-12-03T17:08Z. Every
+  October landing's 30-day window had closed by then.
+- **Window:** landings after the study's cutoff (2026-09-10T06:00Z). A landing whose 30-day window
+  was still open at that time is counted as window-open and left out of the rate.
+- **Fix share:** 60 rework edges per group were sampled (`rerun_batches.py`, at most 12 per repo outside repo F)
+  and classified with the study's prompt and models (`wf-fix-classification.js`). Sonnet labelled
+  all 180, and Opus agreed on 24 of the 30 it also labelled (the study: 23 of 30). Escapes per kLOC
+  are the rework rate times the fix share, as in section 2. The ranges come from a 95% Wilson
+  interval on the share.
+
+| Group | Landings | Window-open | Scoreable | kLOC | Rework / kLOC | Fix share | Escapes / kLOC |
+|---|---|---|---|---|---|---|---|
+| repo F | 237 | 79 | 158 | 360.8 | 1.30 | 6/60 (10%) | **0.13** (0.06–0.26) |
+| ungoverned, excluding F | 827 | 407 | 420 | 119.1 | 2.05 | 16/60 (27%) | **0.55** (0.35–0.80) |
+| governed | 1264 | 528 | 736 | 714.0 | 1.88 | 13/60 (22%) | **0.41** (0.25–0.63) |
+
+One repo-F landing adds about 159,000 source lines (44% of its kLOC), and three more add
+22,000–26,000 each. Large landings lower a rate, so the rates were rescored without them
+(`rerun_fixshare.py … --cap N`).
+Leaving out landings over 50,000 lines gives escapes per kLOC of 0.22 for repo F, 0.55 for
+the other ungoverned repos and 0.43 for governed. Leaving out those over 20,000 gives 0.27, 0.54 and 0.59. On
+rework alone the cap closes the gap (2.67 against 2.74 governed at 20,000), so what
+separates repo F is its fix share. Its sampled rework is 54 of 60 planned change, and none of its
+six fixes was labelled high severity. The other ungoverned repos had 3 high-severity fixes and governed
+repos had none.
+
+Limits on reading this:
+- The intervals overlap once the outsized landings are capped, so "no worse" is supported and
+  "better" is not.
+- The proxy counts only escapes that someone found and fixed (section 2), which favours repos that
+  track bugs less. That bias runs against repo F's low figure, not for it.
+- Several sampled edges in every group are version-number bumps that a later release rewrote, and
+  they count as planned change. The bias is the same for each group but lowers every fix share.
+
+Checked against #984 (one fresh-framing review pass) and #989 (measuring governance tax): neither
+rests on the rate comparison, so neither changes.
+
 ## Re-deriving
 
 The tooling is public, in `.prawduct/research/escape-2026-10/`. The data it reads and writes is
@@ -241,4 +287,11 @@ With the data directory `<data>` and bare clones of its repo list in `<clones>`:
      kLOC for repo F, for ungoverned repos excluding F, and for governed repos, over landings after
      the study's cutoff. A landing whose 30-day window is still open is counted as `window-open`
      and left out of the rate. The scorer prints rates and counts only, and refuses a file that
-     carries any landing twice.
+     carries any landing twice. Pass `--now <unix-ts>` to reproduce a recorded run.
+   - `python3 rerun_batches.py <clones> <data>/landings-rerun-<YYYYMMDD>.jsonl <data>/repo_f.txt
+     <edges> <key.json> --now <unix-ts>`: samples the window's rework edges per group and writes
+     batches for `wf-fix-classification.js` (args `dir`, `batches`).
+   - `python3 rerun_fixshare.py <data>/landings-rerun-<YYYYMMDD>.jsonl <data>/repo_f.txt <key.json>
+     <results.json> --now <unix-ts> [--cap N]`: fix share, Opus agreement and escapes per kLOC per
+     group, with `--cap` leaving out landings over N source lines. The 2026-12-03 run used now
+     1796317680.

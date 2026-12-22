@@ -39,10 +39,10 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
 
+from . import clock
 from . import gitstate, model_tier
 from .ledger import CONSOLIDATION_TRIGGERS, ledger_path
 from .timewindow import in_window, is_usable_bound
@@ -75,7 +75,12 @@ from .timewindow import in_window, is_usable_bound
 #: review's runs (#1130), reported apart from every Critic aggregate.
 #: Bumped to 14 when `native_review` gained `by_stage`: inner and boundary
 #: native runs, whose pooled median described neither (#1166).
-REPORT_SCHEMA_VERSION = 14
+#: Bumped to 15 when `by_span` gained `release`: a release batch review
+#: (`critic-begin --span release`, #1232), which read as `full` and filed its
+#: anchor sentence among the full spans' decline codes.
+#: Bumped to 16 when `read_sort` joined: how a repeat cumulative's bundle files
+#: sorted by what this branch's boundary reviews had rated (#1355), summed.
+REPORT_SCHEMA_VERSION = 16
 
 #: The two review stages a `review.critic` record can carry (`stage`, written
 #: by `critic-begin` onto the manifest and carried through the fact and the
@@ -84,11 +89,13 @@ REPORT_SCHEMA_VERSION = 14
 #: ``None``, rendered "(unrecorded)": "not measured" must not read as a stage.
 _STAGES = ("inner", "boundary")
 
-#: A cumulative's two spans, as `critic-begin` records them. Unlike a stage, a
-#: missing span IS known: no cumulative was bounded before the field existed,
-#: so a cumulative event without one reviewed the whole bundle and reads `full`
-#: (its reason `unrecorded`). Other modes have no span and are not grouped.
-_SPANS = ("bounded", "full")
+#: A cumulative's three spans, as `critic-begin` records them: `release` is the
+#: release batch review, which reads from the release anchor, not a branch's
+#: bundle. Unlike a stage, a missing span IS known: no cumulative was bounded
+#: before the field existed, so a cumulative event without one reviewed the
+#: whole bundle and reads `full` (its reason `unrecorded`). Other modes have no
+#: span and are not grouped.
+_SPANS = ("bounded", "full", "release")
 
 #: Ledger kind -> the tally it feeds. Exact kinds, never a `learning.` prefix
 #: match: a future kind this report has no column for must surface as
@@ -357,6 +364,7 @@ def _extract_row(event: dict) -> dict:
         "stage": stage if stage in _STAGES else None,
         "span": event["review"].get("span"),
         "span_reason": event["review"].get("span_reason"),
+        "read_sort": _read_sort_counts(event["review"].get("read_sort")),
         # Read, never inferred — an event written before the key existed says
         # nothing about which path consolidated it.
         "trigger": trigger if trigger in CONSOLIDATION_TRIGGERS else None,
@@ -763,6 +771,31 @@ def _above_reviewer_ceiling(rows: list[dict]) -> dict:
     }
 
 
+def _read_sort_counts(value) -> "dict | None":
+    """A recorded read sort's size per class, or None when the event carries
+    no well-formed one: a first review, a sort that could not be derived, or
+    an event written before the key. None is "not sorted", never zero files."""
+    from . import gates  # noqa: PLC0415 — lazy: only review-stats reads it
+
+    if not (isinstance(value, dict) and all(isinstance(value.get(c), list) for c in gates.READ_CLASSES)):
+        return None
+    return {c: len(value[c]) for c in gates.READ_CLASSES}
+
+
+def _read_sort_block(rows: list[dict]) -> dict:
+    """How repeat cumulatives' bundles sorted, summed over the cumulatives that
+    recorded a sort; `unsorted` counts the cumulatives that recorded none."""
+    from . import gates  # noqa: PLC0415 — lazy: only review-stats reads it
+
+    cumulative = [r for r in rows if r["mode"] == "cumulative"]
+    sorted_rows = [r["read_sort"] for r in cumulative if r["read_sort"] is not None]
+    return {
+        "reviews": len(sorted_rows),
+        "unsorted": len(cumulative) - len(sorted_rows),
+        **{c: sum(s[c] for s in sorted_rows) for c in gates.READ_CLASSES},
+    }
+
+
 def aggregate_review_stats(
     events: list[dict],
     skipped: dict,
@@ -793,7 +826,7 @@ def aggregate_review_stats(
         by_scope.setdefault(row["scope"], []).append(row)
         by_stage.setdefault(row["stage"], []).append(row)
         if row["mode"] == "cumulative":
-            by_span["bounded" if row["span"] == "bounded" else "full"].append(row)
+            by_span[row["span"] if row["span"] in ("bounded", "release") else "full"].append(row)
 
     top_files, files_attributed_total = _top_files(rows)
     return {
@@ -840,6 +873,9 @@ def aggregate_review_stats(
              **({"reasons": _span_reasons(by_span[span])} if span == "full" else {})}
             for span in _SPANS
         ],
+        # A repeat cumulative's bundle files by what this branch's boundary
+        # reviews had rated: the population each narrowing would act on.
+        "read_sort": _read_sort_block(rows),
         # Which path consolidated each Critic review. The three leave identical
         # state, so the only symptom of a dead path is its count here sitting at
         # zero while the others carry the load. Every known path is listed even
@@ -1041,6 +1077,11 @@ def _render_human(report: dict, ledger_rel: str) -> str:
         reasons = entry.get("reasons")
         why = (" — " + ", ".join(f"{code} {n}" for code, n in reasons.items())) if reasons else ""
         lines.append(f"  {entry['span']}: {_fmt_stats(entry)}{why}")
+    sort = report["read_sort"]
+    lines.append(
+        f"  read sort: {sort['reviews']} sorted cumulative(s) — {sort['never_read']} never read, "
+        f"{sort['changed']} changed, {sort['unchanged']} unchanged; {sort['unsorted']} with no sort"
+    )
     lines += ["", "critic reviews consolidated by: " + ", ".join(
         f"{trigger} {count}" for trigger, count in report["consolidated_by"].items()
     )]
@@ -1088,7 +1129,7 @@ def _read_dispositions(project_dir: Path, events: list[dict]) -> dict:
     """
     from . import evidence, stats  # noqa: PLC0415 — lazy, as the module's other cross-lib imports are
 
-    as_of = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    as_of = clock.now_iso()
     read = evidence.read_facts(project_dir)
     if read["status"] == "error":
         return {"status": "unavailable", "reason": read.get("reason") or "evidence store unreadable"}
@@ -1170,7 +1211,7 @@ def review_stats(project_dir: Path, argv: list[str]) -> int:
     report = {
         "schema_version": report.pop("schema_version"),
         "project": gitstate.project_label(project_dir),
-        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at": clock.now_iso(),
         # Stated even when null. A windowed report and a whole-corpus one are
         # the same shape, and a consumer that cannot tell them apart will
         # compare one against the other.

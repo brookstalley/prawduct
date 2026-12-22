@@ -14,10 +14,11 @@ import importlib.util
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+
+from _hook_inproc import run_hook
 
 REPO_ROOT = Path(__file__).resolve().parent.parent / "plugin"
 VERIFIER_PATH = REPO_ROOT / "bin" / "test-reference-verify"
@@ -42,10 +43,6 @@ def _load_verifier_module():
 
 def _git(cwd: Path, *args: str) -> None:
     env = os.environ.copy()
-    env.setdefault("GIT_AUTHOR_NAME", "test")
-    env.setdefault("GIT_AUTHOR_EMAIL", "test@example.com")
-    env.setdefault("GIT_COMMITTER_NAME", "test")
-    env.setdefault("GIT_COMMITTER_EMAIL", "test@example.com")
     subprocess.run(
         ["git", *args],
         cwd=str(cwd),
@@ -55,12 +52,44 @@ def _git(cwd: Path, *args: str) -> None:
     )
 
 
+_verifier_code = None
+
+
 def _run_verifier(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(VERIFIER_PATH), "--repo", str(repo), *args],
-        capture_output=True,
-        text=True,
-        timeout=30,
+    """`test-reference-verify --repo <repo> <args>`, in-process: what a fresh
+    `python3` child would have returned, as `subprocess.run(capture_output=True,
+    text=True)` did.
+
+    A fresh copy of the script's module per call (its own globals start new, as
+    a child's did), its `main` given the argv, fds 1 and 2 captured by
+    `tests/_hook_inproc.py`'s capture (so `main`'s stream `reconfigure` acts on
+    real text streams, as in a child), and a `SystemExit` read as the
+    interpreter reads it. The child inherited this process's cwd and
+    environment, so the call changes neither. In-process because testament can
+    reuse a result only when the test's children are git (the verifier's own),
+    and the verdicts are what these test, not the process boundary.
+    """
+    import types  # noqa: PLC0415
+
+    from _hook_inproc import _captured_fds, _exit_code, _text  # noqa: PLC0415
+
+    global _verifier_code
+    if _verifier_code is None:
+        _verifier_code = compile(
+            VERIFIER_PATH.read_text(encoding="utf-8"), str(VERIFIER_PATH), "exec"
+        )
+    module = types.ModuleType("trv_inproc")
+    module.__file__ = str(VERIFIER_PATH)
+    argv = ["--repo", str(repo), *args]
+    with _captured_fds("") as captured:
+        try:
+            exec(_verifier_code, module.__dict__)
+            returncode = module.main(argv)
+        except SystemExit as exc:
+            returncode = _exit_code(exc)
+    return subprocess.CompletedProcess(
+        [str(VERIFIER_PATH), *argv], returncode,
+        _text(captured["stdout"]), _text(captured["stderr"]),
     )
 
 
@@ -699,12 +728,10 @@ class TestSelfCompat:
         prawduct.mkdir(exist_ok=True)
         (prawduct / ".test-evidence.json").write_text(json.dumps(evidence))
 
-        result = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "bin" / "prawduct-hook"), "validate-evidence"],
-            capture_output=True,
-            text=True,
+        result = run_hook(
+            "validate-evidence",
+            cwd=mini_repo,
             env={
-                **os.environ,
                 "CLAUDE_PROJECT_DIR": str(mini_repo),
                 "CLAUDE_PLUGIN_ROOT": str(REPO_ROOT),
             },

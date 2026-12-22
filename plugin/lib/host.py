@@ -44,7 +44,6 @@ import json
 import math
 import os
 import sys
-import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -567,6 +566,12 @@ def _cached_scan(
     return scan, offset, prefix
 
 
+def _next_read_at(entries: dict) -> int:
+    """The eviction order of the entry being written: one past every entry already stored."""
+    stored = (e.get("read_at") for e in entries.values() if isinstance(e, dict))
+    return max((v for v in stored if isinstance(v, (int, float))), default=0) + 1
+
+
 def _store_scan(
     cache_path: str,
     transcript_path: str,
@@ -585,7 +590,7 @@ def _store_scan(
         "inode": stat.st_ino,
         "offset": offset,
         "check": check,
-        "read_at": time.time(),
+        "read_at": _next_read_at(entries),
         "scan": scan.to_json(),
     }
 
@@ -594,7 +599,8 @@ def _store_scan(
         return value if isinstance(value, (int, float)) else 0.0
 
     kept = dict(sorted(entries.items(), key=_read_at)[-ACTIVITY_CACHE_TRANSCRIPTS:])
-    tmp = f"{cache_path}.{os.getpid()}.tmp"
+    # `core.TEMP_SUFFIX`, spelled: this module imports nothing from `lib`.
+    tmp = f"{cache_path}.{os.getpid()}.prawduct.tmp"
     try:
         with open(tmp, "w", encoding="utf-8", errors="backslashreplace") as out:
             json.dump({"schema": _CACHE_SCHEMA, "transcripts": kept}, out)

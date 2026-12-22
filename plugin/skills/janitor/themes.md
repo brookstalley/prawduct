@@ -70,6 +70,8 @@ Are tests earning their maintenance cost? Do they catch real bugs and document r
 - Test reliability — flaky tests or hidden dependencies on external state or ordering?
 - Test organization — is the structure intuitive and navigable?
 - Test speed — fast enough that developers (and agents) actually run them?
+- Determinism and dependency-closure breadth — shapes from `docs/test-determinism.md`: run `prawduct-hook determinism-scan` for the detected ones, and read the runner's cause list where the project's runner reports one; file the largest by blast radius.
+- Test efficiency, where the project runs its tests on testament (a `.testament.toml` at its root) — what keeps results from the cache, slow and flaky tests, database-suite setup, and whether the regime runs more than a change needs. Survey it like the rest, but offer it at Step 4 as one piece of work, the test-efficiency sweep, rather than as findings to file: `${CLAUDE_SKILL_DIR}/test-efficiency-brief.md` is the brief for the lead agent that does it, with a before-and-after measurement. Where it is offered, it takes the runner's cause list, test speed and test reliability findings from the bullets above, so they are not filed or planned a second time. A project not on testament never hears of it.
 
 ### Dependency Health
 
@@ -114,7 +116,7 @@ Has past work left behind artifacts that no longer serve a purpose?
 - Exhausted feature flags — flags for features that shipped or were abandoned
 - Unnecessary backwards compatibility — shims, fallbacks, or adapters for versions nobody runs
 - Resolved TODOs — comments marking work that was done but the marker wasn't removed
-- Stale build plans — a plan in `.prawduct/artifacts/` whose work is over. Two shapes, and the second is the one that accumulates: **completed** (every chunk done or dropped) and **superseded** (work stopped, was descoped, or was absorbed elsewhere — a half-finished plan is never finished, so nothing else ever sweeps it and it sits in the live directory reading as active). Clean up: **archive, never delete** — `prawduct-hook archive-plan <path> --state completed|superseded`, which stamps the plan with what became of it and moves it into `archive/`. Its open chunks are left as they are; they record how the work ended. On gitflow, leave a merged-but-unreleased plan live until its release ships
+- Stale build plans — a plan in `.prawduct/artifacts/` whose work is over. Two shapes, and the second is the one that accumulates: **completed** (every chunk done or dropped) and **superseded** (work stopped, was descoped, or was absorbed elsewhere — a half-finished plan is never finished, so nothing else ever sweeps it and it sits in the live directory reading as active). Clean up: **archive, never delete** — show `prawduct-hook archive-plan <path> --state completed|superseded --dry-run`, ask the owner, and on their yes run it without `--dry-run`, which stamps the plan with what became of it and moves it into `archive/`. Its open chunks are left as they are; they record how the work ended. On gitflow, leave a merged-but-unreleased plan live until its release ships
 
 ### Norm Health
 

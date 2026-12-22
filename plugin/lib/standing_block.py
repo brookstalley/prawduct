@@ -77,6 +77,7 @@ hook can record it too.
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 RUNNING = "RUNNING"
 YOUR_TURN = "YOUR TURN"
@@ -108,6 +109,58 @@ CLEAR_VERDICT_REASONS: tuple[str, ...] = tuple(
     handed_over_reason(d) for d in HANDED_OVER_DISPOSITIONS
 )
 
+#: The harness task types that are agents. A clear stops no background agent
+#: (owner ruling 2026-11-18). Whether it stops a background shell command, a
+#: monitor or an MCP task is not documented, so those get no note. The type is
+#: the part of a ``host.read_event`` task label before its first ``:``.
+AGENT_TASK_TYPES: frozenset[str] = frozenset({"subagent", "workflow", "teammate", "cloud session"})
+
+#: What the user is told when a handed-over turn says ``DO NOT CLEAR`` while
+#: only background agents run beside written forward notes. Only the reader can
+#: judge whether the notes describe that work, so the line is conditional.
+CLEAR_VERDICT_NOTE_BACKGROUND = (
+    "Prawduct: this turn says DO NOT CLEAR, but a clear does not stop the background agents "
+    "that are running, and `.prawduct/.handoff-notes.md` is written. If the notes say what "
+    "that work is doing and why, a clear is safe: its result arrives in the next session."
+)
+
+#: The same, when the host reported nothing running and no review is live. It
+#: cannot see an agent's finished output that nobody has read, so that is named
+#: as the notes' job.
+CLEAR_VERDICT_NOTE_NOTHING_RUNNING = (
+    "Prawduct: this turn says DO NOT CLEAR, but no review or background task is running. "
+    "If `.prawduct/.handoff-notes.md` holds what the turn found, what comes next and any "
+    "agent result not yet read, a clear is safe."
+)
+
+
+def clear_verdict_note(
+    work_live: "bool | None", background_tasks: "tuple[str, ...] | None"
+) -> "str | None":
+    """The one line shown when the clear-verdict check fires, or ``None`` when
+    no true line exists.
+
+    The owner's rule (2026-11-29): when the forward notes are enough to pick the
+    work up once it lands, the close should say ``SAFE TO CLEAR``. The line goes
+    out with the Stop's other advisories: to the user at a Stop that exits 0,
+    and in the block reason, which the model also reads, when another gate
+    blocks. ``work_live`` is the clear observation's verdict
+    (``_clear_observations``): only a confident ``False`` gets a line, since
+    ``None`` is "could not tell" and ``True`` means a clear would lose
+    something. ``background_tasks`` is the Stop event's task labels: ``None``
+    when the host sent no such field, so nothing running is not known, and
+    empty when it reported none. Running tasks get the background line only
+    when every one is an agent (:data:`AGENT_TASK_TYPES`).
+    """
+    if work_live is not False or background_tasks is None:
+        return None
+    if not background_tasks:
+        return CLEAR_VERDICT_NOTE_NOTHING_RUNNING
+    if all(label.split(":", 1)[0] in AGENT_TASK_TYPES for label in background_tasks):
+        return CLEAR_VERDICT_NOTE_BACKGROUND
+    return None
+
+
 #: Every label the close uses, in the order the close states them.
 ALL_LABELS: tuple[str, ...] = (*DISPOSITION_LABELS, *CLEAR_LABELS)
 
@@ -115,6 +168,28 @@ ALL_LABELS: tuple[str, ...] = (*DISPOSITION_LABELS, *CLEAR_LABELS)
 #: numbered, after the one-line close and last in the turn. Only a line that
 #: LEADS with it (after markdown decoration) opens the block.
 ASKS_HEADER = "**Needs you:**"
+
+#: The stage line's label. A repo that switches it on (``lib/stage_line``)
+#: writes ``Stage: building + critic`` directly above the one-line close, so a
+#: program reading only the turn's text (Draupnir, #1309) knows which build-cycle
+#: stages the turn was in. ``methodology/session-hygiene.md`` § The stage line
+#: owns the shape; this module is its code home.
+STAGE_LABEL = "Stage:"
+
+#: The build cycle's stages, in cycle order: understand, plan, build, verify
+#: (testing), then Critic and reflect, which both count as ``critic``. A line
+#: naming several lists them in this order, and the reader returns them in it.
+STAGES: tuple[str, ...] = ("understanding", "planning", "building", "testing", "critic")
+
+#: The one value that is not a stage: a governed session outside a build cycle.
+#: It stands alone — beside a stage it is a contradiction, read as malformed.
+STAGE_NONE = "none"
+
+#: What :func:`stage` reports, kept distinct because they mean different things
+#: to a reader: a set of stages, an explicit ``none``, no stage line where one
+#: belongs (or no close to find it by), and a line that leads with the label but
+#: whose value can't be read — never guessed into a stage.
+STAGE_STATED, STAGE_IS_NONE, STAGE_ABSENT, STAGE_MALFORMED = "stated", "none", "absent", "malformed"
 
 # A horizontal-rule line: three or more dashes and nothing else.
 _RULE_LINE = re.compile(r"^\s*-{3,}\s*$")
@@ -255,7 +330,17 @@ _ONE_LINE, _ASKS, _FALLBACK = "one-line", "asks", "fallback"
 def _read(text: str) -> "tuple[str, tuple[str, str | None, str] | None]":
     """The one reading of a turn's close that every public reader takes —
     ``(kind, close)``, where ``close`` is :func:`_close_line`'s triple or
-    ``None``.
+    ``None``. :func:`_locate` does the work and also says where the close sits."""
+    kind, close, _where = _locate(text)
+    return kind, close
+
+
+def _locate(
+    text: str,
+) -> "tuple[str, tuple[str, str | None, str] | None, tuple[list[str], list[bool], int] | None]":
+    """:func:`_read`'s answer plus ``(lines, quoted, index)`` locating the close
+    among the turn's non-blank lines, or ``None`` beside a ``None`` close. The
+    stage line is found from that index, so it is read only where the close is.
 
     Without an unquoted asks header, the close is the turn's last non-blank
     line (``_ONE_LINE``), else the three-paragraph form is tried
@@ -266,20 +351,23 @@ def _read(text: str) -> "tuple[str, tuple[str, str | None, str] | None]":
     after the header (the layout was quoted in some way no line shape reveals,
     and the turn then closed for itself)."""
     if not isinstance(text, str):
-        return _FALLBACK, None
+        return _FALLBACK, None, None
     lines, quoted = _lines(text)
     if not lines:
-        return _FALLBACK, None
+        return _FALLBACK, None, None
     starts = [idx for idx, line in enumerate(lines) if not quoted[idx] and _opens_asks(line)]
     if not starts:
         one = _close_line(lines[-1])
-        return (_ONE_LINE, one) if one is not None else (_FALLBACK, None)
+        if one is None:
+            return _FALLBACK, None, None
+        return _ONE_LINE, one, (lines, quoted, len(lines) - 1)
     start = starts[0]
     if len(starts) > 1 or start == 0 or quoted[start - 1]:
-        return _ASKS, None
+        return _ASKS, None, None
     if any(not quoted[idx] and _close_line(lines[idx]) for idx in range(start + 1, len(lines))):
-        return _ASKS, None
-    return _ASKS, _close_line(lines[start - 1])
+        return _ASKS, None, None
+    one = _close_line(lines[start - 1])
+    return _ASKS, one, ((lines, quoted, start - 1) if one is not None else None)
 
 
 def verdict_line(text: str) -> str:
@@ -499,3 +587,61 @@ def clear_verdict(text: str) -> str | None:
         return None
     final = _paragraphs(block)[-1]
     return _leading_label(final, (present[0],))
+
+
+class StageReading(NamedTuple):
+    """What a turn's stage line says. ``state`` is one of :data:`STAGE_STATED`,
+    :data:`STAGE_IS_NONE`, :data:`STAGE_ABSENT` or :data:`STAGE_MALFORMED`;
+    ``stages`` is non-empty only when stated, in :data:`STAGES` order."""
+
+    state: str
+    stages: tuple[str, ...] = ()
+
+
+# The label as the line leads with it, after markdown decoration: the word,
+# any emphasis or code ticks (``**Stage**:``), then the colon. Case is
+# tolerated — position, not spelling, is what makes the line the stage.
+_STAGE_LEAD = re.compile(r"^stage[\s*_`]*:", re.IGNORECASE)
+# Between stages: ``+`` as written, or a comma, the natural variant.
+_STAGE_SPLIT = re.compile(r"[+,]")
+_DECORATION_CHARS = " \t*_`"
+
+
+def stage(text: str) -> StageReading:
+    """The build-cycle stages a turn's stage line states.
+
+    The stage line is the unquoted non-blank line directly above the one-line
+    close — the close :func:`_read` finds, so the turn's last line or the line
+    just before the asks header. Nowhere else counts. That is what keeps a
+    quoted example, a stage-shaped line in prose and an earlier draft close
+    from being read: each is a stage line only if it is the one above the close
+    the turn ends on, and a quoted line never is.
+
+    :data:`STAGE_ABSENT` when there is no close (the three-paragraph form has
+    no stage line) or the line above it does not lead with the label.
+    :data:`STAGE_MALFORMED` when it does lead with the label but a value is
+    empty or unknown, or ``none`` stands beside a stage. Out-of-order stages
+    and repeats are accepted and returned in cycle order, once each."""
+    _kind, close, where = _locate(text)
+    if close is None or where is None:
+        return StageReading(STAGE_ABSENT)
+    lines, quoted, index = where
+    if index == 0 or quoted[index - 1]:
+        return StageReading(STAGE_ABSENT)
+    line = lines[index - 1]
+    lead = line[_LEADING_DECORATION.match(line).end():]
+    label = _STAGE_LEAD.match(lead)
+    if label is None:
+        return StageReading(STAGE_ABSENT)
+    values = [
+        token.strip(_DECORATION_CHARS).lower()
+        for token in _STAGE_SPLIT.split(lead[label.end():])
+    ]
+    if not values or any(not value for value in values):
+        return StageReading(STAGE_MALFORMED)
+    if any(value != STAGE_NONE and value not in STAGES for value in values):
+        return StageReading(STAGE_MALFORMED)
+    if STAGE_NONE in values:
+        return StageReading(STAGE_IS_NONE) if set(values) == {STAGE_NONE} else StageReading(STAGE_MALFORMED)
+    named = set(values)
+    return StageReading(STAGE_STATED, tuple(s for s in STAGES if s in named))

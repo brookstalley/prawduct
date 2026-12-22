@@ -15,12 +15,15 @@ These enforce the load-bearing invariants of the guidance layer (design §4):
 from __future__ import annotations
 
 import json
+import re
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from _hook_inproc import STRIPPED_ENV, run_script
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -91,7 +94,15 @@ DIGEST_SECTION_PLACEMENT = {
         "every substantive ask); the nine bars RELOCATED to docs/principles.md "
         "§ Agent Stance, reached by the pointer here and by "
         "/prawduct:methodology principles. A bar is consulted when you are "
-        "checking yourself against it, which is a lookup, not a trigger"
+        "checking yourself against it, which is a lookup, not a trigger. "
+        "EXCEPTION: the question-framing clause of the 'frame decisions' bar "
+        "stays inline, in full, because it fires on every question put to the "
+        "owner rather than when the agent checks itself, and the digest is the "
+        "one surface every session reads; the owner accepted its token cost "
+        "(owner-rulings.md 2026-12-02, question framing, the delegate's forks, "
+        "answer 3). A relief pass that relocates it drops the rule from that "
+        "surface; test_question_framing_is_one_clause_in_every_carrier pins it "
+        "word for word"
     ),
     "Enforcement": (
         "inline -- names the Stop hook gates; a blocked session with no idea "
@@ -138,18 +149,14 @@ def _run_digest(
     is deterministic regardless of the ambient environment. Pass a project_dir
     without a .prawduct/ to exercise the non-Prawduct-repo silence path.
 
-    HOME is kept outside any repo and PYTHONDONTWRITEBYTECODE=1 so the run leaves
-    no caches behind (learnings: HOME=repo leaks the pyc cache into the tree).
+    PYTHONDONTWRITEBYTECODE=1 keeps the run from leaving caches behind.
     """
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["CLAUDE_PROJECT_DIR"] = str(project_dir if project_dir is not None else REPO_ROOT)
+    env = {"PYTHONDONTWRITEBYTECODE": "1",
+           "CLAUDE_PROJECT_DIR": str(project_dir if project_dir is not None else REPO_ROOT)}
     if plugin_root is not None:
         env["CLAUDE_PLUGIN_ROOT"] = str(plugin_root)
-    return subprocess.run(
-        [sys.executable, str(DIGEST_HOOK)],
-        capture_output=True, text=True, env=env, timeout=20,
-    )
+    # In this process, as a fresh child would run it (`_hook_inproc.run_script`).
+    return run_script(DIGEST_HOOK, env=env)
 
 
 class TestDigestSource:
@@ -356,6 +363,15 @@ class TestDigestHook:
         result = _run_digest(tmp_path)
         assert result.returncode == 0
         assert snapshot() == before, "digest hook wrote to the plugin tree — must be read-only"
+
+    @pytest.mark.uncacheable("the entry point as a real python3 child: exit 0 and the JSON on a stdout pipe")
+    def test_the_entry_point_runs_as_a_child(self, tmp_path):
+        env = {k: v for k, v in os.environ.items() if k not in STRIPPED_ENV}
+        env["CLAUDE_PROJECT_DIR"] = str(REPO_ROOT)
+        result = subprocess.run([sys.executable, str(DIGEST_HOOK)], capture_output=True, text=True,
+                                env=env, cwd=tmp_path, timeout=30)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["hookSpecificOutput"]["hookEventName"] == "SessionStart"
 
     def test_hook_has_python_shebang(self):
         assert DIGEST_HOOK.read_text(encoding="utf-8").startswith("#!/usr/bin/env python3")
@@ -667,6 +683,15 @@ class TestReaderSkills:
         assert "before writing ANY code" in text or "before writing any code" in text
 
 
+#: A line naming a question's framing or offering another one by name, in any
+#: of the forms the retired rule taught ("Framed as a product question",
+#: 'Say "business"'). Owner ruling 2026-12-03, "judgment not labels".
+_FRAMING_LABEL = re.compile(
+    r"\b(?:framed|framing) as (?:an? )?(?:product|business|technical)\b"
+    r'|\bsay ["\u201c`](?:product|business|technical)',
+    re.IGNORECASE,
+)
+
 class TestAgentStance:
     """The agent stance operationalizes the principles into communication and
     conduct. prose-diet Chunk 03 (STN-4W7R part a) made the always-injected
@@ -694,7 +719,69 @@ class TestAgentStance:
         digest = DIGEST_SRC.read_text(encoding="utf-8")
         assert "Verify, don't guess" in digest, "digest must carry the condensed stance"
         assert "Stress-test before agreeing" in digest
-        assert "principles.md" in digest, "stance block must point back at the principles"
+        # By the skill route, not a bare `docs/principles.md`: a product repo
+        # resolves a bare path against its own tree.
+        assert "`/prawduct:methodology principles` § Agent Stance" in digest, (
+            "stance block must point back at the principles"
+        )
+
+    def test_question_framing_is_one_clause_in_every_carrier(self):
+        # § Agent Stance defines the rule. The digest states its clause because
+        # it is the only surface an onboarded repo's agent reads every session,
+        # and each skill the owner ruled in (2026-12-02) states it because the
+        # skill may run where no digest is: onboarding an ungoverned directory,
+        # or the backlog skill's forked context. One clause, word for word: a
+        # paraphrase or a half of it in any carrier is a second rule. Every
+        # carrier but the home also names the home in the one form that
+        # resolves from a product repo, which a bare `docs/` path does not.
+        clause = (
+            "pose each question in product, business or technical terms they can "
+            "judge from, without naming the framing; add another angle only where it "
+            "helps them decide"
+        )
+        home = "`/prawduct:methodology principles` § Agent Stance"
+        pointer = home + ', "Framing a question"'
+        skills = ("skills/report-bug/SKILL.md", "skills/doctor/SKILL.md",
+                  "skills/onboard/SKILL.md", "skills/backlog/migration-scrub.md")
+        for carrier in ("methodology/session-digest.md", "docs/principles.md", *skills):
+            text = " ".join((ROOT / carrier).read_text(encoding="utf-8").split())
+            assert clause in text, (
+                f"{carrier} no longer states the question-framing clause word for word"
+            )
+            # Owner ruling 2026-12-03 ("judgment not labels"): the frames are
+            # used, never named, so no carrier teaches a labelling line.
+            assert not _FRAMING_LABEL.search(text), (
+                f"{carrier} teaches a line naming the framing"
+            )
+        principles = (ROOT / "docs" / "principles.md").read_text(encoding="utf-8")
+        assert "**Framing a question.**" in principles, (
+            "§ Agent Stance lost the rule's home paragraph"
+        )
+        digest = " ".join(DIGEST_SRC.read_text(encoding="utf-8").split())
+        # The closing section names the asks layout in the digest's own words
+        # (owner ruling 2026-12-03, "asks: the recommendation visible"); the
+        # guide's example is pinned in test_stop_verdict_defer.
+        assert "each ask in full, numbered, its decision bold, any *Recommend …* with it" in digest, (
+            "the digest's closing section no longer names the asks layout"
+        )
+        assert home in digest, (
+            "the digest's stance block no longer names the home by a route that "
+            "resolves from a product repo"
+        )
+        bare = re.compile(r"`(?:plugin/)?docs/principles\.md`\s*§\s*Agent Stance")
+        assert not bare.search(digest), "the digest cites the home by a bare path"
+        for carrier in ("methodology/session-hygiene.md", "methodology/discovery.md", *skills):
+            text = " ".join((ROOT / carrier).read_text(encoding="utf-8").split())
+            assert not _FRAMING_LABEL.search(text), (
+                f"{carrier} teaches a line naming the framing"
+            )
+            assert pointer in text, (
+                f"{carrier} questions the owner and no longer points at the framing rule"
+            )
+            assert not bare.search(text), (
+                f"{carrier} cites the home by a bare path, which a product repo resolves "
+                "against its own tree"
+            )
 
     def test_digest_carries_rigor_scaling(self):
         # rigor-and-stance Chunk 03 (digest sweep): the always-on layer carries the

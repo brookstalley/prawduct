@@ -1,7 +1,8 @@
 # Adapter mode — driving the GitHub-Issues backend
 
 This runbook is the **post-cutover** path for `/prawduct:backlog`: it applies when
-`backlog_service_repo: owner/repo` is set in `.prawduct/project-state.yaml` (see "Backend routing"
+`backlog_service_repo: owner/repo` is set in `.prawduct/project-state.yaml`, and `backlog_backend`
+is unset, `markdown` or `issues` (see "Backend routing"
 in `SKILL.md`). The live backlog is GitHub Issues, reached through the `prawduct-hook backlog`
 adapter — the stable public CLI contract. You do **not** touch `.prawduct/backlog.md` in this mode.
 
@@ -286,6 +287,13 @@ candidates + a one-line *why*. Keep the skill's framing on top: **build-plan ove
 active plan as the skill says, and surface overlapping candidates first) and **stage-aware routing** (don't
 present an early-stage item as buildable). `--include-working` adds back the items someone is on,
 each naming its branch, for when you deliberately want to see contested work.
+
+**A candidate may carry `base_history`** (`history:` in human output): commits on the base branch
+already name it in their subject line (a body that only mentions it in passing does not count), so
+legs of the item may have shipped while its issue stayed open. Show that note with the candidate and
+say to check what is left before building; it hides and restages nothing. The result's top-level
+`base_history` says whether the check ran (`checked`, else `reason`): `checked: false` means no
+candidate was compared, not that none matched. It reads the newest 1000 commits only (`capped`).
 
 `pick` takes nothing. Recording that you are on an item is
 `update <id> --working-branch owner/repo@branch`, after the branch is pushed — a separate,

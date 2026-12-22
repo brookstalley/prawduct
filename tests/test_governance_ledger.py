@@ -26,14 +26,14 @@ mirroring ``tests/test_cumulative_gate.py``.
 from __future__ import annotations
 
 import json
-import sys
 import subprocess
 from pathlib import Path
 
 import pytest
+from _hook_inproc import run_hook
+from conftest import scrubbed_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
-HOOK = ROOT / "bin" / "prawduct-hook"
 CUMULATIVE_MODE = "cumulative (bundle review, ready for merge)"
 CHUNK_MODE = "chunk (lighter pass, not ready for push)"
 FINAL_MODE = "final (full review, ready for push)"
@@ -49,14 +49,7 @@ LEDGER_REL = ".prawduct/.governance-ledger.jsonl"
 def _git_env(repo: Path) -> dict[str, str]:
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    return {
-        "HOME": str(home),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
+    return scrubbed_env(home)
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -98,12 +91,10 @@ def _write_findings(repo: Path, **overrides) -> dict:
 
 
 def _run_hook(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    """`prawduct-hook <args>` from ``repo``, in-process (`tests/_hook_inproc.py`)."""
     env = dict(_git_env(repo))
     env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    return run_hook(*args, cwd=repo, env=env)
 
 
 def _ledger_events(repo: Path) -> list[dict]:
@@ -755,17 +746,17 @@ class TestAppendLearningEvent:
         SESSION — the same rule surviving into a second session's base tree is
         not written twice, but a corpus arriving fresh in two repos is."""
         import os
-        import time
 
+        from conftest import TEST_NOW_EPOCH
         from lib import ledger
 
         repo = self._repo(tmp_path)
         marker = repo / ".prawduct" / ".session-start"
-        os.utime(marker, (time.time() - 7200, time.time() - 7200))
+        os.utime(marker, (TEST_NOW_EPOCH - 7200, TEST_NOW_EPOCH - 7200))
         assert ledger.append_learning_event(
             repo, "learning.written", file="a.md", unit_hash="h1",
         ) is True
-        os.utime(marker, None)  # a new session boundary
+        os.utime(marker, (TEST_NOW_EPOCH, TEST_NOW_EPOCH))  # a new session boundary
         assert ledger.append_learning_event(
             repo, "learning.written", file="a.md", unit_hash="h1",
         ) is True

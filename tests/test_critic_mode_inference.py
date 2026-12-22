@@ -29,6 +29,8 @@ if str(REPO_ROOT) not in sys.path:
 
 from lib import buildplan_refs, coverage_algebra, critic_mode, infer_mode  # noqa: E402 — sys.path mutated above
 from lib import evidence, plan_mint, work_unit  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -41,13 +43,7 @@ def _git_env(repo: Path) -> dict[str, str]:
     caches (macOS' ``$HOME/Library/Caches/com.apple.python/...``) don't get
     seeded inside the test repo and show up as untracked files when the
     helper later runs ``git status --untracked-files=all``."""
-    return {
-        "HOME": str(repo.parent / "_home"),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-    }
+    return scrubbed_env(repo.parent / "_home")
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -1710,16 +1706,8 @@ class TestInferCriticModeSubcommand:
     def _run_subcommand(
         self, project_dir: Path, extra_args: list[str] | None = None
     ) -> subprocess.CompletedProcess:
-        cmd = [
-            sys.executable, str(self.HOOK_PATH), "infer-critic-mode",
-        ]
-        if extra_args:
-            cmd.extend(extra_args)
-        env = _git_env(project_dir)
-        env["CLAUDE_PROJECT_DIR"] = str(project_dir)
-        return subprocess.run(
-            cmd, capture_output=True, text=True, env=env, timeout=15
-        )
+        env = {**_git_env(project_dir), "CLAUDE_PROJECT_DIR": str(project_dir)}
+        return run_hook("infer-critic-mode", *(extra_args or []), cwd=project_dir, env=env)
 
     def test_subcommand_outputs_pipe_separated_mode_and_rationale(
         self, tmp_path: Path

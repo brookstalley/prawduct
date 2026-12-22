@@ -1,11 +1,11 @@
 """Tests for the v2.0.0 file-sync → plugin cutover (build-plan Chunk 9).
 
 The cutover engine lives in the plugin's ``lib/migrate_plugin.py`` and is driven
-through ``bin/prawduct-hook migrate-plugin``. These tests invoke it as a
-subprocess (CLAUDE_PLUGIN_ROOT + CLAUDE_PROJECT_DIR), the established plugin-test
-pattern — it exercises the real skill → hook → engine dispatch AND sidesteps the
-``lib`` package-name collision (the framework's ``tools/lib`` and the plugin's
-``lib`` share a name in-process).
+through ``bin/prawduct-hook migrate-plugin``. These tests invoke that entry point
+(CLAUDE_PLUGIN_ROOT + CLAUDE_PROJECT_DIR), the established plugin-test pattern —
+it exercises the real skill → hook → engine dispatch. ``run_migrate`` runs it
+in-process through ``tests/_hook_inproc.py``; the human-output test runs it as a
+``python3`` child.
 
 The load-bearing guarantees under test:
   * REMOVE is registry-derived — only framework files go; the ~20 product skills
@@ -32,14 +32,16 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
 
-# TestCollapseBlankRuns imports the engine DIRECTLY (in-process), unlike the rest
-# of this file which subprocesses bin/prawduct-hook. The direct import keeps the
+# TestCollapseBlankRuns imports the engine DIRECTLY, unlike the rest of this file,
+# which goes through bin/prawduct-hook's entry point. The direct import keeps the
 # pure-helper unit tests isolated and fast; sys.path + ``from lib import ...``
 # mirrors the established pattern in the sibling lib tests (test_advisory_store.py).
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import migrate_plugin as _migrate_plugin  # noqa: E402 — sys.path mutated above
+from _hook_inproc import run_hook  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
 
 
 def _writes_no_base_branch_key(text: str) -> bool:
@@ -175,20 +177,23 @@ def make_filesync_repo(root: Path) -> Path:
 
 
 def run_migrate(project_dir: Path, *flags: str) -> dict:
-    """Invoke `bin/prawduct-hook migrate-plugin [flags] --json` as Claude would."""
+    """Invoke `bin/prawduct-hook migrate-plugin [flags] --json` as Claude would, in-process
+    (`tests/_hook_inproc.py`): the cutover is what these test, not the process boundary.
+    ``env`` is the overlay the child was given. The child inherited the suite's cwd (this
+    checkout), where the hook's pre-dispatch project-dir probe ran git against the live
+    repository; ``project_dir.parent`` is outside every repo, so the probe answers
+    ``CLAUDE_PROJECT_DIR`` as it did there, without reading state no fixture controls."""
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
     home = project_dir.parent / "_home"
     home.mkdir(exist_ok=True)
-    env = {
-        "HOME": str(home),
-        "CLAUDE_PROJECT_DIR": str(project_dir),
-        "CLAUDE_PLUGIN_ROOT": str(ROOT),
-        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "migrate-plugin", *flags, "--json"],
-        capture_output=True, text=True, env=env, timeout=30,
+    env = scrubbed_env(
+        home,
+        CLAUDE_PROJECT_DIR=str(project_dir),
+        CLAUDE_PLUGIN_ROOT=str(ROOT),
+        PATH="/usr/bin:/bin:/usr/sbin:/sbin",
     )
+    proc = run_hook("migrate-plugin", *flags, "--json", cwd=project_dir.parent, env=env)
     assert proc.returncode in (0, 1), f"migrate failed: {proc.stderr}\n{proc.stdout}"
     result = json.loads(proc.stdout)
     # A refusal is a writer that did not write: exit 1, and only then.
@@ -994,19 +999,10 @@ class TestCollapseBlankRuns:
 
 
 def _git(repo: Path, *args: str) -> str:
-    home = repo.parent / "_home"
-    home.mkdir(exist_ok=True, parents=True)
     proc = subprocess.run(
         ["git", *args],
         cwd=str(repo), capture_output=True, text=True, timeout=30,
-        env={
-            "HOME": str(home),
-            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-            "GIT_CONFIG_GLOBAL": str(home / "gitconfig"),
-            "GIT_CONFIG_SYSTEM": str(home / "gitconfig-system"),
-            "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
-            "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com",
-        },
+        env=scrubbed_env(repo.parent / "_home", PATH="/usr/bin:/bin:/usr/sbin:/sbin"),
     )
     assert proc.returncode == 0, f"git {args} failed: {proc.stderr}"
     return proc.stdout.strip()
@@ -1151,16 +1147,10 @@ def test_human_output_names_the_recorded_base_branch(tmp_path: Path):
     repo = gitify(make_filesync_repo(tmp_path / "myproduct"), "develop")
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "migrate-plugin", "--apply"],
-        capture_output=True, text=True, timeout=30,
-        env={
-            "HOME": str(home),
-            "CLAUDE_PROJECT_DIR": str(repo),
-            "CLAUDE_PLUGIN_ROOT": str(ROOT),
-            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-            "PYTHONDONTWRITEBYTECODE": "1",
-        },
+    proc = run_hook(
+        "migrate-plugin", "--apply", cwd=repo,
+        env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT),
+             "PYTHONDONTWRITEBYTECODE": "1"},
     )
     assert proc.returncode == 0, proc.stderr
     assert "base_branch: develop" in proc.stdout

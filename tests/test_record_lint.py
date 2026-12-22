@@ -34,29 +34,29 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
 
 sys.path.insert(0, str(ROOT))
-from lib import learnings_files, record_lint  # noqa: E402
+from lib import determinism_lint, learnings_files, record_lint  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 def _run_hook(repo: Path, *args: str) -> subprocess.CompletedProcess:
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(repo),
-        capture_output=True,
-        text=True,
-        timeout=30,
-        env={
-            "HOME": str(home),
-            "CLAUDE_PROJECT_DIR": str(repo),
-            "CLAUDE_PLUGIN_ROOT": str(ROOT),
-            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-            "PYTHONDONTWRITEBYTECODE": "1",
-        },
+    return run_hook(
+        *args,
+        cwd=repo,
+        env=scrubbed_env(
+            home,
+            CLAUDE_PROJECT_DIR=str(repo),
+            CLAUDE_PLUGIN_ROOT=str(ROOT),
+            PATH=os.environ.get("PATH", "/usr/bin:/bin"),
+        ),
     )
 
 
@@ -67,7 +67,7 @@ def _run_hook(repo: Path, *args: str) -> subprocess.CompletedProcess:
 
 def _git(repo: Path, *args: str) -> str:
     proc = subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        ["git", *args],
         cwd=str(repo),
         capture_output=True,
         text=True,
@@ -264,9 +264,9 @@ class TestAddedLineScoping:
 
     def test_a_non_ascii_pathname_is_attributed_to_itself(self, tmp_path):
         """`core.quotepath` defaults on, and git then C-quotes the whole
-        `diff --git` header for a non-ASCII name. Without the flag the header
-        parser misses it and this record's added line lands on the PREVIOUS
-        file's findings — a finding naming a record that never held the text.
+        `diff --git` header for a non-ASCII name. Read raw, the header parser
+        misses it and this record's added line lands on the PREVIOUS file's
+        findings — a finding naming a record that never held the text.
 
         The two files and their order are the whole test: `a.md` sorts first and
         adds nothing lintable, so a misattributed `café.md` line surfaces as a
@@ -286,15 +286,12 @@ class TestAddedLineScoping:
             (".prawduct/artifacts/café.md", 2)
         ]
 
-    def test_an_unparseable_header_drops_its_file_rather_than_misattributing(self):
-        """Pathnames holding `"` or `\\` stay C-quoted whatever `core.quotepath`
-        says, so the header parser can still meet a line it cannot read. When it
-        does, the file is dropped: losing one file's findings is recoverable,
-        while attaching its lines to the previous file produces a confident
-        finding against a record that never contained the text.
-
-        Parsed at the unit rather than through a repo because git will not let a
-        pathname with a quote in it exist on every platform this runs on."""
+    def test_a_quoted_header_names_its_own_file(self):
+        """git C-quotes a header's name when it holds `"` or `\\`, whatever `core.quotepath`
+        says. The header is decoded (`gitstate.diff_header_path`), so the file's added lines
+        land under its real name, never on the previous file. Parsed at the unit rather than
+        through a repo because git will not let a pathname with a quote in it exist on every
+        platform this runs on."""
         diff = (
             'diff --git a/one.md b/one.md\n'
             "--- a/one.md\n"
@@ -305,10 +302,25 @@ class TestAddedLineScoping:
             '--- "a/we\\"ird.md"\n'
             '+++ "b/we\\"ird.md"\n'
             "@@ -1,0 +2 @@\n"
-            "+must not land on one.md\n"
+            "+belongs to we\"ird\n"
         )
         by_path = record_lint._parse_diff(diff)
-        assert by_path == {"one.md": [(2, "belongs to one")]}
+        assert by_path == {"one.md": [(2, "belongs to one")], 'we"ird.md': [(2, 'belongs to we"ird')]}
+
+    def test_an_unreadable_header_still_drops_its_file_rather_than_misattributing(self):
+        """The invariant the decoder does not change: a header it cannot read (malformed
+        quoting here) drops that file. Losing one file's findings is recoverable; attaching its
+        lines to the previous file is a confident finding against a record that never held
+        the text."""
+        diff = (
+            'diff --git a/one.md b/one.md\n'
+            "@@ -1,0 +2 @@\n"
+            "+belongs to one\n"
+            'diff --git "a/bad\\q.md" "b/bad\\q.md"\n'
+            "@@ -1,0 +2 @@\n"
+            "+must not land on one.md\n"
+        )
+        assert record_lint._parse_diff(diff) == {"one.md": [(2, "belongs to one")]}
 
 
 # ---------------------------------------------------------------------------
@@ -496,6 +508,26 @@ class TestChunkRefs:
         found = _checks(_lint(repo, [], head, head), "chunk-ref-missing")
         assert len(found) == 1
         assert "src/never.py" in found[0]["detail"]
+
+    def test_a_citation_by_name_checks_its_file(self, tmp_path):
+        """#1326, at the layer it was reported: `pkg/mod.py:helper` on a present
+        file raised a BLOCKING missing deliverable. Control: the same citation of
+        a file that is not there still fires, naming the file."""
+        plan = (
+            "# Plan\n\n## Status\n\n- [ ] Chunk 01: do it\n\n"
+            "### Chunk 01: do it\n\n"
+            "- Leave the teardown in `pkg/mod.py:helper` declared.\n"
+            "- And the one in `pkg/gone.py:helper`.\n"
+        )
+        repo = _make_repo(tmp_path, name="namecite")
+        (repo / "pkg").mkdir()
+        (repo / "pkg" / "mod.py").write_text("def helper(): pass\n")
+        (repo / ".prawduct" / "artifacts" / "build-plan.md").write_text(plan)
+        head = _commit(repo, "plan")
+        found = _checks(_lint(repo, [], head, head), "chunk-ref-missing")
+        assert [f["detail"] for f in found if "pkg/mod.py" in f["detail"]] == []
+        assert len(found) == 1 and "pkg/gone.py" in found[0]["detail"]
+        assert "pkg/gone.py:helper" not in found[0]["detail"]
 
     def test_it_runs_even_when_no_record_changed(self, tmp_path):
         """A code-only diff still has a reviewed chunk whose declared outputs
@@ -975,6 +1007,105 @@ class TestGovernedByGap:
         assert "carries 3" in found[0]["detail"]
         assert "no readable" not in found[0]["detail"]
 
+    @pytest.mark.parametrize(
+        "cited",
+        ["documentation/service-contract.md", "service-contract.md", "documentation/service-contract"],
+        ids=["path-with-extension", "name-with-extension", "path-without-extension"],
+    )
+    def test_an_artifact_named_by_its_file_resolves(self, tmp_path, cited):
+        """#1330: `- artifact: docs/x.md` was looked up as `docs/x.md.md`, so
+        every entry citing a file by its own name read as a missing artifact. A
+        value that names a file is checked as written; a name without `.md` gets
+        the extension, as a bare artifact name always has."""
+        repo = _make_repo(tmp_path, name="byfile")
+        (repo / "documentation").mkdir()
+        (repo / "documentation" / "service-contract.md").write_text(THREE_NORM_ARTIFACT)
+        base = _commit(repo, "seed")
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(_plan(1, artifact=cited))
+        head = _commit(repo, "add plan")
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1, "resolved, then graded on its norm count"
+        assert "carries 3" in found[0]["detail"]
+
+    def test_an_uncommitted_artifact_named_by_its_path_resolves(self, tmp_path):
+        """A review runs over uncommitted work, where git cannot list a governing
+        doc written in the same change; a value naming its path is read from the
+        tree, as the bare-path form `- docs/x.md` already is."""
+        repo = _make_repo(tmp_path, name="byfileuntracked")
+        base = _tree(repo)
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            _plan(1, artifact="docs/new-contract.md")
+        )
+        head = _commit(repo, "add plan")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "new-contract.md").write_text(THREE_NORM_ARTIFACT)
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1 and "carries 3" in found[0]["detail"]
+
+    def test_a_name_with_its_extension_still_prefers_the_canonical_home(self, tmp_path):
+        """`data-model.md` is an artifact NAME with its extension, not a path: a
+        repo-root stub of the same name must not shadow the canonical artifact."""
+        repo = _make_repo(tmp_path, name="canonfirst")
+        (repo / "security-model.md").write_text("# A stub\n\nNo norms here.\n")
+        (repo / ".prawduct" / "artifacts" / "security-model.md").write_text(THREE_NORM_ARTIFACT)
+        base = _commit(repo, "seed")
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            _plan(1, artifact="security-model.md")
+        )
+        head = _commit(repo, "add plan")
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1 and "carries 3" in found[0]["detail"]
+
+    @pytest.mark.parametrize("quote", ['"', "'"])
+    def test_a_quoted_value_reads_as_its_file(self, tmp_path, quote):
+        repo = _make_repo(tmp_path, name="quoted")
+        (repo / "documentation").mkdir()
+        (repo / "documentation" / "service-contract.md").write_text(THREE_NORM_ARTIFACT)
+        base = _commit(repo, "seed")
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            _plan(1, artifact=f"{quote}documentation/service-contract.md{quote}")
+        )
+        head = _commit(repo, "add plan")
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1 and "carries 3" in found[0]["detail"]
+
+    @pytest.mark.parametrize("form", ["artifact", "bare"])
+    def test_a_path_outside_the_repo_is_not_read(self, tmp_path, form):
+        """Plan text must not open a file the repo does not hold. Control: the
+        outside file is real and full of norms, so reading it would grade it."""
+        (tmp_path / "outside.md").write_text(THREE_NORM_ARTIFACT)
+        repo = _make_repo(tmp_path, name="contained")
+        base = _tree(repo)
+        plan = _plan(1, artifact="../outside.md")
+        if form == "bare":
+            plan = plan.replace("  - artifact: ../outside.md\n    dispositions:\n", "  - ../outside.md\n")
+            plan = "\n".join(l for l in plan.splitlines() if "norm 0" not in l) + "\n"
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(plan)
+        head = _commit(repo, "add plan")
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1, found
+        assert "no readable ../outside.md exists" in found[0]["detail"]
+
+    def test_a_missing_file_named_with_its_extension_is_named_once(self, tmp_path):
+        """Control for #1330: a cited file that is absent still fires, and the
+        message names the file the plan wrote, not one with `.md` doubled."""
+        repo = _make_repo(tmp_path, name="byfilemissing")
+        base = _tree(repo)
+        (repo / ".prawduct" / "artifacts" / "build-plan-demo.md").write_text(
+            _plan(1, artifact="docs/absent.md")
+        )
+        head = _commit(repo, "add plan")
+
+        found = _checks(_lint(repo, [".prawduct/artifacts/build-plan-demo.md"], base, head), "governed-by-gap")
+        assert len(found) == 1
+        assert "no readable docs/absent.md exists" in found[0]["detail"]
+        assert ".md.md" not in found[0]["detail"]
+
     def test_artifact_without_direction_section_is_skipped(self, tmp_path):
         repo = _make_repo(tmp_path, name="nodirection")
         arts = repo / ".prawduct" / "artifacts"
@@ -1266,7 +1397,19 @@ class TestUncheckedReporting:
                 "retired-claim-survives": 0,
                 # No record changed, so no late requirement was added to grade.
                 "late-requirement-record": 0,
+                # Not record-scoped: the change touched no test file and no
+                # package `__init__.py`, so the test-scope arm read nothing.
+                "test-scope-conftest": 0,
+                "test-scope-autouse": 0,
+                "test-scope-init": 0,
+                "test-clock-fake": 0,
+                "test-clock-import": 0,
+                # The test-caching merge check: this fixture has no `Test caching` switch, so
+                # it reads nothing and counts zero rather than "did not run" (off is silent).
+                "test-uncacheable": 0,
             },
+            # Nothing went unrun, so no check needs a reason beside its count.
+            "not_run_because": {},
         }
 
     def test_a_crash_degrades_to_unchecked_never_taking_dispatch_down(self, tmp_path, monkeypatch):
@@ -1477,6 +1620,23 @@ class TestVerifyRecordsCLI:
         assert "chunk-ref-missing=0" not in result.stdout
         # The checks that DID run still report real integers.
         assert "governed-by-gap=0" in result.stdout
+        assert "no chunk in scope" in result.stdout
+
+    def test_the_command_says_why_a_check_with_no_unchecked_line_did_not_run(self, tmp_path):
+        """A test file in a language without rules answers None with no unchecked
+        line; the command's tally carries the reason instead."""
+        repo = _make_repo(tmp_path, name="unruled")
+        _git(repo, "branch", "-M", "main")
+        _git(repo, "checkout", "-q", "-b", "work")
+        (repo / ".prawduct" / "artifacts" / "notes.md").write_text("# Notes\n\nplain\n")
+        (repo / "web").mkdir()
+        (repo / "web" / "cart.test.ts").write_text("test('x', () => {})\n")
+        _commit(repo, "work")
+
+        result = _run_hook(repo, "verify-records")
+        assert result.returncode == 0, result.stderr
+        assert "test-scope-conftest=did-not-run" in result.stdout
+        assert f"did not run: {determinism_lint.UNRULED_NOTE}" in result.stdout, result.stdout
         assert "no chunk in scope" in result.stdout
 
     def test_it_derives_the_same_scope_the_dispatch_would(self, tmp_path):
@@ -2617,3 +2777,22 @@ class TestLateRequirementRecord:
         assert _LR_CHECK in record_lint.CHECKS
         assert record_lint.SEVERITY[_LR_CHECK] == "warning"
         assert _LR_CHECK not in record_lint.INNER_BLOCKING
+
+
+def test_a_mixed_change_reports_python_findings_and_says_why_the_counts_are_none(tmp_path):
+    """A Python finding and a test file no rule reads in one change: the finding stands,
+    every count is None, and the reason given is true of the mixed case too."""
+    repo = _make_repo(tmp_path)
+    base = _tree(repo)
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests" / "conftest.py").write_text("import myapp\n")
+    (repo / "myapp").mkdir(exist_ok=True)
+    (repo / "myapp" / "__init__.py").write_text("")
+    (repo / "web").mkdir(exist_ok=True)
+    (repo / "web" / "cart.test.ts").write_text("test('x', () => {})\n")
+    head = _commit(repo, "mixed")
+    result = _lint(repo, ["tests/conftest.py", "myapp/__init__.py", "web/cart.test.ts"], base, head)
+    assert [f["check"] for f in _checks(result, "test-scope-conftest")] == ["test-scope-conftest"]
+    assert result["counts"]["test-scope-conftest"] is None
+    assert result["not_run_because"]["test-scope-conftest"] == determinism_lint.UNRULED_NOTE
+    assert "only" not in determinism_lint.UNRULED_NOTE

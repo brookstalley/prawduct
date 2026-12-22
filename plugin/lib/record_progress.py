@@ -18,9 +18,10 @@ Once the recorder dies its pid can be handed to an unrelated process, which
 would then read as a run that never ends. ``ps -o stat=,etime=`` (POSIX, on
 macOS and Linux alike) gives the live process's age; a process that started
 after the stamp was written cannot be the recorder that wrote it. The stamp is
-written by the recorder after it starts, so the real recorder always started
-before ``started_at``; :data:`_START_SLACK_SECONDS` absorbs ``ps``'s whole-second
-rounding. An unreaped zombie is dead.
+written by the recorder after it starts, so the real recorder is always at least
+as old as the stamp, both read as elapsed times (``ps``'s for the process, ``lib.clock``'s since
+the stamp). :data:`_START_SLACK_SECONDS` absorbs ``ps``'s whole-second rounding. An unreaped
+zombie is dead.
 
 **Every state that cannot be checked has an end** (#1178 R-2/R-7). A stamp from
 another machine, or a live pid ``ps`` could not confirm as the recorder (no
@@ -43,7 +44,7 @@ written before ``machine`` existed, or on a platform that yields none, falls
 back to the hostname.
 
 **One probe per stamp per verdict.** One gate evaluation reads the record
-through several readers (the freshness verdict, the store fallback, the tree
+through several readers (the freshness verdict, the suite composition, the tree
 question, the remedy), and each used to run ``ps`` again. The local probe is
 memoised on the stamp's identity (pid and start) until :func:`forget`, which
 ``test-status --wait`` calls before every poll — the one long-lived caller that
@@ -62,6 +63,8 @@ import socket
 import subprocess
 import sys
 from datetime import datetime, timezone
+
+from . import clock
 
 RUNNING = "running"
 GONE = "gone"
@@ -94,17 +97,32 @@ _START_SLACK_SECONDS = 2
 _TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 
 
+#: The suite pins the hostname and the machine scope through these, so a test's result does not
+#: move with the machine it runs on (testament will not reuse a result that read the host).
+#: Test-only by name, like ``lib.clock.FROZEN_ENV``: nothing a consumer's shell sets for another
+#: reason carries it. A test whose subject is the host or machine distinction removes the variable.
+PINNED_HOST_ENV = "PRAWDUCT_TEST_ONLY_PINNED_HOST"
+PINNED_MACHINE_ENV = "PRAWDUCT_TEST_ONLY_PINNED_MACHINE"
+
+
 def this_host() -> str:
     """The hostname: shown to the reader, and the identity only for a stamp
     that carries no ``machine``."""
-    return socket.gethostname()
+    pinned = os.environ.get(PINNED_HOST_ENV)
+    return pinned if pinned is not None else socket.gethostname()
 
 
 @functools.cache
 def this_machine() -> "str | None":
     """The scope a pid is meaningful in — this boot, and on Linux this pid
     namespace — or ``None`` when the platform does not say. Stable across
-    hostname changes, unlike :func:`this_host`, and different in a container."""
+    hostname changes, unlike :func:`this_host`, and different in a container.
+    :data:`PINNED_MACHINE_ENV` stands in for the probe (an empty pin is "the platform does not
+    say"). The answer is memoised, pin included, so a test whose subject is the probe
+    patches this function rather than the variable."""
+    pinned = os.environ.get(PINNED_MACHINE_ENV)
+    if pinned is not None:
+        return pinned or None
     if sys.platform.startswith("linux"):
         try:
             with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as handle:
@@ -180,10 +198,10 @@ def _parse_ts(value: object) -> "datetime | None":
 
 def _etime_seconds(text: str) -> "int | None":
     """``ps``'s ``etime``, ``[[dd-]hh:]mm:ss``, in seconds; None if malformed."""
-    days_text, _, clock = text.strip().rpartition("-")
+    days_text, _, hms = text.strip().rpartition("-")
     try:
         days = int(days_text) if days_text else 0
-        parts = [int(p) for p in clock.split(":")]
+        parts = [int(p) for p in hms.split(":")]
     except ValueError:
         return None
     if len(parts) == 2:
@@ -215,7 +233,7 @@ def _past_bound(in_progress: dict, previous_seconds: object) -> "tuple[bool, str
     started = _parse_ts(in_progress.get("started_at"))
     if started is None:
         return True, "and when it started cannot be read"
-    age = datetime.now(timezone.utc).timestamp() - started.timestamp()
+    age = clock.now().timestamp() - started.timestamp()
     if age > bound:
         return True, f"and it started more than {_duration(bound)} ago, the most it is waited for"
     deadline = datetime.fromtimestamp(started.timestamp() + bound, timezone.utc)
@@ -284,8 +302,13 @@ def _probe(pid: int, in_progress: dict) -> "tuple[str, str, bool]":
     age = _etime_seconds(fields[-1])
     started = _parse_ts(in_progress.get("started_at"))
     if age is not None and started is not None:
-        process_start = datetime.now(timezone.utc).timestamp() - age
-        if process_start > started.timestamp() + _START_SLACK_SECONDS:
+        # The recorder was already running when it wrote the stamp, so a live process is at least
+        # as old as the stamp is. Both ages are elapsed times: the process's from ``ps`` (the OS
+        # dates it), the stamp's from the plugin's clock that wrote it, so neither is read off the
+        # wall clock here. Unpinned that is the old wall-clock comparison; under a pinned clock a
+        # stamp minted in the run is 0 s old and never reads as reused, only an older one can.
+        since_stamp = clock.now().timestamp() - started.timestamp()
+        if age + _START_SLACK_SECONDS < since_stamp:
             return GONE, f"pid {pid} was reused by a process that started after the run", True
     return RUNNING, "", True
 
@@ -308,7 +331,7 @@ def progress(in_progress: object, previous_seconds: object) -> str:
     started = _parse_ts(in_progress.get("started_at") if isinstance(in_progress, dict) else None)
     if started is None:
         return "elapsed unknown"
-    elapsed = max(0.0, datetime.now(timezone.utc).timestamp() - started.timestamp())
+    elapsed = max(0.0, clock.now().timestamp() - started.timestamp())
     line = f"elapsed {_duration(elapsed)}"
     if (
         isinstance(previous_seconds, (int, float))

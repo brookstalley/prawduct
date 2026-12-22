@@ -27,17 +27,14 @@ HOOK = REPO_ROOT / "plugin" / "bin" / "prawduct-hook"
 
 sys.path.insert(0, str(REPO_ROOT / "plugin"))
 from lib import evidence, pr_gate  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 # --- fixtures ---------------------------------------------------------------
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    env = dict(
-        os.environ,
-        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
-        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
-    )
+    env = dict(os.environ)
     return subprocess.run(
         ["git", *args], cwd=str(repo), capture_output=True, text=True, env=env, timeout=30
     )
@@ -100,12 +97,9 @@ def _repo(
 
 
 def _run(repo: Path, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(repo))
-    env.pop("CLAUDE_PLUGIN_ROOT", None)
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(cwd or repo), capture_output=True, text=True, env=env, timeout=60,
-    )
+    """`prawduct-hook <args>` in-process (`tests/_hook_inproc.py`); `CLAUDE_PLUGIN_ROOT` stays
+    unset, as run_hook strips it."""
+    return run_hook(*args, cwd=cwd or repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
 
 
 def _refusals(repo: Path, guard: str) -> list[dict]:
@@ -114,6 +108,22 @@ def _refusals(repo: Path, guard: str) -> list[dict]:
         f for f in evidence.facts_of_kind(read, "guard-refusal")
         if (f.get("body") or {}).get("guard") == guard
     ]
+
+
+@pytest.fixture
+def real_test_evidence():
+    """Requested by a test that runs the real test-evidence check (see below)."""
+
+
+@pytest.fixture(autouse=True)
+def _suite_answered_elsewhere(request, monkeypatch):
+    """Fixture repos here record no suite run, so a test of another result could
+    meet the test-evidence check instead of its own input. Every test stubs that
+    check out unless it requests ``real_test_evidence``, which keeps the input a
+    test names the only thing between a pass and its result."""
+    if "real_test_evidence" in request.fixturenames:
+        return
+    monkeypatch.setattr(pr_gate, "_test_evidence", lambda _d: [])
 
 
 BACKLOG = (
@@ -160,6 +170,116 @@ class TestHygieneAnswers:
         r = _run(repo, "check-pr-hygiene", "--nope")
         assert r.returncode == 2
         assert "--nope" in r.stderr
+
+
+# --- check-pr-hygiene: the suite is owed at the PR ---------------------------
+
+
+def _tree(repo: Path, rev: str) -> str:
+    return _git(repo, "rev-parse", f"{rev}^{{tree}}").stdout.strip()
+
+
+def _record_run(repo: Path, tree: str, *, failed: int = 0) -> None:
+    """A whole-suite record as the recorder writes it, stamped with the tree its
+    run met. No session marker exists in these fixtures, so only the tree
+    comparison can call it current: nothing here depends on the clock."""
+    (repo / ".prawduct" / ".test-evidence.json").write_text(json.dumps({
+        "timestamp": "2026-12-15T00:00:00Z", "passed": 3, "failed": failed, "skipped": 0,
+        "duration_seconds": 1.0, "command": "pytest", "evidence_tree": tree,
+        "failed_tests": [f"tests/test_app.py::test_{i}" for i in range(failed)],
+        "verifier": "fixture", "tests_executed": [], "changes_referenced": [],
+        "coverage_level": "referenced",
+    }))
+
+
+@pytest.mark.usefixtures("real_test_evidence")
+class TestTestEvidence:
+    def test_a_green_run_on_the_base_tree_is_refused_and_recorded(self, tmp_path):
+        """Input that trips it: the run met the base's tree, and the branch has
+        since changed `app.py`. The real verdict answers, and the refusal names
+        the remedy `test-status` prints."""
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=[])
+        _record_run(repo, _tree(repo, "develop"))
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 1, (r.stdout, r.stderr)
+        assert "test-evidence (refuse)" in r.stdout
+        assert "test-evidence record" in r.stdout
+        facts = _refusals(repo, pr_gate.HYGIENE_GUARD)
+        assert [f["body"]["reason"] for f in facts] == ["test-evidence"]
+
+    def test_the_same_run_on_this_tree_passes(self, tmp_path):
+        """The control: the same record, stamped with the branch's own tree."""
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=[])
+        _record_run(repo, _tree(repo, "HEAD"))
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        assert "nothing to report" in r.stdout
+
+    def test_a_red_run_on_an_older_tree_is_refused_not_warned(self, tmp_path):
+        """Input that trips it: a red whole run on the base's tree, then fix
+        commits, with no whole run since (the record a fix round cleared by
+        narrow reruns leaves). That evidence is stale, so it is refused; the
+        red-run warning is only for a run that met this tree."""
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=[])
+        _record_run(repo, _tree(repo, "develop"), failed=2)
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 1, (r.stdout, r.stderr)
+        assert "test-evidence (refuse)" in r.stdout
+        assert "test-evidence-red" not in r.stdout
+
+    def test_a_red_run_on_this_tree_warns_and_does_not_refuse(self, tmp_path):
+        """Input that trips it: the run that met this tree failed. The review
+        owns that red (its BLOCKING finding, and the waiver for failures the base
+        already had), so this check names it as a warning and exits 0."""
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=[])
+        _record_run(repo, _tree(repo, "HEAD"), failed=2)
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        assert "test-evidence-red (warning)" in r.stdout
+        assert "test-evidence (refuse)" not in r.stdout
+
+    def test_a_product_with_no_suite_owes_no_run(self, tmp_path):
+        """No record on disk and no run in the store reads as a product with no
+        suite, as the Critic's own stale-evidence guard reads it. A judgeable
+        branch then opens; refusing would leave nothing to run."""
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=[])
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        assert "nothing to report" in r.stdout
+
+    def test_a_doc_only_branch_owes_no_run(self, tmp_path):
+        """The flow sends a doc-only branch to this step without a suite run. The
+        record here met the base's tree and the branch adds only `docs/notes.md`:
+        the same stale record that refuses a code branch passes this one."""
+        repo = tmp_path / "repo"
+        (repo / ".prawduct").mkdir(parents=True)
+        _git(repo, "init", "-q", "-b", "develop")
+        (repo / "app.py").write_text("print(1)\n")
+        (repo / ".prawduct" / "project-state.yaml").write_text(
+            "project_name: fixture\nbase_branch: develop\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "base")
+        _git(repo, "checkout", "-q", "-b", "docs/notes")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "notes.md").write_text("# Notes\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "docs: notes")
+        _record_run(repo, _tree(repo, "develop"), failed=2)
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        assert "nothing to report" in r.stdout
+
+    def test_a_run_in_progress_is_told_to_wait(self, tmp_path, monkeypatch):
+        """A stale verdict while a run is recording refuses with the wait remedy,
+        never 'run the suite', which would start a second run on top of it."""
+        from lib import critic_consolidate, gates
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=[])
+        monkeypatch.setattr(critic_consolidate, "_stale_test_evidence", lambda _d: "a run is going")
+        monkeypatch.setattr(gates, "suite_remedy",
+                            lambda _d: gates.SuiteStep(gates.SUITE_RUNNING, gates.WAIT_FOR_RUN))
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 1, (r.stdout, r.stderr)
+        assert "test-status --wait" in r.stdout
 
 
 # --- check-pr-hygiene: the closure check -------------------------------------
@@ -395,6 +515,52 @@ PLAN = (
     "### Chunk 01: the first one\n\n"
     "### Chunk 02: the second one\n"
 )
+
+
+class TestClosuresExternalBackend:
+    """``backlog_backend: external``: prawduct cannot read the tracker, so its keys
+    are owed at merge and never verified, and a GitHub issue id is a finding. The
+    leftover ``backlog_service_repo`` is set in every fixture: the product that
+    prompted this had cut over to Issues before moving its backlog to Jira."""
+
+    STATE = (
+        "backlog_service_repo: owner/repo\nbacklog_backend: external\n"
+        "backlog_external_tracker: Jira\n"
+        "backlog_external_item_url: https://x.atlassian.net/browse/{key}\n"
+    )
+
+    def _results(self, repo: Path) -> dict:
+        r = _run(repo, "check-pr-hygiene", "--json")
+        assert r.returncode == 0, r.stderr
+        return {res["name"]: res for res in json.loads(r.stdout)["results"]}
+
+    def test_a_tracker_key_is_owed_at_merge_with_its_link(self, tmp_path):
+        repo = _repo(tmp_path, state_extra=self.STATE, backlog=BACKLOG, closes=["ABC-123"])
+        results = self._results(repo)
+        assert results["close-owed-at-merge"]["items"] == [
+            "Close ABC-123 in Jira — https://x.atlassian.net/browse/ABC-123"
+        ]
+        assert "closes-unresolved" not in results and "closes-still-open" not in results
+
+    def test_without_a_link_template_the_key_is_owed_by_name(self, tmp_path):
+        state = self.STATE.replace("backlog_external_item_url: https://x.atlassian.net/browse/{key}\n", "")
+        assert state != self.STATE
+        repo = _repo(tmp_path, state_extra=state, closes=["ABC-123"])
+        assert self._results(repo)["close-owed-at-merge"]["items"] == ["Close ABC-123 in Jira"]
+
+    def test_a_github_issue_id_is_a_finding(self, tmp_path):
+        repo = _repo(tmp_path, state_extra=self.STATE, closes=["owner/repo#41"])
+        results = self._results(repo)
+        assert results["closes-unresolved"]["severity"] == "warning"
+        assert any("owner/repo#41" in i and "Jira" in i for i in results["closes-unresolved"]["items"])
+
+    def test_control_the_same_key_on_markdown_reads_the_file(self, tmp_path):
+        """Without the declaration the same key is judged against backlog.md,
+        which does not know it."""
+        repo = _repo(tmp_path, backlog=BACKLOG, closes=["ABC-123"])
+        results = self._results(repo)
+        assert "close-owed-at-merge" not in results
+        assert "closes-unresolved" in results
 
 
 class TestChunksOpen:
@@ -729,6 +895,109 @@ class TestCredentialShapeClassifier:
         for line in ("print('hello')", "https://example.com/a:b", "the " + "proxy-injected" + " token"):
             assert transport.credential_shape(line) is None, line
 
+    @pytest.mark.parametrize(
+        "creds",
+        [
+            "user:" + "password",  # a placeholder word
+            "app:" + "Secret",  # any case
+            "x-access-token:" + "TOKEN",  # the documented token-in-URL form
+            "orders:" + "orders",  # the same as its user: a dev default
+            "u:" + "p",  # three characters or fewer
+            "app:" + "${PG_PASS}",  # read from the environment
+            "app:" + "$PG_PASS",
+            "app:" + "{password}",  # a template field
+            "app:" + "{{db.password}}",
+            "app:" + "{_PG_PASSWORD}",
+            "shop_dev:" + "$_pw",
+            "app:" + "<password>",
+            "app:" + "%(password)s",
+            "app:" + "****",  # masked
+            "app:" + "xxxx",
+            "app:" + "...",
+        ],
+    )
+    def test_a_placeholder_url_password_is_not_a_credential(self, creds):
+        """The placeholder families a survey of every governed repo here found
+        refused at PR time (2026-11-24), none of them secrets."""
+        from lib.backlog import transport
+
+        assert transport.credential_shape(f"DSN = postgres://{creds}@db:5432/app") is None
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "url = https://" + "user:s3cr3tpass@github.com/o/r.git",  # random-looking
+            "url = https://" + "user:password1@host",  # contains a word, is not one
+            "url = https://" + "admin:" + "Xk9#mQ2vL@host",
+            # A generated secret inside a template wrapper is a secret in a wrapper.
+            "url = postgres://" + "app:$Kx9fPq2mZ@db",
+            "url = postgres://" + "app:{Kx9fPq2mZ}@db",
+            "url = postgres://" + "app:<Xk9mQ2vLr7>@db",
+            "url = postgres://" + "app:${PG_PASS@db",  # unbalanced: not a template field
+            # An unencoded `@` in the password: the piece before it is not the password.
+            "url = https://" + "admin:ab@Xk9mQ2vLr7@host/x",
+            # One placeholder beside a real one on the same line is still reported.
+            "a = postgres://" + "u:password@h  b = postgres://" + "u:hunter2x@h",
+        ],
+    )
+    def test_a_real_looking_url_password_is_still_a_credential(self, line):
+        from lib.backlog import transport
+
+        assert transport.credential_shape(line) == "url-embedded password", line
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            # A password holding an unencoded `@`, then a `/`, `?` or `#`: the
+            # piece before the first `@` is not the password.
+            "url = https://" + "admin:ab@Xk9/mQ2vLr7@host",
+            "url = postgres://" + "app:password@Kx9fPq?2mZ@db",
+            "url = postgres://" + "app:pw@Kx9#2mZ@db",
+            # `,` `'` and `<` are legal in a URL too, so they cannot end it.
+            "url = https://" + "admin:ab@Xk9,mQ2vLr7@host",
+            "url = postgres://" + "app:pw@Kx9'2mZ@db",
+            "url = postgres://" + "app:<x>@Kx9mQ2vL@db",
+            # The same syntax as a placeholder followed by an email in the query:
+            # settled toward reporting, and a waiver answers it.
+            "url = postgres://" + "app:password@db?notify=ops@example.com",
+        ],
+    )
+    def test_a_second_at_sign_anywhere_in_the_url_reports(self, line):
+        from lib.backlog import transport
+
+        assert transport.credential_shape(line) == "url-embedded password", line
+
+    def test_the_url_ends_at_a_quote_or_comma(self):
+        """A later `@` on the same line is outside the URL: an email beside a DSN
+        in JSON or a quoted assignment does not make the placeholder refuse."""
+        from lib.backlog import transport
+
+        for line in (
+            '{"dsn":"postgres://' + 'app:password@db","owner":"ops@example.com"}',  # compact JSON
+            "DSN = 'postgres://" + "app:password@db'  # ask ops@example.com",
+            "postgres://" + "app:password@db, ops@example.com",
+        ):
+            assert transport.credential_shape(line) is None, line
+
+    @pytest.mark.parametrize(
+        "creds",
+        [
+            "Ab3kZ9qLmX2pT7:" + "X",  # an API key as the user, a dummy password
+            "sk_live_" + "Ab3kZ9qLmX2p:" + "password",
+            "a" * 30 + ":" + "x",  # too long to be a name
+        ],
+    )
+    def test_a_secret_in_the_user_position_reports(self, creds):
+        from lib.backlog import transport
+
+        assert transport.credential_shape(f"url = https://{creds}@api.example.com") == "url-embedded password"
+
+    def test_a_placeholder_is_still_scrubbed_from_output(self):
+        """Exemption is the CHECK's; hiding a placeholder from output costs nothing."""
+        from lib.backlog import transport
+
+        assert transport.scrub_secrets("postgres://" + "u:password@h/x") == "postgres://[REDACTED]@h/x"
+
     def test_scrubbing_is_unchanged_by_the_classifier(self):
         """The scrub still reads every pattern, the placeholder and the whole
         multi-line key included."""
@@ -756,6 +1025,46 @@ class TestCredentialShape:
         # A re-check of the unchanged branch is the same event, not a second one.
         _run(repo, "check-pr-hygiene")
         assert len(_refusals(repo, pr_gate.HYGIENE_GUARD)) == 1
+
+    def test_a_branch_adding_only_placeholder_dsns_passes_without_waivers(self, tmp_path):
+        """The consumer case: docs and tests carry `user:password@host` DSNs."""
+        repo = _repo(tmp_path, branch_files={
+            "README.md": "Connect with postgres://" + "shop:password@localhost/shop\n",
+            "settings.py": 'DATABASES = "postgres://' + 'app:${PG_PASS}@db/app"\n',
+        })
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 0, (r.stdout, r.stderr)
+        assert _refusals(repo, pr_gate.HYGIENE_GUARD) == []
+
+    def test_a_real_looking_dsn_beside_them_still_refuses(self, tmp_path):
+        repo = _repo(tmp_path, branch_files={
+            "README.md": "Connect with postgres://" + "shop:password@localhost/shop\n",
+            "settings.py": 'DATABASES = "postgres://' + 'app:Xk9mQ2vLr7@db/app"\n',
+        })
+        r = _run(repo, "check-pr-hygiene")
+        assert r.returncode == 1, (r.stdout, r.stderr)
+        assert "settings.py:1" in r.stdout and "README.md" not in r.stdout
+
+    def test_the_branch_entry_point_reports_what_it_could_not_read(self, tmp_path, monkeypatch):
+        """`branch_credential_shapes` is what `critic-begin` asks before a
+        cumulative: a span it cannot read, or a check that raises, comes back
+        `unchecked`, never as a clean empty answer."""
+        repo = _repo(tmp_path, branch_files={"config.py": f"token = '{_TOKEN}'\n"})
+        found, unchecked = pr_gate.branch_credential_shapes(repo)
+        assert found and unchecked is None, (found, unchecked)
+
+        (repo / ".prawduct" / "project-state.yaml").write_text("project_name: f\nbase_branch: nowhere\n")
+        found, unchecked = pr_gate.branch_credential_shapes(repo)
+        assert found == [] and unchecked and "base branch" in unchecked, unchecked
+
+        (repo / ".prawduct" / "project-state.yaml").write_text("project_name: f\nbase_branch: develop\n")
+
+        def _boom(*_a, **_k):
+            raise RuntimeError("diff reader fell over")
+
+        monkeypatch.setattr(pr_gate, "_credential_shape", _boom)
+        found, unchecked = pr_gate.branch_credential_shapes(repo)
+        assert found == [] and "RuntimeError" in unchecked, unchecked
 
     def test_the_same_line_with_a_waiver_passes(self, tmp_path):
         repo = _repo(tmp_path, branch_files={"config.py": f"token = '{_TOKEN}'  # {_WAIVER}\n"})
@@ -834,8 +1143,7 @@ class TestCredentialShape:
         def plumb(*args: bytes, stdin: bytes | None = None) -> bytes:
             proc = subprocess.run(
                 [b"git", *args], cwd=repo, input=stdin, capture_output=True, check=True,
-                env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
-                         GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"),
+                env=dict(os.environ),
             )
             return proc.stdout
 

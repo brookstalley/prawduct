@@ -21,12 +21,11 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
-import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from _hook_inproc import EXITED_PID, process_table, stub_children
+from conftest import suite_stamp
 from test_critic_consolidate import (
     MARKER_REL,
     PARTIALS_REL,
@@ -165,7 +164,7 @@ def _in_progress_record(repo: Path, pid: int) -> None:
     path = repo / ".prawduct" / ".test-evidence.json"
     record = json.loads(path.read_text())
     record["void"] = "record attempt did not complete"
-    record["timestamp"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    record["timestamp"] = suite_stamp()
     record["in_progress"] = record_progress.stamp("pytest", record["timestamp"]) | {"pid": pid}
     path.write_text(json.dumps(record))
 
@@ -175,9 +174,11 @@ class TestTheRemedyFollowsTheRecordsState:
     verdict that said a run was already going, so an obedient agent started a
     second suite on top of the first."""
 
-    def test_a_run_in_progress_is_told_to_wait_not_to_run_the_suite(self, tmp_path):
+    def test_a_run_in_progress_is_told_to_wait_not_to_run_the_suite(self, tmp_path, monkeypatch):
         repo = _repo_owing_a_verify(tmp_path)
-        _in_progress_record(repo, os.getpid())  # this test process: alive
+        # This test process is the live recorder, as the process table lists it.
+        stub_children(monkeypatch, {"ps": process_table({os.getpid(): ("S", "01:00")})})
+        _in_progress_record(repo, os.getpid())
         result = _run_begin(repo, "--mode", "verify-resolutions")
         assert result.returncode == STALE_EVIDENCE_EXIT, result.stdout + result.stderr
         assert result.stdout.count("test-status --wait") == 1, result.stdout
@@ -188,9 +189,7 @@ class TestTheRemedyFollowsTheRecordsState:
     def test_an_interrupted_run_is_told_to_run_the_suite(self, tmp_path):
         """The control: same refusal, recorder gone, so the remedy is a run."""
         repo = _repo_owing_a_verify(tmp_path)
-        dead = subprocess.Popen([sys.executable, "-c", "pass"])
-        dead.wait()
-        _in_progress_record(repo, dead.pid)
+        _in_progress_record(repo, EXITED_PID)  # no process holds this pid
         result = _run_begin(repo, "--mode", "verify-resolutions")
         assert result.returncode == STALE_EVIDENCE_EXIT, result.stdout + result.stderr
         assert "test-evidence record" in result.stdout, result.stdout
@@ -239,7 +238,7 @@ class TestProceedsWhereItMust:
         repo = _repo_owing_a_verify(tmp_path)
         _write_test_evidence(repo, failed=2)
         # Live: inside the marker's TTL, so the guard reads a running review.
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = suite_stamp()
         (repo / MARKER_REL).write_text(json.dumps({"started_at": now}))
 
         result = _run_begin(repo, "--mode", "verify-resolutions")

@@ -40,7 +40,12 @@ not grading a plan:
 ```
 
 **Read the scope list, not the exit code.** Two outcomes matter — plus one that gives you no
-scope list to read at all:
+scope list to read at all. (The `boundary coverage:` line and any `NOTE: boundary-coverage:` lines
+are advice about which pending merges a boundary review covered; they never decide an outcome here,
+because this repo is `boundary_review: per_pr`. A `per_release` repo meets a fourth outcome, a
+`boundary-uncovered:` or `boundary-unevaluable:` refusal, exit 1, answered by a release batch review
+on the integration branch or the route `plugin/docs/project-state-keys.md` `boundary_review` names;
+it does not apply here.)
 
 - **A record refusal on stderr, exit 1, and NO scope list** — `bad-change-fragment:` or
   `legacy-pending-entry:`. The gate refused the pending record itself before it could be trusted,
@@ -279,6 +284,13 @@ installed consumer, unrecallably. This phase is the second question (REL-8P6M).*
      `prawduct-hook test-evidence record` — then re-run. This is not a gate defect and there is no
      variant of it to work around: v2.1.6 shipped on a red suite because the release path read no
      test result at all.
+   - **Overlap the wait (Principle 27).** Run the record in the background and, while it runs, do
+     Phase 1 step 2 first — write the headline into `.prawduct/release-headline.md` (the suite does
+     not read it, so the run still vouches for its tree) — then step 1's preview (it writes
+     nothing, and refuses `no-headline` without that file) and step 2's reading of the `none:`
+     lines. A red run costs at most a rewritten line. Edit no fragment, and apply nothing, until
+     the record lands and step 0 passes: fragments under `plugin/` or a build plan are paths this
+     repo's suite reads (`suite_coupled_prefixes`).
    - **Read the bound.** It asks the same question `prawduct-hook test-status` asks, so a repo
      cannot be green for the builder and stale for the release. That question is *"is the saved
      run green and current"*, **not** *"did a run meet the tree you are about to tag"* — Phase 1

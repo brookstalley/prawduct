@@ -16,6 +16,7 @@ row restates it at the level of the table rather than replacing it.
 from __future__ import annotations
 
 import os
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -40,8 +41,6 @@ MODES = ("chunk", "final", "cumulative", "verify-resolutions")
 def _git(repo: Path, *args: str) -> str:
     env = {
         **os.environ,
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
         "GIT_TERMINAL_PROMPT": "0",
     }
     return subprocess.run(
@@ -502,6 +501,58 @@ def test_C7_a_chunk_only_an_unscoped_subject_carries_is_not_certified_by_a_span(
     assert _states(plan, _facts(fact), repo) == {"01": "open", "02": "open", "03": "open"}
 
 
+@pytest.mark.parametrize(
+    ("subject", "done"),
+    [
+        ("feat(unit): both (Chunk 01, Chunk 02)", {"01", "02"}),
+        ("feat(unit): both (Chunk 01, 02)", {"01", "02"}),
+        ("feat(unit): both (Chunks 1 and 2)", {"01", "02"}),
+        ("feat(unit): all (Chunk 01, Chunk 02 & Chunk 03)", {"01", "02", "03"}),
+        ("feat(unit): all (Chunks 01, 02, and 03)", {"01", "02", "03"}),
+        # What is not a list of chunk ids still names nothing.
+        ("feat(unit): some of it (Chunk 01, part 1)", set()),
+        ("feat(unit): some of it (Chunk 01, tests)", set()),
+        # A token with a digit is no id unless the plan declares it.
+        ("feat(unit): some of it (Chunk 01, M7)", set()),
+        ("feat(unit): some of it (Chunk 01, part2)", set()),
+        ("feat(unit): some of it (Chunk 01 and v2)", set()),
+        ("feat(unit): ours and no chunk of ours (Chunk 01, Chunk 09)", set()),
+        ("docs(unit): the note (after Chunk 01, Chunk 02)", set()),
+        ("docs(unit): carried to Chunk 01, Chunk 02", set()),
+        ("feat(other): theirs (Chunk 01, Chunk 02)", set()),
+    ],
+)
+def test_C9_a_subject_lists_the_chunks_it_carries(repo, subject, done):
+    head = _commit(repo, "notes/a.txt", "a\n", subject)
+    plan = _plan(repo)
+    fact = _review(repo, "R1", base="main", head=head)
+    states = _states(plan, _facts(fact), repo)
+    assert {c for c, state in states.items() if state == "done"} == done
+
+
+@pytest.mark.parametrize(
+    ("subject", "done"),
+    [
+        ("feat(unit): one (Chunk E1)", {"E1"}),
+        ("feat(unit): both (Chunk E1, Chunk A2b)", {"E1", "A2b"}),
+        ("feat(unit): loop (Chunk EL)", {"EL"}),
+        ("feat(unit): nothing of ours (Chunk work)", set()),
+        ("docs(unit): carried to Chunk E1", set()),
+    ],
+)
+def test_C10_a_lettered_id_the_plan_prints_is_read_from_a_subject(repo, subject, done):
+    head = _commit(repo, "notes/a.txt", "a\n", subject)
+    plan = _plan(repo)
+    text = plan.read_text()
+    for old, new in (("01", "E1"), ("02", "A2b"), ("03", "EL")):
+        text = text.replace(f"Chunk {old}", f"Chunk {new}")
+    plan.write_text(text)
+    fact = _review(repo, "R1", base="main", head=head)
+    states = _states(plan, _facts(fact), repo)
+    assert set(states) == {"E1", "A2b", "EL"}
+    assert {c for c, state in states.items() if state == "done"} == done
+
+
 def test_C8_an_under_reviewed_span_is_no_edge_and_certifies_nothing(repo):
     head = _commit(repo, "src/c01.py", "x\n", "feat(unit): one (Chunk 01)")
     plan = _plan(repo)
@@ -679,6 +730,17 @@ def test_E4_the_extended_review_must_be_an_edge(repo):
     plan, review, verify = _issue_1191(repo, reviewed_all=False)
     facts = _facts(review, verify, _resolution("S1", "R1", "R1-1"))
     assert _states(plan, facts, repo)["03"] == "open"
+
+
+def test_E4b_a_review_declared_to_complete_no_chunk_is_not_extended(repo):
+    """`--chunks none` on the dirty review: the line through it would credit the
+    half-built chunk its builder said it does not complete."""
+    plan, review, verify = _issue_1191(repo)
+    review["body"]["chunks_declared"] = True
+    state = plan_status.chunk_states(
+        plan, _facts(review, verify, _resolution("S1", "R1", "R1-1")), repo_dir=repo
+    )["03"]
+    assert state.state == "open" and "declared to complete no chunk" in state.reason, state
 
 
 def test_E5_a_chain_of_two_verify_passes_certifies_through_both(repo):
@@ -1175,3 +1237,146 @@ def test_G2_the_first_parent_rule_costs_one_rev_list_per_anchor(repo, monkeypatc
     assert [c for c in calls if c[0] == "rev-list"] == [
         ("rev-list", "--first-parent", "--parents", f"{anchor}..main"),
     ]
+
+
+def _merge_a_side(repo: Path, i: int, subject: str) -> None:
+    """A side branch of one commit, merged ``--no-ff`` into the feature branch."""
+    _git(repo, "checkout", "-qb", f"side{i}")
+    _commit(repo, f"src/side{i}.py", "x\n", subject)
+    _git(repo, "checkout", "-q", "feature/unit")
+    _git(repo, "merge", "-q", "--no-ff", "-m", f"Merge side{i}", f"side{i}")
+
+
+def test_G3_merges_in_a_span_cost_no_git_call_each(repo, monkeypatch):
+    """A repo that works by merging has thousands in one interval; a call per
+    merge held its session start past the host's hook limit."""
+    plan = _plan(repo)
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    counts = []
+    for i, subject in enumerate(["chore: a", "chore: b", "chore: c", "feat(unit): one (Chunk 01)"]):
+        _merge_a_side(repo, i, subject)
+        fact = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
+        plan_status._INTERVAL_READS.clear()
+        with monkeypatch.context() as m:
+            calls = _record_git(m)
+            state = _states(plan, _facts(fact), repo)["01"]
+        counts.append(len(calls))
+    assert state == "done"  # the last side's commit is carried
+    assert len(set(counts)) == 1, counts
+
+
+def test_G4_an_interval_is_read_once_per_process(repo, monkeypatch):
+    plan = _plan(repo)
+    _merge_a_side(repo, 0, "feat(unit): one (Chunk 01)")
+    fact = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    calls = _record_git(monkeypatch)
+    for _ in range(3):
+        assert _states(plan, _facts(fact), repo)["01"] == "done"
+    assert len([c for c in calls if "--stdin" in c]) == 1
+
+
+def test_F5_an_interval_read_failing_carries_no_merged_side_and_is_tried_once(repo, monkeypatch):
+    """A read that times out must not be paid again for every review."""
+    plan = _plan(repo)
+    _merge_a_side(repo, 0, "feat(unit): one (Chunk 01)")
+    first = _review(repo, "R1", base="main", head=_git(repo, "rev-parse", "HEAD"))
+    _merge_a_side(repo, 1, "chore: later")
+    second = _review(repo, "R2", base="main", head=_git(repo, "rev-parse", "HEAD"))
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    with monkeypatch.context() as m:
+        _git_fails(m, lambda a: "--stdin" in a)
+        calls = _record_git(m)
+        for _ in range(2):
+            assert _states(plan, _facts(first, second), repo)["01"] == "open"
+        assert len([c for c in calls if "--stdin" in c]) == 1
+    plan_status._INTERVAL_READS.clear()
+    assert _states(plan, _facts(first, second), repo)["01"] == "done"  # control
+
+
+def _random_history(repo: Path, seed: int) -> "list[str]":
+    """Criss-cross merges, octopuses and forks off old commits."""
+    rng = random.Random(seed)
+    tree = _git(repo, "rev-parse", "HEAD^{tree}")
+    shas = [_git(repo, "rev-parse", "HEAD")]
+    for i in range(24):
+        parents = rng.sample(shas[-6:], min(len(shas), rng.choice([1, 1, 2, 2, 3])))
+        if i % 7 == 6:
+            parents = [rng.choice(shas)]
+        flags = [f for p in parents for f in ("-p", p)]
+        shas.append(_git(repo, "commit-tree", tree, *flags, "-m", f"c{i}"))
+    return shas
+
+
+def test_G5_an_interval_graph_answers_as_git_does(repo):
+    shas = _random_history(repo, 1199)
+    floor, top = shas[8], shas[-1]
+    commits = plan_status._log_commits(repo, "--topo-order", f"{floor}..{top}", files=False)
+    graph = plan_status._IntervalGraph(commits)
+    inside = [c.sha for c in commits]
+    outside = [s for s in shas if s not in inside and s in _git(repo, "rev-list", top).split()]
+    assert inside and outside
+    for exclude in [*inside, *outside]:
+        for tip in [*inside, *outside]:
+            want = _git(repo, "rev-list", "--first-parent", tip, f"^{exclude}", f"^{floor}").split()
+            assert [c.sha for c in graph.first_parent_range(exclude, tip)] == want
+
+
+def _side_by_git(repo: Path, first: str, tip: str, base: str, floor: str) -> "list[str]":
+    """What a merge's side carries, asked of git one merge at a time."""
+    if tip in _git(repo, "rev-list", "--first-parent", base).split():
+        return []
+    return _git(repo, "rev-list", "--first-parent", tip, f"^{first}", f"^{floor}").split()
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_G6_a_span_reads_the_sides_git_would_name(repo, monkeypatch, seed):
+    """The whole expansion against one built from git's answers alone, over
+    many intervals, so a side forking below the interval's start is included."""
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    shas = _random_history(repo, seed)
+    _git(repo, "update-ref", "refs/heads/main", shas[12])
+    content = _plan(repo).read_text(encoding="utf-8")
+    spans = plan_status._Spans(repo, plan_status._read_plan(content), content)
+    base = spans._plan_base()
+    for floor in shas[2:20:5]:
+        for head in shas[-3:]:
+            line = spans._log("--first-parent", f"{floor}..{head}")
+            want: list[str] = []
+            queue = [c.sha for c in line]
+            while queue:
+                sha = queue.pop(0)
+                if sha not in want:
+                    want.append(sha)
+                    first, *tips = _git(repo, "rev-parse", f"{sha}^@").split() or [""]
+                    for tip in tips:
+                        queue.extend(_side_by_git(repo, first, tip, base, floor))
+            assert sorted(c.sha for c in spans._with_merged(line, floor)) == sorted(want)
+
+
+@pytest.mark.parametrize("reviewed_from_it, state", [(True, "open"), (False, "done")])
+def test_G7_a_review_counts_no_commit_it_began_from(repo, monkeypatch, reviewed_from_it, state):
+    """A side merged inside the interval had itself merged Chunk 02's work.
+    Where the review began from that work it reviewed none of it; where it did
+    not, the merge brought the work in and it counts, however old its fork."""
+    monkeypatch.setattr(plan_status, "_INTERVAL_READS", {})
+    _git(repo, "checkout", "-qb", "side")
+    _commit(repo, "src/side.py", "x\n", "chore: side")
+    _git(repo, "checkout", "-q", "feature/unit")
+    _git(repo, "checkout", "-qb", "inner")
+    _commit(repo, "src/inner.py", "x\n", "feat(unit): two (Chunk 02)")
+    _git(repo, "checkout", "-q", "feature/unit")
+    if reviewed_from_it:
+        _git(repo, "merge", "-q", "--no-ff", "-m", "Merge inner", "inner")
+    start = _commit(repo, "src/start.py", "x\n", "chore: start")
+    _git(repo, "checkout", "-q", "side")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge inner", "inner")
+    _commit(repo, "src/side2.py", "x\n", "feat(unit): one (Chunk 01)")
+    _git(repo, "checkout", "-q", "feature/unit")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge side", "side")
+    plan = _plan(repo)
+    fact = _review(repo, "R1", base=start, head=_git(repo, "rev-parse", "HEAD"))
+    calls = _record_git(monkeypatch)
+    states = _states(plan, _facts(fact), repo)
+    assert (states["01"], states["02"]) == ("done", state)
+    assert len([c for c in calls if "--stdin" in c]) == 1

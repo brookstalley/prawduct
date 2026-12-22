@@ -73,8 +73,8 @@ retroactivity). Departing from a norm that already governs your change is a reco
 
 **Establish a clean baseline.** Before the first work cycle of a session:
 
-- *Tests*: `test-status` current is the baseline (exit 0; on `running:`, wait); else one run of the declared suite, all passing. A delegate skips this, inheriting the main agent's baseline.
-- *A red baseline*: establish whether your work caused it before fixing it. If it predates your work, record it (`test-evidence record --degraded`) — and once more in a clean checkout of the merge-base (a detached worktree; the store is clone-shared), which lets consolidation waive its BLOCKING finding — and name it in the handoff rather than folding a fix into your diff; if your work caused it, fix it first.
+- *Tests*: `test-status` current is the baseline (exit 0; on `running:`, wait). Else run nothing yet: a narrow run that fails, unless written to fail first, is rerun on the merge-base to learn whether it predates you. A delegate inherits the main agent's baseline.
+- *A failing run*: establish whether your work caused it before fixing it. If it predates your work, record it (`test-evidence record --degraded`) — and once more in a clean checkout of the merge-base (a detached worktree; the store is clone-shared), which lets consolidation waive its BLOCKING finding — and name it in the handoff rather than folding a fix into your diff; if your work caused it, fix it first.
 - *Git state*: Commit or stash unrelated work. Medium+ work gets a feature branch (`feature/...`, `fix/...`) unless `project-preferences.md` allows direct commits.
 - *Canary findings*: Address or explicitly acknowledge each compliance finding in the session briefing.
 
@@ -86,11 +86,11 @@ There is no "pre-existing" exception: every session starts clean. Recording a pr
 
 **Write tests.** Tests come first or alongside implementation, not after. If you can't write the test, you don't understand the requirement well enough to implement it.
 
-Test at the right level — **unit** (functions, logic), **integration** (component interactions, data flow, state), **end-to-end** (critical user flows, acceptance criteria).
+Test each behaviour once, at the cheapest level that observes it (Test Discipline).
 
 **Implement.** Write the code that makes the tests pass, following `project-preferences.md` conventions. Prefer simplicity — the minimum abstraction the current chunk needs. Add observability alongside features, not after.
 
-**A verification ceiling — yours and a delegate's.** While building, run the narrowest thing that proves the change: the project's `Inner-loop verification` row where it has one, else the tests for the files you touched. The declared suite runs at the boundary, before the work lands (the `cumulative` review and PR, where there are ones), unless that row asks for it per chunk. A cost bound, not a rigor discount, and what it prevents fails *silently*: a partial or contended run reports a green that skipped a part nobody can name.
+**A verification ceiling.** While building, run the narrowest thing that proves the change: the project's `Inner-loop verification` row where it has one, else the tests for the files you touched. A delegate runs the one its brief names. The declared suite runs at the boundary, before the work lands (the `cumulative` review and PR, where there are ones), unless that row asks for it per chunk. A cost bound, not a rigor discount, and what it prevents fails *silently*: a partial or contended run reports a green that skipped a part nobody can name.
 
 **Update artifacts as you go.** When implementation changes something an artifact describes — API surface, data model, architecture — update that artifact as part of implementation, not at the end. Artifact drift is the #1 recurring quality issue at scale.
 
@@ -98,11 +98,11 @@ Test at the right level — **unit** (functions, logic), **integration** (compon
 
 **Comments and durable specs are self-contained — explain *why*, never ride meaning on an id that changes under you, and never narrate history.** Review and finding ids never ship — history's one home is commits and the change-log, so a comment recounting it (`// Critic caught Y`) is a deletion, not a rewrite. Carry the present-tense reason instead: not `// per chunk 03` but `// OpenFoodFacts rate-limits burst lookups`.
 
-**Same decay: a count nothing reads is not worth writing.** Ask what gets decided differently if it is wrong by two; if nothing, omit it, make it relational ("the table's rows"), or cite the command that regenerates it. Numbers something *relies* on stay exact. Suite totals are the common case: the evidence store holds pass/fail per tree, so say "suite green" and cite `test-status`; never copy a total into a record or add a field for one.
+**Same decay: a count nothing reads is not worth writing.** Ask what gets decided differently if it is wrong by two; if nothing, omit it, make it relational ("the table's rows"), or cite the command that regenerates it. Numbers something *relies* on stay exact. Suite totals are the common case: say "suite green" and cite `test-status`; never copy a total into a record or add a field for one.
 
 **Verify.** Two layers:
 
-- *Code:* A chunk runs the ceiling above; record the declared suite once, at the boundary run — not after committing (a commit doesn't stale session-scoped evidence). Record via `prawduct-hook test-evidence record`, or ingest an existing run — `--from-junit` (any full-suite JUnit report), `--from-counts` (only with no declared command), `--no-rerun` (restamp). A flaky failure: `--rerun-failed` retries only the failures. Non-default suites: `test_command:`/`test_commands:`/`tests_dirs:`.
+- *Code:* A chunk runs the ceiling above; record the declared suite once, at the boundary run — not again after committing. Record via `prawduct-hook test-evidence record`, or ingest an existing run — `--from-junit` (any full-suite JUnit report), `--from-counts` (only with no declared command), `--no-rerun` (restamp). A flaky failure: `--rerun-failed` retries only the failures. Non-default suites: `test_command:`/`tests_dirs:`; several always-owed suites: `test_commands:`, one entry each (the existing suite too), recorded alone via `--command <n>`; a path-conditional one has no declaration yet.
 - *Product:* Launch it, call it, inspect output. If infrastructure dependencies are declared, verify against real instances — mocks are not verification.
 
 Scale to chunk significance. When you can't verify, say so (Principle 5).
@@ -111,9 +111,9 @@ Scale to chunk significance. When you can't verify, say so (Principle 5).
 
 **In-flight background work auto-defers — don't waive.** When the gate would block only because harness-tracked background work (`Workflow`/`Task`) is still producing the diff, the Stop hook defers and re-arms when it lands. An *untrackable* wait (CI, a remote queue) blocks unless the turn, still working, closes on `DO NOT CLEAR`, which defers reflection and Critic only (`session-hygiene.md`).
 
-**Critic review.** Run `/prawduct:critic` (no args) — the SKILL infers mode from git + build-plan state (`prawduct-hook infer-critic-mode`). A chunk's `Critic mode:` in the plan, or an explicit mode (e.g. `/prawduct:critic cumulative`), overrides it; report override cases so inference can improve. Its fact is what completes the chunks it covers (`methodology/planning.md` "Chunk state"). A short plan owes fewer runs than one per chunk — `review-cycle.md`'s "When Review Is Required" row states which and when.
+**Critic review.** Commit each chunk as `<type>(<scope>): … (Chunk <id>)`, or pass the review `--chunks 01,02`, or `--chunks none` for part of an unfinished one: a `final`/`cumulative` with neither stops to ask. Run `/prawduct:critic` (no args) — the SKILL infers the mode (`prawduct-hook infer-critic-mode`). A chunk's `Critic mode:` in the plan, or an explicit mode, overrides it; report overrides. Its fact is what completes the chunks it covers (`methodology/planning.md` "Chunk state"). A short plan owes fewer runs than one per chunk — `review-cycle.md`'s "When Review Is Required" row states which and when.
 
-**Resolve findings.** Consolidate before reading `.critic-findings.json` where the digest says to; inline reviews consolidate themselves. **Disposition every finding in one pass while a blocker remains:** batch the fixes and land them in the order the review's close and the gate's remedy print (`gates.FIX_ORDER`; why: `review-cycle.md` § Verify-resolutions anchoring and demotion). Fix-commit-verify per finding multiplies rounds. Once zero blocking remain the review is over — then fix, accept, or file; mid-plan, NEXT-ACTION says when a fix rides the next review. Accept (won't-fix, reasoned) is the default. Record it as a fact (`prawduct-hook disposition`), then `render-dispositions` into the entry — never hand-count. Re-run the gate, don't infer a round from stale output. Document disagreements with rationale.
+**Resolve findings.** Consolidate before reading `.critic-findings.json` where the digest says to; inline reviews consolidate themselves. **Disposition every finding in one pass while a blocker remains:** batch the fixes and land them in the order the review's close and the gate's remedy print (`gates.FIX_ORDER`; why: `review-cycle.md` § Verify-resolutions anchoring and demotion). Fix-commit-verify per finding multiplies rounds. A likely-duplicate group (`same_defect_as`, named in NEXT-ACTION) is probably one defect: handle each group once (one fix or one decision); every id still gets its own resolution or disposition. Once zero blocking remain the review is over — then fix, accept, or file; mid-plan, NEXT-ACTION says when a fix rides the next review. Accept (won't-fix, reasoned) is the default. Record it as a fact (`prawduct-hook disposition`), then `render-dispositions` into the entry — never hand-count. Re-run the gate, don't infer a round from stale output. Document disagreements with rationale.
 
 **Reflect — now, not at session end.** Append to `.prawduct/.session-reflected`: what you expected vs. what actually happened, and the root cause or "no defect" — the two lines the gate grades — then what the chunk delivered, what the Critic caught, what surprised you. A paragraph is enough. Add a rule under `.claude/rules/learnings/` only if this cycle produced one.
 
@@ -121,7 +121,7 @@ Scale to chunk significance. When you can't verify, say so (Principle 5).
 
 ## Session Scope Discipline
 
-**Size a work cycle by the diff its review must cover, not by a chunk count.** Critic quality degrades across a large diff, and the constraint is the reviewer's *attention* rather than its window. The roster rule names the honest unit: a risk surface, or 12+ judgeable files. A multi-chunk plan spans sessions: the reviews it owes accumulate, and the final/cumulative lands with the last chunk.
+**Size a work cycle by the diff its review must cover, not by a chunk count.** Critic quality degrades across a large diff, and the constraint is the reviewer's *attention* rather than its window. The roster rule names the unit: a risk surface, or 12+ non-static judgeable files. A multi-chunk plan spans sessions: the reviews it owes accumulate, and the final/cumulative lands with the last chunk.
 
 **Complete required governance at chunk boundaries, then signal — never *ask* whether to prepare a handoff; prepare it and say so.** At a chunk boundary, or when the user switches tasks, complete in order:
 
@@ -155,13 +155,13 @@ Research scales to impact: medium (pervasive pattern, non-core dep) → quick in
 
 **When the user asks you to work in a subagent, do it** (Principle 23). Otherwise delegation is the default when it finishes the work sooner without collision — a plan's chunks or a mid-cycle tangent — recorded as the plan's `partition:` and re-checked at each chunk close. `/prawduct:methodology delegation` holds the default and what holds however you arrange it; read it before fanning out. This section is the mechanics.
 
-**How:** give it the chunk spec and referenced artifacts, the project directory path, the instruction "Read the build cycle via `/prawduct:methodology building`", a verification ceiling (the `Delegate verification` row, else the narrowest run covering its own change; never the heavy run), and who integrates. Name its model, since an unnamed one inherits yours, and set its effort. Add "then `.prawduct/.subagent-briefing.md`" only for a *shared*-worktree agent — it is gitignored, so an isolated one never sees it.
+**How:** give it the chunk spec and referenced artifacts, the project directory path, the instruction "Read the build cycle via `/prawduct:methodology building`", a verification ceiling (the `Delegate verification` row or narrowest run covering its change, either way plus the whole-tree guards; never the heavy run), and who integrates. Name its model, since an unnamed one inherits yours, and set its effort. Add "then `.prawduct/.subagent-briefing.md`" only for a *shared*-worktree agent — it is gitignored, so an isolated one never sees it.
 
 **Parallel chunks:** launch independent chunks as separate subagents. **Worktree-isolated (`isolation: "worktree"`) subagents read HEAD** — uncommitted artifacts are invisible; commit first or inline it in the prompt, say the prompt outranks any file. **Shared-worktree subagents share your git *index*** — `git rm` stages into *yours*, and `git add <paths>` does not scope a later `git commit`; use `git commit -- <paths>`. Prefer isolation for independent chunks. The canary may fire O(agents × edits) — expected.
 
 **Who integrates:** you, or an integrator subagent holding the one integration branch, where delegate branches merge and the heavy run happens; Critic, reflection, state and the done decision stay with you. A scratch worktree is unbound; it builds, you govern.
 
-**A delegate's "Done" on a removal or a sweep arrives with its evidence.** These fail silently, in the direction of looking finished. Ask for the falsifying output in the brief (the grep for the removed symbol returning nothing, the recount against the source you named, the files it touched) and read it when the report lands; don't repeat the sweep.
+**A delegate's "Done" on a removal or a sweep arrives with its evidence**: ask for the falsifying output in the brief (the grep for the removed symbol returning nothing, the recount against the source you named), read it when the report lands, and don't repeat the sweep.
 
 ## Working With Specs
 
@@ -173,11 +173,13 @@ Tests are the most important artifact you produce: contracts that define correct
 
 **Tests are behavioral.** Test what the code does, not how it does it.
 
-**Tests are independent.** No shared mutable state, no ordering dependency.
+**Tests are independent.** No shared mutable state, no ordering dependency. A test's result depends only on what it exercises and is the same on any machine, any run: `docs/test-determinism.md` names the patterns that break it.
 
-**Tests never weaken.** Consolidation is fine — name the reason in the change-log (Principle 1 — a bright line).
+**Tests never weaken** (Principle 1 — a bright line). Removing a test whose every assertion another test makes at its level or a cheaper one is consolidation: the change record names that test.
 
-**Test coverage is proportionate.** Every product needs at least: happy path, error handling for likely failures, and edge cases for anything involving money, data, or safety.
+**Test coverage is proportionate, and tests earn their cost.** Every product needs at least: happy path, error handling for likely failures, and edge cases for anything involving money, data, or safety. Prove each behaviour once, at the cheapest level that observes it — unit for logic, integration for a crossing, end-to-end for a core flow's wiring. A duplicate, an over-levelled test or a suite-wide fixture costs every run and covers nothing: delete, merge, move it down, or defer it to a later stage. Size each run to what the change can break; declared stages never overlap.
+
+**A flake is work; a repeat failure is a defect.** A test passing only on a retry gets its own backlog item, fixed at its cause; one failing every attempt is red, fixed before the work lands.
 
 **Multi-hop behavior needs multi-hop tests.** When tested behavior depends on a subsequent invocation (accumulators, coordinators, cursors, stateful retries), exercise at least one step beyond the immediate post-state.
 
@@ -185,9 +187,9 @@ Tests are the most important artifact you produce: contracts that define correct
 
 **Test strategies match the domain.** When test-specifications call for property-based tests, use the project's configured PBT library. Don't add them speculatively.
 
-**Idiomatic tooling, honest coverage.** Use language-native incremental runners to skip re-runs when nothing changed. `bin/test-reference-verify` is a floor: symbol-grep catches untested new code but can't prove execution. For real coverage, plug in a language-native tool and emit `coverage_level: executed` (the contract: `docs/project-state-keys.md` `coverage_required`).
+**Idiomatic tooling, honest coverage.** Use language-native incremental runners to skip re-runs when nothing changed. `bin/test-reference-verify`'s symbol-grep is a floor that can't prove execution; real coverage is a language-native tool emitting `coverage_level: executed` (`docs/project-state-keys.md` `coverage_required`).
 
-**Every run leaves a machine-readable report, and says what it covered.** The report path belongs in the runner's default-arguments file (pytest `addopts`, a `.runsettings`, Jest `reporters`) rather than in the command someone types, so the last run is never unrecordable and one made outside the recorder is ingested instead of repeated. Its pre/post-run hook records, beside the report, whether that invocation was narrowed — which is what stops a `-k`-scoped report being recorded as the suite's evidence. The schema and the per-ecosystem wiring: `docs/test-report-contract.md`.
+**Every run leaves a machine-readable report, and says what it covered.** The report path belongs in the runner's default-arguments file (pytest `addopts`, a `.runsettings`, Jest `reporters`) rather than in the command someone types, so the last run is never unrecordable and one made outside the recorder is ingested instead of repeated. The schema and the per-ecosystem wiring: `docs/test-report-contract.md`.
 
 ## The Critic
 
@@ -203,9 +205,9 @@ Every consolidated review appends a fact to a store shared by all worktrees of t
 
 Four modes: `chunk`, `final`, `cumulative`, `verify-resolutions`. What each covers — and the default when no rule fires — is `skills/critic/review-cycle.md`, not restated here. Two facts are worth having before you open it: `cumulative` feeds `/prawduct:pr create`'s gate, and only `verify-resolutions` resolves an earlier review's findings.
 
-**The Critic takes minutes, not seconds** (per-mode targets: `review-cycle.md`). Don't poll. While it runs, never edit the reviewed files: `critic-begin` snapshots a tree, so an edit under review voids the review and the suite evidence together, and `test-status` still exits 0. Any tracked edit, the plan included, needs an attestation (`review-cycle.md`). If it fails, tell the user and follow the remedy the refusal prints, not a fresh review — never write `.critic-findings.json` yourself.
+**The Critic takes minutes, not seconds** (per-mode targets: `review-cycle.md`). Don't poll. While it runs, edit no judgeable file: it voids the snapshotted review and the suite evidence together, though `test-status` still exits 0. Records are free: write change log, PR body, release notes while it runs, not after (Principle 27). If it fails, tell the user and follow the remedy the refusal prints, not a fresh review — never write `.critic-findings.json` yourself.
 
-**The test gate and a review may run together.** Start `test-evidence record`, then dispatch: the recorder's own writes are ones consolidation exempts, and a reviewer reads its run as `running:`, never a finding. If the suite writes a file git does not ignore, record first, or consolidation refuses the moved tree; `verify-resolutions` refuses mid-run, so dispatch it after the record. Both reconcile at `/prawduct:pr` Steps 1-2 (`test-status`, then the coverage gate), not in the review.
+**The test gate and a review may run together.** Start `test-evidence record`, then dispatch: consolidation exempts the recorder's writes; a reviewer reads its run as `running:`, never a finding. Record first if the suite writes a judgeable file git does not ignore, or consolidation refuses; an edit the suite reads (`affects_test_outcome`) waits, or the run vouches no tree; `verify-resolutions` refuses mid-run: dispatch it after. Both reconcile at `/prawduct:pr` Steps 1-2, not in the review.
 
 **Warnings gate nothing, and an observation is owed no disposition.** Every fix commit extends HEAD, which is how a passing review buys another round. Think before dismissing one anyway: the Critic catches blind spots the builder can't see.
 

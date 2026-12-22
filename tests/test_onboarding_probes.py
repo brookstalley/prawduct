@@ -330,6 +330,7 @@ def test_fires_through_register_all(tmp_path):
     assert mine[0].probe_version == op.PROBE_VERSION
 
 
+@pytest.mark.uncacheable("its subject is this checkout: the probes run against its own repository")
 def test_register_all_stays_silent_on_this_repo():
     from lib.probe_families import register_all
 

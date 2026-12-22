@@ -58,6 +58,8 @@ def register_all() -> None:
     from .work_unit_probes import register as register_work_unit
     from .testament_cache_probes import register as register_testament_cache
     from .testament_evidence_probes import register as register_testament_evidence
+    from .stage_line_probes import register as register_stage_line
+    from .flaky_test_probes import register as register_flaky_tests
 
     register_backlog()  # the backlog feature's probes (incl. legacy-backlog-format)
     register_upstream()  # upstream-bug-reporting receiving-side probe
@@ -79,3 +81,5 @@ def register_all() -> None:
     register_work_unit()  # plan-unbound-legacy: a plan governing through the retiring legacy window (#1050)
     register_testament_cache()  # causes that alone keep tests uncacheable, from testament's offline snapshot
     register_testament_evidence()  # testament in use, but no declared suite command runs it
+    register_stage_line()  # #1309: the stage line's self-report sample is complete, for the owner's check decision
+    register_flaky_tests()  # a flaky test still in the tree with no backlog item of its own

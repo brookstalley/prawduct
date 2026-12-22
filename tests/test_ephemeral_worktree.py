@@ -27,6 +27,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import scrubbed_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -64,14 +65,7 @@ _APPLY_GATED = frozenset(_hook_module()._EPHEMERAL_APPLY_GATED_COMMANDS)
 def _git_env(repo: Path) -> dict[str, str]:
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    return {
-        "HOME": str(home),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
+    return scrubbed_env(home)
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -156,7 +150,27 @@ def _hook_env(repo: Path, env_extra: dict[str, str] | None = None) -> dict[str, 
     return env
 
 
-def _run(repo: Path, *args: str, env_extra: dict[str, str] | None = None):
+def _run(repo: Path, *args: str, env_extra: dict[str, str] | None = None,
+         input: str | None = None, stubs=None):
+    """The hook, in this process. `run_hook` strips what `_hook_env` pops (an inherited
+    `CLAUDE_PLUGIN_ROOT` or `PRAWDUCT_ALLOW_EPHEMERAL_WRITES`), so the overlay is the rest of
+    `_hook_env`: the project dir and the caller's additions."""
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
+    return run_hook(
+        *args, cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo), **(env_extra or {})},
+        input=input, stubs=stubs,
+    )
+
+
+#: A `gh` that cannot reach GitHub. A service-backed backlog command asks it, and what the real
+#: one answers depends on the machine's login and network; a test of the write guard needs neither.
+_GH_UNAVAILABLE = {"gh": lambda argv, stdin: (1, "", "gh: not logged in\n")}
+
+
+def _run_child(repo: Path, *args: str, env_extra: dict[str, str] | None = None):
+    """The hook as a real `python3` child, for a test whose subject a shared process cannot
+    give: an interpreter that has never imported the plugin's `lib/`."""
     env = _hook_env(repo, env_extra)
     return subprocess.run(
         [sys.executable, str(HOOK), *args],
@@ -415,7 +429,8 @@ class TestGuardRefusesWrites:
         _git(primary, "commit", "-m", "service backend", "--quiet")
         wt = _agent_worktree(primary)
 
-        assert "BLOCKED" not in _run(wt, "backlog", "sync", "--repo", "owner/repo").stderr
+        result = _run(wt, "backlog", "sync", "--repo", "owner/repo", stubs=_GH_UNAVAILABLE)
+        assert "BLOCKED" not in result.stderr
 
     @pytest.mark.parametrize("service_backed", [True, False], ids=["issues", "markdown"])
     def test_refresh_counts_is_not_refused_because_its_write_cannot_strand(
@@ -440,7 +455,7 @@ class TestGuardRefusesWrites:
         # Control: the guard IS live in this tree — a local write still refuses.
         assert "BLOCKED" in _run(wt, "backlog", "export", "--repo", "owner/repo").stderr
 
-        result = _run(wt, "backlog", "refresh-counts", "--repo", "owner/repo")
+        result = _run(wt, "backlog", "refresh-counts", "--repo", "owner/repo", stubs=_GH_UNAVAILABLE)
         assert "BLOCKED" not in result.stderr
         assert "discarded when it merges" not in result.stderr
 
@@ -524,7 +539,12 @@ class TestGuardRefusesWrites:
             ("advisory", "dismiss", "some-id"),
             ("disposition", "rev-x", "F1", "--accept", "why"),
             ("norm-index-scaffold", "--apply"),
-            ("test-evidence", "record"),
+            pytest.param(
+                ("test-evidence", "record"),
+                marks=pytest.mark.uncacheable(
+                    "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+                ),
+            ),
         ],
     )
     def test_state_writers_proceed_on_a_named_branch(self, tmp_path, argv):
@@ -884,6 +904,27 @@ class TestBacklogOpClassificationIsBound:
         assert hook._ephemeral_command_writes("backlog", ["import"], project) is True
         assert hook._ephemeral_command_writes("backlog", ["file"], project) is True
 
+    @pytest.mark.parametrize("leftover_repo", ["", "backlog_service_repo: owner/repo\n"])
+    def test_file_upstream_is_admitted_under_an_external_tracker(self, tmp_path, leftover_repo):
+        """Under `backlog_backend: external` the adapter refuses every op before it
+        writes, except `file-upstream`, a network write to prawduct's own tracker:
+        nothing can strand, so refusing it would be a false refusal. Before #1327 a
+        leftover repo admitted it; the external answer must not take that away.
+        Local-write ops stay refused. Control: the same op on the markdown backend."""
+        hook = _hook_module()
+        external = tmp_path / "external"
+        (external / ".prawduct").mkdir(parents=True)
+        (external / ".prawduct" / "project-state.yaml").write_text(
+            leftover_repo + "backlog_backend: external\nbacklog_external_tracker: Jira\n"
+        )
+        markdown = tmp_path / "markdown"
+        (markdown / ".prawduct").mkdir(parents=True)
+        (markdown / ".prawduct" / "project-state.yaml").write_text("backlog_format_version: 2\n")
+
+        assert hook._ephemeral_command_writes("backlog", ["file-upstream"], external) is False
+        assert hook._ephemeral_command_writes("backlog", ["import"], external) is True
+        assert hook._ephemeral_command_writes("backlog", ["file-upstream"], markdown) is True
+
     def test_the_op_surface_is_the_one_the_unknown_op_message_names(self):
         """`_ALL_OPS` builds that message, so it cannot go stale silently — this
         pins the coupling rather than the list, which would just be a second
@@ -1009,6 +1050,9 @@ class TestGuardScope:
         assert "BLOCKED" not in stderr
         assert "snapshot of the commit it was forked from" in stderr
 
+    @pytest.mark.uncacheable(
+        "its subject is a fresh interpreter with no importable lib/: in-process, lib is already imported"
+    )
     def test_fails_open_when_lib_is_unimportable(self, tmp_path):
         """Bootstrap resilience — the contract `get_project_dir` documents.
 
@@ -1025,7 +1069,7 @@ class TestGuardScope:
         empty_plugin = tmp_path / "no_lib"
         empty_plugin.mkdir()
 
-        result = _run(wt, "version", env_extra={"CLAUDE_PLUGIN_ROOT": str(empty_plugin)})
+        result = _run_child(wt, "version", env_extra={"CLAUDE_PLUGIN_ROOT": str(empty_plugin)})
 
         assert "Traceback" not in result.stderr
         assert "ModuleNotFoundError" not in result.stderr
@@ -1038,11 +1082,7 @@ class TestGuardScope:
         wt = _agent_worktree(primary)
         # Shares `_run`'s env construction rather than rebuilding it — a
         # hand-built copy here drifted vacuous twice before.
-        result = subprocess.run(
-            [sys.executable, str(HOOK), "stop"],
-            cwd=str(wt), capture_output=True, text=True, input="{}",
-            env=_hook_env(wt), timeout=60,
-        )
+        result = _run(wt, "stop", input="{}")
         assert "BLOCKED" not in result.stderr
 
 
@@ -1098,10 +1138,9 @@ def _stop_with_code_changes(wt: Path, tmp_path: Path) -> subprocess.CompletedPro
     gh = fake_bin / "gh"
     gh.write_text("#!/bin/bash\necho '[]'\nexit 0\n")
     gh.chmod(0o755)
-    env = _hook_env(wt, {"PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"})
-    return subprocess.run(
-        [sys.executable, str(HOOK), "stop"],
-        cwd=str(wt), capture_output=True, text=True, input="{}", env=env, timeout=60,
+    return _run(
+        wt, "stop", env_extra={"PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}, input="{}",
+        stubs={"gh": lambda argv, stdin: (0, "[]\n", "")},  # the script above, in-process
     )
 
 
@@ -1195,6 +1234,34 @@ class TestScratchTreeTestEvidence:
         assert isinstance(body.get("tree"), str) and body["tree"]
         assert Path(actor["worktree"]).resolve() == wt
 
+    def test_a_scratch_trees_line_carries_the_runners_cache_share(self, tmp_path):
+        """The narrowed line prints the cache share beside its counts, from a report whose suite
+        the runner judged and counted; the report above, with no counts, is the control."""
+        primary = tmp_path / "primary"
+        _init_repo(primary)
+        wt = _agent_worktree(primary)
+        report = tmp_path / "judged.xml"
+        report.write_text(_JUNIT_GREEN.replace(
+            "<testcase",
+            '<properties><property name="cache.judged" value="true"/>'
+            '<property name="cache.served" value="2"/><property name="cache.ran" value="1"/>'
+            "</properties><testcase",
+            1,
+        ))
+        control = _run(wt, "test-evidence", "record", "--from-junit", str(self._report(tmp_path)))
+        assert "0 skipped in " in control.stdout, control.stdout
+
+        result = _run(wt, "test-evidence", "record", "--from-junit", str(report))
+
+        assert result.returncode == 0, result.stderr
+        assert (
+            "recorded (narrowed, shared store only): 3 passed, 0 failed, 0 skipped "
+            "(66% from cache) in "
+        ) in result.stdout, result.stdout + result.stderr
+
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_live_narrowed_run_records_its_test_paths_as_the_ceiling(self, tmp_path):
         """The delegate's real path: the fallback runner over the files it was
         told to run. The ceiling is the command, so the paths are in it."""

@@ -36,6 +36,8 @@ from pathlib import Path
 import pytest
 
 from lib import advisory_store, briefing, core, critic_marker, operator_verification
+from _hook_inproc import run_hook, write_mock_git
+from conftest import scrubbed_env
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -61,6 +63,7 @@ class TestAtomicWriteText:
         core.atomic_write_text(target, "x")
         assert list(tmp_path.iterdir()) == [target]
 
+    @pytest.mark.uncacheable("its subject is a fresh interpreter under a forced C locale")
     def test_writes_utf8_under_a_non_utf8_locale(self, tmp_path):
         """The shared writer must not write at the locale encoding.
 
@@ -127,6 +130,7 @@ class TestAtomicWriteText:
             core.atomic_write_text(target, "x")  # tmp write fails: no parent dir
         assert not target.exists()
 
+    @pytest.mark.non_root
     def test_failed_replace_leaves_old_content(self, tmp_path):
         target = tmp_path / "f.txt"
         target.write_text("old")
@@ -218,40 +222,24 @@ class TestConvertedWriteSites:
 # --------------------------------------------------------------------------- #
 # cmd_clear resilience — read-only .prawduct must not traceback SessionStart
 # --------------------------------------------------------------------------- #
-def _write_mock_git(mock_bin: Path) -> None:
-    mock_bin.mkdir(parents=True, exist_ok=True)
-    git = mock_bin / "git"
-    git.write_text(
-        "#!/bin/bash\n"
-        'if [[ "$1" == "rev-parse" && "$2" == "HEAD" ]]; then echo "deadbeefdeadbeef"; exit 0; fi\n'
-        'if [[ "$1" == "rev-parse" ]]; then echo ".git"; exit 0; fi\n'
-        'if [[ "$1" == "status" ]]; then echo ""; exit 0; fi\n'
-        'if [[ "$1" == "branch" && "$2" == "--show-current" ]]; then echo "main"; exit 0; fi\n'
-        'if [[ "$1" == "ls-files" ]]; then exit 1; fi\n'
-        "exit 0\n"
-    )
-    git.chmod(0o755)
-
-
 def _run_clear(project_dir: Path) -> subprocess.CompletedProcess:
     mock_bin = project_dir.parent / "_mock_bin"
-    _write_mock_git(mock_bin)
+    mock = write_mock_git(mock_bin, status="\n", gh=None)
     home = project_dir.parent / "_home"
     home.mkdir(exist_ok=True)
-    env = {
-        "HOME": str(home),
-        "CLAUDE_PROJECT_DIR": str(project_dir),
-        "CLAUDE_PLUGIN_ROOT": str(ROOT),
-        "PATH": f"{mock_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    return subprocess.run(
-        [sys.executable, str(HOOK), "clear", "--session-start"],
-        capture_output=True, text=True, env=env, timeout=20,
+    env = scrubbed_env(
+        home,
+        CLAUDE_PROJECT_DIR=str(project_dir),
+        CLAUDE_PLUGIN_ROOT=str(ROOT),
+        PATH=f"{mock_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
+    )
+    return run_hook(
+        "clear", "--session-start", cwd=project_dir.parent, env=env, stubs=mock.stubs,
     )
 
 
 class TestClearSurvivesReadOnlyPrawduct:
+    @pytest.mark.non_root
     def test_readonly_prawduct_exits_zero_with_notes(self, tmp_path):
         project = tmp_path / "proj"
         pr = project / ".prawduct"
@@ -358,7 +346,7 @@ class TestWriteAllOrNone:
         assert not a.exists()
         assert not b.exists()
 
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-000 file")
+    @pytest.mark.non_root
     def test_an_existing_file_it_cannot_read_refuses_before_any_write(self, tmp_path):
         """A prior the rollback cannot restore is a prior it would only delete.
 

@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
 
+from conftest import TEST_NOW_EPOCH
 from lib import stranded_work as sw
 from lib.stranded_work import ACTIVE, IDLE, MISSING, RECENT, UNKNOWN, Signal
 
@@ -23,8 +24,7 @@ DAY = 86400
 
 def git(cwd: Path, *args: str) -> str:
     result = subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
-         "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *args],
+        ["git", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *args],
         cwd=str(cwd), capture_output=True, text=True, check=True,
     )
     return result.stdout
@@ -197,7 +197,7 @@ class TestStrandedBranches:
         wt = tmp_path / "wt"
         git(clone, "worktree", "add", "-q", "-b", "fix/abandoned", str(wt))
         commit(wt, "b.txt")
-        subprocess.run(["rm", "-rf", str(wt)], check=True)
+        shutil.rmtree(wt)
         assert [b.name for b in _scan(clone).branches] == ["fix/abandoned"]
 
     def test_a_fresh_branch_is_stranded_too(self, clone):
@@ -238,7 +238,7 @@ class TestStrandedBranches:
         commit(wt, "b.txt")
         git(clone, "tag", "v1", "main")
         assert _scan(clone).branches == []
-        subprocess.run(["rm", "-rf", str(wt)], check=True)
+        shutil.rmtree(wt)
         assert [b.name for b in _scan(clone).branches] == ["v1"], (
             "positive control: once nobody holds it, the same branch is stranded, by its plain name"
         )
@@ -272,7 +272,7 @@ class TestWorktrees:
         git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
         (wt / "wip.txt").write_text("unsaved thought")
 
-        later = time.time() + 8 * DAY
+        later = TEST_NOW_EPOCH + 3650 * DAY  # far past every file the test just wrote
         row = next(w for w in _scan(clone, now=later).worktrees if Path(w.path) == wt.resolve())
 
         assert row.state == IDLE
@@ -282,7 +282,7 @@ class TestWorktrees:
     def test_a_fresh_edit_makes_it_active(self, clone, tmp_path):
         wt = tmp_path / "wt"
         git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
-        old = time.time() - 30 * DAY
+        old = TEST_NOW_EPOCH - 30 * DAY
         for p in [wt / "a.txt", Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "logs" / "HEAD"]:
             os.utime(p, (old, old))
         (wt / "a.txt").write_text("edited now")
@@ -291,6 +291,64 @@ class TestWorktrees:
 
         assert row.state == ACTIVE
         assert row.last_activity.source == "file-edit"
+
+    @pytest.mark.parametrize("edited_at, expected", [
+        (TEST_NOW_EPOCH - 60, ACTIVE),
+        (TEST_NOW_EPOCH - 3 * DAY, RECENT),
+        (TEST_NOW_EPOCH - 30 * DAY, IDLE),
+        (None, ACTIVE),
+    ], ids=["a-minute-ago", "three-days-ago", "a-month-ago", "just-written"])
+    def test_a_worktrees_age_is_read_from_the_plugins_clock(self, clone, tmp_path, edited_at, expected):
+        """No `now` given: ages are measured from the suite's instant, so a file dated a minute
+        before it is active (the wall clock would call it eleven months old). A file written
+        during the run has an mtime after the pinned instant, an age below zero: it reads active,
+        never unknown or old."""
+        wt = tmp_path / "wt"
+        git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
+        old = TEST_NOW_EPOCH - 30 * DAY
+        reflog = Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "logs" / "HEAD"
+        for p in [reflog, *wt.rglob("*")]:
+            os.utime(p, (old, old), follow_symlinks=False)
+        (wt / "a.txt").write_text("edited")
+        if edited_at is not None:
+            os.utime(wt / "a.txt", (edited_at, edited_at))
+        else:
+            assert (wt / "a.txt").stat().st_mtime > TEST_NOW_EPOCH, "precondition: after the pin"
+
+        row = next(w for w in _scan(clone).worktrees if Path(w.path) == wt.resolve())
+
+        assert row.state == expected
+
+    def test_a_signal_after_now_is_active_never_unknown(self):
+        assert sw.classify(Signal("file-edit", 5000.0), 1000.0) == ACTIVE
+        assert sw.age_text(-4000.0) == "0m ago"
+
+    def test_a_session_the_hook_just_opened_makes_it_active(self, clone, tmp_path):
+        """`.session-start` is dated by the plugin's clock, the clock every signal is aged
+        against: a session the hook opened a moment ago reads as a moment ago."""
+        from _hook_inproc import PLUGIN_ROOT, run_hook
+
+        wt = tmp_path / "wt"
+        git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
+        (wt / ".prawduct").mkdir()
+        res = run_hook("clear", "--session-start", cwd=wt,
+                       env={"CLAUDE_PROJECT_DIR": str(wt), "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT)})
+        assert res.returncode == 0, res.stderr
+        marker = wt / ".prawduct" / ".session-start"
+        assert marker.stat().st_mtime == TEST_NOW_EPOCH, "precondition: the marker is on the suite clock"
+        # Every other signal is a month old, so the marker alone can make the tree active.
+        old = TEST_NOW_EPOCH - 30 * DAY
+        reflog = Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "logs" / "HEAD"
+        for p in [reflog, wt / ".prawduct", *(p for p in wt.rglob("*") if p != marker)]:
+            os.utime(p, (old, old), follow_symlinks=False)
+
+        row = next(w for w in _scan(clone).worktrees if Path(w.path) == wt.resolve())
+
+        assert (row.state, row.last_activity.source) == (ACTIVE, "session-start")
+        # Control: the same tree a week later is idle, so the marker's age is what held it active.
+        row = next(w for w in _scan(clone, now=TEST_NOW_EPOCH + 8 * DAY).worktrees
+                   if Path(w.path) == wt.resolve())
+        assert row.state == IDLE
 
     def test_a_fresh_commit_on_a_clean_tree_is_seen_through_the_reflog(self, clone, tmp_path):
         # Clean tree, no transcript, no governed session: the commit is the only
@@ -307,10 +365,10 @@ class TestWorktrees:
     def test_a_transcript_in_any_root_makes_it_active(self, clone, tmp_path):
         wt = tmp_path / "wt"
         git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
-        old = time.time() - 30 * DAY
+        old = TEST_NOW_EPOCH - 30 * DAY
         os.utime(Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "logs" / "HEAD", (old, old))
         root = _root(tmp_path / "home", ".claude-second")
-        _transcript(root, wt.resolve(), "s.jsonl", time.time())
+        _transcript(root, wt.resolve(), "s.jsonl", TEST_NOW_EPOCH)
 
         row = next(w for w in _scan(clone, roots=[root]).worktrees if Path(w.path) == wt.resolve())
 
@@ -319,7 +377,7 @@ class TestWorktrees:
     def test_a_deleted_worktree_is_missing_not_idle(self, clone, tmp_path):
         wt = tmp_path / "wt"
         git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
-        subprocess.run(["rm", "-rf", str(wt)], check=True)
+        shutil.rmtree(wt)
         states = {w.state for w in _scan(clone).worktrees if not w.is_current}
         assert states == {MISSING}
 
@@ -349,7 +407,7 @@ class TestWorktrees:
         index = Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "index"
 
         def make_stale():
-            old = time.time() - 5 * DAY
+            old = TEST_NOW_EPOCH - 5 * DAY
             os.utime(index, (old, old))
             os.utime(wt / "a.txt", None)  # tracked file newer than the index
             return index.stat().st_mtime
@@ -566,10 +624,10 @@ def _finished(repo: Path, branch: str, *, age_days: float = 3) -> None:
     name = f"{branch.replace('/', '-')}.txt"
     (repo / name).write_text(name)
     git(repo, "add", name)
-    stamp = f"@{int(time.time() - age_days * DAY)} +0000"
+    # The suite's clock, which dates git's commits and the plugin's ages of them alike.
+    stamp = f"@{int(TEST_NOW_EPOCH - age_days * DAY)} +0000"
     subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
-         "-c", "commit.gpgsign=false", "commit", "-q", "-m", name],
+        ["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", name],
         cwd=str(repo), check=True, capture_output=True,
         env={**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
     )
@@ -585,43 +643,36 @@ def _finished(repo: Path, branch: str, *, age_days: float = 3) -> None:
     )
 
 
-# Answers are files named by the branch asked about; every call is logged.
-FAKE_GH = r'''#!PYTHON
-import json, os, sys
-d = os.environ["FAKE_GH_DIR"]
-args = sys.argv[1:]
-with open(os.path.join(d, "calls.log"), "a") as f:
-    f.write(json.dumps(args) + "\n")
-head = args[args.index("--head") + 1].replace("/", "--") if "--head" in args else ""
-if os.path.exists(os.path.join(d, "fail-" + head)):
-    sys.exit(1)
-path = os.path.join(d, head + ".json")
-print(open(path).read() if os.path.exists(path) else "[]")
-'''
-
-
 @pytest.fixture
-def fake_gh(tmp_path, monkeypatch):
-    import stat
-    import sys
-    d = tmp_path / "fakegh"
-    (d / "bin").mkdir(parents=True)
-    exe = d / "bin" / "gh"
-    exe.write_text(FAKE_GH.replace("#!PYTHON", f"#!{sys.executable}"))
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
-    monkeypatch.setenv("FAKE_GH_DIR", str(d))
-    monkeypatch.setenv("PATH", f"{d / 'bin'}{os.pathsep}{os.environ['PATH']}")
+def fake_gh(monkeypatch):
+    """Answers `gh pr list` through the suite's child stand-in (`_hook_inproc.stub_children`),
+    so `_gh_json`'s parsing and failure handling run for real and no `gh` child starts. Answers
+    are per branch asked about (`--head`); every call is logged."""
+    from _hook_inproc import stub_children
+
+    served: dict[str, list] = {}
+    failing: set[str] = set()
+    calls: list[list[str]] = []
+
+    def gh(argv: list[str], stdin: "str | None") -> "tuple[int, str, str]":
+        gh_args = list(argv[1:])
+        calls.append(gh_args)
+        head = gh_args[gh_args.index("--head") + 1] if "--head" in gh_args else ""
+        if head in failing:
+            return 1, "", ""
+        return 0, json.dumps(served.get(head, [])), ""
+
+    stub_children(monkeypatch, {"gh": gh})
 
     class Fake:
         def serve(self, branch, prs):
-            (d / f"{branch.replace('/', '--')}.json").write_text(json.dumps(prs))
+            served[branch] = prs
 
         def fails(self, branch):
-            (d / f"fail-{branch.replace('/', '--')}").write_text("")
+            failing.add(branch)
 
         def calls(self):
-            log = d / "calls.log"
-            return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+            return list(calls)
     return Fake()
 
 
@@ -643,6 +694,8 @@ class TestUnlandedBranches:
         assert sw.worktrees_cmd(clone, []) == 0
         section = _section(capsys.readouterr().out)
         assert "fix/x" in section and "build-plan-fix-x.md" in section
+        # The commit is aged on the clock git dated it by, not the filesystem's.
+        assert "  fix/x  last 3d ago  " in section, section
         assert "pull request not checked" in section
         assert "--prs" in section, "the table names how to ask"
         assert fake_gh.calls() == [], "the default table makes no network call"
@@ -745,7 +798,7 @@ class TestRecordHelpers:
         git(clone, "worktree", "add", "-q", "-b", "fix/on-usb", str(wt))
         commit(wt, "b.txt")
         git(clone, "worktree", "lock", "--reason", "usb", str(wt))
-        subprocess.run(["rm", "-rf", str(wt)], check=True)
+        shutil.rmtree(wt)
         assert _scan(clone).branches == []
 
 

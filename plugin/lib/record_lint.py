@@ -19,14 +19,18 @@ only as a finding of the review that carried it. What a result must never do is
 requires of the compliance canary), because an unrun check and a clean one are
 otherwise indistinguishable at the output.
 
-**Cost is proportional to the diff, never the repo** — with two named
+**Cost is proportional to the diff, never the repo** — with three named
 exceptions. ``retired-claim-survives``'s subject is text the diff did not
 touch (``retired_claims`` states its cost); it is also the one check that reads
 beyond the record set, into every tracked file: the phrase it looks for is a
 record's own retired wording, so a hit grades the record's sweep, not the
 product's content. ``late-requirement-record`` checks an added record's id
 against every record in the product, so it searches the product's markdown for
-the section — one ``git grep``, paid only when the diff added a record.
+the section — one ``git grep``, paid only when the diff added a record. The
+test-scope arm (``determinism_lint``) lists both trees' file names, never their
+contents, to know which conftest is the root and which packages are the
+product's own — paid only when the change touches a test file or a package
+``__init__.py``.
 Consumers are ~20x this
 repo's size, so every line-scoped check reads only the lines a change *added*
 (``git diff --unified=0``) rather than re-scanning whole files. That is also why
@@ -74,7 +78,10 @@ from pathlib import Path
 
 from . import (
     buildplan_refs,
+    cache_verdict_lint,
+    determinism_lint,
     evidence,
+    gitstate,
     late_requirements,
     learnings_files,
     plan_index,
@@ -96,6 +103,8 @@ CHECKS = (
     "change-fragment",
     "retired-claim-survives",
     "late-requirement-record",
+    *determinism_lint.CHECKS,
+    *cache_verdict_lint.CHECKS,
 )
 
 #: Each check's severity at the boundary stage, ``None`` meaning an observation.
@@ -115,6 +124,21 @@ SEVERITY = {
     "change-fragment": "warning",
     "retired-claim-survives": "warning",
     "late-requirement-record": "warning",
+    # A change that widens every test's dependency closure (a root conftest's
+    # first-party import, an importing autouse fixture, an import-everything
+    # package `__init__`) blocks at the boundary, because that cost lands on every
+    # test at once. The clock and randomness reads cost determinism one helper or
+    # module at a time.
+    determinism_lint.CONFTEST_CHECK: "blocking",
+    determinism_lint.AUTOUSE_CHECK: "blocking",
+    determinism_lint.INIT_CHECK: "blocking",
+    determinism_lint.CLOCK_FAKE_CHECK: "warning",
+    determinism_lint.CLOCK_IMPORT_CHECK: "warning",
+    # An undeclared uncacheable cause on the reviewed tree, where the product
+    # turned `Test caching` on at zero: blocking at the boundary, an observation
+    # inside (owner ruling on #1244, 2026-12-02). Its could-not-check entries are
+    # an observation at every stage (`_UNCHECKED_SHAPES`), never one step down.
+    cache_verdict_lint.CHECK: "blocking",
 }
 
 #: The checks whose blocking result stays a finding at the INNER stage too: a
@@ -122,13 +146,17 @@ SEVERITY = {
 #: inner BLOCKING set names. A learnings budget row blocks only at the boundary.
 INNER_BLOCKING = frozenset({"chunk-ref-missing"})
 
-#: The three ``chunk-ref-missing`` ``unchecked`` shapes that do not inherit one
-#: step below the check's severity. A deliverable check that could not run is
+#: The ``unchecked`` shapes that do not inherit one step below the check's
+#: severity: the test-caching check's could-not-check, an observation, and the
+#: three ``chunk-ref-missing`` ones. A deliverable check that could not run is
 #: indistinguishable from one that passed, so it blocks; a plan-less scope the
 #: change-log declares, and a subject half-inferred, are assumptions that no
 #: edit clears, so they are observations.
 _UNCHECKED_SHAPES = (
     ("chunk-ref-missing unchecked", "blocking"),
+    # The test-caching merge check could not read a verdict: an observation at
+    # every stage, because a pool outage must not block a merge (owner, 2026-12-02).
+    (cache_verdict_lint.UNCHECKED_PREFIX, None),
     ("chunk-ref-missing no-subject", None),
     ("chunk-ref-missing graded chunk", None),
 )
@@ -192,7 +220,7 @@ def graded(result: "dict | None") -> list[dict]:
 #   record resolves). On the 40-file branch that introduced it: 3 findings, 0
 #   true positives. Every hit was prose that is path-SHAPED and not a path —
 #   `backlog.md:307/311/315`, `parents/exist_ok` — because a multi-line citation
-#   keeps its slashes past `_ref_path_part`, which strips only a trailing `:N`.
+#   keeps its slashes past `_ref_path_part`, which strips only a trailing `:N` or `:name`.
 #   Chunk deliverables, the citations that actually gate anything, are covered
 #   by `chunk-ref-missing` below.
 # - **unknown-backlog-id** (ids cited in a record exist). 0 findings, and on the
@@ -228,7 +256,8 @@ _SUITE_TOTAL_RE = re.compile(
 _FRONTMATTER_FENCE = "---"
 _GOVERNED_BY_RE = re.compile(r"^governed_by:\s*$")
 _TOP_LEVEL_KEY_RE = re.compile(r"^[A-Za-z_][\w-]*:")
-_ARTIFACT_ENTRY_RE = re.compile(r"^(\s*)-\s+artifact:\s*(\S+)\s*$")
+#: ``- artifact: <value>``; quotes around the value are allowed, as YAML does.
+_ARTIFACT_ENTRY_RE = re.compile(r"""^(\s*)-\s+artifact:\s*["']?([^\s"']+)["']?\s*$""")
 #: A bare-path entry, ``- .prawduct/artifacts/x.md`` — a scalar item, so it
 #: can carry no ``dispositions:``. Quotes around the path are allowed.
 _BARE_PATH_ENTRY_RE = re.compile(r"""^(\s*)-\s+["']?([^\s:"']+)["']?\s*$""")
@@ -311,7 +340,6 @@ def records_in(paths: "list[str] | None") -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-_DIFF_HEADER_RE = re.compile(r"^diff --git a/(?:.*) b/(.+)$")
 _HUNK_RE = re.compile(r"^@@+ .*?\+(\d+)(?:,\d+)? @@")
 
 
@@ -338,20 +366,22 @@ def _added_lines(
     """
     rc, out, _err = evidence.run_git(
         project_dir,
-        # `core.quotepath` defaults on, so git C-quotes any non-ASCII pathname in
-        # the `diff --git` header (`"a/caf\303\251.md"`). The header parser would
-        # then miss it and attach that file's added lines to the PREVIOUS file —
-        # wrong attribution, silently. Turning it off is a one-flag fix and keeps
-        # this working for any repo whose records aren't named in ASCII.
-        "-c", "core.quotepath=false",
+        # git C-quotes a header's name when it holds a non-ASCII byte, a quote or a
+        # backslash (`"a/caf\303\251.md"`); `_parse_diff` decodes it, so the quoting
+        # is left at git's default, which keeps any name off a raw line of its own.
         "diff",
         "--unified=0",
         "--no-color",
         "--no-ext-diff",
+        # The header's `a/` and `b/` are what `gitstate.diff_header_path` reads a name by;
+        # `diff.noprefix` or `diff.srcPrefix`/`diff.dstPrefix` in a user's config would move them.
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
         base_tree,
         head_tree,
         "--",
         *paths,
+        strip=False,
     )
     if rc != 0:
         return None
@@ -364,25 +394,34 @@ def _parse_diff(out: str) -> "dict[str, list[tuple[int, str]]]":
     be committed on every platform this test suite runs on."""
     by_path: dict[str, list[tuple[int, str]]] = {}
     current: "list[tuple[int, str]] | None" = None
+    header_name: "str | None" = None
     in_hunk = False
     line_num = 0
-    for raw in out.splitlines():
-        header = _DIFF_HEADER_RE.match(raw)
-        if header:
-            current = by_path.setdefault(header.group(1), [])
+    # git's newline only: a content line may hold a character `str.splitlines` also splits on.
+    # A CRLF file's lines keep their `\r` that way, and lose it here, as `splitlines` dropped it.
+    for raw in (line.removesuffix("\r") for line in out.split("\n")):
+        if raw.startswith("diff --git "):
+            # The header's name, decoded (`gitstate.diff_header_path`). A header it
+            # cannot read drops the file: losing one file's findings is recoverable,
+            # while leaving `current` alone would attach its added lines to the
+            # PREVIOUS file, and a finding naming a record that never contained the
+            # text is indistinguishable from a true one. (Content lines cannot reach
+            # here — inside a hunk every line carries a `+`/`-`/space prefix.)
+            name = gitstate.diff_header_path(raw)
+            current = by_path.setdefault(name, []) if name else None
+            header_name = name
             in_hunk = False
             continue
-        if raw.startswith("diff --git "):
-            # A header the regex could not parse. `core.quotepath=false` above
-            # covers non-ASCII names, but git still C-quotes a pathname holding
-            # `"` or `\`, and that quoting is not disableable. Dropping the file
-            # loses one file's findings; leaving `current` alone would attach its
-            # added lines to the PREVIOUS file, and a finding naming a record
-            # that never contained the text is indistinguishable from a true one.
-            # Silence beats a confident lie. (Content lines cannot reach here —
-            # inside a hunk every line carries a `+`/`-`/space prefix.)
-            current = None
-            in_hunk = False
+        if not in_hunk and raw.startswith("+++ "):
+            # The new side's own line names it unambiguously, where a rename's header can split
+            # wrong on a name holding ` b/`. `/dev/null` (a deletion) adds no line. git ends an
+            # unquoted name holding a space with a tab, so the name's end is unambiguous too.
+            text = raw[4:]
+            side = gitstate.unquote_git_path(text[:-1] if text.endswith("\t") and " " in text else text)
+            if side.startswith("b/") and len(side) > 2 and side[2:] != header_name:
+                if header_name is not None and not by_path.get(header_name):
+                    by_path.pop(header_name, None)
+                current = by_path.setdefault(side[2:], [])
             continue
         hunk = _HUNK_RE.match(raw)
         if hunk:
@@ -754,28 +793,57 @@ def _parse_governed_by(text: str) -> list[dict]:
     return entries
 
 
+def _artifact_filename(name: str) -> str:
+    """The file a ``governed_by:`` artifact value names: a bare artifact name
+    (``data-model``) gains ``.md``; a value already ending in it is the file."""
+    return name if name.endswith(".md") else f"{name}.md"
+
+
+def _repo_file(project_dir: Path, path: Path) -> "Path | None":
+    """``path`` when it is a file inside the repo, else ``None``.
+
+    A ``governed_by:`` value is plan text, and one that climbs out of the repo
+    (``../other/x.md``, an absolute path) names nothing this lint may open: its
+    norm count would land in a finding about a file the repo does not hold.
+    """
+    try:
+        path.resolve().relative_to(project_dir.resolve())
+    except (OSError, ValueError):
+        return None
+    return path if path.is_file() else None
+
+
 def _resolve_artifact(project_dir: Path, prawduct_dir: Path, name: str) -> "Path | None":
     """Locate the artifact a ``governed_by:`` entry names, or ``None``.
 
-    ``.prawduct/artifacts/<name>.md`` is the canonical home and is tried first.
-    It is not the only one: this repo keeps several governing artifacts under
+    A value that is a path to its own file (``docs/example.md``: it has a ``/``
+    and ends in ``.md``) is the file at that path from the repo root. Otherwise
+    ``.prawduct/artifacts/<name>.md`` is the canonical home and is tried first
+    (a value already ending in ``.md`` never gets a second extension). It is not
+    the only one: this repo keeps several governing artifacts under
     ``documentation/``, and a product may put them anywhere it likes. Rather
     than hardcode a second directory — which would be a guess about layout, the
     thing ``buildplan_refs._ref_root`` is explicit about never doing — fall back
     to asking git for a tracked file with that basename. One extra call, only on
     the non-canonical path, and it is layout- and language-neutral.
     """
-    canonical = prawduct_dir / "artifacts" / f"{name}.md"
-    if canonical.is_file():
+    filename = _artifact_filename(name)
+    if filename == name and "/" in name:
+        as_written = _repo_file(project_dir, project_dir / name)
+        if as_written is not None:
+            return as_written
+    canonical = _repo_file(project_dir, prawduct_dir / "artifacts" / filename)
+    if canonical is not None:
         return canonical
     rc, out, _err = evidence.run_git(
-        project_dir, "ls-files", "--", f"{name}.md", f"*/{name}.md"
+        project_dir, "ls-files", "--", filename, f"*/{filename}",
+        strip=False,
     )
     if rc != 0:
         return None
-    for line in out.splitlines():
-        candidate = project_dir / line.strip()
-        if line.strip() and candidate.is_file():
+    for rel in gitstate.git_path_lines(out):
+        candidate = project_dir / rel
+        if candidate.is_file():
             return candidate
     return None
 
@@ -919,8 +987,7 @@ def _check_governed_by(
             )
             continue
         if entry.get("path"):
-            candidate = project_dir / artifact
-            resolved = candidate if candidate.is_file() else None
+            resolved = _repo_file(project_dir, project_dir / artifact)
         else:
             resolved = _resolve_artifact(project_dir, prawduct_dir, artifact)
         artifact_text = _read_text(resolved) if resolved is not None else None
@@ -931,7 +998,7 @@ def _check_governed_by(
                     plan_rel,
                     entry["line"],
                     f"`governed_by:` cites {artifact!r}, but no readable "
-                    f"{artifact if entry.get('path') else artifact + '.md'} exists in the "
+                    f"{artifact if entry.get('path') else _artifact_filename(artifact)} exists in the "
                     "repo — the plan claims governance by a file no reader can check",
                 )
             )
@@ -1715,7 +1782,7 @@ def _check_learnings_areas(
     if not scoped:
         return findings, [], set()
 
-    rc, out, err = evidence.run_git(project_dir, "ls-files", "-z")
+    rc, out, err = evidence.run_git(project_dir, "ls-files", "-z", strip=False)
     if rc != 0:
         return (
             findings,
@@ -1765,11 +1832,15 @@ def lint_records(
     scope: "str | None" = None,
     *,
     chunk_ids: "list[str] | None" = None,
+    no_chunks: bool = False,
+    declared_none: bool = False,
 ) -> dict:
     """Run every check over the record subset of ``paths``.
 
     Returns ``{"records", "chunk_graded", "chunks_graded", "plan_graded",
-    "findings", "unchecked", "counts"}``. Severity is :func:`graded`'s, never this function's.
+    "findings", "unchecked", "counts", "not_run_because"}``. Severity is :func:`graded`'s,
+    never this function's. ``not_run_because`` maps a ``None`` count no unchecked reason
+    explains to why it did not run.
 
     ``chunk_ids`` is the set the review's fact names (``critic_consolidate``'s
     ``chunks``, ST8 #1051): every one of them is graded, so the deliverables
@@ -1777,7 +1848,11 @@ def lint_records(
     ``chunks_graded`` lists each chunk graded; ``chunk_graded`` stays a single
     id (the first) and is ``None`` unless EVERY requested chunk was graded, so
     it and the ``chunk-ref-missing`` count stay null together. Without
-    ``chunk_ids`` the single ``chunk_id`` is graded as before.
+    ``chunk_ids`` the single ``chunk_id`` is graded as before. ``no_chunks``
+    says the builder accepted a proposal naming none: no chunk is graded, never
+    the first open one. ``declared_none`` says the builder declared the review
+    completes none, so no deliverable is owed yet: that is said in
+    ``not_run_because``, never as an unchecked line the review must answer.
     ``unchecked`` names each check that could not run and why, so an unrun check
     is never mistaken for a clean one; ``chunk_graded`` and ``plan_graded`` name
     whose deliverables were checked, so a zero count is never mistaken for an
@@ -1804,7 +1879,9 @@ def lint_records(
     # Chunk deliverables are checked whether or not a RECORD changed — a
     # code-only diff still has a reviewed chunk whose declared outputs must
     # exist by review time.
-    requested = [c for c in (chunk_ids or []) if c] or [chunk_id]
+    requested = [] if no_chunks or declared_none else [c for c in (chunk_ids or []) if c] or [chunk_id]
+    if no_chunks:
+        unchecked.append("chunk-ref-missing (the builder accepted a proposal naming no chunk)")
     chunks_graded: list[str] = []
     chunk_graded: "str | None" = None
     plan_graded: "str | None" = None
@@ -1877,6 +1954,32 @@ def lint_records(
     unchecked.extend(fragment_gaps)
     no_answer.update(fragment_no_answer)
 
+    # Not a record check: its subject is the test code and package `__init__`
+    # files among ALL changed paths, read at both trees. It rides here for the one
+    # severity table and the one delivery into the review.
+    scope_findings, scope_gaps, scope_no_answer = determinism_lint.check(
+        project_dir, paths, base_tree, head_tree
+    )
+    findings.extend(scope_findings)
+    unchecked.extend(scope_gaps)
+    no_answer.update(scope_no_answer)
+
+    # Not record-scoped either: the reviewed tree's whole-suite run and the
+    # runner's cache verdict on it, where the product turned `Test caching` on.
+    cache_findings, cache_gaps, cache_no_answer = cache_verdict_lint.check(project_dir, head_tree)
+    findings.extend(cache_findings)
+    unchecked.extend(cache_gaps)
+    no_answer.update(cache_no_answer)
+    # A no-answer with no unchecked reason has one cause: test files in a language
+    # without rules. It is said beside the counts, not as an unchecked line, because
+    # such a product could do nothing about a line on every review.
+    not_run_because = (
+        {check: determinism_lint.UNRULED_NOTE for check in sorted(scope_no_answer)}
+        if scope_no_answer and not scope_gaps else {}
+    )
+    if declared_none:
+        not_run_because["chunk-ref-missing"] = "the builder declared this review completes no chunk"
+
     # Not record-scoped: the rules corpus grows on a commit that changed nothing
     # else, and these read file sizes and glob reachability rather than added
     # lines. Resolved ONCE and shared, so the two arms cannot disagree about
@@ -1901,6 +2004,7 @@ def lint_records(
         "findings": findings,
         "unchecked": unchecked,
         "counts": _count(findings, no_answer),
+        "not_run_because": not_run_because,
     }
 
 
@@ -1914,6 +2018,8 @@ def lint_records_safe(
     scope: "str | None" = None,
     *,
     chunk_ids: "list[str] | None" = None,
+    no_chunks: bool = False,
+    declared_none: bool = False,
 ) -> dict:
     """:func:`lint_records`, but a crash degrades to a reported ``unchecked``
     instead of taking the caller down with it.
@@ -1933,6 +2039,8 @@ def lint_records_safe(
         return lint_records(
             project_dir, prawduct_dir, paths, base_tree, head_tree, chunk_id, scope,
             chunk_ids=chunk_ids,
+            no_chunks=no_chunks,
+            declared_none=declared_none,
         )
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- advice must never abort review dispatch; reported as unchecked, never swallowed
         return {
@@ -1958,6 +2066,7 @@ def lint_records_safe(
             # Nothing ran, so nothing counted. Zeros here would be the crash
             # reporting itself in the shape of a clean check.
             "counts": _count([], set(CHECKS)),
+            "not_run_because": {},
         }
 
 
@@ -1976,8 +2085,8 @@ def _count(findings: list[dict], no_answer: "set[str] | None" = None) -> dict:
     per unreadable plan while other, readable plans still contribute findings —
     and reporting the partial tally as a bare integer says "this check ran and
     found N", which is the whole confusion ``None`` exists to remove. Nothing is
-    lost: every finding stays in ``findings`` and prints, and the ``unchecked``
-    reason names what was skipped. Only the *tally* withholds, because a count
+    lost: every finding stays in ``findings`` and prints, and an ``unchecked``
+    reason, or ``not_run_because``, says why a check did not run. Only the *tally* withholds, because a count
     over some of the inputs is not a count.
     """
     skipped = no_answer or set()
@@ -2022,8 +2131,9 @@ def _plans_to_check(prawduct_dir: Path, records: list[str]) -> list[str]:
 
 def format_findings(result: dict) -> list[str]:
     """Human-readable lines for the CLI and the manifest's reader. One line per
-    finding, then one per unchecked reason — an unrun check is reported, never
-    silently absent."""
+    finding, then one per unchecked reason. An unrun check is never silently absent:
+    its count is ``None``, and ``critic-begin``'s dispatch line and the ``record-lint``
+    command name it with the reason, from these lines or from ``not_run_because``."""
     out: list[str] = []
     for finding in result.get("findings") or []:
         where = finding["path"]

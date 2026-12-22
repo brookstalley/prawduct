@@ -1,8 +1,8 @@
 """Shared subprocess harness for the kernel-v3 end-to-end scenario files.
 
 Everything drives the REAL plugin surface — the repo-local
-``bin/prawduct-hook`` via subprocess in a scratch git repo (no in-process
-shortcuts, no hand-written facts) — because the scenarios exist to prove
+``bin/prawduct-hook`` (in-process through ``tests/_hook_inproc.py``, with no
+hand-written facts) in a scratch git repo — because the scenarios exist to prove
 the production pipeline, not a simulation of it. Extracted verbatim from
 ``test_kernel_v3_gate_cutover.py`` when chunk 06 added a second scenario
 file (``test_kernel_v3_upgrade.py``); the assertions live with the
@@ -12,41 +12,38 @@ scenarios, only the plumbing lives here.
 from __future__ import annotations
 
 import json
-import sys
 import subprocess
 from pathlib import Path
+
+from _hook_inproc import run_hook
+from conftest import pre_session_git_env
 
 ROOT = Path(__file__).resolve().parent.parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
 
 
-def _git(repo: Path, *args: str) -> str:
+def _git(repo: Path, *args: str, env: "dict[str, str] | None" = None) -> str:
     proc = subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        ["git", *args],
         cwd=str(repo),
         capture_output=True,
         text=True,
         timeout=15,
+        env=env,
     )
     assert proc.returncode == 0, f"git {args} failed: {proc.stderr}"
     return proc.stdout.strip()
 
 
 def _hook(repo: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(repo),
-        capture_output=True,
-        text=True,
-        timeout=30,
+    home = repo.parent / "_home"
+    home.mkdir(parents=True, exist_ok=True)
+    return run_hook(
+        *args,
+        cwd=repo,
         input=stdin,
-        env={
-            "CLAUDE_PROJECT_DIR": str(repo),
-            "CLAUDE_PLUGIN_ROOT": str(ROOT),
-            "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-            "HOME": str(repo.parent / "_home"),
-            "PYTHONDONTWRITEBYTECODE": "1",
-        },
+        env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT),
+             "GIT_TERMINAL_PROMPT": "0", "PYTHONDONTWRITEBYTECODE": "1"},
     )
 
 
@@ -66,9 +63,11 @@ def _scratch_repo(tmp_path: Path) -> Path:
     )
     (repo / "code.py").write_text("x = 1\n")
     _git(repo, "add", "-A")
-    _git(repo, "commit", "-q", "-m", "c1")
+    # The repo's history predates any session a scenario starts: a session's work span
+    # walks the HEAD reflog back to an entry older than its start, and gives up without one.
+    _git(repo, "commit", "-q", "-m", "c1", env=pre_session_git_env())
     (repo / ".prawduct").mkdir()
-    _git(repo, "checkout", "-q", "-b", "feature")
+    _git(repo, "checkout", "-q", "-b", "feature", env=pre_session_git_env())
     return repo
 
 

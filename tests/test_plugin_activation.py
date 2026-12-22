@@ -19,9 +19,7 @@ while one of them regressed to ``inactive``.
 from __future__ import annotations
 
 import json
-import os
 import shlex
-import subprocess
 import sys
 from pathlib import Path
 
@@ -39,7 +37,7 @@ _TESTS_DIR = str(Path(__file__).resolve().parent)
 if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
 
-from fixtures.hook_env import isolated_hook_run  # noqa: E402
+from _hook_inproc import PLUGIN_ROOT, run_hook  # noqa: E402
 
 
 def _manifest(tmp_path: Path, payload) -> Path:
@@ -294,7 +292,7 @@ def test_every_result_carries_the_same_keys(tmp_path, payload, expected):
     assert result["status"] == expected
     assert set(result) == {
         "status", "reason", "plugin_id", "project_path", "plugins_file",
-        "matched_scope", "manifest_version", "other_paths",
+        "matched_scope", "manifest_version", "other_paths", "disabled_by",
     }
 
 
@@ -331,6 +329,124 @@ def test_inactive_report_carries_the_consequence_and_the_fix(tmp_path):
     assert "NO governance" in text
     assert "claude plugin install" in text
     assert str(other) in text
+
+
+# --------------------------------------------------------------------------
+# Disabled: installed, but enabledPlugins switches it off (#1246)
+# --------------------------------------------------------------------------
+
+def _disable(settings_file: Path, value=False) -> Path:
+    settings_file.parent.mkdir(parents=True, exist_ok=True)
+    settings_file.write_text(json.dumps({"enabledPlugins": {pa.PLUGIN_ID: value}}), encoding="utf-8")
+    return settings_file
+
+
+def test_an_installed_plugin_switched_off_by_the_project_is_disabled(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    manifest = _manifest(tmp_path, {"version": 2, "plugins": {pa.PLUGIN_ID: [_record(repo)]}})
+    source = _disable(repo / ".claude" / "settings.json")
+
+    result = pa.plugin_activation_status(repo, plugins_file=manifest, managed_dirs=())
+
+    assert result["status"] == pa.DISABLED
+    assert result["disabled_by"] == str(source.resolve())
+    # Control: true in the same file is active, with nothing named.
+    _disable(source, True)
+    result = pa.plugin_activation_status(repo, plugins_file=manifest, managed_dirs=())
+    assert (result["status"], result["disabled_by"]) == (pa.ACTIVE, None)
+
+
+def test_disabled_by_takes_the_highest_source_naming_the_plugin(tmp_path):
+    repo, home, managed = tmp_path / "repo", tmp_path / "home", tmp_path / "managed"
+    repo.mkdir()
+    local, project, user = (
+        repo / ".claude" / "settings.local.json", repo / ".claude" / "settings.json",
+        home / "settings.json",
+    )
+    _disable(user)
+    assert pa.disabled_by(repo, home, managed_dirs=(managed,)) == user
+    _disable(project, True)
+    assert pa.disabled_by(repo, home, managed_dirs=(managed,)) is None
+    _disable(local)
+    assert pa.disabled_by(repo, home, managed_dirs=(managed,)) == local
+    _disable(managed / "managed-settings.json")
+    assert pa.disabled_by(repo, home, managed_dirs=(managed,)) == managed / "managed-settings.json"
+    # Drop-ins merge over the base file in name order, later winning.
+    _disable(managed / "managed-settings.d" / "10-allow.json", True)
+    assert pa.disabled_by(repo, home, managed_dirs=(managed,)) is None
+    _disable(managed / "managed-settings.d" / "20-block.json")
+    assert pa.disabled_by(repo, home, managed_dirs=(managed,)) == (
+        managed / "managed-settings.d" / "20-block.json"
+    )
+    # A hidden drop-in is not read: alone beside the base file, so no real
+    # drop-in decides first.
+    for f in (managed / "managed-settings.d").iterdir():
+        f.unlink()
+    _disable(managed / "managed-settings.d" / ".30-hidden.json", True)
+    assert pa.disabled_by(repo, home, managed_dirs=(managed,)) == managed / "managed-settings.json"
+    # A file that mentions only other plugins says nothing about this one.
+    other = {"enabledPlugins": {"other@market": False}}
+    for f in (managed / "managed-settings.d").iterdir():
+        f.unlink()
+    (managed / "managed-settings.json").write_text(json.dumps(other), encoding="utf-8")
+    assert pa.disabled_by(repo, home, managed_dirs=(managed,)) == local
+
+
+@pytest.mark.parametrize("platform,expected", [
+    ("darwin", "/Library/Application Support/ClaudeCode"),
+    ("linux", "/etc/claude-code"),
+    ("win32", "C:\\Program Files\\ClaudeCode"),
+])
+def test_only_this_platforms_managed_directory_is_read(platform, expected):
+    assert pa.managed_settings_dirs(platform) == (expected,)
+
+
+def test_the_suite_pins_this_machines_managed_directory(monkeypatch, tmp_path):
+    """With no platform named, the suite's stand-in is read, not the machine's; unset, the
+    running OS's own directory is."""
+    monkeypatch.setenv(pa.PINNED_MANAGED_DIR_ENV, str(tmp_path))
+    assert pa.managed_settings_dirs() == (str(tmp_path),)
+    assert pa.managed_settings_dirs("darwin") == ("/Library/Application Support/ClaudeCode",)
+    monkeypatch.delenv(pa.PINNED_MANAGED_DIR_ENV)
+    assert pa.managed_settings_dirs() == pa.managed_settings_dirs(sys.platform)
+
+
+def test_an_uninstalled_plugin_stays_inactive_whatever_the_settings_say(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    manifest = _manifest(tmp_path, {"version": 2, "plugins": {}})
+    _disable(repo / ".claude" / "settings.json")
+    result = pa.plugin_activation_status(repo, plugins_file=manifest, managed_dirs=())
+    assert result["status"] == pa.INACTIVE
+    assert result["disabled_by"] is None
+
+
+@pytest.mark.parametrize("context", [pa.ONBOARD, pa.DOCTOR, pa.MIGRATE])
+def test_disabled_report_names_the_file_and_the_deliberate_case(tmp_path, context):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    manifest = _manifest(tmp_path, {"version": 2, "plugins": {pa.PLUGIN_ID: [_record(repo)]}})
+    source = _disable(repo / ".claude" / "settings.local.json")
+    text = "\n".join(pa.report_lines(
+        pa.plugin_activation_status(repo, plugins_file=manifest, managed_dirs=()), context=context
+    ))
+    assert text.startswith("disabled: ")
+    assert str(source.resolve()) in text
+    assert "/prawduct:repo-disable" in text
+    assert ("This session has the plugin" in text) == (context != pa.ONBOARD)
+
+
+def test_cli_exits_1_when_disabled(tmp_path, config_dir):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    cfg = config_dir({"version": 2, "plugins": {pa.PLUGIN_ID: [_record(repo)]}})
+    _disable(repo / ".claude" / "settings.json")
+
+    proc = _run(["--path", str(repo), "--json"], config_dir=cfg)
+
+    assert proc.returncode == 1
+    assert json.loads(proc.stdout)["status"] == pa.DISABLED
 
 
 def test_unknown_report_refuses_to_read_as_a_clean_bill(tmp_path):
@@ -377,7 +493,6 @@ def test_default_plugins_file_is_resolved_at_call_time(monkeypatch):
 # command exists to close.
 # --------------------------------------------------------------------------
 
-_HOOK = Path(__file__).resolve().parent.parent / "plugin" / "bin" / "prawduct-hook"
 
 
 def _run(args, *, config_dir, cwd=None):
@@ -386,12 +501,11 @@ def _run(args, *, config_dir, cwd=None):
     Never from the ambient checkout: these tests assert on the whole of stderr,
     and the hook's environment notices would land there (``fixtures.hook_env``).
     """
-    env = dict(os.environ)
-    env["CLAUDE_CONFIG_DIR"] = str(config_dir)
     project = Path(cwd) if cwd else Path(config_dir).parent
-    return subprocess.run(
-        [sys.executable, str(_HOOK), "check-plugin-active", *args],
-        capture_output=True, text=True, **isolated_hook_run(project, env=env),
+    return run_hook(
+        "check-plugin-active", *args, cwd=project,
+        env={"CLAUDE_CONFIG_DIR": str(config_dir), "CLAUDE_PROJECT_DIR": str(project),
+             "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT)},
     )
 
 

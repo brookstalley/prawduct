@@ -20,11 +20,12 @@ name-only diffs behave as in production.
 from __future__ import annotations
 
 import re
-import sys
 import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -33,14 +34,7 @@ CHANGE_LOG = ".prawduct/change-log.md"
 
 
 def _git_env(repo: Path) -> dict[str, str]:
-    return {
-        "HOME": str(repo.parent / "_home"),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
+    return scrubbed_env(repo.parent / "_home")
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -78,13 +72,15 @@ def _make_branched_repo(tmp_path: Path) -> Path:
     return repo
 
 
-def _run_probe(repo: Path) -> subprocess.CompletedProcess:
+def _run_hook(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    """`prawduct-hook <args>` from ``repo`` in-process, under the scrubbed git environment."""
     env = dict(_git_env(repo))
     env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "check-change-log-entry"],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    return run_hook(*args, cwd=repo, env=env)
+
+
+def _run_probe(repo: Path) -> subprocess.CompletedProcess:
+    return _run_hook(repo, "check-change-log-entry")
 
 
 # ---------------------------------------------------------------------------
@@ -275,12 +271,7 @@ def test_both_pr_gates_agree_on_the_same_diff(tmp_path, paths):
         _commit_file(repo, rel, f"content {i}\n", f"change {rel}")
 
     change_log = _run_probe(repo)
-    env = dict(_git_env(repo))
-    env["CLAUDE_PROJECT_DIR"] = str(repo)
-    doc_only = subprocess.run(
-        [sys.executable, str(HOOK), "check-pr-doc-only"],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    doc_only = _run_hook(repo, "check-pr-doc-only")
     # doc-only exits 0 when the diff needs no review; the change-log gate exits 0
     # when it needs no entry. Same underlying question, so the same answer.
     assert (doc_only.returncode == 0) == (change_log.returncode == 0), (
@@ -301,12 +292,7 @@ def test_the_two_gates_diverge_on_an_empty_diff_by_design(tmp_path):
     judgeable work to review AND nothing to write an entry about.
     """
     repo = _make_branched_repo(tmp_path)
-    env = dict(_git_env(repo))
-    env["CLAUDE_PROJECT_DIR"] = str(repo)
-    doc_only = subprocess.run(
-        [sys.executable, str(HOOK), "check-pr-doc-only"],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    doc_only = _run_hook(repo, "check-pr-doc-only")
     assert _run_probe(repo).returncode == 0, "an empty diff owes no entry"
     assert doc_only.returncode != 0, (
         "check-pr-doc-only now calls an empty diff doc-only — if that is "
@@ -802,12 +788,7 @@ def test_following_the_unignore_advice_restores_the_real_check(tmp_path):
     in place of the wholesale rule. The real check returns, and the rest of what a repo
     commits under `.prawduct/` is no longer hidden either."""
     repo = _ignored_fragments_repo(tmp_path, {"x.md": _fragment("x")})
-    env = dict(_git_env(repo))
-    env["CLAUDE_PROJECT_DIR"] = str(repo)
-    advice = subprocess.run(
-        [sys.executable, str(HOOK), "update-gitignore", "--dry-run"],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    advice = _run_hook(repo, "update-gitignore", "--dry-run")
     assert advice.returncode == 0, advice.stderr
     (sentence,) = [x for x in advice.stdout.splitlines() if x.startswith("cannot fix automatically:")]
     tail = sentence.split("Replace it with these lines: ", 1)[1].split(". ", 1)[0]
@@ -832,12 +813,7 @@ def _legacy_lines(text: str) -> list[str]:
 
 
 def _run_releasability(repo: Path) -> subprocess.CompletedProcess:
-    env = dict(_git_env(repo))
-    env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "check-releasability"],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    return _run_hook(repo, "check-releasability")
 
 
 def test_an_ignored_log_pending_entry_beside_ignored_fragments_is_refused_like_the_release(tmp_path):

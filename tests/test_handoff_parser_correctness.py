@@ -44,6 +44,15 @@ if str(REPO_ROOT) not in sys.path:
 from lib import (  # noqa: E402
     briefing, buildplan_refs, critic_mode, evidence, gates, plan_index, plan_status, work_unit,
 )
+from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _temp_home(tmp_path_factory, monkeypatch):
+    """The briefing lists the host's configuration homes: a temp home, not the developer's."""
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
 
 
 # ---------------------------------------------------------------------------
@@ -52,13 +61,7 @@ from lib import (  # noqa: E402
 
 
 def _git_env(repo: Path) -> dict[str, str]:
-    return {
-        "HOME": str(repo.parent / "_home"),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-    }
+    return scrubbed_env(repo.parent / "_home")
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -168,13 +171,9 @@ class TestSingleReadingCurrentChunk:
         have gone green against the pre-fix code too.
         """
         repo = _live_repo(tmp_path)
-        proc = subprocess.run(
-            [sys.executable, str(REPO_ROOT / "bin" / "prawduct-hook"), "verify-chunk-refs"],
-            cwd=str(repo),
-            capture_output=True,
-            text=True,
+        proc = run_hook(
+            "verify-chunk-refs", cwd=repo,
             env={**_git_env(repo), "CLAUDE_PROJECT_DIR": str(repo)},
-            timeout=30,
         )
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert "ok: chunk 04" in proc.stdout, proc.stdout + proc.stderr
@@ -519,10 +518,12 @@ class TestChunkCommitSubjectForms:
             "positive that teaches readers to ignore this control"
         )
 
-    def test_alpha_ids_are_never_built_by_subject(self, tmp_path: Path):
-        """A KNOWN GAP, pinned rather than left to be discovered: the subject
-        forms capture digits and dots only, so `Chunk A` is built only through
-        its Deliverables paths, never by a subject naming it."""
+    def test_an_alpha_id_is_built_by_the_bracketed_subject_naming_it(self, tmp_path: Path):
+        """The plan is the source of what an id is, so `(Chunk A)` names a
+        Chunk A the plan declares. Every surface tells a builder to write that
+        form, so leaving it unread would repeat advice already followed. The
+        other three forms still need a digit: outside brackets `Chunk work` is
+        prose."""
         plan = (
             "---\nartifact: build-plan\nscope: forms\n---\n\n"
             "### Chunk A: ay\n\n### Chunk 1.2: dotted\n"
@@ -531,7 +532,10 @@ class TestChunkCommitSubjectForms:
             tmp_path, "feat(forms): land it (Chunk A)", "feat(forms): land it (Chunk 1.2)",
             plan=plan,
         )
-        assert built == {"1.2"}
+        assert built == {"A", "1.2"}
+        assert self._built_for(
+            tmp_path / "prose", "docs(forms): close Chunk A", "docs(forms): Chunk A: notes", plan=plan
+        ) == set()
 
     def test_a_foreign_plans_chunk_ids_are_not_counted(self, tmp_path: Path):
         """Chunk ids are PER-PLAN (SCN-5B8Q R-2/R-7): once some commit carries
@@ -561,7 +565,7 @@ class TestChunkCommitSubjectForms:
         so a boundary review proposed nothing and certified nothing. Case is
         the one widening; the anchored forms still keep prose out
         (:meth:`test_a_commit_that_merely_mentions_the_chunk_is_not`)."""
-        old = re.compile(r"Chunk\s+(\d+)", re.IGNORECASE)
+        old = re.compile(r"Chunk\s+(\d+)|\(Chunks?\s+\w", re.IGNORECASE)
         subjects = subprocess.run(
             ["git", "log", "--format=%s", "-800"],
             cwd=str(Path(__file__).resolve().parent.parent),
@@ -1035,18 +1039,9 @@ class TestNonUtf8PlanDegrades:
         internal stack trace may cross it."""
         _init_repo(tmp_path)
         self._write_undecodable_plan(tmp_path)
-        proc = subprocess.run(
-            [
-                sys.executable,
-                str(REPO_ROOT / "bin" / "prawduct-hook"),
-                "verify-chunk-refs",
-                "01",
-            ],
-            cwd=str(tmp_path),
-            capture_output=True,
-            text=True,
+        proc = run_hook(
+            "verify-chunk-refs", "01", cwd=tmp_path,
             env={**_git_env(tmp_path), "CLAUDE_PROJECT_DIR": str(tmp_path)},
-            timeout=30,
         )
         assert proc.returncode == 1, proc.stdout + proc.stderr
         assert "cannot-verify" in proc.stderr, proc.stdout + proc.stderr

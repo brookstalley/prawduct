@@ -7,8 +7,9 @@ ported runtime:
     with the sync cluster excised; hooks.json wires the briefing (clear) +
     Critic/reflection gate (stop) via ${CLAUDE_PLUGIN_ROOT}/bin/, and keeps the
     Chunk-1 banner.
-  * **Behavioral** — invoked as a subprocess with CLAUDE_PLUGIN_ROOT +
-    CLAUDE_PROJECT_DIR, the briefing renders, the Stop-hook Critic gate BLOCKS
+  * **Behavioral** — invoked with CLAUDE_PLUGIN_ROOT + CLAUDE_PROJECT_DIR, in-process
+    through `tests/_hook_inproc.py` (with the mock git answered in-process, and a
+    few entry-point tests as a real child with the mock git on PATH), the briefing renders, the Stop-hook Critic gate BLOCKS
     (exit 2) when code changed against an active plan with no findings, the
     lib-backed subcommands resolve, and NOTHING is written outside .prawduct/
     (the design §2 invariant).
@@ -27,36 +28,52 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from conftest import SHAPED_REFLECTION
+from _hook_inproc import mock_parity_mismatches, run_hook, write_mock_git
+from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH, scrubbed_env, suite_now, suite_stamp
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
 HOOKS_JSON = ROOT / "hooks" / "hooks.json"
 
 
-def as_just_run(report: Path) -> Path:
-    """Date a hand-written JUnit report as a run that STARTED just now — after
-    every file the fixture wrote — and ended its stated duration later.
+def as_just_run(report: Path, tree: "Path | None" = None) -> Path:
+    """Date a hand-written JUnit report as a run that STARTED a second after the
+    suite's current instant, after every file the fixture wrote, and ended its
+    stated duration later.
 
     The ingest bounds the tree by the run's start, read as the report's mtime
-    less its duration (#848, native finding at `report_predates_tree`). A report
-    written in the same instant as the fixture's files and claiming a run of a
-    second or more would have started before those files existed, so its stamp
-    is rightly withheld. Real runs start after their files; this makes the
-    fixture's report say so. The duration is read here independently of the
-    reader: the `<testsuites>` `time`, else the sum of the `<testsuite>` times."""
+    less its duration (#848, native finding at `report_predates_tree`), in two
+    ways: no file the suite reads may be newer than the start, and HEAD must not
+    have moved since it (`HEAD@{<start>}`, which git answers from the reflog's
+    dates, on the suite's clock). So the start is on the suite's clock: a commit
+    made on a clock moved past it (:func:`conftest.set_suite_clock`) is a HEAD
+    move the ingest can see, and one made before it is history the run read.
+    The fixture's files were written on the real clock, far later than that, so
+    each file and directory under ``tree`` (default: the report's own directory)
+    newer than the start is dated to the suite's instant, as written before the
+    run. The duration is read here independently of the reader: the
+    `<testsuites>` `time`, else the sum of the `<testsuite>` times."""
     import xml.etree.ElementTree as ET  # noqa: PLC0415
+
+    from lib import clock  # noqa: PLC0415
 
     root = ET.parse(report).getroot()
     suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
     total = root.get("time") if root.tag == "testsuites" else None
     duration = float(total) if total else sum(float(s.get("time") or 0) for s in suites)
-    end = datetime.now(timezone.utc).timestamp() + duration + 0.05
+    written = clock.now().timestamp()
+    start = written + 1
+    for folder, dirs, files in os.walk(tree or report.parent):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        for path in [Path(folder), *(Path(folder) / name for name in files)]:
+            if path != report and path.lstat().st_mtime > written:
+                os.utime(path, (written, written), follow_symlinks=False)
+    end = start + duration + 0.05
     os.utime(report, (end, end))
     return report
 
@@ -235,32 +252,24 @@ class TestPluginHookStructure:
 
 
 # =============================================================================
-# Behavioral — subprocess invocation with a mock git
+# Behavioral — the hook against a mock git (in-process; a few as a real child)
 # =============================================================================
 
+_MOCK_HEAD = "deadbeef" * 5
 
-def _write_mock_git(mock_bin: Path, *, status: str = "", branch: str = "main", head: str = "deadbeef" * 5):
-    mock_bin.mkdir(parents=True, exist_ok=True)
-    status_file = mock_bin / "_status"
-    status_file.write_text(status)
-    git = mock_bin / "git"
-    git.write_text(
-        "#!/bin/bash\n"
-        'if [[ "$1" == "rev-parse" && "$2" == "HEAD" ]]; then echo "%s"; exit 0; fi\n'
-        'if [[ "$1" == "rev-parse" ]]; then echo ".git"; exit 0; fi\n'
-        'if [[ "$1" == "status" ]]; then cat "%s"; exit 0; fi\n'
-        'if [[ "$1" == "branch" && "$2" == "--show-current" ]]; then echo "%s"; exit 0; fi\n'
-        # The branch probe `work_unit.resolve` reads: without it the checkout is
-        # a detached HEAD, which is unbound and arms no Critic gate.
-        'if [[ "$1" == "symbolic-ref" && "${@: -1}" == "HEAD" ]]; then echo "%s"; exit 0; fi\n'
-        'if [[ "$1" == "worktree" ]]; then exit 0; fi\n'
-        'if [[ "$1" == "ls-files" ]]; then exit 1; fi\n'
-        "exit 0\n" % (head, status_file, branch, branch)
+
+def _mock_env(project_dir: Path, mock_bin: Path) -> dict[str, str]:
+    # HOME outside project_dir so per-user caches don't land under the project
+    # (would confound the §2 write-isolation snapshot). PYTHONDONTWRITEBYTECODE
+    # keeps the plugin-lib import from writing .pyc into this repo during tests.
+    home = mock_bin.parent / "_home"
+    home.mkdir(exist_ok=True)
+    return scrubbed_env(
+        home,
+        CLAUDE_PROJECT_DIR=str(project_dir),
+        CLAUDE_PLUGIN_ROOT=str(ROOT),
+        PATH=f"{mock_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
     )
-    git.chmod(0o755)
-    gh = mock_bin / "gh"
-    gh.write_text("#!/bin/bash\necho '[]'\nexit 0\n")
-    gh.chmod(0o755)
 
 
 def run_plugin_hook(
@@ -279,43 +288,111 @@ def run_plugin_hook(
     positional ``*args`` are passed through as subcommand argv (e.g.
     ``run_plugin_hook("clear", proj, "--session-start")``).
 
-    ``stdin`` is fed to the child as ``input=`` — Claude Code writes a JSON
-    payload to a Stop hook's stdin (``background_tasks`` etc.); the default
-    ``""`` gives a clean closed pipe (EOF), which the hook reads as "no signal"
-    so existing callers keep their pre-STH-3W7F behavior.
+    ``stdin`` is what the hook reads — Claude Code writes a JSON payload to a
+    Stop hook's stdin (``background_tasks`` etc.); the default ``""`` is a
+    clean closed pipe (EOF), which the hook reads as "no signal" so existing
+    callers keep their pre-STH-3W7F behavior.
+
+    In-process (`tests/_hook_inproc.py`), with the mock git and gh answered by
+    :func:`write_mock_git`'s stubs rather than started, so the test's result is reusable;
+    the cwd is the project's parent, a temp directory, rather than this
+    checkout. A test whose subject is the entry point itself (the exit status
+    the OS reports, stdin and stdout through real pipes) uses
+    :func:`run_plugin_hook_child`.
     """
     if mock_bin is None:
         mock_bin = project_dir.parent / "_mock_bin"
-    _write_mock_git(mock_bin, status=git_status, branch=branch)
-    # HOME outside project_dir so per-user caches don't land under the project
-    # (would confound the §2 write-isolation snapshot). PYTHONDONTWRITEBYTECODE
-    # keeps the plugin-lib import from writing .pyc into this repo during tests.
-    home = mock_bin.parent / "_home"
-    home.mkdir(exist_ok=True)
-    env = {
-        "HOME": str(home),
-        "CLAUDE_PROJECT_DIR": str(project_dir),
-        "CLAUDE_PLUGIN_ROOT": str(ROOT),
-        "PATH": f"{mock_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    return subprocess.run(
-        [sys.executable, str(HOOK), command, *args],
-        capture_output=True, text=True, env=env, timeout=90, input=stdin,
+    mock = write_mock_git(mock_bin, status=git_status, branch=branch, head=_MOCK_HEAD)
+    return run_hook(
+        command, *args,
+        cwd=project_dir.parent,
+        env=_mock_env(project_dir, mock_bin),
+        input=stdin,
+        stubs=mock.stubs,
     )
 
 
+def run_plugin_hook_child(
+    command: str,
+    project_dir: Path,
+    *args: str,
+    git_status: str = "",
+    branch: str = "main",
+    mock_bin: Path | None = None,
+    stdin: str = "",
+) -> subprocess.CompletedProcess:
+    """:func:`run_plugin_hook` as a real `python3` child with the shell-script mock git first on
+    PATH: for a test whose subject is the entry point itself. Such a test is uncacheable and is
+    marked so."""
+    if mock_bin is None:
+        mock_bin = project_dir.parent / "_mock_bin"
+    write_mock_git(mock_bin, status=git_status, branch=branch, head=_MOCK_HEAD)
+    return subprocess.run(
+        [sys.executable, str(HOOK), command, *args],
+        capture_output=True, text=True, env=_mock_env(project_dir, mock_bin), timeout=90,
+        input=stdin,
+    )
+
+
+@pytest.mark.uncacheable("its subject is the shell-script mock git, run as the child it is")
+class TestMockGitParity:
+    """The mock git's script (the real-child tests) and its stub (the in-process runner) answer
+    every argv the hook actually sends on the paths the suite drives, recorded from a clear, a
+    blocking stop and a deferred stop. `test_hook_inproc.py` holds them equal over the argvs the
+    table names; this holds them equal over the ones the hook asks."""
+
+    def _sent_by_the_hook(self, project: Path, tools) -> dict[str, list[list[str]]]:
+        sent: dict[str, list[list[str]]] = {name: [] for name in tools.executables}
+        recorded = {
+            name: (lambda argv, stdin, _name=name, _stub=stub:
+                   (sent[_name].append(argv[1:]), _stub(argv, stdin))[1])
+            for name, stub in tools.stubs.items()
+        }
+        prawduct = project / ".prawduct"
+        (prawduct / "artifacts").mkdir(parents=True)
+        (prawduct / "artifacts" / "build-plan.md").write_text("# Build Plan\n\n## Status\n- [ ] Chunk 1\n")
+        env = _mock_env(project, tools.bin)
+        for command, stdin in (
+            ("clear", ""),
+            ("stop", ""),
+            ("stop", json.dumps({"background_tasks": [{"id": "w", "type": "workflow", "name": "n"}]})),
+        ):
+            _make_session_start(prawduct)
+            run_hook(command, cwd=project.parent, env=env, input=stdin, stubs=recorded)
+        return sent
+
+    def test_the_two_fakes_answer_every_argv_alike(self, tmp_path):
+        # Both under this test's own tmp_path: the default `<project>.parent / "_mock_bin"` is
+        # shared by every test whose project is its tmp_path.
+        project = tmp_path / "project"
+        project.mkdir()
+        tools = write_mock_git(
+            tmp_path / "_mock_bin", status=" M src/app.py\n?? new.txt\n", branch="feature/x",
+            head=_MOCK_HEAD,
+        )
+        sent = self._sent_by_the_hook(project, tools)
+        assert any(args[:1] == ["status"] for args in sent["git"]), "the hook's calls were not recorded"
+        distinct = {name: [list(a) for a in sorted({tuple(a) for a in argvs})]
+                    for name, argvs in sent.items()}
+        assert mock_parity_mismatches(tools, distinct, cwd=tmp_path) == {}
+
+
 def _make_session_start(prawduct: Path, offset_seconds: int = -60) -> None:
-    ts = datetime.now(timezone.utc) + timedelta(seconds=offset_seconds)
-    (prawduct / ".session-start").write_text(ts.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    # On the suite's one clock, text and mtime both: the hook reads the session start from the
+    # marker's mtime, and a real-clock stamp would sit months after every frozen git date.
+    marker = prawduct / ".session-start"
+    marker.write_text(suite_stamp(offset_seconds))
+    at = suite_now(offset_seconds).timestamp()
+    os.utime(marker, (at, at))
 
 
 class TestPluginClearBriefing:
+    @pytest.mark.uncacheable("the entry point as a real python3 child: exit 0 and stdout through a pipe")
     def test_clear_renders_briefing_and_writes_session_markers(self, tmp_path):
         prawduct = tmp_path / ".prawduct"
         prawduct.mkdir()
         (prawduct / "project-state.yaml").write_text("backlog_format_version: 2\n")
-        result = run_plugin_hook("clear", tmp_path, git_status=" M src/app.py")
+        result = run_plugin_hook_child("clear", tmp_path, git_status=" M src/app.py")
         assert result.returncode == 0, result.stderr
         # Session markers written under .prawduct/
         assert (prawduct / ".session-start").is_file()
@@ -400,10 +477,11 @@ class TestPluginStopGate:
         _make_session_start(prawduct)
         return prawduct
 
+    @pytest.mark.uncacheable("the entry point as a real python3 child: the exit 2 the OS reports to the harness")
     def test_stop_blocks_when_critic_findings_absent(self, tmp_path):
         """Keystone acceptance: code changed vs active plan + no findings -> exit 2."""
         self._active_plan_repo(tmp_path)
-        result = run_plugin_hook("stop", tmp_path, git_status=" M src/app.py")
+        result = run_plugin_hook_child("stop", tmp_path, git_status=" M src/app.py")
         assert result.returncode == 2, (result.stdout, result.stderr)
         assert "CRITIC" in result.stderr
         # The gate names the plugin-namespaced command — a bare `/critic` does not
@@ -527,11 +605,12 @@ class TestPluginStopGateBackgroundDefer:
     def _stdin(tasks) -> str:
         return json.dumps({"background_tasks": tasks, "session_crons": []})
 
+    @pytest.mark.uncacheable("the entry point as a real python3 child: the Stop payload through a real stdin pipe")
     def test_defers_while_background_work_in_flight(self, tmp_path):
         """Non-empty background_tasks -> exit 0 with a deferral note, NOT a block."""
         self._active_plan_repo(tmp_path)
         stdin = self._stdin([{"id": "wf-1", "type": "workflow", "name": "build-pipeline"}])
-        result = run_plugin_hook("stop", tmp_path, git_status=self._CODE_DIFF, stdin=stdin)
+        result = run_plugin_hook_child("stop", tmp_path, git_status=self._CODE_DIFF, stdin=stdin)
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert "GATES DEFERRED" in result.stderr
         # The note names the in-flight task and the deferred gate, and is explicit
@@ -931,9 +1010,9 @@ class TestPluginSubcommandsResolveViaLib:
         # the advisory CLI resolves through the bundled lib (not the missing-lib
         # fallback message).
         self._repo(tmp_path)
-        result = subprocess.run(
-            [sys.executable, str(HOOK), "advisory", "list"],
-            capture_output=True, text=True, timeout=90,
+        result = run_hook(
+            "advisory", "list",
+            cwd=tmp_path.parent,
             env={"HOME": str(tmp_path / "_home"), "CLAUDE_PROJECT_DIR": str(tmp_path),
                  "CLAUDE_PLUGIN_ROOT": str(ROOT), "PATH": "/usr/bin:/bin",
                  "PYTHONDONTWRITEBYTECODE": "1"},
@@ -1041,6 +1120,10 @@ class TestValidateEvidenceSchema:
 class TestWriteIsolationInvariant:
     """Design §2: the runtime reads/writes ONLY .prawduct/ — never elsewhere."""
 
+    @pytest.mark.uncacheable(
+        "the invariant is about everything the hook PROCESS writes, the interpreter's own writes"
+        " included, which an in-process call cannot show"
+    )
     def test_clear_and_stop_write_only_under_prawduct(self, tmp_path):
         project = tmp_path / "repo"
         project.mkdir()
@@ -1069,9 +1152,9 @@ class TestWriteIsolationInvariant:
             return out
 
         before = snapshot()
-        r1 = run_plugin_hook("clear", project, git_status=" M src/lib.py", mock_bin=tmp_path / "_mock_bin")
+        r1 = run_plugin_hook_child("clear", project, git_status=" M src/lib.py", mock_bin=tmp_path / "_mock_bin")
         _make_session_start(prawduct)
-        r2 = run_plugin_hook("stop", project, git_status=" M src/lib.py", mock_bin=tmp_path / "_mock_bin")
+        r2 = run_plugin_hook_child("stop", project, git_status=" M src/lib.py", mock_bin=tmp_path / "_mock_bin")
         after = snapshot()
         assert before == after, (
             "the plugin runtime modified files outside .prawduct/ — violates the "
@@ -1085,9 +1168,11 @@ class TestWriteIsolationInvariant:
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    # Started FROM the fixture repo, not only aimed at it: testament vouches for a git child
+    # only when it starts in temp, so one started in this checkout is uncacheable, `-C` or not.
     return subprocess.run(
         ["git", "-C", str(repo), *args],
-        capture_output=True, text=True, timeout=30, check=True,
+        cwd=str(repo), capture_output=True, text=True, timeout=30, check=True,
         env={**os.environ,
              "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@e",
              "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@e"},
@@ -1095,15 +1180,52 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def _run_in(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    """`prawduct-hook <args>` against ``repo``, in-process (`tests/_hook_inproc.py`), with the
+    project pinned by `CLAUDE_PROJECT_DIR`.
+
+    The cwd is ``repo``'s parent, a temp directory in no repository, so the project resolves
+    from the pin alone. Any cwd outside ``repo``'s repository does that; this one also keeps the
+    hook's own git calls off this checkout, whose live state a test must not read."""
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        capture_output=True, text=True, timeout=90,
+    return run_hook(
+        *args,
+        cwd=repo.parent,
         env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo),
-             "CLAUDE_PLUGIN_ROOT": str(ROOT), "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-             "PYTHONDONTWRITEBYTECODE": "1"},
+             "CLAUDE_PLUGIN_ROOT": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
     )
+
+
+#: What a test declares whose subject is the recorder's own run: the default fallback or a declared
+#: `python -m pytest` command, a real pytest child. The in-process twin runs a script, not `-m`, and
+#: a pytest that ran in this process would read the clock; a stand-in runner would test the stand-in.
+#: Where the run only seeds a record some other behaviour is judged against, `_record_green` does.
+_REAL_PYTEST_RUN = pytest.mark.uncacheable(
+    "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+)
+
+
+#: A green one-test report for a repo whose suite is `test_app.py::test_ok`.
+_GREEN_SEED_REPORT = (
+    '<testsuites><testsuite name="pytest" tests="1" failures="0" errors="0" skipped="0" '
+    'time="0.01"><testcase classname="test_app" name="test_ok"/></testsuite></testsuites>'
+)
+
+#: 3000-01-01 UTC, the mtime a seed report carries. A report's run is judged to have started at
+#: its mtime less its duration, and an edit written after that is an edit during the run; the
+#: repo's files carry the real clock's ctimes, so only a date past any real one keeps the seed
+#: from reading as a run that overlapped its own setup.
+_AFTER_EVERY_WRITE = 32503680000
+
+
+def _record_green(repo: Path, *extra: str) -> subprocess.CompletedProcess:
+    """Seed a green record for ``repo`` by ingesting a report, where the test's subject is what
+    the record is later judged against and not the run that produced it. The recorder's own run
+    (`python -m pytest`, a real pytest child) is exercised where it is the subject."""
+    report = repo.parent / f"{repo.name}.seed-report.xml"
+    report.write_text(_GREEN_SEED_REPORT)
+    os.utime(report, (_AFTER_EVERY_WRITE, _AFTER_EVERY_WRITE))
+    return _run_in(repo, "test-evidence", "record", "--from-junit", str(report), *extra)
 
 
 @pytest.fixture
@@ -1658,6 +1780,7 @@ class TestTestEvidenceRecord:
         _git(repo, "commit", "-m", "c1")
         return repo
 
+    @_REAL_PYTEST_RUN
     def test_passing_suite_writes_schema_valid_evidence(self, tmp_path):
         repo = self._repo_with_test(tmp_path, "def test_ok():\n    assert True\n")
         res = _run_in(repo, "test-evidence", "record")
@@ -1676,6 +1799,7 @@ class TestTestEvidenceRecord:
         # the plugin's own validator accepts what the plugin produced
         assert _run_in(repo, "validate-evidence").returncode == 0
 
+    @_REAL_PYTEST_RUN
     def test_failing_suite_exits_nonzero_but_still_writes(self, tmp_path):
         # A mixed run (some pass, some fail): at least one pass proves the
         # suite launched in a working environment, so the failure is real
@@ -1694,6 +1818,7 @@ class TestTestEvidenceRecord:
         # evidence is still schema-valid (a failing run is recorded, not dropped)
         assert _run_in(repo, "validate-evidence").returncode == 0
 
+    @_REAL_PYTEST_RUN
     def test_skipped_tests_are_counted(self, tmp_path):
         body = (
             "import pytest\n"
@@ -1707,6 +1832,7 @@ class TestTestEvidenceRecord:
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert ev["passed"] == 1 and ev["skipped"] == 1
 
+    @_REAL_PYTEST_RUN
     def test_record_makes_test_status_current(self, tmp_path):
         repo = self._repo_with_test(tmp_path, "def test_ok():\n    assert True\n")
         _make_session_start(repo / ".prawduct", offset_seconds=-120)
@@ -2665,7 +2791,7 @@ class TestDegradedEvidence:
         shape every pre-existing reader sees.
         """
         repo = self._repo(tmp_path)
-        assert _run_in(repo, "test-evidence", "record").returncode == 0
+        assert _record_green(repo).returncode == 0
         assert "degraded" not in self._record(repo)
         assert _run_in(repo, "test-status").returncode == 0
 
@@ -2676,7 +2802,7 @@ class TestDegradedEvidence:
         any of the other clauses.
         """
         repo = self._repo(tmp_path)
-        res = _run_in(repo, "test-evidence", "record", "--degraded", self.REASON)
+        res = _record_green(repo, "--degraded", self.REASON)
         assert res.returncode == 0, res.stderr
         record = self._record(repo)
         assert record["degraded"] == self.REASON
@@ -2695,7 +2821,7 @@ class TestDegradedEvidence:
         provenance marker exists for the same reason).
         """
         repo = self._repo(tmp_path)
-        res = _run_in(repo, "test-evidence", "record", "--degraded", self.REASON)
+        res = _record_green(repo, "--degraded", self.REASON)
         assert "DEGRADED" in res.stdout and self.REASON in res.stdout
         # And the remedy, because a builder who reads this needs to know the
         # gates will now refuse the record.
@@ -2725,7 +2851,7 @@ class TestDegradedEvidence:
         runner as a stray argument.
         """
         repo = self._repo(tmp_path)
-        assert _run_in(repo, "test-evidence", "record").returncode == 0
+        assert _record_green(repo).returncode == 0
         before = self._record(repo)
         res = _run_in(repo, "test-evidence", "record", *argv)
         assert res.returncode == 2, f"{case} was accepted: {res.stdout}"
@@ -2755,9 +2881,7 @@ class TestDegradedEvidence:
         one — a laundry, and the cheapest possible way around the gate.
         """
         repo = self._repo(tmp_path)
-        assert _run_in(
-            repo, "test-evidence", "record", "--degraded", self.REASON
-        ).returncode == 0
+        assert _record_green(repo, "--degraded", self.REASON).returncode == 0
         res = _run_in(repo, "test-evidence", "record", "--no-rerun")
         assert res.returncode == 0, res.stderr
         assert self._record(repo)["degraded"] == self.REASON
@@ -2769,10 +2893,8 @@ class TestDegradedEvidence:
         out would be hand-editing the record the gates trust.
         """
         repo = self._repo(tmp_path)
-        assert _run_in(
-            repo, "test-evidence", "record", "--degraded", self.REASON
-        ).returncode == 0
-        assert _run_in(repo, "test-evidence", "record").returncode == 0
+        assert _record_green(repo, "--degraded", self.REASON).returncode == 0
+        assert _record_green(repo).returncode == 0
         assert "degraded" not in self._record(repo)
         assert _run_in(repo, "test-status").returncode == 0
 
@@ -2819,13 +2941,13 @@ class TestTreeValidatedFreshness:
         _git(repo, "add", "-A")
         _git(repo, "commit", "-m", "c1")
         _make_session_start(repo / ".prawduct", offset_seconds=-60)
-        assert _run_in(repo, "test-evidence", "record").returncode == 0, "seed record"
+        assert _record_green(repo).returncode == 0, "seed record"
         ev_path = repo / ".prawduct" / ".test-evidence.json"
         ev = json.loads(ev_path.read_text())
-        # End-to-end: a real run captures evidence_tree AND the F4a overlay's
+        # End to end: ingesting a report captures evidence_tree AND the F4a overlay's
         # existing.update() preserves it.
         assert isinstance(ev.get("evidence_tree"), str) and ev["evidence_tree"], \
-            "a real run must persist evidence_tree through the F4a overlay"
+            "an ingested report must persist evidence_tree through the F4a overlay"
         ev["timestamp"] = "2000-01-01T00:00:00Z"  # predate the session
         ev_path.write_text(json.dumps(ev))
         return repo
@@ -2992,6 +3114,7 @@ class TestEditDuringTheRun:
         ev["timestamp"] = "2000-01-01T00:00:00Z"
         path.write_text(json.dumps(ev))
 
+    @_REAL_PYTEST_RUN
     def test_an_edit_made_during_the_run_is_vouched_for_by_no_tree(self, tmp_path):
         repo = self._repo(tmp_path, self._suite_writing("src/app.py", "\n# edited mid-run\n"))
 
@@ -3011,6 +3134,7 @@ class TestEditDuringTheRun:
             "a later session must not reuse the run for an edit it may never have loaded"
         )
 
+    @_REAL_PYTEST_RUN
     def test_a_quiet_run_keeps_its_tree(self, tmp_path):
         """The control, and the relax-only direction held: nothing about a run
         that changed nothing judgeable reads differently than before."""
@@ -3023,6 +3147,7 @@ class TestEditDuringTheRun:
         self._as_if_a_later_session(repo)
         assert _run_in(repo, "test-status").returncode == 0
 
+    @_REAL_PYTEST_RUN
     def test_a_suite_writing_a_non_judgeable_file_keeps_its_tree(self, tmp_path):
         """The run's own untracked output reaches the comparison here (neither the
         fixture's environment nor a .gitignore hides it) and, being a path no
@@ -3034,6 +3159,7 @@ class TestEditDuringTheRun:
         assert (repo / "run-notes.md").exists(), "precondition: the write reached the tree"
         assert self._evidence(repo).get("evidence_tree")
 
+    @_REAL_PYTEST_RUN
     def test_a_suite_writing_a_judgeable_file_withholds_the_tree(self, tmp_path):
         """A new judgeable file mid-run (a first snapshot, say) is a tree the run
         did not start on. The cost is one run that vouches only for its session;
@@ -3051,6 +3177,7 @@ class TestEditDuringTheRun:
         _run_in(repo, "test-evidence", "record")
         assert self._evidence(repo).get("evidence_tree"), "same bytes rewritten: the tree held"
 
+    @_REAL_PYTEST_RUN
     def test_no_tree_when_the_tree_cannot_be_captured(self, tmp_path):
         """A failed capture before the run must not fall back to stamping whatever
         the end of the run looked like — that is the original defect by another
@@ -3113,7 +3240,7 @@ class TestTestStatusNamesWhichClauseAnswered:
         _git(repo, "add", "-A")
         _git(repo, "commit", "-m", "c1")
         _make_session_start(repo / ".prawduct", offset_seconds=-60)
-        assert _run_in(repo, "test-evidence", "record").returncode == 0, "seed record"
+        assert _record_green(repo).returncode == 0, "seed record"
         if backdate:
             ev_path = repo / ".prawduct" / ".test-evidence.json"
             ev = json.loads(ev_path.read_text())
@@ -3264,7 +3391,7 @@ class TestUnanchoredFreshnessFailsClosed:
             assert _run_in(repo, "test-evidence", "record", "--from-counts",
                            "passed=1", "failed=0").returncode == 0
         else:
-            assert _run_in(repo, "test-evidence", "record").returncode == 0
+            assert _record_green(repo).returncode == 0
         ev_path = repo / ".prawduct" / ".test-evidence.json"
         ev = json.loads(ev_path.read_text())
         ev["timestamp"] = "2000-01-01T00:00:00Z"
@@ -3315,7 +3442,7 @@ class TestUnanchoredFreshnessFailsClosed:
         _make_session_start(repo / ".prawduct", offset_seconds=-60)
         ev_path = repo / ".prawduct" / ".test-evidence.json"
         ev = json.loads(ev_path.read_text())
-        ev["timestamp"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        ev["timestamp"] = suite_stamp()
         ev["evidence_tree"] = "0" * 40  # a tree that cannot possibly validate
         ev_path.write_text(json.dumps(ev))
         assert _run_in(repo, "test-status").returncode == 0, \
@@ -3472,6 +3599,413 @@ class TestSuiteCoupledPrefixesDeclaration:
         assert ok is True, reason
 
 
+class TestStaticContentPrefixesDeclaration:
+    """`static_content_prefixes:` is read the opposite way on failure from
+    `suite_coupled_prefixes:`. Being static only lightens what a change costs,
+    so a declaration the reader cannot read whole must declare nothing, and say
+    it was refused."""
+
+    def _core(self):
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from lib import core  # noqa: PLC0415 — mirrors the other lib unit tests
+        return core
+
+    def test_a_declared_block_is_read(self):
+        core = self._core()
+        status, items = core.static_content_declaration(
+            "static_content_prefixes:\n  - design/\n  - 'site/'\n"
+        )
+        assert (status, items) == (core.YAML_DECLARED, ("design/", "site/"))
+
+    def test_absent_key_missing_file_and_empty_list_declare_nothing(self):
+        core = self._core()
+        assert core.static_content_declaration("other_key: 1\n")[1] == ()
+        assert core.static_content_declaration(None) == (core.YAML_ABSENT, ())
+        assert core.static_content_declaration("static_content_prefixes: []\n")[1] == ()
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "static_content_prefixes:\n  - design/\n    site/\n",  # wrapped continuation
+            "static_content_prefixes:\n  - design/\n  site/\n",  # mis-indented root
+            "static_content_prefixes: [design/, site/]\n",  # flow style
+            "static_content_prefixes:\n  - design/\n  -\n",  # bare dash
+            "static_content_prefixes:\n  - ''\n  - design/\n",  # empty entry
+            'static_content_prefixes:\n  - ""\n  - design/\n',  # empty entry
+        ],
+    )
+    def test_a_declaration_it_cannot_read_whole_declares_nothing_and_says_so(self, body):
+        """An empty entry is a prefix of every path; it is refused with the rest."""
+        core = self._core()
+        status, items = core.static_content_declaration(body)
+        assert (status, items) == (core.YAML_UNPARSEABLE, ())
+
+    def test_the_coupling_text_reader_matches_the_file_reader(self, tmp_path):
+        core = self._core()
+        for body in ("suite_coupled_prefixes:\n  - documentation/\n", "suite_coupled_prefixes: [x]\n", "k: 1\n"):
+            prawduct = TestSuiteCoupledPrefixesDeclaration._state(self, tmp_path / str(abs(hash(body))), body)
+            assert core.suite_coupled_prefixes_from_text(body) == core.suite_coupled_prefixes(prawduct)
+
+    def test_this_repo_declares_no_static_content(self):
+        """This repo's suite reads `plugin/` and `documentation/` as data, so
+        nothing here may be static. A declaration added later must be argued
+        against those couplings, which win any overlap anyway."""
+        core = self._core()
+        repo_root = Path(__file__).resolve().parents[1]
+        text = (repo_root / ".prawduct" / "project-state.yaml").read_text(encoding="utf-8")
+        assert core.static_content_declaration(text)[1] == ()
+
+    def _trees(
+        self, tmp_path: Path, *, committed: str, working: "str | None" = None,
+        on_main: "str | None" = None,
+    ):
+        """A run's tree T0 and a later committed tree T1 on a feature branch that
+        changes only `design/site.css`. ``committed`` is the state file both
+        trees carry; ``on_main`` the integration branch's (default: the same);
+        ``working``, when given, replaces it in the working tree, uncommitted."""
+        repo = tmp_path / "repo"
+        (repo / ".prawduct").mkdir(parents=True)
+        (repo / ".prawduct" / "project-state.yaml").write_text(on_main if on_main is not None else committed)
+        (repo / "design").mkdir()
+        (repo / "design" / "site.css").write_text("body { margin: 0 }\n")
+        _git(repo, "init", "-b", "main")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", "c0 on the integration branch")
+        _git(repo, "checkout", "-b", "feat")
+        (repo / ".prawduct" / "project-state.yaml").write_text(committed)
+        _git(repo, "commit", "-am", "c1", "--allow-empty")
+        t0 = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        (repo / "design" / "site.css").write_text("body { margin: 1rem }\n")
+        _git(repo, "commit", "-am", "c2")
+        t1 = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        if working is not None:
+            (repo / ".prawduct" / "project-state.yaml").write_text(working)
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from lib import gates  # noqa: PLC0415
+        return gates, repo, t0, t1
+
+    DECLARES = "static_content_prefixes:\n  - design/\n"
+
+    def test_a_declaration_the_run_tree_carries_relaxes_the_comparison(self, tmp_path):
+        gates, repo, t0, t1 = self._trees(tmp_path, committed=self.DECLARES)
+        met, reason = gates._tree_met(repo, t0, t1)
+        assert met is True, reason
+        assert "1 declared-static" in reason
+
+    def test_an_uncommitted_declaration_relaxes_nothing(self, tmp_path):
+        """Neither compared tree declares `design/`; only the working tree does.
+        Read from the working tree, it would vouch a run on T0 for T1 although
+        nothing either tree holds says the file cannot change the suite."""
+        gates, repo, t0, t1 = self._trees(
+            tmp_path, committed="other_key: 1\n", working=self.DECLARES
+        )
+        met, reason = gates._tree_met(repo, t0, t1)
+        assert met is False, reason
+        assert "design/site.css" in reason
+
+    def test_a_tree_that_cannot_be_read_declares_nothing(self, tmp_path):
+        gates, repo, _t0, _t1 = self._trees(tmp_path, committed=self.DECLARES)
+        assert gates.coverage.suite_declarations(repo, "0" * 40).static == ()
+        assert gates.coverage.suite_declarations(repo, "HEAD").static == ("design/",), "control"
+
+    def test_a_declaration_only_this_branch_carries_relaxes_nothing(self, tmp_path):
+        """A governance change cannot supply its own authority: the branch that
+        adds the declaration pays the full path, and says why."""
+        gates, repo, t0, t1 = self._trees(
+            tmp_path, committed=self.DECLARES, on_main="other_key: 1\n"
+        )
+        met, reason = gates._tree_met(repo, t0, t1)
+        assert met is False, reason
+        assert "not yet on the integration branch" in reason
+
+    def test_a_refused_declaration_says_so(self, tmp_path):
+        refused = "static_content_prefixes: [design/]\n"
+        gates, repo, t0, t1 = self._trees(tmp_path, committed=refused)
+        met, reason = gates._tree_met(repo, t0, t1)
+        assert met is False, reason
+        assert "cannot read" in reason
+
+    def test_an_uncommitted_coupling_removal_relaxes_nothing(self, tmp_path):
+        """Both trees couple `design/`; only the working tree has dropped it."""
+        coupled = self.DECLARES + "suite_coupled_prefixes:\n  - design/\n"
+        gates, repo, t0, t1 = self._trees(tmp_path, committed=coupled, working=self.DECLARES)
+        met, reason = gates._tree_met(repo, t0, t1)
+        assert met is False, reason
+
+    def test_a_metadata_only_diff_does_not_claim_static_files(self, tmp_path):
+        """The success line counts static files only when one changed."""
+        gates, repo, t0, _t1 = self._trees(tmp_path, committed=self.DECLARES)
+        (repo / ".prawduct" / "backlog.md").write_text("# b\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", "c3")
+        t2 = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        t1 = _git(repo, "rev-parse", "HEAD~1^{tree}").stdout.strip()
+        met, reason = gates._tree_met(repo, t1, t2)
+        assert met is True, reason
+        assert "declared-static" not in reason, reason
+
+
+class TestTheDeclarationsInForce:
+    """`coverage.suite_declarations`, the one owner: which declarations a check
+    judges a tree under."""
+
+    def _repo(self, tmp_path: Path, *, branch: str = "master") -> Path:
+        repo = tmp_path / "repo"
+        (repo / ".prawduct").mkdir(parents=True)
+        (repo / "design" / "static").mkdir(parents=True)
+        (repo / "documentation").mkdir()
+        _git(repo, "init", "-b", branch)
+        return repo
+
+    def _commit(self, repo: Path, state: str, msg: str) -> str:
+        (repo / ".prawduct" / "project-state.yaml").write_text(state)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", msg, "--allow-empty")
+        return _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+
+    def _coverage(self):
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from lib import coverage  # noqa: PLC0415
+        return coverage
+
+    def test_the_head_tilde_one_fallback_authorises_nothing(self, tmp_path):
+        """A `master` trunk with no `main` resolves only the moving fallback, whose
+        merge-base is the branch's own previous commit."""
+        coverage = self._coverage()
+        repo = self._repo(tmp_path)
+        self._commit(repo, "static_content_prefixes:\n  - design/\n", "declare")
+        self._commit(repo, "static_content_prefixes:\n  - design/\n", "work")
+        assert coverage._resolve_base_branch(repo)[0] == coverage.MOVING_FALLBACK_BASE, "fixture"
+        declared = coverage.suite_declarations(repo, "HEAD")
+        assert declared.static == ()
+        assert "no integration branch resolves" in declared.note
+
+    def test_a_branch_may_narrow_an_inherited_prefix(self, tmp_path):
+        coverage = self._coverage()
+        repo = self._repo(tmp_path, branch="main")
+        self._commit(repo, "static_content_prefixes:\n  - design/\n", "base")
+        _git(repo, "checkout", "-b", "feat")
+        self._commit(repo, "static_content_prefixes:\n  - design/static/\n", "narrow")
+        declared = coverage.suite_declarations(repo, "HEAD")
+        assert declared.static == ("design/static/",)
+        assert declared.note == ""
+
+    def test_a_branch_cannot_widen_one(self, tmp_path):
+        coverage = self._coverage()
+        repo = self._repo(tmp_path, branch="main")
+        self._commit(repo, "static_content_prefixes:\n  - design/static/\n", "base")
+        _git(repo, "checkout", "-b", "feat")
+        self._commit(repo, "static_content_prefixes:\n  - design/\n", "widen")
+        declared = coverage.suite_declarations(repo, "HEAD")
+        assert declared.static == ()
+        assert declared.pending == ("design/",)
+
+    def test_the_not_in_force_note_bears_only_on_paths_under_a_pending_prefix(self, tmp_path):
+        coverage = self._coverage()
+        repo = self._repo(tmp_path, branch="main")
+        self._commit(repo, "static_content_prefixes:\n  - design/\n", "base")
+        _git(repo, "checkout", "-b", "feat")
+        self._commit(repo, "static_content_prefixes:\n  - design/\n  - site/\n", "add site")
+        declared = coverage.suite_declarations(repo, "HEAD")
+        assert declared.static == ("design/",)
+        assert declared.note_for(["src/app.py"]) == ""
+        assert "site/" in declared.note_for(["site/index.html"])
+
+    def test_an_uncommitted_coupling_removal_keeps_a_prose_change_stale(self, tmp_path):
+        """Both trees and the base couple `documentation/`, which holds prose the
+        suite reads; only the working tree has dropped it. The changed file is
+        not judgeable, so nothing but the coupling union can stale the run."""
+        coverage = self._coverage()
+        from lib import gates  # noqa: PLC0415
+
+        repo = self._repo(tmp_path, branch="main")
+        coupled = "suite_coupled_prefixes:\n  - documentation/\n"
+        (repo / "documentation" / "guide.md").write_text("# a\n")
+        self._commit(repo, coupled, "base")
+        _git(repo, "checkout", "-b", "feat")
+        t0 = self._commit(repo, coupled, "run here")
+        (repo / "documentation" / "guide.md").write_text("# b\n")
+        t1 = self._commit(repo, coupled, "prose change")
+        (repo / ".prawduct" / "project-state.yaml").write_text("other_key: 1\n")
+        assert coverage.suite_declarations(repo, "HEAD").coupled[:1] == ("documentation/",)
+        met, reason = gates._tree_met(repo, t0, t1)
+        assert met is False, reason
+        assert "documentation/guide.md" in reason
+
+
+class TestStaticContentDoesNotWithholdAnIngestedRun:
+    """The `--from-junit` ingest asks the same freshness question at another
+    site: a file the suite reads, newer than the run's start, withholds the tree
+    stamp. A declared static file is not one the suite reads."""
+
+    def _repo(self, tmp_path: Path, state: str) -> "tuple[Path, Path]":
+        repo = tmp_path / "repo"
+        (repo / ".prawduct").mkdir(parents=True)
+        (repo / ".prawduct" / "project-state.yaml").write_text(state)
+        (repo / "design").mkdir()
+        (repo / "design" / "site.css").write_text("body { margin: 0 }\n")
+        _git(repo, "init", "-b", "main")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", "c1")
+        committed = TEST_NOW_EPOCH  # the commit above is dated on the suite clock
+        # A run that started well after the commit and every file above.
+        report = repo / "junit.xml"
+        report.write_text('<testsuite name="s" tests="1" time="10"><testcase name="t"/></testsuite>\n')
+        os.utime(report, (committed + 100, committed + 100))
+        for path in [repo / ".prawduct" / "project-state.yaml", *(repo / "design").iterdir()]:
+            os.utime(path, (committed - 5, committed - 5))
+        # An edit after the run's start (report mtime less its duration).
+        (repo / "design" / "site.css").write_text("body { margin: 1rem }\n")
+        os.utime(repo / "design" / "site.css", (committed + 95, committed + 95))
+        return repo, report
+
+    def _ask(self, repo: Path, report: Path):
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from lib import evidence  # noqa: PLC0415
+
+        return evidence.report_predates_tree(repo, [report])
+
+    def test_a_declared_static_edit_does_not_withhold_the_stamp(self, tmp_path):
+        repo, report = self._repo(tmp_path, "static_content_prefixes:\n  - design/\n")
+        assert self._ask(repo, report) is None
+
+    def test_the_same_edit_undeclared_withholds_it(self, tmp_path):
+        repo, report = self._repo(tmp_path, "other_key: 1\n")
+        reason = self._ask(repo, report)
+        assert reason is not None and "design/site.css" in reason, reason
+
+
+class TestStaticContentIsNotNamedAsDefeatingTheSuiteMatch:
+    """The PR gate's `CAUSE:` line names the uncommitted files that would stop
+    a suite run in this tree from meeting HEAD. That is the freshness question,
+    so it must agree with the freshness check: an uncommitted static file is not
+    one of them, while the Stop gate's review-side list still names it."""
+
+    def _explain(self, tmp_path: Path, state: str, target: str) -> dict:
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from lib import coverage  # noqa: PLC0415
+
+        repo = tmp_path / f"{target}-{abs(hash(state))}"
+        (repo / ".prawduct").mkdir(parents=True)
+        (repo / ".prawduct" / "project-state.yaml").write_text(state)
+        (repo / "design").mkdir()
+        (repo / "design" / "site.css").write_text("body { margin: 0 }\n")
+        _git(repo, "init", "-b", "main")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", "c1")
+        (repo / "design" / "site.css").write_text("body { margin: 1rem }\n")
+        tree = "a" * 40
+        return coverage.explain_uncovered(
+            repo, [], tree, tree, tree, lambda a, b: [], target=target,
+            tally={"status": "counted", "reviews": []},
+        )
+
+    def test_declared_static_is_not_named_for_the_pr_gate(self, tmp_path):
+        explained = self._explain(tmp_path, "static_content_prefixes:\n  - design/\n", "head")
+        assert explained["status"] == "no-branch-review", explained
+        assert explained["uncommitted"] == []
+
+    def test_undeclared_it_is_named(self, tmp_path):
+        explained = self._explain(tmp_path, "other_key: 1\n", "head")
+        assert explained["uncommitted"] == ["design/site.css"], explained
+
+    def test_the_review_side_list_still_names_it(self, tmp_path):
+        """Static content is still judgeable, so the Stop gate, whose span
+        holds uncommitted work, still counts it as work to review."""
+        explained = self._explain(tmp_path, "static_content_prefixes:\n  - design/\n", "working")
+        assert explained["uncommitted"] == ["design/site.css"], explained
+
+
+class TestStaticContentIsStillReviewed:
+    """Owner ruling 2026-11-24 (#1239): declared static documents get a lighter
+    review, not the doc-only route that skips it. So the declaration must not
+    reach the doc-only fast path."""
+
+    def test_a_static_only_pr_is_not_doc_only(self, gitflow_repo):
+        # Uncommitted, as `_use_develop_base` keeps it, so the state file is
+        # not itself in the PR diff and cannot be what refuses.
+        (gitflow_repo / ".prawduct" / "project-state.yaml").write_text(
+            "backlog_format_version: 2\nbase_branch: develop\n"
+            "static_content_prefixes:\n  - design/\n"
+        )
+        (gitflow_repo / "design").mkdir()
+        (gitflow_repo / "design" / "site.css").write_text("body { margin: 0 }\n")
+        _git(gitflow_repo, "add", "design/site.css")
+        _git(gitflow_repo, "commit", "-m", "F3 static page styles")
+
+        r = _run_in(gitflow_repo, "check-pr-doc-only")
+
+        assert r.returncode == 1, (r.stdout, r.stderr)
+        assert "review-needing files: design/site.css" in r.stdout + r.stderr
+
+
+class TestStaticContentKeepsEvidenceCurrent:
+    """#1239 end to end through `test-status`: a real recorded run, dated
+    before the session, judged against a change confined to declared static
+    content. The same change undeclared must read stale."""
+
+    def _seed(self, tmp_path, name: str, state: str) -> Path:
+        repo = tmp_path / name
+        repo.mkdir()
+        (repo / ".prawduct").mkdir()
+        (repo / ".prawduct" / "project-state.yaml").write_text(state)
+        (repo / "src").mkdir()
+        (repo / "src" / "app.py").write_text("def add(a, b):\n    return a + b\n")
+        (repo / "design" / "data").mkdir(parents=True)
+        (repo / "design" / "site.css").write_text("body { margin: 0 }\n")
+        (repo / "test_app.py").write_text("def test_ok():\n    assert True\n")
+        _git(repo, "init", "-b", "main")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-m", "c1")
+        _make_session_start(repo / ".prawduct", offset_seconds=-60)
+        assert _record_green(repo).returncode == 0, "seed record"
+        ev_path = repo / ".prawduct" / ".test-evidence.json"
+        ev = json.loads(ev_path.read_text())
+        assert isinstance(ev.get("evidence_tree"), str) and ev["evidence_tree"], "seed tree"
+        ev["timestamp"] = "2000-01-01T00:00:00Z"  # predate the session
+        ev_path.write_text(json.dumps(ev))
+        assert _run_in(repo, "test-status").returncode == 0, "control: unchanged tree is current"
+        return repo
+
+    DECLARED = "static_content_prefixes:\n  - design/\n"
+
+    def _edit_static(self, repo: Path) -> None:
+        (repo / "design" / "site.css").write_text("body { margin: 1rem }\n")
+        (repo / "design" / "page.html").write_text("<main></main>\n")
+        (repo / "design" / "tokens.json").write_text('{"gap": 4}\n')
+
+    def test_a_static_only_change_keeps_the_run_current(self, tmp_path):
+        repo = self._seed(tmp_path, "declared", self.DECLARED)
+        self._edit_static(repo)
+        result = _run_in(repo, "test-status")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "declared-static" in result.stdout
+
+    def test_the_same_change_undeclared_is_stale(self, tmp_path):
+        repo = self._seed(tmp_path, "undeclared", "other_key: 1\n")
+        self._edit_static(repo)
+        assert _run_in(repo, "test-status").returncode == 1
+
+    def test_a_code_change_beside_it_is_still_stale(self, tmp_path):
+        repo = self._seed(tmp_path, "mixed", self.DECLARED)
+        self._edit_static(repo)
+        (repo / "src" / "app.py").write_text("def add(a, b):\n    return b + a\n")
+        assert _run_in(repo, "test-status").returncode == 1
+
+    def test_a_coupled_path_under_the_prefix_is_still_stale(self, tmp_path):
+        repo = self._seed(
+            tmp_path, "coupled",
+            self.DECLARED + "suite_coupled_prefixes:\n  - design/data/\n",
+        )
+        (repo / "design" / "data" / "values.json").write_text('{"x": 1}\n')
+        assert _run_in(repo, "test-status").returncode == 1
+
+
 class TestDocsCanStaleTestEvidence:
     """The 2026-09-08 incident, reconstructed at the gate that missed it.
 
@@ -3535,6 +4069,7 @@ class TestTestEvidenceKnobs:
         _git(repo, "commit", "-m", "c1")
         return repo
 
+    @_REAL_PYTEST_RUN
     def test_declared_test_command_is_run(self, tmp_path):
         """The declared command runs (shlex-split list-form — never a shell —
         from the repo root) and its JUnit output feeds the evidence counts,
@@ -3621,6 +4156,7 @@ class TestTestEvidenceKnobs:
         assert "not_executable.sh" in res.stderr
         assert "Traceback" not in res.stderr
 
+    @_REAL_PYTEST_RUN
     def test_tests_dirs_forwarded_to_coverage_overlay(self, tmp_path):
         """A monorepo shape: tests live in component trees, not root `tests/`.
         With `tests_dirs:` declared, the F4a overlay discovers them and the
@@ -3647,6 +4183,7 @@ class TestTestEvidenceKnobs:
         assert "engine/tests/test_core.py" in executed
         assert "server/tests/test_api.py" in executed
 
+    @_REAL_PYTEST_RUN
     def test_absent_knobs_keep_default_behavior(self, tmp_path):
         """No knobs declared: the recorder behaves exactly as before."""
         repo = self._repo(tmp_path, "coverage_required: false\n")
@@ -3732,14 +4269,12 @@ class TestJurisdictionSubcommand:
         repo = self._seed(tmp_path)
         home = repo.parent / "_home"
         home.mkdir(exist_ok=True)
-        result = subprocess.run(
-            [sys.executable, str(HOOK), "jurisdiction"],
+        result = run_hook(
+            "jurisdiction",
+            cwd=repo.parent,
             input="adopt the telemetry substrate for tracing",
-            capture_output=True, text=True, timeout=90,
             env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo),
-                 "CLAUDE_PLUGIN_ROOT": str(ROOT),
-                 "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-                 "PYTHONDONTWRITEBYTECODE": "1"},
+                 "CLAUDE_PLUGIN_ROOT": str(ROOT), "PYTHONDONTWRITEBYTECODE": "1"},
         )
         assert result.returncode == 0, result.stderr
         assert ".prawduct/artifacts/telemetry-strategy.md" in result.stdout
@@ -3851,7 +4386,7 @@ class TestGreenIsEvidenceDelivery:
         """
         repo = self._repo(tmp_path)
         self._non_python_change(repo)
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert not ev["changes_referenced"], (
@@ -3870,7 +4405,7 @@ class TestGreenIsEvidenceDelivery:
         the record, a green here would prove nothing about the new clause."""
         repo = self._repo(tmp_path)
         (repo / "orphan.py").write_text("def lonely_untested_fn():\n    return 1\n")
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert not ev["changes_referenced"]
@@ -3882,7 +4417,7 @@ class TestGreenIsEvidenceDelivery:
     def test_directive_reaches_stdout_when_judged_code_changed(self, tmp_path):
         repo = self._repo(tmp_path)
         self._judged_change(repo)
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert ev["changes_referenced"], (
@@ -3895,7 +4430,7 @@ class TestGreenIsEvidenceDelivery:
     def test_directive_absent_on_a_docs_only_cycle(self, tmp_path):
         repo = self._repo(tmp_path)
         self._docs_only_change(repo)
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         ev = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert not ev["changes_referenced"]
@@ -3913,8 +4448,8 @@ class TestGreenIsEvidenceDelivery:
         self._judged_change(fired)
         silent = self._repo(tmp_path / "b")
         self._docs_only_change(silent)
-        a = _run_in(fired, "test-evidence", "record")
-        b = _run_in(silent, "test-evidence", "record")
+        a = _record_green(fired)
+        b = _record_green(silent)
         hook = _load_hook_module()
         assert hook._GREEN_IS_EVIDENCE_DIRECTIVE in a.stdout
         assert hook._GREEN_IS_EVIDENCE_DIRECTIVE not in b.stdout
@@ -3943,7 +4478,7 @@ class TestUntrackedFilesWarning:
     def test_warns_naming_an_untracked_judgeable_file(self, tmp_path):
         repo = self._repo(tmp_path)
         (repo / "newmod.py").write_text("def fresh():\n    return 1\n")
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         line = next(
             (ln for ln in res.stderr.splitlines() if self.WARNING in ln), ""
@@ -3957,7 +4492,7 @@ class TestUntrackedFilesWarning:
         (repo / "tests" / "test_baseline.py").write_text(
             "def test_ok():\n    assert 1\n"
         )  # tracked, modified
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         assert "recorded:" in res.stdout
         assert self.WARNING not in res.stderr
@@ -3965,7 +4500,7 @@ class TestUntrackedFilesWarning:
     def test_untracked_prose_stays_quiet(self, tmp_path):
         repo = self._repo(tmp_path)
         (repo / "NOTES.md").write_text("prose\n")
-        res = _run_in(repo, "test-evidence", "record")
+        res = _record_green(repo)
         assert res.returncode == 0, res.stderr
         assert self.WARNING not in res.stderr
 
@@ -4309,6 +4844,7 @@ class TestDeclaredCommandEnvironments:
         )
         return f"python3 {script} {{junit_xml}}"
 
+    @_REAL_PYTEST_RUN
     def test_fallback_false_red_refused_nothing_persisted(self, tmp_path):
         # The upstream discodon signature: every test dies at collection under
         # the hook's interpreter (module not importable) -> 0 passed, errors>0.
@@ -4323,6 +4859,7 @@ class TestDeclaredCommandEnvironments:
         assert "test_command" in r.stderr  # the migration guidance names the knob
         _assert_only_the_attempts_stub(repo)  # a wrong-environment run persists no evidence
 
+    @_REAL_PYTEST_RUN
     def test_fallback_pass_records_and_nudges(self, tmp_path):
         repo = self._repo(tmp_path, "fallbackok")
         (repo / "tests").mkdir()
@@ -4404,6 +4941,7 @@ class TestDeclaredCommandEnvironments:
         assert "refusing to record" in r.stderr
         _assert_only_the_attempts_stub(repo)
 
+    @_REAL_PYTEST_RUN
     def test_fallback_run_that_collected_nothing_is_refused(self, tmp_path):
         # No declared command, so the hook runs pytest itself, and the repo has
         # no tests: pytest exits 5 with an empty report. That used to record a

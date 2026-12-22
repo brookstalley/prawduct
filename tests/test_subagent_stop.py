@@ -22,6 +22,8 @@ import json
 import sys
 import subprocess
 from pathlib import Path
+from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -35,15 +37,7 @@ FINAL_MODE = "final (full review, ready for push)"
 def _git_env(repo: Path) -> dict[str, str]:
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    return {
-        "HOME": str(home),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "CLAUDE_PLUGIN_ROOT": str(ROOT),
-    }
+    return scrubbed_env(home, CLAUDE_PLUGIN_ROOT=str(ROOT))
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -133,10 +127,8 @@ def _set_marker(repo: Path) -> None:
 
 
 def _run(repo: Path, stdin_obj: dict, *, run_cwd: Path | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "subagent-stop"],
-        cwd=str(run_cwd or repo), capture_output=True, text=True,
-        env=_git_env(repo), input=json.dumps(stdin_obj), timeout=30,
+    return run_hook(
+        "subagent-stop", cwd=run_cwd or repo, env=_git_env(repo), input=json.dumps(stdin_obj),
     )
 
 

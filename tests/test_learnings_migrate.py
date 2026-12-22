@@ -35,7 +35,6 @@ layout exists to avoid.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -49,9 +48,9 @@ if str(_PLUGIN_ROOT) not in sys.path:
 
 from lib import learnings_files as lf  # noqa: E402
 from lib import learnings_migrate as lm  # noqa: E402
+from _hook_inproc import run_hook as _inproc_run_hook  # noqa: E402
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "learnings_migrate"
-HOOK = _PLUGIN_ROOT / "bin" / "prawduct-hook"
 
 SHAPES = ("topic", "paragraph", "mixed", "collision", "flat")
 
@@ -101,15 +100,11 @@ def repo(tmp_path: Path, shape: str, *, commit: bool = True) -> Path:
 
 
 def run_hook(repo_dir: Path, *argv: str) -> subprocess.CompletedProcess:
-    env = os.environ.copy()
-    env["CLAUDE_PROJECT_DIR"] = str(repo_dir)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "learnings-migrate", *argv],
-        cwd=str(repo_dir),
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=60,
+    """`prawduct-hook learnings-migrate <argv>` from ``repo_dir``, in-process
+    (`tests/_hook_inproc.py`)."""
+    return _inproc_run_hook(
+        "learnings-migrate", *argv, cwd=repo_dir,
+        env={"CLAUDE_PROJECT_DIR": str(repo_dir)},
     )
 
 

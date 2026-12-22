@@ -1198,10 +1198,22 @@ class TestVocabularyHasOneHome:
         assert standing_block.clear_verdict(fences[1]) == standing_block.SAFE_TO_CLEAR
         # The hand-over example opens on the line and ENDS with its asks,
         # numbered, under the header — the asks are the last thing it shows.
+        # They use their framing without naming it (`/prawduct:methodology
+        # principles` § Agent Stance, "Framing a question"), so no line labels
+        # one: agents copy this example.
+        # Each ask's decision is its bold first line, and the advice opens on
+        # "Recommend" (owner ruling 2026-12-03, "asks: the recommendation
+        # visible") — in an indented paragraph under it, or on the same line
+        # when the answer is plain.
         lines = [line for line in fences[1].splitlines() if line.strip()]
         assert lines[0] == standing_block.verdict_line(fences[1])
         assert lines[1] == standing_block.ASKS_HEADER
-        assert [line[:3] for line in lines[2:]] == ["1. ", "2. "]
+        asks = lines[2:]
+        assert [line[:5] for line in asks if not line.startswith(" ")] == ["1. **", "2. **"]
+        assert asks[1].startswith("   Recommend "), asks
+        assert "** Recommend " in asks[2], asks
+        # No line in the example names its framing: pinned over the whole guide,
+        # example included, by test_plugin_methodology_digest's _FRAMING_LABEL.
         assert standing_block.self_citation(fences[1]) is None
 
     @pytest.mark.parametrize(

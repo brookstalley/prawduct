@@ -24,12 +24,11 @@ import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from _hook_inproc import run_hook
 
-_HOOK_PATH = Path(__file__).resolve().parent.parent / "plugin" / "bin" / "prawduct-hook"
 
 STATE_WITH_FLAG = """\
 project: demo
@@ -98,13 +97,8 @@ def _repo(
 
 
 def _run(project: Path, command: str, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(_HOOK_PATH), command, *args],
-        cwd=str(project),
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    """`prawduct-hook <command> <args>` from ``project``, in-process (`tests/_hook_inproc.py`)."""
+    return run_hook(command, *args, cwd=project)
 
 
 def _tree(root: Path) -> dict[str, bytes]:
@@ -181,7 +175,7 @@ class TestLifecycleRepairCommand:
         (`plan_status`), so the fixture lands Chunk 02 on a feature branch. The
         key name is the doctor contract this file pins; it is unchanged."""
         project = _repo(tmp_path)
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+        env = dict(os.environ)
         for args in (
             ("init", "-q", "-b", "main"),
             ("config", "user.email", "t@example.com"),
@@ -209,7 +203,7 @@ class TestBuiltNotDoneLeadLine:
     message from the state)."""
 
     def _land(self, project: Path, *chunks: str) -> None:
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+        env = dict(os.environ)
         steps = [
             ("init", "-q", "-b", "main"),
             ("config", "user.email", "t@example.com"),
@@ -387,7 +381,7 @@ class TestPlanBackfillCommand:
         assert "would archive" in proc.stdout, "the premise: this run had plans to list"
         assert "git add" not in proc.stdout
 
-    @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a mode-500 dir")
+    @pytest.mark.non_root
     def test_an_apply_that_moved_nothing_does_not_name_it_either(self, tmp_path: Path) -> None:
         """The guard's precision, not merely its existence.
 
@@ -650,7 +644,7 @@ class TestBuiltStateUnavailableIsNamedNotSilent:
     chunks and reading as a clean sweep."""
 
     def _land_with_a_dead_base(self, project: Path) -> None:
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+        env = dict(os.environ)
         for args in (
             ("init", "-q", "-b", "main"),
             ("config", "user.email", "t@example.com"),

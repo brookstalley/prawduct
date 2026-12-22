@@ -695,15 +695,9 @@ class TestCliWiring:
     named."""
 
     def _run(self, project: Path, *args: str):
-        import subprocess
+        from _hook_inproc import run_hook  # noqa: PLC0415
 
-        return subprocess.run(
-            [sys.executable, str(ROOT / "bin" / "prawduct-hook"), "check-releasability", *args],
-            cwd=str(project),
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        return run_hook("check-releasability", *args, cwd=project)
 
     def _project(self, tmp_path: Path) -> Path:
         # VERSION deliberately DIFFERS from the --release value the tests pass.
@@ -1354,7 +1348,7 @@ class TestEveryCutRefusalIsWarnedAboutFirst:
         _write(project / ".gitignore", ".prawduct/releases/\n")
         for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
             subprocess.run(
-                ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                ["git", *args],
                 cwd=str(project), capture_output=True, check=True, timeout=15,
             )
         assert release_readiness.check_releasability(project, release="v1.4.0") == 0
@@ -1704,17 +1698,21 @@ class TestTheSuiteMustBeProvenGreen:
         assert "unproven-suite:" in err
         assert "predates session" in err
 
-    def test_a_run_in_progress_is_told_to_wait_not_to_start_another(self, tmp_path, capsys):
+    def test_a_run_in_progress_is_told_to_wait_not_to_start_another(
+        self, tmp_path, capsys, monkeypatch
+    ):
         """R-4: the line appended its own "run the suite and record it" to a
         verdict saying a run was already going — a second suite on the first."""
         import os  # noqa: PLC0415
-        from datetime import datetime, timezone  # noqa: PLC0415
 
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "plugin"))
+        from _hook_inproc import process_table, stub_children  # noqa: PLC0415
+        from conftest import suite_stamp  # noqa: PLC0415
         from lib import record_progress  # noqa: PLC0415
 
         record_progress.forget()
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        stub_children(monkeypatch, {"ps": process_table({os.getpid(): ("S", "01:00")})})
+        now = suite_stamp()
         project = self._project(tmp_path, evidence=_evidence(
             timestamp=now, void="record attempt did not complete",
             degraded="record attempt did not complete",
@@ -2157,3 +2155,112 @@ class TestCollateralIsDeclared:
         stale = next(x for x in err.splitlines() if "no longer open" in x)
         assert "small-fix (withheld as collateral of big-feature, behind BKL-6J2X" in stale
         assert "big-feature (withheld behind BKL-6J2X" in stale
+
+
+def _git_run(repo: Path, *args: str) -> str:
+    proc = subprocess.run(["git", *args], cwd=str(repo), capture_output=True, text=True, timeout=15)
+    assert proc.returncode == 0, f"git {args} failed: {proc.stderr}"
+    return proc.stdout.strip()
+
+
+def _merged_release(tmp_path: Path, *, reviewed: bool, synced: bool = False) -> Path:
+    """A passing release (one scope, `ships`) whose scope arrived by a real merge
+    on `main`; `reviewed` records a boundary review over the branch. `synced`
+    then advances `main`, merges it into the branch, commits only `.prawduct/`
+    records and records a green suite run on the branch tip: #1250's shape, which
+    the PR gate passes by its base-advance transfer."""
+    from lib import evidence  # noqa: PLC0415
+
+    project = _make_project(tmp_path, entries=_entry("A", "alpha"), classification="| alpha | ships | |\n")
+    fragment = project / ".prawduct" / "changes" / "alpha.md"
+    text = fragment.read_text(encoding="utf-8")
+    fragment.unlink()
+    _git_run(project, "init", "-q", "-b", "main")
+    _git_run(project, "add", "-A")
+    _git_run(project, "commit", "-q", "-m", "base")
+    base_tree = _git_run(project, "rev-parse", "HEAD^{tree}")
+    _git_run(project, "checkout", "-q", "-b", "alpha")
+    _write(project / "src" / "alpha.py", "a = 1\n")
+    _write(fragment, text)
+    _git_run(project, "add", "-A")
+    _git_run(project, "commit", "-q", "-m", "alpha")
+    if reviewed:
+        head_tree = _git_run(project, "rev-parse", "HEAD^{tree}")
+        files = evidence.tree_diff(project, base_tree, head_tree)
+        body = {"base_tree": base_tree, "head_tree": head_tree, "files_changed": files,
+                "files_reviewed": files, "findings": [], "mode": "cumulative (bundle review)"}
+        assert evidence.append_fact(project, "review", "rev-rr-0001", body)["status"] == "appended"
+    if synced:
+        _git_run(project, "checkout", "-q", "main")
+        _write(project / "src" / "upstream.py", "u = 1\n")
+        _git_run(project, "add", "-A")
+        _git_run(project, "commit", "-q", "-m", "base moves")
+        _git_run(project, "checkout", "-q", "alpha")
+        _git_run(project, "merge", "-q", "--no-ff", "-m", "sync main", "main")
+        _write(project / ".prawduct" / "artifacts" / "build-plan-alpha.md", "records\n")
+        _git_run(project, "add", "-A")
+        _git_run(project, "commit", "-q", "-m", "records")
+        run = {"tree": _git_run(project, "rev-parse", "HEAD^{tree}"), "passed": 3, "failed": 0,
+               "skipped": 0, "duration_seconds": 1, "source": "run"}
+        assert evidence.append_fact(project, "test-run", "test-run-rr-0001", run)["status"] == "appended"
+    _git_run(project, "checkout", "-q", "main")
+    _git_run(project, "merge", "-q", "--no-ff", "-m", "merge alpha", "alpha")
+    return project
+
+
+class TestTheBoundaryAdviceNeverMovesTheVerdict:
+    """#1223 wave 1: which pending merges a boundary review covered is printed
+    beside the verdict and never changes it. Each test compares a covered and an
+    uncovered release, or a repository the op cannot read, at the same exit."""
+
+    def test_an_uncovered_merge_is_noted_and_the_release_still_passes(self, tmp_path, capsys):
+        covered = _merged_release(tmp_path / "covered", reviewed=True)
+        assert release_readiness.check_releasability(covered, release="v3.2.0") == 0
+        clean = capsys.readouterr()
+        assert "boundary coverage: 1 of 1 release-pending scope(s) covered" in clean.out
+        assert "NOTE: boundary-coverage:" not in clean.err
+
+        bare = _merged_release(tmp_path / "bare", reviewed=False)
+        assert release_readiness.check_releasability(bare, release="v3.2.0") == 0
+        noisy = capsys.readouterr()
+        assert "boundary coverage: 0 of 1 release-pending scope(s) covered" in noisy.out
+        notes = [line for line in noisy.err.splitlines() if line.startswith("NOTE: boundary-coverage:")]
+        assert len(notes) == 1 and "alpha is uncovered" in notes[0], noisy.err
+        assert "releasable: v3.2.0" in noisy.out
+
+    def test_a_merge_the_pr_gate_passed_by_transfer_counts_covered_and_is_named(
+        self, tmp_path, capsys
+    ):
+        """#1250: a reviewed branch that synced its base and took a records-only
+        commit reads covered, named as carried by the transfer, with no NOTE."""
+        project = _merged_release(tmp_path, reviewed=True, synced=True)
+        assert release_readiness.check_releasability(project, release="v3.2.0") == 0
+        out = capsys.readouterr()
+        line = next(x for x in out.out.splitlines() if "boundary coverage:" in x)
+        assert "1 of 1 release-pending scope(s) covered" in line and "(1 pr-transferred)" in line, line
+        assert "NOTE: boundary-coverage:" not in out.err, out.err
+
+    def test_a_repository_it_cannot_read_is_noted_and_the_verdict_holds(self, tmp_path, capsys):
+        """Not a git repository: the op cannot evaluate, says so as a NOTE, and the
+        pass the rest of the gate computed is still a pass."""
+        project = _make_project(tmp_path, entries=_entry("A", "alpha"), classification="| alpha | ships | |\n")
+        assert release_readiness.check_releasability(project, release="v3.2.0") == 0
+        out = capsys.readouterr()
+        assert "NOTE: boundary-coverage: could not evaluate" in out.err
+        assert "releasable: v3.2.0" in out.out
+
+    def test_a_fault_inside_the_advice_is_a_note_and_never_the_exit(self, tmp_path, capsys, monkeypatch):
+        """Advice fails soft: whatever the classifier raises, the gate reports it as
+        a NOTE and returns the verdict the rest of the gate computed."""
+        from lib import boundary_coverage  # noqa: PLC0415
+
+        project = _merged_release(tmp_path, reviewed=True)
+
+        def boom(_project_dir):
+            raise RuntimeError("a store line no reader expected")
+
+        monkeypatch.setattr(boundary_coverage, "classify_pending", boom)
+        assert release_readiness.check_releasability(project, release="v3.2.0") == 0
+        out = capsys.readouterr()
+        assert "NOTE: boundary-coverage: could not evaluate — RuntimeError: a store line" in out.err
+        assert "releasable: v3.2.0" in out.out

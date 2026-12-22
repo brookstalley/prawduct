@@ -33,7 +33,7 @@ Hazards, in the order they will burn you. The first is inherited and decisive:
   a true dispatch interval; where that is a handful, no hour figure here is
   measured.
 * **A scope-less review is not a scope.** ~10% of rows record no `scope`, and the
-  budget returns `unavailable` for them, which never refuses. They are counted and
+  budget counts those by branch, which a ledger row does not name. They are counted and
   reported separately, never pooled into a scope's round count — pooling them
   would invent one enormous scope per repo and overstate the ceiling's reach.
 * **Worktrees of one clone are separate ledgers of one product.** Each worktree
@@ -289,8 +289,8 @@ def render(report: dict, markers: list[tuple[str, str, str]], clones: dict[str, 
     print(f"  scopes that ever reach the ceiling: {r['scopes_at_ceiling']} of {r['scopes']} "
           f"({r['scopes_at_ceiling']/r['scopes']*100:.0f}%)" if r["scopes"] else "  no scopes")
     print(f"  reviews recording NO scope: {r['scopeless_reviews']} "
-          f"({r['scopeless_reviews']/r['reviews']*100:.0f}%) — the budget returns "
-          f"`unavailable`, which never refuses")
+          f"({r['scopeless_reviews']/r['reviews']*100:.0f}%) — the budget counts "
+          f"these by branch; the reach below leaves them out")
     print(f"  upper bound on hours the ceiling can ever touch: "
           f"{r['reach_hours_self_reported']:.0f}h of {r['hours_self_reported']:.0f}h "
           f"({r['reach_share']*100:.0f}%) — an UPPER BOUND, not a saving: it counts "

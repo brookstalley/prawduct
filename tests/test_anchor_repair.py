@@ -68,20 +68,21 @@ _HOME_GROWN = (
     "Prawduct governs this repo. If `/prawduct:*` is missing the plugin is not\n"
     f"installed and nothing here is enforced — run `{ar.NOTICE_PROBE}` first.\n"
     f"Review rigor is {ar.STAGE_PROBE}: the mid-build review is the cheap one.\n"
-    f"No {ar.BANNER_PROBE} at start? Then it is not loaded either — say so first."
+    f"No {ar.BANNER_PROBE} at start? Then it is not loaded either — say so first.\n"
+    f"The merge-boundary review runs everything {ar.BOUNDARY_PROBE}, not every round."
 )
 
 
 def _run(root: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(_HOOK), "reanchor", *args],
-        capture_output=True,
-        text=True,
-        env={
-            "PATH": "/usr/bin:/bin",
-            "CLAUDE_PLUGIN_ROOT": str(_PLUGIN_ROOT),
-            "CLAUDE_PROJECT_DIR": str(root),
-        },
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
+    home = root.parent / "_home"
+    home.mkdir(exist_ok=True)
+    return run_hook(
+        "reanchor", *args,
+        cwd=root.parent,
+        env={"HOME": str(home), "CLAUDE_PLUGIN_ROOT": str(_PLUGIN_ROOT),
+             "CLAUDE_PROJECT_DIR": str(root)},
     )
 
 
@@ -358,17 +359,36 @@ def test_owner_rewrite_carrying_only_the_notice_is_stale_modified_and_says_what_
     assert "plugin-absent notice" not in result["detail"]
 
 
-def test_the_last_shipped_anchor_is_stale_for_the_no_banner_rule_only(tmp_path: Path):
+def test_the_agents_md_era_anchor_is_stale_for_the_two_rules_it_predates(tmp_path: Path):
     """V6 carries the notice and the stage rule, so its detail names only the
-    sentence it predates — and the repair puts the current anchor in its place."""
+    sentences it predates — and the repair puts the current anchor in its place."""
     root = _write_agents(tmp_path / "v6", ar.ANCHOR_V6.strip())
     result = ar.check(root)
     assert result["status"] == ar.STATUS_STALE
     assert result["repairable"] is True
-    assert "no-banner rule" in result["detail"]
+    assert "no-banner rule and the once-per-file boundary rule" in result["detail"]
     assert "plugin-absent notice" not in result["detail"]
     assert "stage-keyed review rule" not in result["detail"]
     assert ar.BANNER_PROBE not in ar.ANCHOR_V6
+    repaired = ar.repair(root, apply=True)
+    assert repaired["status"] == ar.STATUS_OK
+    assert STATIC_ANCHOR.strip() in (root / "AGENTS.md").read_text(encoding="utf-8")
+
+
+def test_the_last_shipped_anchor_is_stale_for_the_once_per_file_rule_only(tmp_path: Path):
+    """V7 told every session the merge-boundary review "runs everything", which a
+    repeat review no longer does to a file one has read. It carries every other
+    load-bearing sentence, so its detail names that one alone, and the repair
+    swaps in the current anchor."""
+    root = _write_agents(tmp_path / "v7", ar.ANCHOR_V7.strip())
+    result = ar.check(root)
+    assert result["status"] == ar.STATUS_STALE
+    assert result["repairable"] is True
+    assert "once-per-file boundary rule" in result["detail"]
+    for carried in ("no-banner rule", "plugin-absent notice", "stage-keyed review rule"):
+        assert carried not in result["detail"]
+    assert ar.BOUNDARY_PROBE not in ar.ANCHOR_V7
+    assert ar.BOUNDARY_PROBE in STATIC_ANCHOR
     repaired = ar.repair(root, apply=True)
     assert repaired["status"] == ar.STATUS_OK
     assert STATIC_ANCHOR.strip() in (root / "AGENTS.md").read_text(encoding="utf-8")
@@ -453,6 +473,7 @@ def test_a_crlf_repo_is_repaired_without_reformatting_the_file(tmp_path: Path):
     assert raw == expected.encode("utf-8")
 
 
+@pytest.mark.non_root
 @pytest.mark.parametrize("start", ["legacy-layout", "absent"])
 def test_an_unwritable_repo_is_reported_not_raised(tmp_path: Path, start):
     """This command is offered BY doctor by name, so a failed write is a report.
@@ -461,8 +482,6 @@ def test_an_unwritable_repo_is_reported_not_raised(tmp_path: Path, start):
     Parametrized over both kinds of write, because guarding one was once the
     defect: the swap of a shipped anchor, and the insertion `absent` delegates.
     """
-    if os.geteuid() == 0:
-        pytest.skip("root writes into a mode-555 dir, so the fixture cannot refuse")
     anchor = ar.ANCHOR_V2 if start == "legacy-layout" else None
     root = _write_claude(tmp_path / f"readonly-{start}", anchor)
     root.chmod(0o555)  # the DIRECTORY: atomic_write_text needs to create a sibling
@@ -568,7 +587,7 @@ def test_undecodable_agents_md_is_ungraded_not_healthy(tmp_path: Path):
     assert result["path"] == ar.AGENTS_REL
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a mode-000 file")
+@pytest.mark.non_root
 def test_an_unreadable_claude_md_names_its_cause_not_an_encoding(tmp_path: Path):
     """"Not decodable" sends the owner to fix an encoding; a permission problem
     is a different remedy, and doctor relays this detail verbatim."""

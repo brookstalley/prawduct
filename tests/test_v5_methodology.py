@@ -48,7 +48,7 @@ def assert_inert_count_cap(text: str, path: str) -> None:
     verify-resolutions narrowing into `## Severity`, which sits below all three
     goal sections. The legend entry is the right home here for the opposite
     reason: it is a lookup, and it already owns the parent rule (record-only
-    prose is a NOTE because rating it WARNING manufactures the next round).
+    prose is a NOTE).
 
     **The three components are the cap, not decoration.** A bare "rate it NOTE"
     still hands the builder a defect report, and a builder fixes defect
@@ -585,7 +585,58 @@ LAST_MEASURED_TOKENS = {
     # -8 on 2026-11-18 (backlog-roi-wave2 Chunk 04, #723): Resolve findings names `gates.FIX_ORDER`
     # and cites the anchoring derivation instead of copying the order and restating what committing
     # first does to the pass. A READING; ceiling lowered with it.
-    "methodology/building.md": 5658,
+    # -2 on 2026-11-22 (delegate-ceiling-whole-tree-guards): the delegate brief's verification
+    # ceiling points at delegation.md "What a brief must say", which owns it, instead of restating
+    # it, so the whole-tree guard class has one home. A READING; ceiling lowered with it.
+    # -5 on 2026-11-22 (same scope, Critic round on a04758d4): the review found the pointer had
+    # dropped the `How:` line's reach for the `Delegate verification` row (R-13's fix), and the
+    # shared ceiling paragraph still gave a delegate the builder's touched-files ceiling. The `How:`
+    # line names the row and the guards again, and the paragraph says a delegate runs its brief's.
+    # Paid in place: the removal-evidence paragraph drops "these fail silently, in the direction of
+    # looking finished" and "the files it touched", which delegation.md's "The Done taken on faith"
+    # owns. A READING; ceiling lowered with it.
+    # 0 on 2026-11-23 (chunk-plan-order, native review of the boundary round): the `How:` line read
+    # as if the guards joined only the fallback; it now says "either way plus the whole-tree
+    # guards", paid by dropping an article. "The files it touched" now lives in delegation.md's
+    # "What to return" (the line above was wrong that it already did).
+    # 0 on 2026-11-24 (static-content, #1239): the roster unit is "12+ non-static judgeable files",
+    # paid by dropping "honest" from the same sentence.
+    # -2 on 2026-11-24 (test-determinism Chunk 02): Test Discipline gains the determinism
+    # principle and its pointer to docs/test-determinism.md. Paid in place: the test-report
+    # paragraph drops how the narrowing record is kept, which docs/test-report-contract.md
+    # owns and states. A READING; ceiling lowered with it.
+    # +38 on 2026-11-29 (duplicate-groups, #1170): "Resolve findings" says a likely-duplicate
+    # group is probably one defect, handled once and resolved per id, the instruction
+    # `next_action` carries and a test pins in both. Nothing in that paragraph restates another
+    # file, so it is a declared raise.
+    # +27 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the Critic paragraph says how a
+    # commit subject or `--chunks` names a chunk. No other file a builder reads before committing
+    # said it, and 1261's archives are what that cost, so nothing was cut to fund it.
+    # +106 on 2026-12-02 (test-proportionality Chunk 01, owner ruling "test proportionality"),
+    # DECLARED: Test Discipline says a test earns its cost (one proof per behaviour at the cheapest
+    # level, runs sized to the change, stages never overlap) and defines consolidation, and the
+    # baseline stops buying a suite run. Paid in part in place: the build cycle's three-level list
+    # became a pointer to Test Discipline, the coverage paragraph absorbed the new one's heading,
+    # and the coverage-floor sentence lost what `docs/project-state-keys.md` states. The rest is
+    # the rule itself, which no other file a builder reads says.
+    # -2 on 2026-12-03 (parallelize-cheap-work, owner ruling "parallelize cheap-to-redo work"):
+    # the Critic paragraph frees records while a review runs and says to write them then
+    # (Principle 27); paid in place by dropping the snapshot mechanism's gloss and the plan
+    # clause the relaxed drift check made false. Ceiling lowered with it. Then -1 in its Critic
+    # round: the test-and-review paragraph says an edit the suite reads waits for an overlapping
+    # record, paid by compressing that paragraph's own clauses.
+    # +48 on 2026-12-07 (ci-retry, owner ruling "flakes and tier 2"): Test Discipline says a flake
+    # gets a backlog item of its own and a repeat failure is a defect, the split the ruling asks a
+    # builder to make; no clause here restates it elsewhere, so nothing was cut to fund it. Declared.
+    # +13 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09), DECLARED: Verify says
+    # several always-owed suites are `test_commands:` entries, the existing suite listed too (else the
+    # default pytest run silently stops being owed), each recorded alone via `--command`, and that a
+    # path-conditional suite has no declaration yet. Paid in part in place by dropping two mechanism
+    # glosses (why a commit doesn't stale evidence, what the store holds) whose instructions stand
+    # without them; the rest is the rule, which no other file a builder reads at Verify states.
+    # -4 on 2026-12-17 (review-loop-gaps Chunk 02): the Critic-review paragraph names `--chunks none`, paid
+    # by its own glosses on mode inference and overrides. Ceiling lowered with it.
+    "methodology/building.md": 5874,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -789,7 +840,46 @@ LAST_MEASURED_TOKENS = {
     # +40 on 2026-11-18 (backlog-roi-wave2 Chunk 02, #847), DECLARED: the Scope bullet asks for
     # the answer as data (`scope`, `closure`, `members`), which consolidation grades a `fixed`
     # resolution against. Priced in `test_reviewer_payload_budget.py`.
-    "skills/critic/review-protocol.md": 4110,
+    # +61 on 2026-11-24 (test-determinism Chunk 02), DECLARED: Goal 1 gains the determinism and
+    # dependency-scope bullet, naming only what a static read cannot judge. The bullet is pinned
+    # identical in both carriers, and the detector's results arrive through record-lint, so nothing
+    # another file owns was left to cut. A READING; ceiling raised with it.
+    # -1 on 2026-11-26 (boundary-review-per-release Chunk 06): the `cumulative` bullet and the
+    # Subject-and-oracle sentence name the release span (`Span: release from <commit>`, its
+    # `files_context`). Paid in place by cutting `final`'s wall-clock target and the PR-gate
+    # requirement (review-cycle.md and the PR skill own both) and the Modes line's aside on why
+    # nothing here restates goals-1-3.md. A READING; ceiling lowered with it.
+    # +48 on 2026-11-26 (critic-good-faith-severity, owner ruling 2026-11-26), DECLARED: Severity
+    # Levels gains the good-faith cap (a failure needing the repo's own builder, owner or model to act
+    # in bad faith later is an observation at most) with its floor and what a competent mistake is. Paid in part
+    # by cutting what another surface owns: the BLOCKING bullet's restatement of the Stage paragraph,
+    # the Observation bullet's oracle-order sentence (Scope says cross-checks.md owns it), its pointer
+    # into review-cycle.md (which no reviewer loads). Pinned identical in both carriers. A READING.
+    # +6 on 2026-12-02 (narrow-verify, #1277), DECLARED: the failing-evidence rule's "none in
+    # `verify-resolutions` after `narrow-cleared:`", pinned identical in both carriers.
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check (a test repeating another's assertion, over-levelled, run
+    # more often than its subject needs, or adding a suite-wide cost → WARNING, remedy delete, merge,
+    # move down or defer), and the deletion bullet states consolidation in the words every carrier
+    # shares (pinned identical in `test_tests_earn_their_cost.py`). Paid in
+    # part in place: "Tests verify behavior, not implementation" went, since the well-structured
+    # bullet says it. Priced in the reviewer payload test against the SUM.
+    # +14 on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03), DECLARED: the
+    # Symbol coverage row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.",
+    # pinned in both carriers by test_verify_coverage_gate.py. Priced in the reviewer payload
+    # test against the SUM.
+    # +14 on 2026-12-09 (per-command evidence findable, owner ruling 2026-12-09), DECLARED: Goal 1 says
+    # a suite the project's instructions require that `test_commands` lacks is "no recorded evidence",
+    # never "not run", and only an always-owed one is remedied by declaring it. A rule that removes
+    # review work: a false "not run" finding cost a builder an argument. Paid in part in place by
+    # cutting the `final` bullet (its wall-clock target is review-cycle.md's table; the roster comes
+    # from the manifest), the chunk-type axis's restated default (cross-checks.md, same payload) and two
+    # signposts to the next heading.
+    # -5 on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing evidence is an
+    # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
+    # -13 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355): the `files_context` rule
+    # covers every cumulative, a carried repeat's carried files included, in fewer words.
+    "skills/critic/review-protocol.md": 4331,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -915,7 +1005,32 @@ LAST_MEASURED_TOKENS = {
     # +16 on 2026-11-16 (coherence-pass Chunk 01), DECLARED: the same two Goal 1 clauses as
     # review-protocol.md — `test-status` and `verify-coverage` exit 1 on a suite in flight (`running:`, a `(running)` void), which the protocol rated as stale or missing evidence — a WARNING or BLOCKING for a non-defect. Paid in part by cutting the wall-clock figure, which
     # review-cycle.md's "Target wall-clock" row owns. Priced in `test_reviewer_payload_budget.py`.
-    "skills/critic/goals-1-3.md": 2522,
+    # +61 on 2026-11-24 (test-determinism Chunk 02), DECLARED: Goal 1 gains the determinism and
+    # dependency-scope bullet, naming only what a static read cannot judge. The bullet is pinned
+    # identical in both carriers, and the detector's results arrive through record-lint, so nothing
+    # another file owns was left to cut. A READING; ceiling raised with it.
+    # +66 on 2026-11-26 (critic-good-faith-severity, owner ruling 2026-11-26), DECLARED: the same
+    # good-faith cap as review-protocol.md, since chunk and verify-resolutions reviewers read only this
+    # file. Paid in part by merging two Goal bullets that restated paragraphs above them (record checks;
+    # norm departures, whose remedy joined the Normative authority Tell) and by dropping the
+    # Observation bullet's round-cost clause, which the preamble's pricing of observations states.
+    # A READING.
+    # +6 on 2026-12-02 (narrow-verify, #1277), DECLARED: the failing-evidence rule's "none in
+    # `verify-resolutions` after `narrow-cleared:`", pinned identical in both carriers.
+    # +93 on 2026-12-02 (test-proportionality Chunk 02, owner ruling "test proportionality"), DECLARED:
+    # Goal 1 gains the `test-economy:` check (a test repeating another's assertion, over-levelled, run
+    # more often than its subject needs, or adding a suite-wide cost → WARNING, remedy delete, merge,
+    # move down or defer), and the deletion bullet states consolidation in the words every carrier
+    # shares (pinned identical in `test_tests_earn_their_cost.py`). Paid in
+    # part in place: "Tests verify behavior, not implementation" went, since the well-structured
+    # bullet says it. Priced in the reviewer payload test against the SUM.
+    # +14 on 2026-12-03 (verify-coverage-judged-none, owner ruling 2026-12-03), DECLARED: the
+    # Symbol coverage row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.",
+    # pinned in both carriers by test_verify_coverage_gate.py. Priced in the reviewer payload
+    # test against the SUM.
+    # -5 on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing evidence is an
+    # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
+    "skills/critic/goals-1-3.md": 2757,
     # +9 on 2026-08-13: the PR-gate section gained the base-advance transfer —
     # a computed pass the gate can now print, which a reader who only knows
     # "uncovered means run a cumulative" will otherwise re-review straight
@@ -1157,7 +1272,69 @@ LAST_MEASURED_TOKENS = {
     # scoped to blockers the verify roll-call does not name. A READING; ceiling lowered with it.
     # -10 on 2026-11-18 (backlog-roi-wave2, #606): the ledger paragraph says it holds reviews, never
     # outcomes; paid by cutting its single-writer mechanics, which `lib/ledger.py`'s docstring owns.
-    "skills/critic/review-cycle.md": 8229,
+    # -7 on 2026-11-23 (round-budget-cadence): the budget caps rounds past a plan's cadence; paid by
+    # cutting the `--force`-every-time aside, which `docs/project-state-keys.md` owns.
+    # +43 on 2026-11-23 (verify-links-review-id, #1220): the anchoring paragraph says a pass's fact
+    # names its anchor (`verifies`) and the manifest key list names the key. A raise, not paid in
+    # place: the "When NOT to use verify-resolutions" paragraph that looked like the trim is kept,
+    # rewritten, because neither of its cases is fully refused by code. "Never a chunk's first
+    # review" is refused only when the branch has no review at all, and drift unrelated to the
+    # findings only past the Demotion table's scope-widened threshold.
+    # -5 on 2026-11-24 (static-content, #1239): the Execution row and the roster paragraph count
+    # "12+ non-static judgeable files". Paid in place by pointing the derived default surfaces at
+    # `lib/risk.py`, which owns that list, instead of restating it. A READING; ceiling lowered with it.
+    # -3 on 2026-11-24 (live-review-writes): "Which writes cost no new review" says that while a
+    # review runs only session files are free of the consolidation tree check. Paid in place by
+    # pointing the protected-path list at `buildplan_refs.protected_path_violation`, which owns it,
+    # and dropping the heading's restated question. A READING; ceiling lowered with it.
+    # 0 on 2026-11-26 (boundary-review-per-release Chunk 06): the release batch review's
+    # paragraph, the manifest's release `files_context`, and Mode Selection item 1's lane
+    # exception. Paid in place by cutting the resolve-base fallback list (the op and
+    # project-state-keys.md own it), the rendezvous gloss (`partial_path`/`started_path` own it),
+    # the scope-widened row's re-dispatch line (SKILL.md's exit table owns it), and the ten-round
+    # measurement (critic_consolidate owns it). A READING; ceiling unchanged.
+    # -15 on 2026-11-26 (boundary-review-per-release): the release batch review's paragraph no
+    # longer routes a merged branch's blocker through the verify pass, a route the owner's ruling
+    # retired. A READING; ceiling unchanged.
+    # 0 on 2026-11-26 (boundary-review-per-release round 6, R-3): the manifest key list names
+    # `files_since_anchor`/`release_anchor`. Paid in place by cutting `dispatch_tree`'s gloss (its
+    # writer's comment owns it). A READING; ceiling unchanged.
+    # +10 on 2026-11-30 (chunks-named-at-boundary, #1268), DECLARED: mid-plan excludes a fully built
+    # plan under a `cumulative-final` last chunk, the one condition the sentence did not state.
+    # +1 on 2026-12-02 (test-ledger Chunk 04): the manifest key list names `slow_tests`, the
+    # test-economy evidence the `signals` line renders. A READING; ceiling unchanged.
+    # -9 on 2026-12-03 (parallelize-cheap-work): the prep paragraph overlaps the review instead of
+    # preceding it and the free-write rule follows the relaxed drift check; paid by cutting the
+    # prep paragraph's restatement of "Which writes cost no new review". Ceiling lowered with it.
+    # Then -4 in its Critic round: the manifest paragraph names the drift check instead of
+    # restating the refusal it no longer always makes; the free-write sentence defers to
+    # `drift_needing_attestation` instead of restating its set (-1 net).
+    # -1 on 2026-12-03 (principles-roster, carrying parallelize-cheap-work's last review
+    # observation): the prep paragraph names `drift_needing_attestation` instead of calling every
+    # non-judgeable write free. Ceiling lowered with it.
+    # -43 on 2026-12-08 (cumulative-critic-gaps, #1305): the demotion table gains the new-chunk row
+    # (+~70), paid by cutting the anchoring paragraph's restatement of the derivation
+    # `critic_consolidate.begin_review` carries (the paragraph said so itself). Ceiling lowered with it.
+    # +169 on 2026-12-15 (review-gates-repeat-rounds Chunk 02, #1355), DECLARED: "A bounded repeat
+    # reads a file once", the maintainer's one home for what a narrowed repeat cumulative reads (the
+    # BLOCKING-only and reopened sets, the enforcement, the roster, the never-read full span), and the
+    # manifest key list naming the two new keys; compressed in place first, and the verify section's
+    # "the boundary review re-reads that delta" corrected in fewer words. No reviewer route loads this
+    # file, so it is priced against maintainer reads only, against a repeat round whose warnings on
+    # files already read restarted the loop (`documentation/issues/1355-design.md`).
+    # +125 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355), DECLARED: "A moved base
+    # carries what was read", the maintainer's one home for the carried repeat (its three conditions,
+    # "unchanged at both ends", `files_carried` and the edge that counts it, the unpaired native
+    # review), compressed in place first. No reviewer route loads this file; priced against maintainer reads only, against the
+    # whole-bundle re-read every base sync bought (the design's decision 6).
+    # +7 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355), DECLARED: "the tables stand as
+    # written" at the boundary now says once per file, and the verify section's "only
+    # `verify-resolutions` reviews a delta the framework asked for" no longer says a repeat
+    # cumulative rates its whole span. Both were false after the narrowing; the amendment's date (the
+    # norm owns it) paid a word. Then the boundary review's fix round: what sends a bounded repeat to
+    # the full span is a file still owed a read, not only a never-read one. Priced against
+    # maintainer reads only.
+    "skills/critic/review-cycle.md": 8496,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -1368,7 +1545,40 @@ LAST_MEASURED_TOKENS = {
     # names the covering mode on every demotion. Ceiling lowered with it.
     # -6 on 2026-11-18 (backlog-roi-wave2 Chunk 04, #723): the exit-3 qualifier stops restating which
     # tree a `cumulative`/`verify-resolutions` pass anchored. A READING; ceiling lowered with it.
-    "skills/critic/SKILL.md": 3225,
+    # +22 on 2026-11-22 (chunk-plan-order Chunk 02, #1141), DECLARED: the exit table gains exit 8
+    # (chunks ambiguous), net of cutting step 4's restated definition of the proposal for a pointer
+    # to planning.md "Chunk state", which owns it. Priced in `test_reviewer_payload_budget.py`.
+    # +31 on 2026-11-24 (credential-placeholders Chunk 02), DECLARED: the exit table gains exit 9
+    # (credential lines the PR gate would refuse, on `cumulative`). Priced in `test_reviewer_payload_budget.py`.
+    # 0 on 2026-11-26 (boundary-review-per-release Chunk 06): step 4 names `--span release` and
+    # step 5 a release cumulative's `files_context`. Paid in place by cutting the designer-handoff
+    # step's "Inlined" aside (its own BEFORE `critic-begin` already says when it fires) and step
+    # 4's "(base/head trees)" gloss (the manifest owns it). A READING; ceiling unchanged.
+    # -13 on 2026-11-26 (boundary-review-per-release round 6, R-4): the exit-8 row says the
+    # `--chunks` line names all chunks under a `per-release lane` rationale. Paid in place by
+    # cutting step 4's gloss on what the live-review refusal names (its stderr owns it). A READING;
+    # ceiling lowered with it.
+    # +108 on 2026-11-26 (fork-project-dir, #1253), DECLARED: the `git -C * <verb> *` grants and
+    # the `--project-dir *` form of each bare hook grant (+104, frontmatter), and step 0 / step 4
+    # carrying `--project-dir` and leading the report with the tree line (+4, net of cutting the
+    # #34164 gloss and the duplicated `--force` sentence). Priced in `test_reviewer_payload_budget.py`.
+    # +34 on 2026-11-26 (fork-project-dir Critic round, #1253), DECLARED: both STOP sentences carry the
+    # `--project-dir` consolidate exception (R-1), each citing coordinator.md inside its mode-qualified
+    # clause (the fast-path citation guard), and the tree line is led with only when printed.
+
+    # +34 on 2026-11-30 (chunks-named-at-boundary, #1261), DECLARED: the argument hint names
+    # `--chunks`, step 4 passes on a set the invocation gave, and exit 8's row covers a whole-plan review that leaves chunks unnamed. Priced
+    # against archived plans whose reviewed work reads unbuilt because no review named it.
+    # -4 on 2026-12-08 (cumulative-critic-gaps, #1305): exit 2's row also names a chunk no full
+    # review saw and its `--chunks`, paid by cutting that row's `verify-resolutions` qualifier (the
+    # demotion property states it) and exit 4's `--force` clause (step 4 states the rule). Lowered.
+    # -4 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355): step 5's pointer to the
+    # `files_context` rule names every cumulative, in fewer words.
+    # +4 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355), under the ceiling: the per-mode
+    # scope's `cumulative` says a directive holds files already read to BLOCKING only, which it
+    # omitted; "against the committed bundle" became "over the bundle" and the `Span:` pointer went
+    # (step 4 says `critic-begin` derives every interval).
+    "skills/critic/SKILL.md": 3437,
     # -8 on 2026-09-28 (opus-55-w3), C-24: the dangling S1/S2/S6 ids cut per the Opus 5.5
     # prompt audit's slice C; the ceiling lowered with it.
     "skills/critic/framework-checks.md": 1108,
@@ -1406,7 +1616,14 @@ LAST_MEASURED_TOKENS = {
     # `critic-discard`). Read only by a fork that dispatches, never by a reviewer.
     # -36 on 2026-11-11 (review-round-cost Critic round): the refused-partial remedy left — the coordinator stops before
     # consolidation and never meets a refusal (R-8). A READING; ceiling lowered with it.
-    "skills/critic/coordinator.md": 670,
+    # +29 on 2026-11-26 (fork-project-dir, #1253), DECLARED: the reviewer prompt passes
+    # `--project-dir [dir]` to every hook probe, and step 3 tells the coordinator to consolidate
+    # itself under a `--project-dir` naming another tree, because SubagentStop runs in the launch
+    # repo and never merges there. Net of cutting the `[dir]` bullet's restatement of step 2.
+    # +18 on 2026-11-26 (fork-project-dir Critic round, #1253), DECLARED: step 3 is unconditional under
+    # --project-dir, says how the coordinator knows reviewers returned, and names the builder fallback (R-3).
+
+    "skills/critic/coordinator.md": 717,
     # The on-demand class, first recorded 2026-08-19 (#688) — readings, no
     # ceilings; the block above this dict is the decision and its reasoning.
     # These three are baselines, not achievements: they record where the class
@@ -1497,7 +1714,10 @@ LAST_MEASURED_TOKENS = {
     # Interrogation mode: Infer, confirm, proceed; Ignoring developer preferences and Domain
     # blindness: Bring expertise / Detect domain-specific concerns) and the feature-level line's
     # restatement of the four responses building.md owns. A READING.
-    "methodology/discovery.md": 5482,
+    # +22 on 2026-12-02 (question-framing): "Ask the fewest questions" points at the framing rule
+    # (`/prawduct:methodology principles` § Agent Stance), and the expertise-profile bullet says
+    # framing starts from it. Pointers, not the rule. A READING.
+    "methodology/discovery.md": 5504,
     # 4301 -> 4791 on 2026-08-21 (Chunk 02): `### Partition: Serial or
     # Delegated`, the plan-time half of the placement bet. The partition prompt
     # where chunk boundaries are drawn (R6), the `partition:` field the decision
@@ -1684,7 +1904,18 @@ LAST_MEASURED_TOKENS = {
     # +10 on 2026-11-18 (backlog-roi, #1199): "Chunk state" names the merged-in side of a
     # non-base merge as span credit — a description of the code, recorded as a departure under
     # data-model.md D1 for the owner's confirmation. A READING.
-    "methodology/planning.md": 5779,
+    # +150 on 2026-11-22 (chunk-plan-order Chunk 06, #1141/#1198): "Chunk state" states the
+    # plan-order rule (a path proposes a chunk only while every earlier open chunk is proposed),
+    # how to name a chunk built ahead of an open one, the `chunk`-mode refusal and `retract --all`;
+    # Plan Shape gains "A plan may ship in parts" (owner ruling 2026-11-22, ruling 3 of "yes to all").
+    # Each is a rule a builder meets nowhere else before the gate answers; drafted at +260 and cut to
+    # this. A READING.
+    # +45 on 2026-11-30 (chunks-named-at-boundary, #1261 and #1268), DECLARED: "Chunk state" gains the
+    # whole-plan refusal, `--chunks proposed` and the bracketed list, and mode inference its built boundary. This
+    # section is their cited home, so nothing here restates another file.
+    # +20 on 2026-12-17 (review-loop-gaps Chunk 02, owner ruling 2026-12-17), DECLARED: "Chunk state" states
+    # `--chunks none`, the one exception to its own span rule; this section is the rule's cited home.
+    "methodology/planning.md": 5994,
     # 4529 -> 4644 on 2026-08-19, and this is the new control's FIRST firing:
     # the assertion went red the moment the file changed without its reading,
     # carrying the number to write. Cause — Critic R-7, the unpriceable-ledger
@@ -1831,7 +2062,41 @@ LAST_MEASURED_TOKENS = {
     # a second criterion for it. +7 more (verify round): the Stop-hook paragraph says background
     # work passes the clear-verdict check only while the forward notes are empty, as the hook now
     # computes it. A READING.
-    "methodology/session-hygiene.md": 3543,
+    # +59 on 2026-11-25 (#1238, owner ruling that day): the forward-notes section says notes stay
+    # in each handoff, marked inherited, until a session writes its own, which replaces them, so the
+    # writer carries forward what still applies, and that "nothing beyond the plan" ends them — the
+    # lifetime rule the boundary now enforces. A READING.
+    # +48 on 2026-11-29 (owner ruling that day, clear-verdict-reminder): the delegate paragraph says
+    # the close names the record in its `SAFE TO CLEAR`, the owner's "the agent should say so", and
+    # the Stop-hook paragraph says a firing over nothing at risk adds an advisory that a clear is
+    # safe. A DECLARED RAISE on an on-demand guide; the digest's half of the same rule was paid in place.
+    # +52 on 2026-12-02 (question-framing): the `**Needs you:**` paragraph says that where the
+    # asks take understanding the framing line goes under the last one, and points at
+    # `/prawduct:methodology principles` § Agent Stance; the example block shows the line.
+    # A READING.
+    # -22 on 2026-12-03 (question-framing Chunk 02, owner ruling "judgment not labels"): the
+    # framing line and its pointer sentence became one shorter sentence, the example's line
+    # went, and its second ask gained the reason a reader decides on; the asks paragraph's
+    # framing sentence became a bare pointer at the rule's home (review rev-20261203T134533Z,
+    # a restatement no test pinned). A READING.
+    # +71 on 2026-12-03 (question-framing Chunk 03, owner ruling "asks: the recommendation
+    # visible"): the asks paragraph says how an ask is laid out (decision bold, *Recommend …*
+    # in an indented paragraph under it, one line when plain) and why it opens on *Recommend*;
+    # the example shows both forms. A DECLARED RAISE on an on-demand guide; the digest's half
+    # was paid in place. A READING.
+    # +29 on 2026-12-03 (question-framing Chunk 03 review rev-20261203T141543Z, R-1): the
+    # recommendation is laid out only where there is one, and an ask with no choice in it
+    # carries none, so the layout never asks for an invented recommendation. A READING.
+    # +374 on 2026-12-04 (#1309, owner rulings that day): a new section, § The stage line —
+    # the shape, values, position rule and switch of the line a repo may ask for above the
+    # close. It is the spec an outside reader (Draupnir) parses against, so it is not cut to
+    # fund it. A DECLARED RAISE on an on-demand guide; the digest carries none of it, because
+    # only a repo with the switch on is told, through its briefing. A READING.
+    # +47 the same day (#1309 Chunk 02): the section's last sentence says the Stop hook
+    # measures the stated stage against what it observes and an advisory reports the
+    # result, so the guide no longer reads "nothing blocks on it" as "nothing reads it".
+    # A READING.
+    "methodology/session-hygiene.md": 4201,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
@@ -1976,7 +2241,24 @@ LAST_MEASURED_TOKENS = {
     # subdirectory, and the anti-patterns gain its tell. Parallel delegates sharing session scratch
     # overwrote each other's mutation-check backups; no existing clause covered it, so nothing was
     # cut to pay. A READING.
-    "methodology/delegation.md": 2914,
+    # +55 on 2026-11-22 (owner ruling, owner-rulings.md): the verification-ceiling bullet names the
+    # whole-tree guard class, and the anti-patterns gain its tell. Two delegates' narrow ceilings
+    # missed a whole-tree guard in one batch, and tests.md's learning alone was a recall miss both
+    # times; no existing clause covered it, so nothing was cut to pay. A READING.
+    # +32 on 2026-11-22 (same scope, Critic round on a04758d4): the ceiling bullet says the row sets
+    # the narrow run and the guards are added either way (a narrow ratified row otherwise dropped
+    # them), and describes the class by property instead of this repo's guard names. A READING.
+    # +7 on 2026-11-23 (chunk-plan-order, native review of the boundary round): "What to return"
+    # asks a removal or sweep for the files it touched. building.md cut that list on 2026-11-22
+    # because this file owned it, and this file never did. It is added here, the owning item.
+    # A READING.
+    # +24 on 2026-11-26 (fork-project-dir, #1253): beside "a skill forks in the session's own
+    # directory", the one sentence saying a delegate in another repository passes `--project-dir`
+    # to each `/prawduct:*` skill. No clause here covered it, so nothing was cut. A READING.
+    # +20 on 2026-11-26 (fork-project-dir Critic round, #1253), DECLARED: the --project-dir sentence names
+    # the forked skills and every hook call the delegate runs itself, not 'each /prawduct:* skill' (R-4/R-5).
+
+    "methodology/delegation.md": 3052,
 }
 
 
@@ -2413,8 +2695,49 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # 2026-08-19): the principles roster regrouped from six headings into three genera, and
     # three retired principles leave it. A cut, not a relocation: the full text stays where
     # it always lived, in `docs/principles.md`. Digest 9506 -> 9425 characters.
-    "framework": 3053,
-    "product": 2174,
+    # Unchanged at 3053 / 2174 on 2026-11-29 (clear-verdict-reminder, owner ruling that day): the
+    # closing section's persist clause ends "then say so: `SAFE TO CLEAR`" (the owner's "if the
+    # handoff notes are sufficient ... the agent should say so"), and the live-review rule moved
+    # after it, behind "but", so it reads as the exception. Paid in place: "whose reason cites"
+    # became "citing", "would kill" became "kills", and "also" and "that" were cut.
+    # framework 3053 -> 3072, product 2174 -> 2193 on 2026-12-02 (test-proportionality Chunk 01,
+    # owner ruling "test proportionality"): a DECLARED RAISE. The "Tests are contracts" rule
+    # names the cost rule (one proof per behaviour, runs sized to the change) and points at its
+    # one home, building.md Test Discipline, rather than restating it: the digest is the one
+    # surface every onboarded repo re-reads, so the rule's name rides here. Paid in part in
+    # place: "not after" went, since "alongside" already says it. Digest 9432 -> 9548 characters.
+    # framework 3072 -> 3068, product 2193 -> 2189 on 2026-12-02 (question-framing, owner request
+    # and ruling that day: "Accept 21 tokens, try to save elsewhere"). The stance block's "frame
+    # decisions" bar gains the register-matching clause: each question in product, business or
+    # technical terms the reader can judge from, one that takes understanding saying which and
+    # offering the others. Stated in full rather than named, because it fires on every question
+    # and the principles guide is read on demand. Paid in place, and a little over, by cuts of
+    # text another surface states: "each operationalizing a principle" and "with what it
+    # forbids" (§ Agent Stance says both of its own bars), the bare `docs/principles.md` path
+    # beside the skill route (the route that resolves from a product repo is the one kept), and
+    # the report-bug line's account of outbound bytes and approval (the skill's description,
+    # listed in every session, carries it). Digest 9548 -> 9510 characters.
+    # framework 3068 -> 3064, product 2189 -> 2185 on 2026-12-03 (question-framing Chunks 02-03,
+    # owner rulings "judgment not labels" and "asks: the recommendation visible"). The clause
+    # says what goes unnamed ("without naming the framing") and the closing section says how an
+    # ask is laid out (decision bold, *Recommend …* under it). Paid in place by text that
+    # restated a neighbour: "(Principle 23)" (a number that can change, beside a sentence that
+    # reads without it), "explicitly" before "flag why", "never reuse" after "single-use", and
+    # "legitimately" and "never read a stale file" (the running-it-first instruction says it).
+    # framework 3064 -> 3068, product 2185 -> 2189 on 2026-12-03 (parallelize-cheap-work, owner
+    # ruling "parallelize cheap-to-redo work"), DECLARED: the roster names Principle 27, which the
+    # owner ruled a numbered principle; the roster is the only surface naming every principle each
+    # session. Paid in part in place: the delegation rule's examples shrank, since the principle
+    # now states the general case; its pinned bar, "ready to build", stays.
+    # framework 3068 -> 3060, product 2189 -> 2181 on 2026-12-03 (principles-roster, #1306, owner
+    # ruling "principles roster"): the roster drops Living Documentation and Automatic
+    # Reflection, retired into Coherent Artifacts and Close the Learning Loop. A cut; it repays
+    # the declared +4 above and more.
+    # product 2181 -> 2179 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355, owner ruling
+    # "yes fix governance language"): the anchor's boundary clause says the merge-boundary review
+    # runs everything once per file, in fewer words than "runs everything and is never skipped".
+    "framework": 3060,
+    "product": 2179,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2587,8 +2910,20 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # reading above, one over each.
     # 3065 -> 3054, 2186 -> 2175 on 2026-11-18 (#686): ratcheted with the reading's cut,
     # one over each.
-    "framework": 3054,
-    "product": 2175,
+    # 3054 -> 3073, 2175 -> 2194 on 2026-12-02 (test-proportionality Chunk 01): raised with the
+    # declared raise in the reading above, one over each.
+    # 3073 -> 3069, 2194 -> 2190 on 2026-12-02 (question-framing): ratcheted with the reading's
+    # cut, one over each.
+    # 3069 -> 3065, 2190 -> 2186 on 2026-12-03 (question-framing Chunks 02-03): ratcheted with
+    # the reading's cut, one over each.
+    # 3065 -> 3069, 2186 -> 2190 on 2026-12-03 (parallelize-cheap-work): raised with the declared
+    # raise in the reading above, one over each.
+    # 3069 -> 3061, 2190 -> 2182 on 2026-12-03 (principles-roster, #1306): ratcheted with the
+    # reading's cut, one over each.
+    # product 2182 -> 2180 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355): ratcheted
+    # with the reading's cut, one over.
+    "framework": 3061,
+    "product": 2180,
 }
 
 
@@ -2886,6 +3221,38 @@ class TestBuildingMethodology:
     @pytest.fixture(autouse=True)
     def load(self):
         self.content = read_file("methodology/building.md")
+
+    def test_every_delegate_ceiling_sentence_reaches_the_row_and_the_guards(self):
+        """building.md states a delegate's ceiling twice: in the shared ceiling
+        paragraph, which a delegate reads because its brief points it at the
+        build cycle, and in the `How:` line a coordinator writes the brief from.
+        Each must agree with delegation.md "What a brief must say". The
+        paragraph defers to the brief, so a delegate never takes the builder's
+        narrower touched-files ceiling for its own. The `How:` line reaches for
+        a ratified `Delegate verification` row, so a coordinator does not invent
+        a ceiling beside the owner's, and it names the whole-tree guards, which
+        a narrow run never reads.
+        """
+        para = next(
+            ln for ln in self.content.splitlines() if ln.startswith("**A verification ceiling")
+        )
+        assert "A delegate runs the one its brief names" in para
+        how = next(ln for ln in self.content.splitlines() if ln.startswith("**How:**"))
+        assert "`Delegate verification` row" in how
+        assert "whole-tree guards" in how
+        # The guards join the row as well as the fallback (native review,
+        # chunk-plan-order boundary round). "row, else the narrowest run, plus
+        # the guards" read as if only the fallback took them.
+        assert "either way plus the whole-tree guards" in how
+
+    def test_a_sweeps_return_names_the_files_it_touched(self):
+        """building.md cut "the files it touched" from its removal-evidence
+        paragraph because delegation.md owned it, which it did not. The owning
+        item is "What to return"."""
+        from pathlib import Path as _P
+        delegation = (_P(__file__).resolve().parents[1] / "plugin/methodology/delegation.md").read_text()
+        item = next(ln for ln in delegation.splitlines() if ln.startswith("- **What to return**"))
+        assert "the files it touched" in item, item
 
     def test_work_scaled_governance(self):
         """Has governance model with size/type levels, no v4 phase references."""
@@ -3555,27 +3922,33 @@ class TestBuildingMethodology:
         (not hand-edits) — workflow wiring, Chunk 09. Guards the routing."""
         assert "/prawduct:backlog" in self.content
 
-    def test_the_baseline_leads_with_the_evidence_check(self):
-        """The baseline stopped prescribing a suite run, and still fails closed.
+    def test_the_baseline_runs_nothing_until_a_failure_asks_whether_it_predates(self):
+        """The baseline buys no suite run, and a failure still finds its origin.
 
-        `test-status` already answers "is this tree green?", so a session that
-        re-ran the declared suite to establish a baseline paid for an answer it
-        had. The NEGATIVE half matches the exact sentence that carried the
-        unconditional run; it is paired with the positive that the fallback and
-        the no-exception rule both survive, because DELETING the fallback
-        satisfies the negative just as well and would leave no baseline at all.
+        `test-status` already answers "is this tree green?". When it is not
+        current, a session used to run the whole declared suite to learn what
+        the boundary run would tell it anyway (owner, 2026-12-02, "test
+        proportionality": suites run far more than changes need). The baseline's
+        one job is to say whether a failure predates the work, and that question
+        only exists once something fails: the narrow run that failed is rerun on
+        the merge-base. Both retired fallbacks are pinned ABSENT; the positive
+        half pins the merge-base check, because deleting the fallback outright
+        satisfies the negatives and leaves no way to learn a failure's origin.
         """
         cycle = self.content.split("## The Build Cycle", 1)[1].split("\n## ", 1)[0]
         assert "*Tests*: Run the full suite." not in cycle, (
             "the baseline prescribes a suite run again — `test-status` current "
             "IS the baseline, and re-running it is the cost this removed"
         )
+        assert "else one run of the declared suite" not in cycle, (
+            "the baseline buys a whole-suite run at session start again"
+        )
         assert "`test-status` current is the baseline" in cycle, (
             "the baseline no longer leads with the check that answers it"
         )
-        assert "one run of the declared suite" in cycle, (
-            "the baseline dropped its fallback — with no run when `test-status` "
-            "is not current, there is no baseline at all"
+        assert re.search(r"narrow run that fails, unless written to fail first, is rerun on the merge-base", cycle), (
+            "the baseline lost its on-demand check — with no suite run and no "
+            "merge-base rerun, nothing says whether a failure predates the work"
         )
         assert 'There is no "pre-existing" exception: every session starts clean.' in self.content, (
             "the no-exception rule went with the suite run; it is the half that "
@@ -4030,7 +4403,19 @@ class TestBuildingMethodology:
         # LOWERED 5409 -> 5407 (testament-evidence-wiring, 2026-11-13) with the reading's cut.
         # RAISED 5407 -> 5667 (backlog-roi Chunk 09, #1034 + #678, 2026-11-18) — see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 5667 -> 5659 (backlog-roi-wave2 Chunk 04, #723) with the reading — see LAST_MEASURED_TOKENS.
-        assert tokens < 5659, f"building.md is ~{tokens} tokens, should be <5659"
+        # LOWERED 5659 -> 5657 (delegate-ceiling-whole-tree-guards, 2026-11-22) with the reading — see LAST_MEASURED_TOKENS.
+        # LOWERED 5657 -> 5652 (same scope, Critic round on a04758d4) with the reading — see LAST_MEASURED_TOKENS.
+        # LOWERED 5652 -> 5650 (test-determinism, 2026-11-24) with the reading — see LAST_MEASURED_TOKENS.
+        # RAISED 5650 -> 5688 (duplicate-groups, #1170, 2026-11-29): "Resolve findings" says a
+        # likely-duplicate group is handled once and resolved per id, the rule `next_action`
+        # carries; no clause there restates another file, so nothing was cut to fund it. Declared.
+        # RAISED 5688 -> 5715 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 5715 -> 5821 (test-proportionality Chunk 01) — see LAST_MEASURED_TOKENS. Declared.
+        # LOWERED 5821 -> 5818 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        # RAISED 5818 -> 5866 (ci-retry, 2026-12-07) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 5866 -> 5879 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS. Declared.
+        # LOWERED 5879 -> 5875 (review-loop-gaps, 2026-12-17) with the reading — see LAST_MEASURED_TOKENS.
+        assert tokens < 5875, f"building.md is ~{tokens} tokens, should be <5875"
 
 
 # =============================================================================
@@ -4206,6 +4591,34 @@ class TestDelegationGuide:
         assert "not a template" in self.content.lower(), (
             "the brief section no longer refuses to be a template, which is the "
             "one sentence stopping the next editor from writing one"
+        )
+
+    def _ceiling_bullet(self) -> str:
+        return next(
+            ln for ln in self.content.splitlines() if ln.startswith("- **A verification ceiling**")
+        )
+
+    def test_the_ceiling_takes_the_ratified_row_first_and_adds_the_whole_tree_guards_either_way(self):
+        """A delegate's narrow run never reads the files a whole-tree guard
+        checks, so a file it wrote broke such a guard only at the merge: twice
+        in one batch, while the rule lived only in a learnings file. The bullet
+        is where a brief's ceiling is written, so it carries the class. It must
+        also say how the class meets a ratified `Delegate verification` row.
+        Without that, a coordinator honouring the row drops the guards, or adds
+        them and so writes a ceiling beside the owner's, which the same bullet
+        forbids. The row sets the narrow part, and the guards are added on top.
+        """
+        bullet = self._ceiling_bullet()
+        assert "`Delegate verification` row first" in bullet
+        assert "whole-tree guards" in bullet
+        assert "Either way, add" in bullet, (
+            "the ceiling bullet must say the guards are added whether or not a "
+            "`Delegate verification` row is ratified"
+        )
+        tells = [b for b in self._anti_pattern_bullets() if b.startswith("- **The narrow green.**")]
+        assert tells and "whole-tree guard" in tells[0], (
+            "the narrow-green anti-pattern and its tell are the dispatch-time "
+            "check for the ceiling bullet"
         )
 
     def test_the_guide_names_no_consumer_test_vocabulary(self):
@@ -5874,7 +6287,16 @@ class TestCriticSkill:
         # RAISED 4049 -> 4062 (merge with develop, 2026-11-12): both branches' declared raises summed — see LAST_MEASURED_TOKENS.
         # RAISED 4062 -> 4071 (coherence-pass Chunk 01, 2026-11-16) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 4071 -> 4111 (backlog-roi-wave2 Chunk 02, #847) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 4111, f"review-protocol.md is ~{tokens} tokens, should be <4111"
+        # RAISED 4111 -> 4172 (test-determinism Chunk 02, 2026-11-24) — see LAST_MEASURED_TOKENS. Declared.
+        # LOWERED 4172 -> 4171 (boundary-review-per-release Chunk 06) with the reading.
+        # RAISED (critic-good-faith-severity, 2026-11-26, owner ruling 2026-11-26): the
+        # good-faith cap, a rule that removes review work, net of in-place cuts — see
+        # LAST_MEASURED_TOKENS. Declared.
+        # RAISED 4223 -> 4229 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 4229 -> 4322 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 4322 -> 4336 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 4336 -> 4350 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 4345, f"review-protocol.md is ~{tokens} tokens, should be <4345"
 
 
 # =============================================================================
@@ -6056,8 +6478,8 @@ class TestCriticGoals13:
         # NOT, which is not an inconsistency: the narrowing governs whether to
         # report at all, decided continuously while reading the goals, so it had
         # to precede them; a severity cap is a LOOKUP made once at write-up, and
-        # the legend entry already owns its parent rule (record prose is a NOTE
-        # because rating it WARNING manufactures the next round). Both placements
+        # the legend entry already owns its parent rule (record prose is a NOTE).
+        # Both placements
         # are asserted, not assumed -- `assert_inert_count_cap` requires the cap
         # INSIDE the legend entry, and the ordering pin keeps the narrowing above
         # goal 1.
@@ -6185,7 +6607,14 @@ class TestCriticGoals13:
         # LOWERED 2499 -> 2494 (pr-reviewer-fold, 2026-11-11) with the reading.
         # RAISED 2494 -> 2507 (review-round-cost, #900, 2026-11-11) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 2507 -> 2523 (coherence-pass Chunk 01, 2026-11-16) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 2523, f"goals-1-3.md is ~{tokens} tokens, should be <2523"
+        # RAISED 2523 -> 2584 (test-determinism Chunk 02, 2026-11-24) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 2584 -> 2662 (critic-good-faith-severity, 2026-11-25, owner ruling 2026-11-26): the
+        # good-faith cap, a rule that removes review work, net of in-place cuts — see
+        # LAST_MEASURED_TOKENS. Declared.
+        # RAISED 2650 -> 2656 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 2656 -> 2749 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 2749 -> 2763 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 2758, f"goals-1-3.md is ~{tokens} tokens, should be <2758"
 
     def test_is_self_contained(self):
         """No follow-the-pointer reads at review time — the acceptance criterion
@@ -6457,7 +6886,14 @@ class TestCriticSkillRoutesByMode:
         # RAISED 3254 -> 3262 (coherence-pass Chunk 01, 2026-11-16) — see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 3262 -> 3232 (backlog-roi Chunk 03, #662, 2026-11-18) — see LAST_MEASURED_TOKENS.
         # LOWERED 3232 -> 3226 (backlog-roi-wave2 Chunk 04, #723) with the reading — see LAST_MEASURED_TOKENS.
-        assert tokens < 3226, f"SKILL.md is ~{tokens} tokens, should be <3226"
+        # RAISED 3226 -> 3248 (chunk-plan-order Chunk 02, #1141): exit 8's row — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 3248 -> 3279 (credential-placeholders Chunk 02): exit 9's row — see LAST_MEASURED_TOKENS. Declared.
+        # LOWERED 3279 -> 3266 (boundary-review-per-release round 6, R-4) with the reading — see LAST_MEASURED_TOKENS.
+        # RAISED 3266 -> 3374 (fork-project-dir, #1253): `git -C` and `--project-dir` grants — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 3374 -> 3408 (fork-project-dir Critic round, R-1) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 3408 -> 3442 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
+        # LOWERED 3442 -> 3438 (cumulative-critic-gaps, #1305) with the reading — see LAST_MEASURED_TOKENS.
+        assert tokens < 3438, f"SKILL.md is ~{tokens} tokens, should be <3438"
 
     def test_step_2_names_both_payloads(self):
         line = next(ln for ln in self.content.split("\n") if ln.startswith("2. "))
@@ -6806,7 +7242,17 @@ class TestReviewCycle:
         # LOWERED 8252 -> 8250 (backlog-roi Chunk 03, #662, 2026-11-18) — see LAST_MEASURED_TOKENS.
         # LOWERED 8250 -> 8240 (backlog-roi integration, #334, 2026-11-18) — see LAST_MEASURED_TOKENS.
         # LOWERED 8240 -> 8230 (backlog-roi-wave2, #606, 2026-11-18) — see LAST_MEASURED_TOKENS.
-        assert tokens < 8230, f"review-cycle.md is ~{tokens} tokens, should be <8230"
+        # LOWERED 8230 -> 8223 (round-budget-cadence, 2026-11-23) — see LAST_MEASURED_TOKENS.
+        # RAISED 8223 -> 8266 (verify-links-review-id, #1220, 2026-11-23) — see LAST_MEASURED_TOKENS.
+        # LOWERED 8266 -> 8261 (static-content, #1239, 2026-11-24) — see LAST_MEASURED_TOKENS.
+        # LOWERED 8261 -> 8258 (live-review-writes, 2026-11-24) — see LAST_MEASURED_TOKENS.
+        # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        # LOWERED 8241 -> 8239 (principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
+        # LOWERED 8239 -> 8196 (cumulative-critic-gaps, #1305, 2026-12-08) — see LAST_MEASURED_TOKENS.
+        # RAISED 8196 -> 8365 (review-gates-repeat-rounds Chunk 02, #1355) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 8365 -> 8490 (review-gates-repeat-rounds Chunk 03, #1355) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 8490 -> 8497 (review-gates-repeat-rounds Chunk 05, #1355) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 8497, f"review-cycle.md is ~{tokens} tokens, should be <8497"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to
@@ -6836,7 +7282,10 @@ class TestReviewCycle:
         # RAISED 664 -> 700 (review-round-cost Chunk 01, #961): the failed-partial remedy sentence —
         # see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 700 -> 664 (review-round-cost Critic round, R-8) with the reading.
-        assert tokens < 671, f"coordinator.md is ~{tokens} tokens, should be <671"
+        # RAISED 671 -> 700 (fork-project-dir, #1253): reviewers carry `--project-dir`, and the
+        # coordinator consolidates a review in another tree itself — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 700 -> 718 (fork-project-dir Critic round, R-3) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 718, f"coordinator.md is ~{tokens} tokens, should be <718"
 
     def test_framework_checks_token_budget(self):
         # Ceiling 1150. This file is `final`/`cumulative` payload: SKILL.md's
@@ -7101,13 +7550,14 @@ class TestPrinciplesDoc:
     retired principle keeps its number under § Retired Numbers with a pointer to the
     principle that absorbed it, and no number is reused. Roster history: 24 added
     2026-07-17 (MET-4V8Q); 25 and 26 added 2026-08-13 (owner decision 2026-08-12);
-    12, 19 and 20 retired by owner decision 2026-08-19 (brookstalley/prawduct#686).
+    12, 19 and 20 retired by owner decision 2026-08-19 (brookstalley/prawduct#686);
+    27 added by owner ruling 2026-12-03 ("parallelize cheap-to-redo work"); 3 and 17
+    retired into 13 and 18 by owner ruling 2026-12-03 (brookstalley/prawduct#1306).
     """
 
     PRINCIPLES = [
         (1, "Tests Are Contracts"),
         (2, "Complete Delivery"),
-        (3, "Living Documentation"),
         (4, "Reasoned Decisions"),
         (5, "Honest Confidence"),
         (6, "Requirements Precede Code"),
@@ -7120,7 +7570,6 @@ class TestPrinciplesDoc:
         (14, "Independent Review"),
         (15, "Validate Before Propagating"),
         (16, "Root Cause Discipline"),
-        (17, "Automatic Reflection"),
         (18, "Close the Learning Loop"),
         (21, "Structural Awareness"),
         (22, "Governance Is Structural"),
@@ -7128,6 +7577,7 @@ class TestPrinciplesDoc:
         (24, "Retrieval Over Generation"),
         (25, "Third Rework Is a Deletion Signal"),
         (26, "Graceful Cession"),
+        (27, "Parallelize When Rework Is Cheap"),
     ]
 
     #: number -> (former name, where it went). `None` is the preamble's amendment clause.
@@ -7135,12 +7585,14 @@ class TestPrinciplesDoc:
         12: ("Scope Discipline", 2),
         19: ("Evolving Principles", None),
         20: ("Infer, Confirm, Proceed", 7),
+        3: ("Living Documentation", 13),
+        17: ("Automatic Reflection", 18),
     }
 
     #: The three genera, each a `## ` section holding exactly these numbers.
     GENERA = {
-        "Craft": {1, 2, 3, 4, 5, 13, 15, 16, 24},
-        "Governance and Stance": {6, 7, 11, 14, 17, 18, 22, 23, 25, 26},
+        "Craft": {1, 2, 4, 5, 13, 15, 16, 24},
+        "Governance and Stance": {6, 7, 11, 14, 18, 22, 23, 25, 26, 27},
         "Coverage": {8, 9, 10, 21},
     }
 
@@ -7167,8 +7619,8 @@ class TestPrinciplesDoc:
         and a retired number is never handed to a new principle."""
         headings = self._headings(read_file("docs/principles.md"))
         numbers = [n for n, _ in headings]
-        assert sorted(numbers) == list(range(1, 27)), (
-            f"expected each principle number 1..26 exactly once, found {sorted(numbers)}"
+        assert sorted(numbers) == list(range(1, 28)), (
+            f"expected each principle number 1..27 exactly once, found {sorted(numbers)}"
         )
         live = {n for n, rest in headings if not rest.startswith("Retired: ")}
         assert live == {n for n, _ in self.PRINCIPLES}, (
@@ -7201,6 +7653,15 @@ class TestPrinciplesDoc:
         assert "Do what was asked." in self._section(principles, "### 2. Complete Delivery\n")
         assert "Lead with your reading, not a questionnaire" in self._section(
             principles, "### 7. Bring Expertise\n"
+        )
+        coherent = self._section(principles, "### 13. Coherent Artifacts\n")
+        assert "Documentation that describes the system says what it does now" in coherent
+        assert "update the docs in the same change" in coherent
+        assert "Generated documentation is preferred" in coherent
+        # The owner's 2026-12-03 ruling: future state is allowed, labelled, never banned.
+        assert "current state and target state never share a voice" in coherent
+        assert "reflect at once, while the context is fresh" in self._section(
+            principles, "### 18. Close the Learning Loop\n"
         )
 
     @pytest.mark.parametrize("genus", sorted(GENERA))
@@ -7389,17 +7850,22 @@ class TestInnerBlockingSetIsOneSentence:
             f"{rel} states the set more than once — one statement per surface"
         )
 
-    def test_the_verify_dispatch_directive_carries_the_same_sentence(self):
-        """The fourth carrier is CODE: `VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE`
-        is printed at every verify-resolutions dispatch, and it used to rate
-        against "everything the protocol rates BLOCKING" — a second bar this
-        chunk's own review caught. Pinned here, beside the prose carriers, so
-        a re-worded set in either kind of home fails the same module."""
+    def test_the_dispatch_directives_carry_the_same_sentence(self):
+        """The fourth carrier is CODE: `INNER_BLOCKING_SET`, which both
+        narrowing directives embed — the verify pass's, printed at every
+        verify-resolutions dispatch, which used to rate against "everything the
+        protocol rates BLOCKING" (a second bar its chunk's own review caught),
+        and a narrowed repeat cumulative's. Pinned here, beside the prose
+        carriers, so a re-worded set in either kind of home fails the same
+        module."""
         import sys
         sys.path.insert(0, str(ROOT))
         from lib import critic_consolidate as cc
+        assert " ".join(cc.INNER_BLOCKING_SET.split()) == self.SET
         directive = " ".join(cc.VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE.split())
         assert directive.count(self.SET) == 1
+        narrowed = " ".join(cc.narrowed_cumulative_directive(["a.py"], ["a.py"]).split())
+        assert narrowed.count(self.SET) == 1
         for stale in ("no list to check", "never membership in any list", "whatever they are rated elsewhere"):
             assert stale not in directive, f"the directive still carries the pre-norm clause {stale!r}"
 

@@ -6,7 +6,7 @@ because the plugin auto-updates, every version move must be VISIBLE.
   * **Unit** — the pure parse/range/render helpers in hooks/banner.py against the
     real bundled CHANGELOG.md + hooks/gates.json, plus synthetic inputs for the
     range math (highlights and new-gate selection over (last, current]).
-  * **Behavioral** — banner.py executed as a subprocess with CLAUDE_PLUGIN_ROOT +
+  * **Behavioral** — banner.py's main() run in-process with CLAUDE_PLUGIN_ROOT +
     CLAUDE_PROJECT_DIR: first run records the marker quietly, an unchanged
     version stays quiet, a bumped version prints `vX → vY` + a highlight and
     advances the marker, and the ONLY thing written is the gitignored marker
@@ -18,14 +18,17 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import pytest
+
+from _hook_inproc import run_script
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 BANNER = ROOT / "hooks" / "banner.py"
@@ -89,16 +92,29 @@ def hook_mod():
     return mod
 
 
+def _banner_inproc(overlay: dict[str, str]) -> subprocess.CompletedProcess:
+    """`hooks/banner.py` run in this process as `python3 banner.py` would run it
+    (`_hook_inproc.run_script`): ``overlay`` over this process's environment, less the host's
+    ambient variables and the project dir, which the overlay alone names."""
+    return run_script(BANNER, env=overlay)
+
+
 def _run_banner(plugin_root: Path, project_dir: Path | None) -> subprocess.CompletedProcess:
-    env = dict(os.environ)
-    env["CLAUDE_PLUGIN_ROOT"] = str(plugin_root)
-    env.pop("CLAUDE_PROJECT_DIR", None)
-    if project_dir is not None:
-        env["CLAUDE_PROJECT_DIR"] = str(project_dir)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    return subprocess.run(
-        [sys.executable, str(BANNER)], capture_output=True, text=True, env=env, timeout=20
-    )
+    """The banner for ``plugin_root``. This checkout's own `plugin/` is copied (manifest,
+    changelog, gates) outside any repository first: the banner probes a local checkout's git
+    for its provenance segment, and these tests are about the version line and the marker."""
+    with tempfile.TemporaryDirectory() as tmp:
+        if plugin_root == ROOT:
+            copy = Path(tmp) / "plugin"
+            (copy / "hooks").mkdir(parents=True)
+            shutil.copytree(ROOT / ".claude-plugin", copy / ".claude-plugin")
+            shutil.copy2(CHANGELOG, copy / "CHANGELOG.md")
+            shutil.copy2(GATES_JSON, copy / "hooks" / "gates.json")
+            plugin_root = copy
+        env = {"CLAUDE_PLUGIN_ROOT": str(plugin_root), "PYTHONDONTWRITEBYTECODE": "1"}
+        if project_dir is not None:
+            env["CLAUDE_PROJECT_DIR"] = str(project_dir)
+        return _banner_inproc(env)
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -715,23 +731,15 @@ class TestBannerIdentityLine:
         """Byte-for-byte the pre-provenance banner — real users see no change."""
         cfg = tmp_path / "cfgdir"
         root = _plugin_tree(_git_repo(cfg / "plugins" / "marketplaces" / "prawduct"))
-        env = dict(os.environ)
-        env["CLAUDE_CONFIG_DIR"] = str(cfg)
-        env["CLAUDE_PLUGIN_ROOT"] = str(root)
-        env.pop("CLAUDE_PROJECT_DIR", None)
-        out = subprocess.run(
-            [sys.executable, str(BANNER)], capture_output=True, text=True, env=env, timeout=20
+        out = _banner_inproc(
+            {"CLAUDE_CONFIG_DIR": str(cfg), "CLAUDE_PLUGIN_ROOT": str(root)}
         ).stdout
         assert out.splitlines()[0] == "═══ Prawduct v9.9.9 (plugin) ═══"
 
     def test_local_checkout_line_carries_provenance(self, tmp_path):
         root = _plugin_tree(_git_repo(tmp_path / "src" / "prawduct", branch="develop"))
-        env = dict(os.environ)
-        env["CLAUDE_CONFIG_DIR"] = str(tmp_path / "cfgdir")
-        env["CLAUDE_PLUGIN_ROOT"] = str(root)
-        env.pop("CLAUDE_PROJECT_DIR", None)
-        out = subprocess.run(
-            [sys.executable, str(BANNER)], capture_output=True, text=True, env=env, timeout=20
+        out = _banner_inproc(
+            {"CLAUDE_CONFIG_DIR": str(tmp_path / "cfgdir"), "CLAUDE_PLUGIN_ROOT": str(root)}
         ).stdout
         first = out.splitlines()[0]
         assert first.startswith("═══ Prawduct v9.9.9 (plugin · develop@")

@@ -18,11 +18,12 @@ pins that over every ``lib`` module and the hook.
   short plan's last chunk), never to disarm one; :func:`chunk_states` never
   calls it;
 - :func:`chunk_proposal` — the chunk set a review dispatch proposes (ST8),
-  with notes saying why it named fewer than it might; :func:`propose_chunks`
-  is its chunk list alone. It and :func:`built_chunks` are the two git-walking
+  under the one-owner and plan-order rules, with notes saying why it named
+  fewer than it might; :func:`propose_chunks` is its chunk list alone. It and :func:`built_chunks` are the two git-walking
   answers here, sharing one ``git log`` reader;
 - :func:`retraction_target` — whether a fact's certification of a chunk can be
-  withdrawn, the one check ``plan retract`` writes behind;
+  withdrawn, the one check ``plan retract`` writes behind, and
+  :func:`retraction_plan` every pair ``plan retract --all`` writes;
 - :func:`render_table` — the ``plan status`` table, the one renderer the CLI,
   the ``/clear`` handoff and the PR payload print;
 - :func:`built_not_done_notice` — the bound plan's chunks that are built and
@@ -48,7 +49,8 @@ while every review on that line certifies too (:func:`_extended_reviews`,
 the coverage algebra accepts as an edge may span, so chunk state never credits
 an interval the coverage gate rejects — though an edge may certify no chunk. A
 Deliverables path gives no span credit: a chunk whose commits do not name it
-needs a review that does. Naming answers first, in store order, and a span only
+needs a review that does. A review the builder declared to complete no chunk
+(``--chunks none``, :func:`declares_no_chunk`) does neither. Naming answers first, in store order, and a span only
 for a chunk naming left open. Both answers refuse a fact for the same reasons
 (``cannot_certify`` in :func:`chunk_states`). Mode labels do not matter. A
 ``chunk-imported`` fact (``{scope, chunk, source: "status-box", imported_at}``,
@@ -109,10 +111,12 @@ so a chunk both ticked and reviewed reads ``done, imported`` with no fact cited.
 
 from __future__ import annotations
 
+import heapq
 import re
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Iterable, Literal
+from typing import TYPE_CHECKING, Callable, Iterable, Iterator, Literal
 
 from . import (
     buildplan_refs, change_fragments, core, coverage, coverage_algebra, dispositions, evidence,
@@ -126,6 +130,25 @@ if TYPE_CHECKING:
     from . import plan_lifecycle
 
 State = Literal["open", "done", "dropped"]
+
+#: How a review fact came to name a chunk (:func:`_route`). ``subject`` is a
+#: whole-plan proposal's scoped ``(Chunk N)`` commit subject, and ``proposal``
+#: is a path (or a proposal that did not record which).
+Route = Literal["proposal", "subject", "declared", "span", "unrecorded"]
+
+#: The routes that are the builder's own words: ``--chunks``, a scoped commit
+#: subject, a span's scoped subject. A chunk certified by one of these was
+#: named on purpose, so the out-of-order flag expects it and the Stop-path
+#: deferral does not question it. What remains (``proposal``, ``unrecorded``)
+#: is the code's own naming, which is how a path a chunk merely touched once
+#: certified it (#1141). The one answer to "was this the builder's naming?":
+#: every reader asks :attr:`ChunkState.named_by_builder`.
+BUILDER_ROUTES: "frozenset[Route]" = frozenset({"declared", "subject", "span"})
+
+#: How a commit subject names the chunk it carries, as every surface tells a
+#: builder to write it: the plan's scope, and the chunk in brackets
+#: (:func:`_subject_chunks` reads it).
+CHUNK_SUBJECT_FORM = "<type>(<scope>): … (Chunk <id>)"
 
 #: Frontmatter key declaring chunks the plan will not build.
 DROPPED_KEY = "dropped"
@@ -167,8 +190,17 @@ class ChunkState:
     a ``dropped`` chunk; for an ``open`` one it says why something that looked
     like an answer was not one (an unreadable ``dropped:`` entry, a review that
     names the chunk but cannot certify it, an unparseable heading); for a
-    ``done`` one certified by span it says so, since that fact does not name
-    it. ``None`` for a plain open chunk and a done one certified by name.
+    ``done`` one a review fact certified it says how that fact came to name it
+    (:func:`_route`: the proposal's path or commit, ``--chunks``, a span, or
+    that the fact predates the record), derived from the fact alone, with no
+    git. ``None`` for a plain open chunk and a done one from an import or a
+    box. ``route`` is that route's kind (:data:`Route`), and
+    :attr:`named_by_builder` is the one reading of it the out-of-order line
+    and the Stop-path deferral turn on.
+
+    ``ahead_of`` is, for a chunk ``done`` by a review fact, the earliest open
+    chunk before it in plan order, else ``None``. Advice: out of order is
+    legitimate for a delegated chunk, and no gate reads it.
 
     ``synthetic`` marks an entry that is not a chunk of the plan but stands in,
     open, for what could not be read — the :data:`UNREADABLE_PLAN` key and a
@@ -182,6 +214,14 @@ class ChunkState:
     imported: bool = False
     reason: str | None = None
     synthetic: bool = False
+    route: "Route | None" = None
+    ahead_of: str | None = None
+
+    @property
+    def named_by_builder(self) -> bool:
+        """Whether a review certified this chunk by the builder's own words
+        (:data:`BUILDER_ROUTES`)."""
+        return self.route in BUILDER_ROUTES
 
 
 # ---------------------------------------------------------------------------
@@ -336,6 +376,13 @@ def fact_chunks(body: dict) -> list[str]:
     if isinstance(chunk, (str, int)) and str(chunk).strip():
         return [str(chunk)]
     return []
+
+
+def declares_no_chunk(body: dict) -> bool:
+    """Whether a review fact says it completes no chunk (``--chunks none``): an
+    empty set the builder declared. An empty set the code proposed says only
+    that nothing named a chunk, and a span may still credit one."""
+    return body.get("chunks") == [] and body.get("chunks_declared") is True
 
 
 def retractions(store: dict, scope: "str | None") -> dict[tuple[str, str], str]:
@@ -630,6 +677,55 @@ def on_first_parent(repo_dir: Path, anchor: str, base: str) -> bool:
     return first_parent_answer(repo_dir, anchor, base) is not False
 
 
+class _IntervalGraph:
+    """The commits ``floor..tops`` in memory, answering what git would about
+    ancestry inside them — for a caller with a question per merge, which is too
+    many to spawn git for each. A commit missing here is one ``floor`` reaches."""
+
+    def __init__(self, commits: "list[_Commit]"):
+        self._commits = {c.sha: c for c in reversed(commits)}  # parents first
+        self._depth: dict[str, int] = {}  # greater than every loaded ancestor's
+        for commit in self._commits.values():
+            self._depth[commit.sha] = 1 + max(
+                (self._depth.get(p, 0) for p in commit.parents), default=0
+            )
+
+    def first_parent_range(self, exclude: str, tip: str) -> "list[_Commit]":
+        """``git log --first-parent tip ^exclude ^floor``: ``tip``'s
+        first-parent line down to the first commit that ``exclude`` or the
+        floor reaches by any parent.
+
+        ``exclude``'s ancestors are visited deepest first and only down to the
+        depth of the commit being asked about, so a side costs the commits
+        since its fork."""
+        out: list[_Commit] = []
+        reached = {exclude}
+        frontier = [(-self._depth[exclude], exclude)] if exclude in self._commits else []
+        sha: "str | None" = tip
+        while sha in self._commits and sha not in reached:
+            commit = self._commits[sha]
+            while frontier and -frontier[0][0] > self._depth[sha]:
+                for parent in self._commits[heapq.heappop(frontier)[1]].parents:
+                    if parent not in reached:
+                        reached.add(parent)
+                        if parent in self._commits:
+                            heapq.heappush(frontier, (-self._depth[parent], parent))
+            if sha in reached:
+                break
+            out.append(commit)
+            sha = commit.parents[0] if commit.parents else None
+        return out
+
+
+#: Per repo, the interval reads this process has made: a session start asks for
+#: every live plan's states several times over. Keys are commit ids, which never
+#: change meaning. :data:`_READ_FAILED` marks a repo git could not read, so a read
+#: that times out is paid once and not once per review; what was already
+#: answered stays answered, so one process never gives two answers.
+_INTERVAL_READS: "dict[Path, dict[tuple[str, ...], object]]" = {}
+_READ_FAILED = ("failed",)
+
+
 class _Spans:
     """Which chunks a review fact's own interval carries a commit for — the
     span half of ``done`` (#1082, owner ruling 2026-10-27), asked by
@@ -668,14 +764,18 @@ class _Spans:
     base at all), and not after (it reached the base through a merge). So a
     merged-in parent the base does not hold on its first parents adds that
     side's own first-parent commits (``first..tip``, expanded the same way); a
-    base merge adds nothing, as before. The base is the plan's
+    base merge adds nothing, as before. A commit ``base_commit`` already
+    reaches is never added, however it is reached: the review began from it, so
+    it reviewed none of it (owner ruling 2026-12-21). The base is the plan's
     (:func:`_resolve_base`); when it resolves to no ref, or git cannot answer,
     the side carries nothing — naming fewer keeps the chunk open.
 
-    One :func:`_log_commits` per distinct interval, memoized per call; and,
-    only for a merge in an interval, the plan's base resolved once, one
-    ``merge-base --is-ancestor`` per merged-in tip, a bounded first-parent
-    ``rev-list`` when the base holds it, and one log of its side.
+    One :func:`_log_commits` per distinct interval, memoized per call. An
+    interval holding a merge adds the plan's base resolved once and two reads
+    of the interval (:meth:`_read_interval`), kept for the process; its merges
+    then cost no git call each, because a repo that works by merging has
+    thousands in an interval and a call for each held a session start past the
+    host's hook limit.
     """
 
     def __init__(self, repo_dir: Path, plan: _Plan, content: str):
@@ -683,8 +783,8 @@ class _Spans:
         self._plan = plan
         self._content = content
         self._logs: dict[tuple[str, ...], "list[_Commit] | None"] = {}
+        self._reads = _INTERVAL_READS.setdefault(Path(repo_dir).resolve(), {})
         self._base: "tuple[str | None] | None" = None
-        self._sides: dict[tuple[str, str], "list[_Commit]"] = {}
 
     def _log(self, *revs: str) -> "list[_Commit] | None":
         if revs not in self._logs:
@@ -693,47 +793,65 @@ class _Spans:
         return self._logs[revs]
 
     def _plan_base(self) -> "str | None":
+        """The commit the plan's base is at, else ``None``."""
         if self._base is None:
-            self._base = (_resolve_base(self._repo_dir, self._content)[0],)
+            ref = _resolve_base(self._repo_dir, self._content)[0]
+            sha = None
+            if ref is not None:
+                rc, out, _err = evidence.run_git(
+                    self._repo_dir, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"
+                )
+                sha = out if rc == 0 and gitstate.is_object_id(out) else None
+            self._base = (sha,)
         return self._base[0]
 
-    def _side(self, first: str, tip: str) -> "list[_Commit]":
-        """The branch's own commits a merge brought in through ``tip`` (its
-        first parent ``first``), else ``[]`` — for the base's own work, or
-        when that cannot be told."""
-        key = (first, tip)
-        if key not in self._sides:
-            side: "list[_Commit]" = []
-            base = self._plan_base()
-            if base is not None and gitstate.is_object_id(tip) and gitstate.is_object_id(first):
-                rc = evidence.run_git(
-                    self._repo_dir, "merge-base", "--is-ancestor", tip, base
-                )[0]
-                # 1: the base does not hold it. 0: it does, and only a tip off
-                # the base's first parents is the branch's. Anything else is git
-                # failing, which carries nothing.
-                own = rc == 1 or (
-                    rc == 0 and first_parent_answer(self._repo_dir, tip, base) is False
-                )
-                if own:
-                    side = self._log("--first-parent", f"{first}..{tip}") or []
-            self._sides[key] = side
-        return self._sides[key]
+    def _read_interval(
+        self, floor: str, merges: "list[str]", base: str
+    ) -> "tuple[_IntervalGraph, frozenset[str]] | None":
+        """``floor..merges`` as a graph, and the base's first-parent line above
+        ``floor``; ``None`` when git cannot list either, now or earlier in this
+        process."""
+        key = (floor, base, *merges)
+        if key not in self._reads:
+            if _READ_FAILED in self._reads:
+                return None
+            commits = _log_commits(
+                self._repo_dir, "--topo-order", "--no-show-signature", files=False,
+                stdin="".join(f"{r}\n" for r in [*merges, f"^{floor}"]),
+            )
+            rc, line, _err = (1, "", "") if isinstance(commits, str) else evidence.run_git(
+                self._repo_dir, "rev-list", "--first-parent", f"{floor}..{base}"
+            )
+            if isinstance(commits, str) or rc != 0:
+                self._reads[_READ_FAILED] = None
+                return None
+            self._reads[key] = (_IntervalGraph(commits), frozenset(line.split()))
+        return self._reads[key]  # type: ignore[return-value]
 
-    def _with_merged(self, commits: "list[_Commit]") -> "list[_Commit]":
-        """``commits`` and, for each merge among them (and among what they
-        add), the branch's own commits its other parents brought in."""
+    def _with_merged(self, commits: "list[_Commit]", floor: str) -> "list[_Commit]":
+        """``commits``, an interval starting at ``floor``, and for each merge
+        among them (and among what they add) the branch's own commits its other
+        parents brought in; ``commits`` alone when the base or the interval
+        cannot be read, since whose work a merge brought in cannot then be
+        told."""
+        merges = [c.sha for c in commits if len(c.parents) > 1]
+        base = self._plan_base() if merges else None
+        read = self._read_interval(floor, merges, base) if base else None
+        if read is None:
+            return commits
+        graph, base_line = read
         out: list[_Commit] = []
         seen: set[str] = set()
-        queue = list(commits)
+        queue = deque(commits)
         while queue:
-            commit = queue.pop(0)
+            commit = queue.popleft()
             if commit.sha in seen:
                 continue
             seen.add(commit.sha)
             out.append(commit)
             for tip in commit.parents[1:]:
-                queue.extend(self._side(commit.parents[0], tip))
+                if tip not in base_line:
+                    queue.extend(graph.first_parent_range(commit.parents[0], tip))
         return out
 
     def carried(
@@ -761,8 +879,8 @@ class _Spans:
             commits = [*before, *_verbatim_chain(after, dispatch, head_tree)]
         if not commits:
             return set()
-        commits = self._with_merged(commits)
-        return _subject_chunks((c.subject for c in commits), self._plan.scope)
+        commits = self._with_merged(commits, base)
+        return _subject_chunks((c.subject for c in commits), self._plan.scope, self._plan.chunks)
 
 
 def _extended_reviews(reviews: "list[dict]", fact: dict) -> "list[dict] | None":
@@ -778,29 +896,78 @@ def _extended_reviews(reviews: "list[dict]", fact: dict) -> "list[dict] | None":
     carries work both intervals reviewed, so the span is the line's — every
     review on it must certify too (:func:`chunk_states` asks). The link is
     ``coverage_algebra.prior_review`` — the one rule ``critic_mode.review_chain``
-    and the verify roll-call follow too: a review's ``base_tree`` is the
-    ``head_tree`` of the newest review recorded before it; followed back
-    through reviews recording no ``base_commit`` to the first that does. A
-    ``base_tree`` that is not an object id names no tree a commit could hold,
-    so the line ends there. ``reviews`` is the store's review facts in store
-    order."""
+    and the verify roll-call follow too: the review a verify pass recorded as
+    its anchor, else the newest review recorded before it whose ``head_tree``
+    is its ``base_tree``; followed back through reviews recording no
+    ``base_commit`` to the first that does. A ``base_tree`` that is not an
+    object id names no tree a commit could hold, so the line ends there, as it
+    does at an anchor the store does not hold. ``reviews`` is the store's
+    review facts in store order. The steps and the walk's end are
+    ``coverage_algebra.walk_links``': a walk that ends before a review
+    recording a commit (no link, or a revisit on a malformed cycle) is a line
+    that cannot be followed to a commit, so no line."""
     line: list[dict] = []
-    current = fact
-    while not gitstate.is_object_id((current.get("body") or {}).get("base_commit")):
-        if not gitstate.is_object_id((current.get("body") or {}).get("base_tree")):
+    for current in coverage_algebra.walk_links(reviews, fact):
+        if current is not fact:
+            line.append(current)
+        body = current.get("body") or {}
+        if gitstate.is_object_id(body.get("base_commit")):
+            return line or None
+        if not gitstate.is_object_id(body.get("base_tree")):
             return None
-        # Strictly earlier in store order (the link rule), so the walk ends.
-        prior = coverage_algebra.prior_review(reviews, current)
-        if prior is None:
-            return None
-        current = prior
-        line.append(current)
-    return line or None
+    return None
 
 
 # ---------------------------------------------------------------------------
 # The answers
 # ---------------------------------------------------------------------------
+
+
+def _route(body: dict, norm_id: str, by_norm: "dict[str, str]") -> "tuple[Route, str]":
+    """How a review fact came to name a chunk, as ``(kind, text)`` for the
+    ``done`` row: read off the fact alone (``chunks_declared``,
+    ``chunks_proposed``, ``chunks_evidence``), never recomputed with git.
+
+    A proposal never names outside itself, so a chunk outside
+    ``chunks_proposed`` was declared whatever ``chunks_declared`` says: on a
+    fact from before that field, and on an inconsistent store holding
+    ``False`` there. Inside it, a fact without the field cannot say which.
+
+    A chunk whose evidence records a commit was named by that commit's scoped
+    subject (``subject``), the builder's words, even where a path also
+    proposed it: the proposal records commits only for chunks the subject walk
+    kept (:func:`chunk_proposal`)."""
+    def shown(ids: object) -> str:
+        return ", ".join(by_norm.get(_norm(c), str(c)) for c in ids or []) or "none"
+
+    if not isinstance(body.get("chunks"), list) or not isinstance(body.get("chunks_proposed"), list):
+        return "unrecorded", "named; route not recorded (fact predates chunks_proposed)"
+    proposed = {_norm(c) for c in body.get("chunks_proposed") or []}
+    declared = body.get("chunks_declared")
+    if norm_id not in proposed:
+        return "declared", (
+            f"named by --chunks, outside the proposal ({shown(body.get('chunks_proposed'))})"
+        )
+    if declared is True:
+        return "declared", "named by --chunks (in the proposal)"
+    if declared is None:
+        return "unrecorded", (
+            "named; whether by --chunks or the proposal is not recorded (fact predates #1141)"
+        )
+    # Read defensively: `chunk_states` never raises, and a hand-edited store
+    # can hold what the dispatch's validator would have refused.
+    evidence_map = body.get("chunks_evidence") if isinstance(body.get("chunks_evidence"), dict) else {}
+    entry = next((v for k, v in evidence_map.items() if _norm(k) == norm_id), None)
+    entry = entry if isinstance(entry, dict) else {}
+    paths = [p for p in entry.get("paths") or [] if isinstance(p, str)] if isinstance(entry.get("paths"), list) else []
+    commits = [c for c in entry.get("commits") or [] if isinstance(c, str)] if isinstance(entry.get("commits"), list) else []
+    more = entry.get("paths_more")
+    if commits:
+        return "subject", f"named by commit {commits[0]}'s scoped subject"
+    if paths:
+        extra = f" (+{more} more)" if isinstance(more, int) and not isinstance(more, bool) and more > 0 else ""
+        return "proposal", f"named by its proposal: path `{paths[0]}`{extra}"
+    return "proposal", "named by its proposal; what proposed it is not recorded"
 
 
 def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str, ChunkState]:
@@ -894,7 +1061,7 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
             ]
             if named:
                 candidates.append((fact, body, named))
-            if coverage_algebra.review_edges([fact]):
+            if not declares_no_chunk(body) and coverage_algebra.review_edges([fact]):
                 spanning.append((fact, body))
         if not any(still_open(n) for n in by_norm):
             spanning = []
@@ -942,7 +1109,10 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
                     note(n, f"review {fact['id']} names it, but {why}")
                 continue
             for n in targets:
-                states[by_norm[n]] = ChunkState("done", fact["id"], _date(fact.get("ts")))
+                kind, text = _route(body, n, by_norm)
+                states[by_norm[n]] = ChunkState(
+                    "done", fact["id"], _date(fact.get("ts")), reason=text, route=kind,
+                )
 
         def line_refusal(line: "list[dict]") -> "str | None":
             """Why a review ``line`` an extended span stands on certifies
@@ -952,6 +1122,8 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
                 pid = prior.get("id")
                 if not isinstance(pid, str) or not coverage_algebra.review_edges([prior]):
                     return f"the review it extends, {pid}, is no edge the coverage algebra composes"
+                if declares_no_chunk(prior.get("body") or {}):
+                    return f"the review it extends, {pid}, was declared to complete no chunk"
                 prior_why = cannot_certify(prior, prior.get("body") or {})
                 if prior_why is not None:
                     return f"the review it extends, {pid}, certifies nothing: {prior_why}"
@@ -980,6 +1152,7 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
                         "done", fact["id"], _date(fact.get("ts")),
                         reason="by span: its review's interval carries a commit whose subject "
                         "names the chunk",
+                        route="span",
                     )
 
     for key, heading in plan.unparsed:
@@ -989,7 +1162,58 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
             "heading the parser reads, so it cannot be certified — fix the heading",
             synthetic=True,
         )
+    # Out of order, flagged (#1198): one pass over plan order and the states
+    # just computed, no git. A box or an import is a hand claim on a retiring
+    # path, so only a review-certified chunk is flagged.
+    earliest_open: "str | None" = None
+    for key in list(plan.chunks):
+        st = states[key]
+        if st.state == "open" and earliest_open is None:
+            earliest_open = key
+        elif st.state == "done" and st.fact_id and not st.imported and earliest_open is not None:
+            states[key] = replace(st, ahead_of=earliest_open)
     return states
+
+
+def ahead_of_line(chunk_id: str, st: ChunkState) -> "str | None":
+    """The advice printed under a ``done`` row with an open chunk before it,
+    worded by its route: the builder's own words
+    (:attr:`ChunkState.named_by_builder`) make out of order expected, a path
+    proposal or an unrecorded route does not. ``None`` when the row is in order."""
+    if st.ahead_of is None:
+        return None
+    retract = f"`prawduct-hook plan retract {chunk_id} --all --reason …`"
+    if st.named_by_builder:
+        how = {"declared": "named by --chunks", "subject": "by its scoped subject"}.get(
+            st.route or "", "by span"
+        )
+        return (
+            f"done ahead of open chunk {st.ahead_of} ({how}) — expected when chunks are built "
+            f"out of order; if {chunk_id}'s work is not built, {retract}"
+        )
+    return f"done ahead of open chunk {st.ahead_of} — if chunk {chunk_id}'s work is not built, {retract}"
+
+
+def done_chunks_touched(
+    plan_path: Path, states: "dict[str, ChunkState]", paths: "Iterable[str]", *, repo_dir: Path,
+) -> "list[tuple[str, str]]":
+    """``(chunk id, certifying fact id)`` for each chunk ``done`` by a review
+    fact whose Deliverables cover one of ``paths``, in plan order — the path
+    rule's one home (:func:`_deliverable_chunks`, every owner credited, since
+    this names chunks to look at and certifies nothing). ``[]`` when the plan
+    cannot be read."""
+    try:
+        content = Path(plan_path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    done = [k for k, st in states.items() if st.state == "done" and st.fact_id and not st.imported]
+    if not done:
+        return []
+    hit = _deliverable_chunks(
+        content, done, _read_plan(content).chunks, paths, _read_worktree(Path(repo_dir)),
+        certifying=False,
+    ).chunks
+    return [(k, states[k].fact_id) for k in done if _norm(k) in hit]
 
 
 @dataclass(frozen=True)
@@ -1118,6 +1342,82 @@ def retraction_target(
     return RetractionTarget("ok", "", plan.scope, key, fact_id)
 
 
+def retraction_plan(
+    plan_path: Path, facts: object, chunk: str, *, repo_dir: Path
+) -> "list[RetractionTarget] | RetractionTarget":
+    """Every pair ``plan retract <chunk> --all`` writes, in the order to write
+    them — the answer, not a walker — or the one :class:`RetractionTarget`
+    that refuses (or says ``already``). It only reads, so nothing is half
+    written by the planning.
+
+    1. :func:`retraction_target` with no fact, once, for its refusals: a ticked
+       box refuses first. Its ``already`` (withdrawn, nothing certifying now)
+       is the answer only when steps 2 and 3 find nothing left to withdraw.
+    2. Every ``review`` and ``chunk-imported`` fact of the plan's scope that
+       names the chunk and is not yet withdrawn for it. Each must answer
+       ``ok``. A blocked fact naming it is taken too, since it certifies once
+       its blocker resolves.
+    3. Then, with those pairs added to an in-memory copy of the store, while
+       the chunk still reads ``done`` (by a span, since every naming fact is
+       withdrawn), that fact is added and the states re-read. The loop is
+       bounded by the store's review facts and stops on a repeated fact or a
+       refusal.
+    """
+    first = retraction_target(plan_path, facts, chunk, None, repo_dir=repo_dir)
+    # `already` and `not-certified` describe the chunk NOW; a blocked fact that
+    # names it still certifies once its blocker resolves, so step 2 runs for
+    # both, and `first` is the answer only when it finds nothing.
+    if first.status not in ("ok", "already", "not-certified"):
+        return first
+    scope, key = first.scope, first.chunk
+    store = _store(facts)
+    withdrawn = {fid for (fid, n) in retractions(store, scope) if n == _norm(key)}
+    planned: list[RetractionTarget] = []
+    for kind in ("review", IMPORTED_KIND):
+        for fact in evidence.facts_of_kind(store, kind):
+            body = fact.get("body") or {}
+            fid = fact.get("id")
+            if body.get("scope") != scope or not isinstance(fid, str) or fid in withdrawn:
+                continue
+            names = (
+                fact_chunks(body) if kind == "review"
+                else ([str(body["chunk"])] if body.get("chunk") is not None else [])
+            )
+            if _norm(key) not in {_norm(c) for c in names} or fid in {t.fact_id for t in planned}:
+                continue
+            target = retraction_target(plan_path, facts, key, fid, repo_dir=repo_dir)
+            if target.status == "already":
+                continue
+            if target.status != "ok":
+                return target
+            planned.append(target)
+
+    def with_planned() -> dict:
+        synthetic = [
+            {"schema": evidence.SCHEMA_VERSION, "kind": RETRACTED_KIND, "id": f"planned-{i}",
+             "ts": "", "actor": {},
+             "body": {"scope": scope, "chunk": key, "fact_id": t.fact_id, "reason": "planned"}}
+            for i, t in enumerate(planned)
+        ]
+        return {**store, "facts": [*(store.get("facts") or []), *synthetic]}
+
+    bound = len(evidence.facts_of_kind(store, "review")) + 1
+    for _ in range(bound):
+        augmented = with_planned()
+        state = chunk_states(plan_path, augmented, repo_dir=repo_dir).get(key)
+        if state is None or state.state != "done" or not state.fact_id:
+            break
+        if state.fact_id in {t.fact_id for t in planned}:
+            break
+        target = retraction_target(plan_path, augmented, key, state.fact_id, repo_dir=repo_dir)
+        if target.status != "ok":
+            return target
+        planned.append(target)
+    if not planned:
+        return first
+    return planned
+
+
 def is_finished(
     plan_path: Path,
     facts: object,
@@ -1170,8 +1470,8 @@ def deliverable_paths(content: str, chunk_id: str) -> list[str]:
     """The backticked paths in a chunk's ``**Deliverables:**`` field, in order.
 
     Only that field: the section is located by the one chunk-section walk, and
-    a later field label (``**Tests:**`` …) ends it. ``path::symbol`` and
-    ``path:line`` reduce to the path. A token is path-shaped when it has a
+    a later field label (``**Tests:**`` …) ends it. ``path::symbol``,
+    ``path:line`` and ``file.ext:name`` reduce to the path. A token is path-shaped when it has a
     ``/`` or a file extension — no git is asked.
     """
     section = buildplan_refs._chunk_section_lines(content, chunk_id)
@@ -1254,6 +1554,31 @@ class ChunkProposal:
 
     chunks: "list[str]"
     notes: "tuple[str, ...]" = ()
+    #: Open chunks a path alone proposed while an earlier open chunk was left
+    #: out (the plan-order rule), as the plan prints them, in plan order.
+    withheld: "tuple[str, ...]" = ()
+    #: Every open chunk whose Deliverables cover a changed path, before either
+    #: certifying rule (one owner, plan order): the Stop-path deferral's
+    #: question, "does this work touch an open chunk?", is wider than which
+    #: chunks a review may name.
+    touched: "tuple[str, ...]" = ()
+    #: Per proposed chunk, what named it: ``{"paths": [<=3], "paths_more": n,
+    #: "commits": [<=3 12-char ids]}`` — the paths that proposed it and the
+    #: commits whose scoped subject did. Recorded at dispatch, because the route
+    #: costs a git walk to recompute.
+    evidence: "dict[str, dict]" = field(default_factory=dict)
+    #: In a whole-plan mode, the open chunks not proposed, in plan order, when a
+    #: review can certify the plan's chunks at all (it declares a ``scope:`` and
+    #: a ``branch:``). A whole-plan dispatch with no ``--chunks`` asks about
+    #: them (critic_consolidate): naming fewer than the builder meant is how
+    #: built work came to be archived as uncertified (#1261).
+    left_out: "tuple[str, ...]" = ()
+    #: Whether the builder's words named these chunks, for the fact's
+    #: ``chunks_declared`` when the dispatch passed no ``--chunks``. ``False``
+    #: for a proposal this function derives. A ``verify-resolutions`` pass's
+    #: proposal is the review it verifies, so it carries that fact's value,
+    #: ``None`` included (critic_consolidate's verify proposal).
+    declared: "bool | None" = False
 
 
 def propose_chunks(
@@ -1265,10 +1590,11 @@ def propose_chunks(
     repo_dir: Path | None = None,
     since: "str | None" = None,
     head_tree: "str | None" = None,
+    head: "str | None" = None,
 ) -> list[str]:
     """:func:`chunk_proposal`'s chunk list alone, for a caller that prints nothing."""
     return chunk_proposal(
-        plan_path, facts, diff_paths, mode, repo_dir=repo_dir, since=since, head_tree=head_tree
+        plan_path, facts, diff_paths, mode, repo_dir=repo_dir, since=since, head_tree=head_tree, head=head,
     ).chunks
 
 
@@ -1281,6 +1607,7 @@ def chunk_proposal(
     repo_dir: Path | None = None,
     since: "str | None" = None,
     head_tree: "str | None" = None,
+    head: "str | None" = None,
 ) -> ChunkProposal:
     """The chunks a review dispatched in ``mode`` proposes to name (ST8).
 
@@ -1293,17 +1620,25 @@ def chunk_proposal(
     subject half alone. A path proposal is a NAME the dispatch prints for the
     builder to keep or narrow with ``--chunks`` before the fact is written — the
     ruling that took path credit from spans kept naming as it was — so it stays,
-    with its one-owner rule.
+    with its two certifying rules (:func:`_deliverable_chunks`): one owner, and
+    plan order. Under plan order a path proposes a chunk only while every open
+    chunk before it is proposed too, in every mode, and a chunk it holds back is
+    in ``withheld`` with a note; a chunk a scoped subject names is kept out of
+    order, so the subject walk runs first. ``touched`` is every open chunk the
+    work covers before either rule, and ``evidence`` what named each proposed
+    chunk.
 
     ``chunk`` mode: the open chunks whose Deliverables paths intersect
     ``diff_paths`` (repo-relative; a deliverable directory matches what is
     under it), less a change fragment still the ``plan new`` stub
-    (:func:`_work_paths`). ``head_tree`` is the full id of the tree
+    (:func:`_work_paths`), less what the one-owner and plan-order rules hold
+    back. ``head_tree`` is the full id of the tree
     ``diff_paths`` ends at, which is where a fragment is read; without one,
     the working tree.
     ``final`` / ``cumulative``: those, and the open chunks a commit subject in
-    the review's own commit range names (``since..branch``, ``since`` being the
-    interval's base commit; the plan's whole branch when the caller has none)
+    the review's own commit range names (``since..head``, ``head`` the checkout a
+    dispatch reviews, else the plan's branch; ``since`` being the
+    interval's base commit; from the plan's base when the caller has none)
     — so a mid-plan ``final`` names nothing built before its interval, while
     the boundary ``cumulative``, whose interval starts at the merge-base, spans
     every chunk built so far, including one whose Deliverables name no path
@@ -1343,22 +1678,22 @@ def chunk_proposal(
         read = _read_at(repo_dir, head_tree)
     else:
         read = lambda _rel: None  # noqa: E731 — never a git argv; every fragment unreadable, naming fewer
-    by_path = _deliverable_chunks(
-        content, open_ids, _read_plan(content).chunks, (str(p) for p in diff_paths), read
-    )
-    touched = {c for c in open_ids if _norm(c) in by_path.chunks}
     notes: list[str] = []
+    # The subject walk runs first: a chunk a scoped subject names is kept
+    # whatever the plan order, and the plan-order rule must know which.
+    by_words: set[str] = set()
+    walk: "_BranchWalk | str | None" = None
     if mode in _WHOLE_PLAN_MODES and open_ids:
-        walk = _walk_branch(Path(plan_path), repo_dir, since)
+        walk = _walk_branch(Path(plan_path), repo_dir, since, head)
         if isinstance(walk, str):
             notes.append(
                 f"no chunk named only by a commit subject is proposed: {walk}"
             )
         elif walk is not None:
-            touched |= {c for c in open_ids if _norm(c) in walk.scoped_named}
+            by_words = {c for c in open_ids if _norm(c) in walk.scoped_named}
             unscoped = [
                 c for c in open_ids
-                if c not in touched and _norm(c) in walk.all_named
+                if c not in by_words and _norm(c) in walk.all_named
             ]
             if unscoped:
                 notes.append(
@@ -1367,10 +1702,30 @@ def chunk_proposal(
                     f"(`<type>({walk.plan.scope}): …`), and an unscoped subject may be "
                     "another plan's; pass --chunks if they are this plan's work"
                 )
+    by_path = _deliverable_chunks(
+        content, open_ids, _read_plan(content).chunks, (str(p) for p in diff_paths), read,
+        kept_by_words=by_words,
+    )
+    proposed = by_words | {c for c in open_ids if _norm(c) in by_path.chunks}
+    withheld = [c for c in open_ids if _norm(c) in by_path.withheld]
+    for c in withheld:
+        path, gap = by_path.withheld[_norm(c)]
+        notes.append(
+            f"chunk {c} not proposed: this diff touches `{path}`, which only chunk {c}'s "
+            f"Deliverables cover, but chunk {gap} is earlier in the plan, still open and not "
+            f"in this review, so the touch cannot say it was {c}'s work. "
+            + (
+                f"A scoped `(Chunk {c})` commit subject or `--chunks {c}` names it"
+                if mode in _WHOLE_PLAN_MODES
+                # A `chunk` review walks no commit subjects, so only the
+                # declaration reaches its proposal.
+                else f"`--chunks {c}` names it"
+            )
+        )
     # Whole-plan modes only: a `chunk` review mid-plan has every later, unbuilt
     # chunk open, and would note each one on every dispatch.
     for c in open_ids if mode in _WHOLE_PLAN_MODES else ():
-        if c in touched:
+        if c in proposed or c in withheld:
             continue
         bare = _bare_only(deliverable_paths(content, c), repo_dir)
         if bare:
@@ -1382,7 +1737,7 @@ def chunk_proposal(
             )
     # A shared path names no chunk; say so when it is why an open owner was left out.
     for path, owners in by_path.shared.items():
-        left_out = [c for c in owners if c in open_ids and c not in touched]
+        left_out = [c for c in owners if c in open_ids and c not in proposed]
         if left_out:
             notes.append(
                 f"`{path}` proposes none of chunk(s) {', '.join(owners)}: each lists it under "
@@ -1390,7 +1745,52 @@ def chunk_proposal(
                 "`(Chunk N)` subject or --chunks names "
                 f"{'it' if len(left_out) == 1 else 'them'}"
             )
-    return ChunkProposal([c for c in open_ids if c in touched], tuple(notes))
+    chunks = [c for c in open_ids if c in proposed]
+    plan = _read_plan(content)
+    left_out: tuple[str, ...] = ()
+    if mode in _WHOLE_PLAN_MODES and plan.scope and plan.branches:
+        left_out = tuple(c for c in open_ids if c not in proposed)
+    commits = walk.scoped_commits if isinstance(walk, _BranchWalk) else {}
+    evidence = {}
+    for c in chunks:
+        paths = by_path.paths.get(_norm(c), [])
+        evidence[c] = {
+            "paths": paths[:3],
+            "paths_more": max(0, len(paths) - 3),
+            "commits": [sha[:12] for sha in commits.get(_norm(c), [])[:3]] if c in by_words else [],
+        }
+    return ChunkProposal(
+        chunks,
+        tuple(notes),
+        withheld=tuple(withheld),
+        touched=tuple(c for c in open_ids if _norm(c) in by_path.touched),
+        evidence=evidence,
+        left_out=left_out,
+    )
+
+
+def names_every_open_chunk(plan_path: Path, facts: object, *, repo_dir: Path) -> bool:
+    """Whether a ``cumulative`` of the whole checkout would name every open chunk:
+    the commits from the plan's base to HEAD name each in a subject or touch a
+    path only it lists.
+
+    The boundary's question (``critic_mode``, #1268), asked of the proposal and
+    not of :func:`built_chunks`, whose render rule credits every owner of a
+    touched path, so a file two chunks list would read the unbuilt one as built.
+    A proposal holds real chunk ids only, so an open entry that is not a chunk
+    (an unreadable heading) answers ``False``. Walks git; ``False`` when git
+    or the plan cannot answer."""
+    walk = _walk_branch(Path(plan_path), Path(repo_dir), head="HEAD")
+    if not isinstance(walk, _BranchWalk):
+        return False
+    states = chunk_states(Path(plan_path), facts, repo_dir=Path(repo_dir))
+    open_entries = [k for k, st in states.items() if st.state == "open"]
+    if not open_entries:
+        return False
+    proposal = chunk_proposal(
+        Path(plan_path), facts, walk.changed, "cumulative", repo_dir=Path(repo_dir), head="HEAD"
+    )
+    return set(open_entries) <= set(proposal.chunks)
 
 
 def _bare_only(deliverables: "list[str]", repo_dir: Path) -> "list[str]":
@@ -1411,8 +1811,8 @@ def _repo_of(plan_path: Path) -> Path:
 
 
 # A subject CARRIES a chunk in one of four anchored forms, in any case — never a
-# mention anywhere in it ("…carried to Chunk 04" is prose), and digits-and-dots
-# only, so "close Chunk work" names no id. `chunk 01:` (the id then a colon) is a
+# mention anywhere in it ("…carried to Chunk 04" is prose), and, outside brackets,
+# digits-and-dots only, so "close Chunk work" names no id. `chunk 01:` (the id then a colon) is a
 # form because `<scope> chunk 01: …` is how products write it (#1081). Which
 # subjects count has two answers, by what a wrong one costs. A review proposal,
 # which certifies, counts only subjects carrying the plan's scope when it
@@ -1421,13 +1821,24 @@ def _repo_of(plan_path: Path) -> Path:
 # scoped subjects too, but when none carries the scope (scope tags are a
 # convention, and drift), every subject — a misread table tag is cheap. A plan
 # with no scope counts every subject in both. `_subject_chunks` is the rules' one home.
+#
+# The bracketed form alone also reads an id as the plan's headings print it
+# (`(Chunk E2)`, `(Chunk A)`) and a list (`(Chunk 01, Chunk 02)`, `(Chunks 1, 2,
+# and 3)`). The plan is the source of what an id is: a bracket names its chunks
+# only when EVERY item is one the plan declares (`_named_ids`), so
+# `(Chunk 01, part 1)`, `(Chunk 01, M7)` and `(Chunk work)` name nothing: they
+# qualify the chunk or are prose, and a review of some of a chunk would certify
+# all of it.
+_LIST_ID = r"\w+(?:\.\w+)*"
+_LIST_SEP = r"\s*(?:,\s*(?:and\b|&)?|&|\band\b)\s*(?:Chunk\s+)?"
 _CHUNK_COMMIT_RE = re.compile(
-    r"\(Chunk\s+(\d+(?:\.\d+)*)\)"
+    rf"\(Chunks?\s+({_LIST_ID}(?:{_LIST_SEP}{_LIST_ID})*)\)"
     r"|:\s*Chunk\s+(\d+(?:\.\d+)*)\b"
     r"|\bclos(?:e|es|ed)\s+Chunk\s+(\d+(?:\.\d+)*)\b"
     r"|\bChunk\s+(\d+(?:\.\d+)*)\s*:",
     re.IGNORECASE,
 )
+_LIST_SEP_RE = re.compile(_LIST_SEP, re.IGNORECASE)
 _COMMIT_SCOPE_RE = re.compile(r"^\w+\(([^)]+)\)!?:")
 
 
@@ -1441,14 +1852,20 @@ def _carries_scope(subject: str, scope: str) -> bool:
     return re.match(rf"{re.escape(scope)}(?::|\s)", subject) is not None
 
 
-def _named_ids(subjects: "Iterable[str]") -> "set[str]":
+def _named_ids(subjects: "Iterable[str]", roster: "Iterable[str]") -> "set[str]":
     """The normalized chunk ids ``subjects`` carry, in :data:`_CHUNK_COMMIT_RE`'s
-    anchored forms. Which subjects to pass is the caller's scope rule."""
-    return {
-        _norm(next(g for g in m.groups() if g is not None))
-        for s in subjects
-        for m in _CHUNK_COMMIT_RE.finditer(s)
-    }
+    anchored forms. ``roster`` is the plan's chunk ids: a bracket holding
+    anything else names none of them. Which subjects to pass is the caller's
+    scope rule."""
+    known = {_norm(c) for c in roster}
+    named: set[str] = set()
+    for s in subjects:
+        for m in _CHUNK_COMMIT_RE.finditer(s):
+            ids = {_norm(i) for i in _LIST_SEP_RE.split(next(g for g in m.groups() if g is not None))}
+            if ids <= known:
+                named |= ids
+    return named
+
 
 #: Opens each commit's line in the log; file names follow it. Not a control
 #: character: `str.strip` treats \x1c-\x1f as whitespace.
@@ -1468,30 +1885,38 @@ class _Commit:
     files: frozenset[str]
 
 
-def _log_commits(repo_dir: Path, *revs: str) -> "list[_Commit] | str":
+def _log_commits(
+    repo_dir: Path, *revs: str, files: bool = True, stdin: "str | None" = None
+) -> "list[_Commit] | str":
     """The commits ``git log <revs>`` lists, each with the paths it touched —
     the one reader every chunk-to-commit answer here takes its commits from
-    (:func:`_walk_branch`, :class:`_Spans`, :meth:`_Reachability._merged_verbatim`).
-    A cause string when git fails."""
+    (:func:`_walk_branch`, :class:`_Spans`, :meth:`_Reachability._merged_verbatim`,
+    :class:`_IntervalGraph`). ``files=False`` leaves every ``files`` empty and
+    spares git the diffs, which are most of a long log's cost. ``stdin`` is
+    revisions one a line, for more than a command line holds. A cause string
+    when git fails."""
     rc, out, err = evidence.run_git(
-        repo_dir, "log", f"--format={_COMMIT_MARK}%H %T %P{_FIELD_SEP}%s", "--name-only",
-        *revs, "--", strip=False,
+        repo_dir, "log", f"--format={_COMMIT_MARK}%H %T %P{_FIELD_SEP}%s",
+        *(("--name-only",) if files else ()), *(("--stdin",) if stdin is not None else ()),
+        *revs, "--", strip=False, input=stdin,
     )
     if rc != 0:
         detail = (err or "").strip().splitlines()
         return f"`git log {' '.join(revs)}` failed ({detail[0] if detail else f'exit {rc}'})"
     parsed: list[tuple[str, str, tuple[str, ...], str, set[str]]] = []
-    for line in out.splitlines():
+    for line in out.split("\n"):
         if line.startswith(_COMMIT_MARK):
             ids, _sep, subject = line[len(_COMMIT_MARK):].partition(_FIELD_SEP)
             sha, tree, *parents = ids.split()
             parsed.append((sha, tree, tuple(parents), subject, set()))
-        elif line.strip() and parsed:
-            parsed[-1][4].add(line.strip())
+        elif line and parsed:
+            parsed[-1][4].add(gitstate.unquote_git_path(line))
     return [_Commit(s, t, p, subj, frozenset(f)) for s, t, p, subj, f in parsed]
 
 
-def _subject_chunks(subjects: "Iterable[str]", scope: "str | None", *, fallback: bool = False) -> "set[str]":
+def _subject_chunks(
+    subjects: "Iterable[str]", scope: "str | None", roster: "Iterable[str]", *, fallback: bool = False
+) -> "set[str]":
     """The normalized chunk ids commit ``subjects`` carry, by the scope rule
     in the comment above :data:`_CHUNK_COMMIT_RE` — its one home. With
     ``scope``, only subjects carrying it count: the certifying rule, which the
@@ -1499,19 +1924,28 @@ def _subject_chunks(subjects: "Iterable[str]", scope: "str | None", *, fallback:
     every subject when none carries the scope."""
     subjects = list(subjects)
     if not scope:
-        return _named_ids(subjects)
+        return _named_ids(subjects, roster)
     scoped = [s for s in subjects if _carries_scope(s, scope)]
-    return _named_ids(subjects if fallback and not scoped else scoped)
+    return _named_ids(subjects if fallback and not scoped else scoped, roster)
 
 
 @dataclass(frozen=True)
 class _PathAnswer:
-    """:func:`_deliverable_chunks`' answer: the normalized ids credited, and
-    each touched path more than one chunk's Deliverables cover, with those
-    chunks (as the plan prints them), which the certifying rule credits to none."""
+    """:func:`_deliverable_chunks`' answer, every id normalized unless said.
+
+    ``chunks``: the ids of ``chunk_ids`` credited. ``shared``: each touched path
+    more than one chunk's Deliverables cover, with those chunks as the plan
+    prints them, which the certifying rule credits to none. ``withheld``: per
+    chunk the plan-order rule held back, the path that proposed it and the
+    earlier open chunk left out (as the plan prints it). ``touched``: every
+    chunk of ``chunk_ids`` a changed path covers, before either certifying rule.
+    ``paths``: per credited chunk, the changed paths that credited it, sorted."""
 
     chunks: "set[str]"
     shared: "dict[str, tuple[str, ...]]"
+    withheld: "dict[str, tuple[str, str]]" = field(default_factory=dict)
+    touched: "set[str]" = field(default_factory=set)
+    paths: "dict[str, list[str]]" = field(default_factory=dict)
 
 
 def _deliverable_chunks(
@@ -1522,6 +1956,7 @@ def _deliverable_chunks(
     read: "_ReadAt",
     *,
     certifying: bool = True,
+    kept_by_words: "Iterable[str]" = (),
 ) -> _PathAnswer:
     """The chunks of ``chunk_ids`` that touched ``paths`` attribute work to —
     the path half of the chunk-to-commit rule, the one home every reader of it
@@ -1530,25 +1965,58 @@ def _deliverable_chunks(
 
     A path is attributed by who OWNS it among all ``plan_chunks``: every chunk
     whose Deliverables cover it (the path itself, or a directory above it). The
-    certifying rule (``certifying``, for the proposal; a span takes no path
-    credit at all) credits a path only to its one owner: a path two chunks list cannot say whose work a
-    touch was, and crediting both certified the unbuilt one — such a chunk is
-    found by a scoped subject or a naming fact instead. The ``built`` tag,
-    which certifies nothing and arms a gate only early, passes
-    ``certifying=False`` and credits every owner."""
+    ``built`` tag, which certifies nothing and arms a gate only early, passes
+    ``certifying=False`` and credits every owner. The certifying rules (the
+    proposal; a span takes no path credit at all) are two, and this is the
+    home of both:
+
+    - **One owner.** A path two chunks list cannot say whose work a touch was,
+      and crediting both certified the unbuilt one, so it is credited to none.
+    - **Plan order.** ``chunk_ids`` are the open chunks in plan order. A chunk
+      credited by a path alone is kept only while every open chunk before it
+      is kept, by a path or by ``kept_by_words`` (normalized ids a scoped
+      subject names, which the caller walked first). Once one open chunk is
+      left out, every later path-only chunk is withheld: a later chunk's file
+      written early says what a commit changed, never that the chunk was
+      built. Words still name a chunk out of order, which is how a delegated
+      chunk landing first is credited."""
     changed = _work_paths(set(paths), read)
     deliverables = {c: deliverable_paths(content, c) for c in plan_chunks}
-    wanted = {_norm(c) for c in chunk_ids}
+    ordered = list(chunk_ids)
+    wanted = {_norm(c) for c in ordered}
     credited: set[str] = set()
+    owned: set[str] = set()
     shared: dict[str, tuple[str, ...]] = {}
+    by_chunk: dict[str, list[str]] = {}
     for path in sorted(changed):
         owners = tuple(c for c, d in deliverables.items() if _touches(d, {path}))
+        owned |= {_norm(c) for c in owners}
         if len(owners) > 1:
             shared[path] = owners
             if certifying:
                 continue
-        credited |= {_norm(c) for c in owners}
-    return _PathAnswer(credited & wanted, shared)
+        for c in owners:
+            credited.add(_norm(c))
+            by_chunk.setdefault(_norm(c), []).append(path)
+    withheld: dict[str, tuple[str, str]] = {}
+    if certifying:
+        words = {_norm(c) for c in kept_by_words}
+        gap: "str | None" = None
+        for c in ordered:
+            n = _norm(c)
+            if n in words:
+                continue
+            if n in credited and gap is None:
+                continue
+            if n in credited:
+                withheld[n] = (by_chunk[n][0], gap)
+                credited.discard(n)
+            elif gap is None:
+                gap = c
+    kept = credited & wanted
+    return _PathAnswer(
+        kept, shared, withheld, owned & wanted, {c: by_chunk[c] for c in kept},
+    )
 
 
 @dataclass(frozen=True)
@@ -1568,7 +2036,7 @@ class BuiltReport:
 
 @dataclass(frozen=True)
 class _BranchWalk:
-    """One ``git log base..branch`` over a plan's branch, read once for both
+    """One ``git log base..head`` (:func:`_walk_branch` says which head), read once for both
     of its answers: which chunks a subject names, and which paths changed."""
 
     content: str
@@ -1578,16 +2046,20 @@ class _BranchWalk:
     scoped_named: "set[str]"  # normalized ids a subject carrying the plan's scope names
     all_named: "set[str]"  # normalized ids any subject names
     changed: "set[str]"  # every path a commit on the branch touched
+    #: normalized id -> the commits (newest first) whose scope-carrying subject names it
+    scoped_commits: "dict[str, list[str]]" = field(default_factory=dict)
 
 
 def _walk_branch(
-    plan_path: Path, repo_dir: Path, since: "str | None" = None
+    plan_path: Path, repo_dir: Path, since: "str | None" = None, head: "str | None" = None
 ) -> "_BranchWalk | str | None":
     """The walk :func:`built_report` and :func:`chunk_proposal` answer
     from; a cause string when git or the plan cannot answer; ``None`` for a
     plan with no chunks, which has nothing to walk for.
 
-    ``branch`` is the plan's ``branch:`` when that ref resolves, else ``HEAD``;
+    ``branch`` is ``head`` when given (a review walks the checkout it reviews,
+    which on a working branch is not the plan's ``branch:``, and its span reads
+    the same commits), else the plan's ``branch:`` when that ref resolves, else ``HEAD``;
     ``base`` is ``since`` when given (a full commit id: a review interval's
     base), else the plan's ``base:`` (``origin/<b>`` preferred), else the
     repo's. A declared ``base:`` that resolves to no ref is a cause, never a
@@ -1613,22 +2085,29 @@ def _walk_branch(
         base, cause = _resolve_base(repo_dir, content)
     if base is None:
         return cause
-    head = plan.branch if plan.branch and coverage._git_ref_exists(repo_dir, plan.branch) else "HEAD"
+    if head is None:
+        on_ref = plan.branch and coverage._git_ref_exists(repo_dir, plan.branch)
+        head = plan.branch if on_ref else "HEAD"
     commits = _log_commits(repo_dir, f"{base}..{head}")
     if isinstance(commits, str):
         return commits
     subjects = [c.subject for c in commits]
     changed = set().union(*(c.files for c in commits)) if commits else set()
+    scoped_commits: dict[str, list[str]] = {}
+    for c in commits:
+        for n in _subject_chunks([c.subject], plan.scope, plan.chunks):
+            scoped_commits.setdefault(n, []).append(c.sha)
     return _BranchWalk(
         content, plan, head,
-        named=_subject_chunks(subjects, plan.scope, fallback=True),
-        scoped_named=_subject_chunks(subjects, plan.scope),
-        all_named=_named_ids(subjects),
+        named=_subject_chunks(subjects, plan.scope, plan.chunks, fallback=True),
+        scoped_named=set(scoped_commits),
+        all_named=_named_ids(subjects, plan.chunks),
         changed=changed,
+        scoped_commits=scoped_commits,
     )
 
 
-def built_report(plan_path: Path, repo_dir: Path) -> BuiltReport:
+def built_report(plan_path: Path, repo_dir: Path, *, head: "str | None" = None) -> BuiltReport:
     """Chunks with work committed on the plan's branch — git-walking, certifying nothing.
 
     A chunk is built when a commit on ``base..branch`` names it in its subject
@@ -1641,7 +2120,7 @@ def built_report(plan_path: Path, repo_dir: Path) -> BuiltReport:
     here, which a tag and an early arm can afford and a certification cannot
     (:func:`chunk_proposal`).
     """
-    walk = _walk_branch(plan_path, repo_dir)
+    walk = _walk_branch(plan_path, repo_dir, head=head)
     if walk is None:
         return BuiltReport(set())
     if isinstance(walk, str):
@@ -1653,12 +2132,112 @@ def built_report(plan_path: Path, repo_dir: Path) -> BuiltReport:
     return BuiltReport({c for c in walk.plan.chunks if _norm(c) in built})
 
 
-def built_chunks(plan_path: Path, repo_dir: Path) -> set[str]:
+def built_chunks(plan_path: Path, repo_dir: Path, *, head: "str | None" = None) -> set[str]:
     """:func:`built_report`'s ids alone — ``set()`` both when nothing is built and
     when git could not say. A caller that prints or advises from the answer asks
     :func:`built_report`, so the second case is named rather than read as the
-    first."""
-    return built_report(plan_path, repo_dir).built
+    first. ``head`` is the checkout, for a caller asking about the one it stands
+    on: on a working branch the plan's ``branch:`` holds none of its commits."""
+    return built_report(plan_path, repo_dir, head=head).built
+
+
+def chunks_first_built_in(
+    plan_path: Path,
+    repo_dir: Path,
+    *,
+    since: str,
+    head: str,
+    full_reviews: "Iterable[dict]" = (),
+    paths: "Iterable[str]" = (),
+    at: "str | None" = None,
+    unfinished: bool = False,
+) -> "list[str] | str":
+    """The chunks whose work first appears in the interval after ``since``, as
+    the plan prints them, in plan order; a cause string when the plan or git
+    cannot answer; ``[]`` for a plan with no chunks.
+
+    A ``verify-resolutions`` pass is trusted to carry only fixes (owner ruling
+    2026-11-24), and its interval is rated at BLOCKING only. Work a full review
+    never saw must not ride one, or a chunk ships reviewed at that depth and the
+    PR gate composes it as covered (#1305). This answers which chunks would.
+
+    A chunk counts when a commit on ``base..head`` names it, by the subject rule
+    :func:`built_report` uses (scoped, every subject when none carries the
+    scope), and that chunk is NOT already seen. A chunk is seen when a naming
+    commit lies outside the interval (reachable from ``since``: an earlier round
+    saw its work), when a naming commit's tree is one a review in
+    ``full_reviews`` read as its head (so the verbatim commit of a dirty-tree
+    review is not new work), or when one of those reviews of this plan's scope
+    names it (:func:`fact_chunks`). A fix commit naming an already-reviewed
+    chunk is therefore not new work, which is the common case: a fix round for
+    chunk N names chunk N.
+
+    Subjects are only one route in. ``paths`` are the interval's changed paths,
+    uncommitted ones included, read at ``at`` (default ``head``): a path that
+    only one chunk's Deliverables cover, for a chunk not yet seen, counts that
+    chunk too (:func:`_deliverable_chunks`, certifying). So work committed as
+    ``wip`` or not committed at all is found, and a fix touching a file two
+    chunks share credits neither. A plan with no ``scope:`` counts only
+    reviews anchored on this branch's commits as seeing a chunk: unscoped ids
+    (01, 02, ...) repeat across plans in the clone-shared store.
+
+    ``unfinished`` says the review at ``since`` was declared to complete no
+    chunk (:func:`declares_no_chunk`). A commit it read then shows only that
+    part of the chunk was seen, so it makes no chunk seen; a review naming the
+    chunk still does.
+
+    ``since`` is a full commit id. ``full_reviews`` are review fact bodies; the
+    caller decides which reviews are full, and this module parses no modes.
+    """
+    try:
+        content = Path(plan_path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"the plan cannot be read ({exc})"
+    plan = _read_plan(content)
+    if not plan.chunks:
+        return []
+    if not gitstate.is_object_id(since):
+        return f"the interval's start {since!r} is not a commit id"
+    repo_dir = Path(repo_dir)
+    base, cause = _resolve_base(repo_dir, content)
+    if base is None:
+        return cause or "the plan's base resolves to no ref"
+    branch = _log_commits(repo_dir, f"{base}..{head}")
+    if isinstance(branch, str):
+        return branch
+    interval = _log_commits(repo_dir, f"{since}..{head}")
+    if isinstance(interval, str):
+        return interval
+    in_interval = {c.sha for c in interval}
+    on_branch = {c.sha for c in branch}
+    reviews = [b for b in full_reviews if isinstance(b, dict)]
+    trees = {b.get("head_tree") for b in reviews if isinstance(b.get("head_tree"), str)}
+    seen = {
+        _norm(c) for b in reviews
+        if (b.get("scope") == plan.scope if plan.scope
+            else evidence.review_anchor(b) in on_branch)
+        for c in fact_chunks(b)
+    }
+    scope = plan.scope if plan.scope and any(
+        _carries_scope(c.subject, plan.scope) for c in branch
+    ) else None
+    first_in: set[str] = set()
+    for commit in branch:
+        for n in _subject_chunks([commit.subject], scope, plan.chunks):
+            if commit.sha not in in_interval or commit.tree in trees:
+                if not unfinished:
+                    seen.add(n)
+            else:
+                first_in.add(n)
+    changed = [p for p in paths if isinstance(p, str)]
+    if changed:
+        unseen = [c for c in plan.chunks if _norm(c) not in seen]
+        by_path = _deliverable_chunks(
+            content, unseen, plan.chunks, changed, _read_at(repo_dir, at or head),
+            kept_by_words=first_in,
+        )
+        first_in |= by_path.chunks
+    return [c for c in plan.chunks if _norm(c) in first_in - seen]
 
 
 def gate_arms(binding: "work_unit.Binding") -> bool:
@@ -1709,7 +2288,8 @@ def render_table(
     Columns: chunk id, state, the certifying fact id, its date, and the tags
     ``imported`` and ``built`` (``built`` is :func:`built_chunks`' answer, passed
     in because it walks git and only the caller knows whether to pay for it);
-    a chunk's ``reason`` is indented beneath its row. ``plan status``, the
+    a chunk's ``reason`` is indented beneath its row, and beneath that the
+    out-of-order line (:func:`ahead_of_line`) when one applies. ``plan status``, the
     ``/clear`` handoff's progress block and the PR payload's build-plan section
     all print these lines, each under its own indent. ``[]`` for a plan with no
     chunks. ``built_unavailable`` is :class:`BuiltReport`'s cause: when set, a
@@ -1728,10 +2308,11 @@ def render_table(
                 tag for tag, on in (("imported", st.imported), ("built", chunk_id in built)) if on
             ) or "-",
             st.reason,
+            ahead_of_line(chunk_id, st),
         )
         for chunk_id, st in states.items()
     ]
-    table = [("chunk", "state", "fact", "date", "tags", None), *rows]
+    table = [("chunk", "state", "fact", "date", "tags", None, None), *rows]
     widths = [max(len(row[i]) for row in table) for i in range(4)]
     lines: list[str] = []
     for row in table:
@@ -1739,6 +2320,8 @@ def render_table(
         lines.append(f"{line}  {row[4]}".rstrip())
         if row[5]:
             lines.append(f"    {row[5]}")
+        if row[6]:
+            lines.append(f"    {row[6]}")
     if built_unavailable:
         lines.append(f"built: unavailable ({built_unavailable})")
     return lines

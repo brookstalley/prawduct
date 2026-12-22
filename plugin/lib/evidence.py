@@ -60,10 +60,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import clock
+from . import entropy
 from . import gitstate
 
 SCHEMA_VERSION = 1
@@ -92,10 +93,17 @@ SUPPORTED_SCHEMAS = frozenset({1})
 # run for a tree after the per-worktree ``.test-evidence.json`` has moved on to
 # another branch. Like ``guard-refusal`` it is observational to the COVERAGE
 # data plane — ``coverage_algebra`` never reads it. Its readers are the
-# test-evidence freshness fallback (``gates._store_run_vouching``),
+# test-evidence composition (``gates._suite_composition``),
 # :func:`newest_suite_run` (through which consolidate waives a failure the base
 # tree already had, and checks the reviewed tree's own run accounts for every
 # failure), and ``evidence list``, which only displays it.
+#
+# ``test-command-run`` records one run of ONE declared test command, with its per-test
+# results in files beside the store (``suite_ledger``; design:
+# ``.prawduct/artifacts/test-evidence-ledger-design.md``). A kind of its own because every
+# ``test-run`` reader takes a fact as the whole suite, and one of several commands is not; a
+# plugin that does not know this kind lets it coexist and never vouches from it. Observational
+# to the coverage data plane, and kept in the clone that ran it, as ``test-run`` is.
 #
 # ``session-start`` records one session boundary (startup or /clear, never a
 # resume) — the denominator that turns a count of Stop-hook blocks or guard
@@ -123,6 +131,7 @@ KNOWN_KINDS = frozenset(
         "disposition",
         "guard-refusal",
         "test-run",
+        "test-command-run",
         "session-start",
         "chunk-imported",
         "chunk-retracted",
@@ -134,7 +143,14 @@ KNOWN_KINDS = frozenset(
 #: ``coverage_algebra.coverage_verdict``'s inputs — review edges and the
 #: resolution index — and a kind joins only if that function cannot see it.
 OBSERVATIONAL_KINDS = frozenset(
-    {"guard-refusal", "test-run", "session-start", "chunk-imported", "chunk-retracted"}
+    {
+        "guard-refusal",
+        "test-run",
+        "test-command-run",
+        "session-start",
+        "chunk-imported",
+        "chunk-retracted",
+    }
 )
 
 #: Kinds whose facts travel between clones on ``refs/notes/prawduct``
@@ -142,10 +158,19 @@ OBSERVATIONAL_KINDS = frozenset(
 #: verdict composes; ``chunk-imported`` and ``chunk-retracted`` ride too because
 #: ``plan_status.chunk_states`` reads them, and one made in one clone is
 #: otherwise invisible to every other — an unseen retraction leaves those clones
-#: certifying the chunk it withdrew. Every other kind is about the clone that wrote it (a
-#: suite run, a session boundary, a guard firing, a builder's disposition) and
-#: stays in that clone's store.
-TRANSPORTED_KINDS = frozenset({"review", "resolution", "chunk-imported", "chunk-retracted"})
+#: certifying the chunk it withdrew. ``disposition`` rides because a finding's
+#: answer (ACCEPT, FILE, a free fix) is about the finding, not the clone: left
+#: behind, every other clone reports the finding unanswered, re-raises it to its
+#: reviewers and sweeps it again. No gate reads one, so carrying it lifts none.
+#:
+#: The kinds left out each describe the clone that wrote them, and stay in its
+#: store: a ``guard-refusal`` is a control firing here, and its yield question
+#: is asked per clone (:func:`append_guard_refusal`); a ``test-run`` or ``test-command-run`` is a suite
+#: result about the machine and environment that ran it; a ``session-start`` is
+#: a session boundary of this clone, the denominator of its per-session rates.
+TRANSPORTED_KINDS = frozenset(
+    {"review", "resolution", "disposition", "chunk-imported", "chunk-retracted"}
+)
 
 
 def review_anchor(body: object) -> "str | None":
@@ -161,6 +186,30 @@ def review_anchor(body: object) -> "str | None":
         return None
     anchor = body.get("head_commit") or body.get("dispatch_commit")
     return anchor if isinstance(anchor, str) and anchor else None
+
+
+def branch_lineage(
+    project_dir: Path, merge_base: str, tip: str = "HEAD", *, ancestry_path: bool = False
+) -> "tuple[list[str] | None, str]":
+    """The branch's commits from ``merge_base`` to ``tip``, children before
+    parents (``--topo-order``), and ``""``; or ``None`` and git's error text.
+
+    The one reader of "this branch's commits", because two questions share the
+    range and answer differently after a base sync. The default is
+    ATTRIBUTION, ``merge_base..tip``: every commit the branch carries, its
+    merges included, so a review taken before a sync stays the branch's after
+    it. ``ancestry_path`` is DESCENT, the strict descendants of the merge-base:
+    a review the new merge-base is not an ancestor of drops out. A reader
+    picks the question by name here, never by re-deriving the argv. In topo
+    order the descent list ends at the commit that brought the merge-base in.
+    """
+    args = ["rev-list", "--topo-order"]
+    if ancestry_path:
+        args.append("--ancestry-path")
+    rc, out, err = run_git(project_dir, *args, f"{merge_base}..{tip}")
+    if rc != 0:
+        return None, err.strip() or f"git rev-list exited {rc}"
+    return out.split(), ""
 
 
 STORE_SUBDIR = "prawduct"
@@ -275,16 +324,15 @@ def _plugin_version() -> str | None:
 BUILD_SHA_LENGTH = 12
 #: Suffix on ``actor.build`` when the plugin tree differs from its commit.
 BUILD_DIRTY_SUFFIX = "+dirty"
-#: Git's repository-locating variables. A hook can run under a git hook or a
-#: caller that exported them for the PRODUCT repo, and git would then answer
-#: about the product rather than the plugin checkout.
-_REPO_LOCATING_ENV = (
-    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
-    "GIT_NAMESPACE",
-)
 _UNREAD = object()
 _build_memo: object = _UNREAD
+
+#: The environment variable that pins the running plugin's build, so a suite need not ask git
+#: about the checkout it runs from (that answer moves with every commit, and testament cannot
+#: reuse a result that read it). Test-only by name, like ``lib.clock.FROZEN_ENV``: nothing a
+#: consumer's shell sets for another reason carries it. Read once, when the memo first fills,
+#: so a test that sets :data:`_build_memo` directly still wins.
+PINNED_BUILD_ENV = "PRAWDUCT_TEST_ONLY_PINNED_PLUGIN_BUILD"
 
 
 def read_plugin_build(plugin_root: Path) -> str | None:
@@ -300,7 +348,10 @@ def read_plugin_build(plugin_root: Path) -> str | None:
     directory: a dirty sibling outside it did not change the code that ran.
     Runs with ``GIT_OPTIONAL_LOCKS=0``, so it never rewrites that index.
     Never raises (:func:`run_git` converts every failure)."""
-    env = {k: v for k, v in os.environ.items() if k not in _REPO_LOCATING_ENV}
+    # A hook can run under a git hook, or a caller that exported git's location
+    # variables for the PRODUCT repo; git would then answer about the product
+    # rather than the plugin checkout.
+    env = gitstate.env_without_repo_location()
     # A read must never refresh the checkout's index: this one is often a
     # developer's working tree, where a lock collides with their own git and a
     # rewritten index reads as activity to whatever watches its mtime.
@@ -330,8 +381,15 @@ def _plugin_build() -> str | None:
     its build, and a hook appending several facts pays the git calls once."""
     global _build_memo
     if _build_memo is _UNREAD:
-        _build_memo = read_plugin_build(_plugin_root())
+        pinned = os.environ.get(PINNED_BUILD_ENV)
+        _build_memo = pinned if pinned is not None else read_plugin_build(_plugin_root())
     return _build_memo  # type: ignore[return-value]
+
+
+def running_plugin_build() -> str | None:
+    """The running plugin's build, read once per process (:func:`_plugin_build`), for callers
+    outside this module that stamp the same value a fact's ``actor.build`` carries."""
+    return _plugin_build()
 
 
 def _session_epoch(project_dir: Path) -> str | None:
@@ -344,10 +402,6 @@ def _session_epoch(project_dir: Path) -> str | None:
     except OSError:
         return None
     return datetime.fromtimestamp(mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def append_fact(
@@ -406,7 +460,7 @@ def append_fact(
         "schema": SCHEMA_VERSION,
         "kind": kind,
         "id": fact_id,
-        "ts": _now_iso(),
+        "ts": clock.now_iso(),
         "actor": actor,
         "body": body,
     }
@@ -584,7 +638,7 @@ def append_guard_refusal(
     runs once per dispatch, so a fresh id per firing counts dispatches; a gate
     is re-asked several times a session about an unchanged repo, so the same id
     per *observation* is what counts events. With a key, the id is a digest of
-    ``(guard, dedupe_key)`` — no timestamp, no uuid — and the second
+    ``(guard, dedupe_key)`` — no timestamp, no random token — and the second
     observation of the same event appends nothing at all, so the store does not
     grow a line per poll. (``verdict_cache``'s key leaves ``guard-refusal``
     lines out — ``read_facts``'s ``coverage_fingerprint`` — so a firing never
@@ -655,8 +709,8 @@ def _append_guard_fact(project_dir, guard, body, dedupe_key, known_facts) -> dic
         )
     fact_id = "guard-{}-{}-{}".format(
         guard.strip(),
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
-        uuid.uuid4().hex[:8],
+        clock.now().strftime("%Y%m%dT%H%M%SZ"),
+        entropy.token_hex(8),
     )
     # `guard` LAST, not first: the id was minted from the parameter, so a body
     # carrying its own "guard" key must not win — a record whose grouping key
@@ -693,10 +747,16 @@ def append_test_run(project_dir: Path, body: dict) -> dict:
     ``body`` carries ``tree`` (the working tree the run met, as
     :func:`capture_tree` returned it), ``passed``/``failed``/``skipped``,
     ``duration_seconds``, ``source`` (``run`` | ``from-junit``), ``head``
-    (the commit checked out, when there is one), ``degraded`` when the run
-    reported itself so, and ``failed_tests`` — the evidence record's failing
+    (the commit checked out, when there is one), ``attempt`` (the record
+    attempt its ``test-command-run`` facts also name; no gate reads it),
+    ``degraded`` when the run reported itself so, and ``failed_tests`` — the evidence record's failing
     ids, under the same cap, omitted when it has none — which
-    :func:`run_failed_tests` reads, with ``failed`` telling whether the cap cut it. A restamp records no fact: it measures nothing, and the
+    :func:`run_failed_tests` reads, with ``failed`` telling whether the cap cut it; ``flaky``,
+    the record's flakes under its cap, omitted when there are none, which the flaky-test
+    advisory (``flaky_test_probes``) reads. With the
+    `Test caching` switch on, a whole-suite run also carries the runner's cache verdict
+    (``cache_judged``, ``uncacheable``, and ``causes_left_out``/``values_dropped`` when
+    non-zero; ``caching_switch.cache_verdict``). A restamp records no fact: it measures nothing, and the
     run whose counts it reuses already has its own. A later run on the same
     tree is a NEW fact, and the newest one for a tree decides it, so a red
     re-run supersedes an earlier green without editing the store.
@@ -707,8 +767,8 @@ def append_test_run(project_dir: Path, body: dict) -> dict:
     if not isinstance(body, dict) or not isinstance(body.get("tree"), str):
         return {"status": "error", "reason": "a test-run fact needs a tree"}
     fact_id = "test-run-{}-{}".format(
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
-        uuid.uuid4().hex[:8],
+        clock.now().strftime("%Y%m%dT%H%M%SZ"),
+        entropy.token_hex(8),
     )
     return append_fact(project_dir, "test-run", fact_id, body)
 
@@ -718,8 +778,8 @@ def newest_suite_run(store: dict, tree: str) -> "tuple[dict | None, str]":
     ``(fact, "")`` — or ``(None, reason)`` naming why there is none to trust.
 
     The NEWEST run on a tree decides, so a later green run supersedes an older
-    red one. A scratch worktree's narrowed run is skipped, as the freshness
-    reader (``gates._store_run_vouching``) skips it: a few files' run is not
+    red one. A narrowed run (a scratch worktree's, or a ``--narrow`` report) is skipped, as the freshness
+    reader (``gates._suite_composition``) skips it: a few files' run is not
     the suite, and it must not overrule a run that was.
 
     ``store`` is :func:`read_facts`' answer. Fails closed when that read failed,
@@ -835,7 +895,7 @@ def append_stop_block(
     correct whether or not its record lands.
     """
     stop_id = "{}-{}".format(
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), uuid.uuid4().hex[:8]
+        clock.now().strftime("%Y%m%dT%H%M%SZ"), entropy.token_hex(8)
     )
     results = []
     for gate in gates:
@@ -899,7 +959,7 @@ def append_session_start(project_dir: Path) -> dict:
     rates this fact exists for need only that a session began, so the
     SessionStart payload's ``source`` (``startup`` or ``clear``) is not read."""
     fact_id = "session-start-{}-{}".format(
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), uuid.uuid4().hex[:8]
+        clock.now().strftime("%Y%m%dT%H%M%SZ"), entropy.token_hex(8)
     )
     return append_fact(project_dir, "session-start", fact_id, {})
 
@@ -1232,12 +1292,61 @@ def has_fact(project_dir: Path, kind: str, fact_id: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+#: Commits listed per ``git log`` call by :func:`commits_since`.
+COMMITS_SINCE_PAGE = 256
+
+
+def commits_since(
+    project_dir: Path, epoch: int, *, no_merges: bool = False
+) -> "list[tuple[str, str, int, str]] | None":
+    """The commits reachable from HEAD committed at or after ``epoch``, newest first, as
+    ``(sha, abbreviated sha, commit epoch, subject)``; ``None`` when git cannot list them.
+
+    The cut is made here, on each commit's own ``%ct``, and not by git's ``--since`` or
+    ``--max-age``: those compare a date with the time now, which is the one kind of git option a
+    test runner cannot replay (``docs/test-determinism.md`` P10), and an epoch is already an
+    instant. History is read a page at a time and the walk stops at the first page whose last
+    commit is older than ``epoch``, so a long history costs one call, not a full listing. A commit
+    dated out of order behind such a page is not seen, as git's own date cut does not see it
+    either."""
+    # The first page reads HEAD, and every later page reads the commit that page opened with, so a
+    # HEAD that moves between pages cannot repeat or lose commits: from that commit on, the
+    # listing is the same rows, merges (if excluded) being the only commits ahead of it.
+    found: list[tuple[str, str, int, str]] = []
+    ref, skip = "HEAD", 0
+    while True:
+        rc, out, _err = run_git(
+            project_dir, "log", *(["--no-merges"] if no_merges else []),
+            f"--max-count={COMMITS_SINCE_PAGE}", f"--skip={skip}",
+            "--format=%H%x00%h%x00%ct%x00%s", ref,
+        )
+        if rc != 0:
+            return None
+        rows: list[tuple[str, str, int, str]] = []
+        # Split on "\n" alone: `str.splitlines` also cuts at form feed, U+2028 and the like, which a
+        # commit subject may carry, and one cut record would read as git failing.
+        for line in out.split("\n"):
+            if not line:
+                continue
+            sha, abbrev, committed, subject = (line.split("\0", 3) + ["", "", "", ""])[:4]
+            if not (sha and abbrev and committed.isdigit()):
+                return None
+            rows.append((sha, abbrev, int(committed), subject))
+        found.extend(row for row in rows if row[2] >= epoch)
+        if len(rows) < COMMITS_SINCE_PAGE or rows[-1][2] < epoch:
+            return found
+        if ref == "HEAD":
+            ref = rows[0][0]
+        skip += COMMITS_SINCE_PAGE
+
+
 def run_git(
     project_dir: Path,
     *args: str,
     env: dict | None = None,
     strip: bool = True,
     input: str | None = None,
+    bounded: bool = True,
 ) -> tuple[int, str, str]:
     """One git call; (returncode, stdout, stderr). Never raises — converts
     subprocess failures to a nonzero returncode with the message in stderr.
@@ -1253,6 +1362,11 @@ def run_git(
     A subcommand that reaches a remote (fetch, push, ls-remote…) takes
     :func:`network_timeout` instead of the local budget.
 
+    ``bounded=False`` runs with no time limit at all, and is for a write that
+    must never be killed partway: a timeout that lands mid-``git worktree
+    remove`` leaves a half-deleted tree still registered as a worktree. Its
+    caller owns proving, under the budget, that the write is safe to start.
+
     Output decodes as UTF-8 with ``surrogateescape``, as every subprocess in
     the plugin does (``tests/test_text_codec_policy.py``): git hands back
     file content, commit messages and pathnames as raw bytes, so one byte of a
@@ -1260,9 +1374,12 @@ def run_git(
     not be read" — and a pathname must survive the round trip back into a git
     argument byte for byte."""
     network = bool(args) and args[0] in _NETWORK_SUBCOMMANDS
-    timeout, unusable = network_timeout() if network else _git_timeout()
-    if unusable is not None:
-        return 1, "", unusable
+    if bounded:
+        timeout, unusable = network_timeout() if network else _git_timeout()
+        if unusable is not None:
+            return 1, "", unusable
+    else:
+        timeout = None
     try:
         proc = subprocess.run(
             ["git", *args],
@@ -1544,8 +1661,8 @@ def report_predates_tree(project_dir: Path, reports: "list[str | Path]") -> "str
     withholds too — as the live run path's before/after tree capture does.
 
     Three questions, each over the paths ``coverage_algebra.affects_test_outcome``
-    keeps (with the repo's ``suite_coupled_prefixes``), the predicate the tree
-    clause itself judges by:
+    keeps (with the declarations in force, ``coverage.suite_declarations``),
+    the predicate the tree clause itself judges by:
 
     1. **Edits.** A tracked or untracked (not ignored) file newer than the
        earliest run start — other than the reports and their scope records,
@@ -1579,7 +1696,7 @@ def report_predates_tree(project_dir: Path, reports: "list[str | Path]") -> "str
     reason, which withholds the stamp: the safe direction costs a later re-run,
     never a false green.
     """
-    from . import core, coverage_algebra  # noqa: PLC0415 — lazy: leaf modules, ingest-only
+    from . import coverage_algebra  # noqa: PLC0415 — lazy: leaf modules, ingest-only
 
     if not reports:
         return None
@@ -1591,10 +1708,14 @@ def report_predates_tree(project_dir: Path, reports: "list[str | Path]") -> "str
         starts.append(start_ns)
     report_ns = min(starts)
     root = Path(project_dir)
-    prefixes = core.suite_coupled_prefixes(gitstate.get_prawduct_dir(project_dir))
+    from . import coverage  # noqa: PLC0415 — lazy: coverage imports this module
+
+    declared = coverage.suite_declarations(project_dir, "HEAD")
 
     def coupled(paths: "list[str]") -> "list[str]":
-        return coverage_algebra.suite_coupled_files(sorted(set(paths)), prefixes)
+        return coverage_algebra.suite_coupled_files(
+            sorted(set(paths)), declared.coupled, declared.static
+        )
 
     rc, out, err = run_git(
         project_dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
@@ -1735,7 +1856,8 @@ def _report_run_start_ns(report: Path) -> "tuple[int | None, str]":
 
 
 def tree_diff(
-    project_dir: Path, tree_a: str, tree_b: str, paths: "list[str] | None" = None
+    project_dir: Path, tree_a: str, tree_b: str, paths: "list[str] | None" = None,
+    *, renames: bool = True,
 ) -> "list[str] | None":
     """Paths changed between two tree objects (``git diff --name-only``),
     or ``None`` when the diff cannot be computed (missing object, git
@@ -1743,6 +1865,13 @@ def tree_diff(
     contract. This is the diff the gates inject into the algebra and the
     dispatch side uses for its ``files_changed`` snapshot, so the recorded
     set and the composed edge-validity check agree by construction.
+
+    ``renames=False`` passes ``--no-renames``, so a renamed file lists both its
+    old and its new path; by default git's rename detection lists only the new
+    one. A relaxation asking whether a path set touches a risk surface wants it
+    off (``gates.fix_tail_deferral``), or a surface renamed away goes unseen.
+    The default stays on because the recorded ``files_changed`` snapshots and
+    the algebra's edge check were all taken with it, and must keep agreeing.
 
     ``paths`` narrows the question to a pathspec: *do these two trees differ on
     THESE files?* Asked of a whole tree the answer costs a full tree walk; asked
@@ -1769,9 +1898,9 @@ def tree_diff(
       Handed back as a pathspec that string matches nothing on disk, git
       reports no difference over a file it never compared, and a caller reading
       emptiness as agreement gets a fail-OPEN. ``-c core.quotepath=false`` is
-      NOT sufficient: a name containing ``"`` or ``\\`` stays quoted regardless
-      (pinned in ``tests/test_record_lint.py``), so only ``-z`` closes it. Same
-      reasoning, same fix as :func:`tree_entries`.
+      NOT sufficient: a name containing ``"`` or ``\\`` stays quoted regardless.
+      A line reader decodes it with ``gitstate.unquote_git_path``; this one takes
+      ``-z``, which needs no decoding. Same reasoning, same fix as :func:`tree_entries`.
     - ``:(literal)`` on each pathspec, because pathspecs are wildmatch patterns
       and real filenames carry glob metacharacters (``app/[id]/page.tsx`` is an
       ordinary route convention). Measured rather than assumed (2026-08-13):
@@ -1796,7 +1925,9 @@ def tree_diff(
             return None
     pathspec = ["--", *(f":(literal){p}" for p in paths)] if paths else []
     rc, out, _err = run_git(
-        project_dir, "diff", "--name-only", "-z", tree_a, tree_b, *pathspec
+        project_dir, "diff", "--name-only", "-z", *([] if renames else ["--no-renames"]),
+        tree_a, tree_b, *pathspec,
+        strip=False,
     )
     if rc != 0:
         return None
@@ -1965,7 +2096,7 @@ def tree_entries(project_dir: Path, tree: str) -> "list[tuple[str, str, str]] | 
     if not gitstate.is_object_id(tree):
         _attribute_bad_tree(tree)
         return None
-    rc, out, _err = run_git(project_dir, "ls-tree", "-r", "-z", "--full-tree", tree)
+    rc, out, _err = run_git(project_dir, "ls-tree", "-r", "-z", "--full-tree", tree, strip=False)
     if rc != 0:
         return None
     entries: list[tuple[str, str, str]] = []
@@ -2029,7 +2160,7 @@ def distinct_trees(facts: list[dict]) -> set[str]:
 #: offers them (a test holds the two rosters equal) — the text an unknown op,
 #: or a ``list`` or ``ingest`` usage error, prints.
 _CLI_USAGE = (
-    "Usage: prawduct-hook evidence {status|list [--kind <k>] [-n <count>]"
+    "Usage: prawduct-hook evidence {status|list [--kind <k>] [--id <fact-id>] [-n <count>] [--json]"
     "|ingest [--all] [--json]|sync [--no-push] [--json]|configure [--apply] [--json]}"
 )
 
@@ -2232,6 +2363,11 @@ def _cmd_status(project_dir: Path) -> int:
     size_line = _store_size_line(path)
     if size_line:
         print(size_line)
+    from . import suite_ledger  # noqa: PLC0415 — lazy: suite_ledger imports this module
+
+    footprint = suite_ledger.sidecar_footprint(project_dir)
+    if footprint and footprint[1]:
+        print(f"per-test result files: {footprint[0] / 1_000_000:.2f} MB in {footprint[1]} file(s)")
     trees = distinct_trees(result["facts"])
     print(f"trees referenced: {len(trees)}")
     _print_note_transport(project_dir, path, result)
@@ -2271,7 +2407,13 @@ def _cmd_status(project_dir: Path) -> int:
 
 
 def _cmd_list(project_dir: Path, argv: list[str]) -> int:
+    """``evidence list``: newest first, one row per fact. ``--id`` narrows to
+    one fact, and ``--json`` prints each matching envelope whole as a JSON
+    line, body included, for a reader that needs a fact's fields (the
+    bug-report intake asks for a certifying review's chunk fields, #1141-R10)."""
     kind_filter: str | None = None
+    id_filter: str | None = None
+    as_json = False
     limit = 20
     i = 0
     while i < len(argv):
@@ -2279,6 +2421,12 @@ def _cmd_list(project_dir: Path, argv: list[str]) -> int:
         if arg == "--kind" and i + 1 < len(argv):
             kind_filter = argv[i + 1]
             i += 2
+        elif arg == "--id" and i + 1 < len(argv):
+            id_filter = argv[i + 1]
+            i += 2
+        elif arg == "--json":
+            as_json = True
+            i += 1
         elif arg == "-n" and i + 1 < len(argv):
             try:
                 limit = max(1, int(argv[i + 1]))
@@ -2296,6 +2444,12 @@ def _cmd_list(project_dir: Path, argv: list[str]) -> int:
     facts = result["facts"]
     if kind_filter is not None:
         facts = [f for f in facts if f.get("kind") == kind_filter]
+    if id_filter is not None:
+        facts = [f for f in facts if f.get("id") == id_filter]
+    if as_json:
+        for fact in list(reversed(facts))[:limit]:
+            print(json.dumps(fact, sort_keys=True))
+        return 0
     if not facts:
         print("no matching facts")
         return 0
@@ -2351,6 +2505,12 @@ def _cmd_list(project_dir: Path, argv: list[str]) -> int:
         spent, ceiling = body.get("spent"), body.get("budget")
         if isinstance(spent, int) and isinstance(ceiling, int):
             guard_note += f" rounds={spent}/{ceiling}"
+        # The rounds the plan's cadence bought, which `spent` leaves out. A
+        # record without the key predates that allowance, and its `spent`
+        # counted them, so absence renders as nothing rather than as zero.
+        cadence = body.get("cadence")
+        if isinstance(cadence, int):
+            guard_note += f" cadence={cadence}"
         bound = body.get("bound")
         if isinstance(bound, str) and bound:
             guard_note += f" bound={bound}"

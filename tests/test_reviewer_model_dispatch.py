@@ -28,6 +28,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import critic_consolidate, model_tier  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
 
 MANIFEST_REL = ".prawduct/.critic-partials/manifest.json"
 
@@ -35,14 +37,7 @@ MANIFEST_REL = ".prawduct/.critic-partials/manifest.json"
 def _git_env(repo: Path) -> dict[str, str]:
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    return {
-        "HOME": str(home),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
+    return scrubbed_env(home)
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -70,11 +65,9 @@ def _repo_with_dirty_change(tmp_path: Path) -> Path:
 
 
 def _run_hook(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        cwd=str(repo), capture_output=True, text=True,
+    return run_hook(
+        *args, cwd=repo,
         env={**_git_env(repo), "CLAUDE_PLUGIN_ROOT": str(ROOT), "CLAUDE_PROJECT_DIR": str(repo)},
-        timeout=30,
     )
 
 

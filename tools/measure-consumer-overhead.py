@@ -261,9 +261,7 @@ def read_ledger(path: Path) -> list[dict]:
             "mode": (review.get("mode") or "").split(" ")[0],
             # The body of work a review was bought for. Carried because the
             # review round budget bounds a SCOPE rather than a branch, so any
-            # question about what that ceiling can reach is asked per scope —
-            # and because its absence is meaningful: a scope-less row makes the
-            # budget return `unavailable`, which never refuses.
+            # question about what that ceiling can reach is asked per scope.
             "scope": obj.get("scope"),
             "duration": obj.get("duration_seconds"),
             # NAMING, because this script already uses "measured" for something

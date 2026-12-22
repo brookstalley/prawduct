@@ -19,6 +19,8 @@ if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
 
 from fixtures.hook_env import HOOK, PLUGIN_ROOT, isolated_hook_run  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 # A retired hook subcommand: inert and silent on both streams wherever it runs,
 # so anything on its stderr came from the pre-dispatch guards.
@@ -35,16 +37,7 @@ def _git(cwd: Path, *args: str) -> None:
         capture_output=True,
         check=True,
         timeout=15,
-        env={
-            "HOME": str(home),
-            "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-            "GIT_CONFIG_GLOBAL": "/dev/null",
-            "GIT_CONFIG_SYSTEM": "/dev/null",
-            "GIT_AUTHOR_NAME": "T",
-            "GIT_AUTHOR_EMAIL": "t@example.com",
-            "GIT_COMMITTER_NAME": "T",
-            "GIT_COMMITTER_EMAIL": "t@example.com",
-        },
+        env=scrubbed_env(home),
     )
 
 
@@ -65,13 +58,7 @@ def _agent_worktree(tmp_path: Path) -> Path:
 
 
 def _run(*args: str, **kwargs) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        **kwargs,
-    )
+    return run_hook(*args, cwd=kwargs.get("cwd"), env=kwargs.get("env"))
 
 
 def test_the_note_fires_from_an_agent_worktree(tmp_path: Path) -> None:

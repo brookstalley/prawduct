@@ -64,6 +64,13 @@ def edges(clones, landings, out_dir, key_path):
                 break
         sample += [dict(mode=m, repo=a, intro=b, fixer=c, lines=d) for a, b, c, d in picked]
     rnd.shuffle(sample)
+    render(clones, sample, out_dir, key_path)
+
+
+def render(clones, sample, out_dir, key_path):
+    """Number the sampled edges, write their key, and write the classifier batches. Shared by
+    the study's sampler above and the re-run's (rerun_batches.py), so both runs show the
+    classifier the same text for an edge."""
     for i, s in enumerate(sample):
         s["id"] = f"e{i:03d}"
     os.makedirs(os.path.dirname(os.path.abspath(key_path)), exist_ok=True)

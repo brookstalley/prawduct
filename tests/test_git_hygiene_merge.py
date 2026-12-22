@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from _hook_inproc import run_hook, stub_children
 from lib import git_hygiene as gh
 from lib.git_hygiene import DONE, FAILED, KEPT, REMOVED, SKIPPED
 
@@ -45,8 +46,7 @@ print(open(path).read() if os.path.exists(path) else "[]")
 
 def git(cwd: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
-         "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *args],
+        ["git", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *args],
         cwd=str(cwd), capture_output=True, text=True, check=True,
     ).stdout
 
@@ -97,7 +97,40 @@ def fake(tmp_path, monkeypatch):
         def calls(self):
             log = d / "calls.log"
             return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+
+    # The script stays on PATH (a `which` finds it) while `gh` calls are answered in-process by
+    # its Python twin, so no test starts the script as a child; TestFakeGhParity holds them equal.
+    stub_children(monkeypatch, {"gh": _fake_gh_stub(d)})
     return Fake()
+
+
+def _fake_gh_stub(d: Path):
+    """`FAKE_GH`'s answers as Python: the same key from the same argv, call log and `fail-` files."""
+
+    def gh(argv: list[str], _input):
+        args = argv[1:]
+        with open(d / "calls.log", "a") as f:
+            f.write(json.dumps(args) + "\n")
+
+        def opt(name):
+            return args[args.index(name) + 1].replace("/", "--") if name in args else ""
+
+        if args[:2] == ["pr", "view"]:
+            key = "view-" + args[2]
+        elif args[:2] == ["pr", "edit"]:
+            key = "edit"
+        elif "--base" in args:
+            key = "base-" + opt("--base")
+        else:
+            key = opt("--state") + "-head-" + opt("--head")
+        if (d / ("fail-" + key)).exists():
+            return 1, "", ""
+        if key == "edit":
+            return 0, "", ""
+        path = d / (key + ".json")
+        return 0, (path.read_text() if path.exists() else "[]") + "\n", ""
+
+    return gh
 
 
 @pytest.fixture
@@ -476,10 +509,12 @@ class TestReap:
         wt = self._delegate(repo, tmp_path)
         calls = []
         real = gh._git_write
-        monkeypatch.setattr(gh, "_git_write", lambda cwd, *a: (calls.append(a), real(cwd, *a))[1])
+        monkeypatch.setattr(gh, "_git_write", lambda cwd, *a, **k: (calls.append((a, k)), real(cwd, *a, **k))[1])
         assert [s.result for s in gh.reap(repo, str(wt))] == [REMOVED, REMOVED]
-        [removal] = [c for c in calls if c[:2] == ("worktree", "remove")]
+        [(removal, kwargs)] = [c for c in calls if c[0][:2] == ("worktree", "remove")]
         assert removal == ("worktree", "remove", str(wt.resolve())), removal
+        # And it is never killed partway: a timeout mid-delete half-deletes the tree.
+        assert kwargs == {"bounded": False}, kwargs
 
     @pytest.mark.parametrize("ignore, caught_by", [
         (None, "it has uncommitted"),  # the worktree's own status already sees it
@@ -497,6 +532,123 @@ class TestReap:
         assert step.result == KEPT and step.detail.startswith(caught_by), step
         assert (wt / "vendor" / "lib" / "scratch.txt").exists()
 
+    # --- an earlier removal that stopped partway --------------------------------
+    # The removal marks itself in the worktree's administrative directory before it
+    # deletes anything. Only a tree that marker vouches for is finished; missing
+    # files without it are somebody's uncommitted deletions.
+
+    @staticmethod
+    def _killed_partway(monkeypatch, *doomed):
+        """Make the next removal delete ``doomed`` and then fail, the way a kill or
+        an I/O error mid-delete leaves it; return the real writer to restore."""
+        real = gh._git_write
+
+        def killed(cwd, *a, **k):
+            if a[:2] == ("worktree", "remove"):
+                for path in doomed:
+                    path.unlink()
+                return False, "killed"
+            return real(cwd, *a, **k)
+
+        monkeypatch.setattr(gh, "_git_write", killed)
+        return real
+
+    def test_missing_files_without_a_marker_are_somebodys_deletions_and_kept(self, repo, tmp_path):
+        """A delegate that deleted files and never committed looks exactly like an
+        interrupted removal; with no marker it is kept, and told both readings."""
+        wt = self._delegate(repo, tmp_path)
+        (wt / "delegate.txt").unlink()
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == KEPT and wt.exists() and has_branch(repo, "worktree-agent-1")
+        assert "no removal by git-tidy stopped partway here" in step.detail
+        assert "checkout -- ." in step.detail and "git worktree remove --force" in step.detail
+
+    @pytest.mark.parametrize("more", [
+        lambda wt: (wt / "new.txt").write_text("u"),
+        lambda wt: (wt / "a.txt").write_text("edited"),
+        lambda wt: (git(wt, "config", "status.showUntrackedFiles", "no"), (wt / "new.txt").write_text("u")),
+    ], ids=["untracked", "modified", "untracked-hidden-by-config"])
+    def test_deletions_beside_other_work_keep_the_worktree(self, repo, tmp_path, more):
+        """Even when the configuration hides an untracked file from a plain status."""
+        wt = self._delegate(repo, tmp_path)
+        (wt / "delegate.txt").unlink()
+        more(wt)
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == KEPT and "uncommitted or untracked" in step.detail
+        assert wt.exists()
+
+    def test_a_removal_that_fails_partway_says_so_and_a_reap_finishes_it(self, repo, tmp_path, monkeypatch):
+        wt = self._delegate(repo, tmp_path)
+        real = self._killed_partway(monkeypatch, wt / "delegate.txt", wt / "a.txt")
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == FAILED and step.detail.startswith("killed; it is partly deleted, still registered")
+        assert step.detail.endswith(f"`prawduct-hook git-tidy --reap {wt.resolve()}` finishes it")
+        monkeypatch.setattr(gh, "_git_write", real)
+        steps = gh.reap(repo, str(wt))
+        assert [(s.result, s.detail) for s in steps] == [
+            (REMOVED, "finished an earlier removal that had stopped partway"), (REMOVED, "")]
+        assert not wt.exists() and not has_branch(repo, "worktree-agent-1")
+
+    def test_a_removal_that_took_the_git_file_is_finished(self, repo, tmp_path, monkeypatch):
+        """git deletes in directory order and `.git` can go early; then no git
+        command knows the tree. The finish puts the pointer back first."""
+        wt = self._delegate(repo, tmp_path)
+        real = self._killed_partway(monkeypatch, wt / ".git", wt / "a.txt")
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == FAILED and "it is partly deleted" in step.detail and "--reap" in step.detail
+        monkeypatch.setattr(gh, "_git_write", real)
+        assert [s.result for s in gh.reap(repo, str(wt))] == [REMOVED, REMOVED]
+        assert not wt.exists()
+
+    def test_a_submodule_worktree_that_stopped_partway_is_finished(self, repo, tmp_path, monkeypatch):
+        """Its own deletions, .gitmodules among them, must not read as a dirty
+        submodule or an unlistable one; its submodule's repository is still
+        checked for commits no remote has."""
+        wt = self._with_submodule(repo, tmp_path)
+        self._integrate(repo)
+        real = self._killed_partway(monkeypatch, wt / ".gitmodules", wt / "delegate.txt")
+        assert gh.reap(repo, str(wt))[0].result == FAILED
+        monkeypatch.setattr(gh, "_git_write", real)
+        assert [s.result for s in gh.reap(repo, str(wt))] == [REMOVED, REMOVED]
+        assert not wt.exists()
+
+    def test_a_submodule_commit_made_since_keeps_a_partway_tree(self, repo, tmp_path, monkeypatch):
+        wt = self._with_submodule(repo, tmp_path)
+        self._integrate(repo)
+        real = self._killed_partway(monkeypatch, wt / "delegate.txt")
+        gh.reap(repo, str(wt))
+        monkeypatch.setattr(gh, "_git_write", real)
+        sub = wt / "vendor" / "lib"
+        git(sub, "checkout", "-q", "-b", "side")
+        commit(sub, "unpublished.txt")
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == KEPT and "holds commits none of its remote-tracking" in step.detail and wt.exists()
+
+    def test_a_file_added_since_keeps_a_partway_tree(self, repo, tmp_path, monkeypatch):
+        wt = self._delegate(repo, tmp_path)
+        real = self._killed_partway(monkeypatch, wt / "delegate.txt")
+        gh.reap(repo, str(wt))
+        monkeypatch.setattr(gh, "_git_write", real)
+        (wt / "new.txt").write_text("u")
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == KEPT and "added or edited in it since" in step.detail and wt.exists()
+
+    def test_a_removal_that_fails_before_deleting_says_only_why_and_leaves_no_marker(
+        self, repo, tmp_path, monkeypatch
+    ):
+        wt = self._delegate(repo, tmp_path)
+        real = gh._git_write
+        monkeypatch.setattr(gh, "_git_write",
+                            lambda cwd, *a, **k: (False, "refused") if a[:2] == ("worktree", "remove")
+                            else real(cwd, *a, **k))
+        [step] = gh.reap(repo, str(wt))
+        assert (step.result, step.detail) == (FAILED, "refused") and wt.exists()
+        # No marker: a later deletion in this tree is somebody's, not the removal's.
+        (wt / "delegate.txt").unlink()
+        monkeypatch.setattr(gh, "_git_write", real)
+        [step] = gh.reap(repo, str(wt))
+        assert step.result == KEPT and "no removal by git-tidy stopped partway" in step.detail
+
     def test_the_main_worktree_cannot_be_reaped(self, repo, tmp_path):
         wt = self._delegate(repo, tmp_path)
         [step] = gh.reap(wt, str(repo))
@@ -505,10 +657,7 @@ class TestReap:
 
 class TestCommand:
     def _run(self, cwd, *args, home):
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
-        env["HOME"] = str(home)
-        return subprocess.run([sys.executable, str(HOOK), "git-tidy", *args], cwd=str(cwd),
-                              capture_output=True, text=True, env=env, timeout=120)
+        return run_hook("git-tidy", *args, cwd=cwd, env={"HOME": str(home)})
 
     def test_after_merge_through_the_command(self, repo, tmp_path, fake):
         sha = feature_pushed(repo, "feat/x")
@@ -657,8 +806,9 @@ class TestEveryFailureBranchKeepsTheWork:
 
     def test_reap_with_unreadable_status_fails(self, repo, tmp_path, monkeypatch):
         wt = TestReap()._delegate(repo, tmp_path)
-        real = gh._git
-        monkeypatch.setattr(gh, "_git", lambda cwd, *a: None if a[:1] == ("status",) else real(cwd, *a))
+        real = gh.evidence.run_git
+        monkeypatch.setattr(gh.evidence, "run_git",
+                            lambda cwd, *a, **k: (128, "", "") if a[:1] == ("status",) else real(cwd, *a, **k))
         [step] = gh.reap(repo, str(wt))
         assert step.result == FAILED and "could not read its status" in step.detail and wt.exists()
 
@@ -673,3 +823,30 @@ class TestEveryFailureBranchKeepsTheWork:
         p = gh.plan(repo, roots=[], offline=False)
         assert any("upstream tracking" in pr for pr in p.problems) and not p.fully_checked
         assert "Nothing to tidy." not in gh.render(p)
+
+
+@pytest.mark.uncacheable("its subject is the fake gh script, run as the child it is")
+class TestFakeGhParity:
+    """`FAKE_GH` is the real-child fake and `_fake_gh_stub` its in-process twin: two copies of
+    one fake, held equal over every branch of the script."""
+
+    ARGVS = [
+        ["pr", "view", "31"], ["pr", "view", "32"], ["pr", "edit", "7", "--base", "main"],
+        ["pr", "list", "--base", "feat/x"],
+        ["pr", "list", "--state", "merged", "--head", "feat/x"], ["pr", "list", "--state", "open"],
+    ]
+
+    def test_the_script_and_its_twin_answer_alike(self, tmp_path, monkeypatch):
+        d = tmp_path / "fakegh"
+        d.mkdir()
+        exe = d / "gh"
+        exe.write_text(FAKE_GH.replace("#!PYTHON", f"#!{sys.executable}"))
+        exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+        monkeypatch.setenv("FAKE_GH_DIR", str(d))
+        (d / "view-31.json").write_text('{"number": 31}')
+        (d / "base-feat--x.json").write_text('[{"number": 4}]')
+        (d / "fail-view-32").write_text("")
+        twin = _fake_gh_stub(d)
+        for argv in self.ARGVS:
+            proc = subprocess.run([str(exe), *argv], capture_output=True, text=True)
+            assert (proc.returncode, proc.stdout, proc.stderr) == twin(["gh", *argv], None), argv

@@ -11,7 +11,8 @@ TTL expiry, a session-start sweep, and an explicit override.
 
 Two layers:
   * Unit — lib/critic_marker (write/clear/review_active + TTL + fallbacks).
-  * Behavioral — the real CLI via subprocess (the reviewer's actual attack path).
+  * Behavioral — the hook's own CLI entry point, run in-process by `run_plugin_hook`
+    (the reviewer's actual path through the command; not a process-boundary test).
 """
 
 from __future__ import annotations
@@ -28,11 +29,15 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from lib import critic_consolidate as cc  # noqa: E402
+from lib import clock  # noqa: E402
 from lib import critic_marker as cm  # noqa: E402
 
-# Reuse the proven plugin-runtime subprocess harness (same tests/ dir → importable
-# under pytest's prepend import mode).
+# Reuse the plugin-runtime harness, which runs the hook in-process with mock git and gh
+# (same tests/ dir → importable under pytest's prepend import mode). A test whose subject
+# is the process boundary itself uses `run_plugin_hook_child` instead.
 from test_plugin_runtime import run_plugin_hook  # noqa: E402
+from conftest import TEST_NOW_EPOCH, scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 def _prawduct(tmp_path: Path) -> Path:
@@ -111,7 +116,7 @@ class TestCriticMarkerUnit:
         any age. A predicate that unlinked while answering would be a second,
         silent home for that decision, reachable by any caller who only asked."""
         prawduct = _prawduct(tmp_path)
-        old = datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 120)
+        old = clock.now() - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 120)
         marker = _write_marker(prawduct, started_at=_iso(old))
         active, age = cm.review_active(prawduct)
         assert active is False
@@ -119,7 +124,7 @@ class TestCriticMarkerUnit:
 
     def test_boundary_just_inside_ttl_is_active(self, tmp_path):
         prawduct = _prawduct(tmp_path)
-        recent = datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS - 120)
+        recent = clock.now() - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS - 120)
         _write_marker(prawduct, started_at=_iso(recent))
         active, age = cm.review_active(prawduct)
         assert active is True
@@ -137,7 +142,7 @@ class TestCriticMarkerUnit:
     def test_corrupt_and_old_marker_is_stale(self, tmp_path):
         prawduct = _prawduct(tmp_path)
         marker = _write_marker(prawduct, raw="not json")
-        old = (datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 600)).timestamp()
+        old = TEST_NOW_EPOCH - cm.CRITIC_ACTIVE_TTL_SECONDS - 600
         import os
         os.utime(marker, (old, old))
         active, _ = cm.review_active(prawduct)
@@ -193,7 +198,7 @@ class TestClearGuardCLI:
         here, and the case it must no longer touch is asserted beside it.
         """
         prawduct = _prawduct(tmp_path)
-        old = datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 300)
+        old = clock.now() - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 300)
         _write_marker(prawduct, started_at=_iso(old))
         result = run_plugin_hook("clear", tmp_path, "--session-start", git_status=" M src/app.py")
         assert result.returncode == 0, result.stderr
@@ -238,7 +243,7 @@ class TestClearGuardCLI:
 
     def test_stale_marker_does_not_block_bare_clear(self, tmp_path):
         prawduct = _prawduct(tmp_path)
-        old = datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 300)
+        old = clock.now() - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 300)
         _write_marker(prawduct, started_at=_iso(old))
         result = run_plugin_hook("clear", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -262,12 +267,7 @@ def _real_repo(tmp_path: Path) -> Path:
 
     repo = tmp_path / "repo"
     repo.mkdir()
-    env = {
-        "HOME": str(tmp_path / "_home"),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-    }
+    env = scrubbed_env(tmp_path / "_home")
     (tmp_path / "_home").mkdir(exist_ok=True)
 
     def git(*args):
@@ -285,21 +285,9 @@ def _real_repo(tmp_path: Path) -> Path:
 
 
 def _run_real(command: str, repo: Path, *args: str):
-    import subprocess
-
     root = Path(__file__).resolve().parent.parent / "plugin"
-    env = {
-        "HOME": str(repo.parent / "_home"),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "CLAUDE_PLUGIN_ROOT": str(root),
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    return subprocess.run(
-        [sys.executable, str(root / "bin" / "prawduct-hook"), command, *args],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    env = scrubbed_env(repo.parent / "_home", CLAUDE_PLUGIN_ROOT=str(root))
+    return run_hook(command, *args, cwd=repo, env=env)
 
 
 class TestCriticBeginEndCLI:
@@ -469,7 +457,7 @@ class TestConcurrentDispatchGuard:
         partials = prawduct / ".critic-partials"
         partial = self._complete_the_roster(repo)
         # Expire the marker: strictly past the TTL, so review_active() is False.
-        stale = datetime.now(timezone.utc) - timedelta(
+        stale = clock.now() - timedelta(
             seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 60
         )
         (prawduct / cm.MARKER_NAME).write_text(
@@ -651,7 +639,7 @@ class TestConcurrentDispatchGuard:
         repo = self._dispatch(tmp_path)
         prawduct = repo / ".prawduct"
         self._complete_the_roster(repo)
-        stale = datetime.now(timezone.utc) - timedelta(
+        stale = clock.now() - timedelta(
             seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 60
         )
         (prawduct / cm.MARKER_NAME).write_text(
@@ -1215,11 +1203,10 @@ class TestArchiveMessagesNameTheWayBack:
 
 def _expired(prawduct: Path) -> None:
     """Age the marker strictly past the TTL, in the SAME clock domain the code
-    reads. Every actor here — this stamp, `review_active`, and the CLI
-    subprocess — runs on the real wall clock; a frozen `now` on one side and a
-    real clock on the other turns a TTL into a test that goes red at
-    stamp+TTL."""
-    old = datetime.now(timezone.utc) - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 60)
+    reads. Every actor here — this stamp, `review_active`, and the hook's CLI
+    — reads `lib.clock`, which the suite pins; a stamp on a real clock beside a pinned
+    reader (or the reverse) turns a TTL into a test that goes red at stamp+TTL."""
+    old = clock.now() - timedelta(seconds=cm.CRITIC_ACTIVE_TTL_SECONDS + 60)
     _write_marker(prawduct, started_at=_iso(old))
 
 
@@ -1485,6 +1472,16 @@ class TestMarkerAndFindingsReaderInventory:
         ("plugin/bin/prawduct-hook", "cmd_stop", "marker_present()"):
             "tests/test_stop_abandoned_critic.py::TestChunk05ConsolidateOrBlock"
             "::test_complete_partials_self_heal",
+        # The stage line's observation (#1309): a review live within its time
+        # limit, or one consolidated this turn, means the turn was in the critic
+        # stage. It only asks — it never clears or consolidates — and nothing
+        # gates on what it reads.
+        ("plugin/lib/stage_line.py", "observed_stages", "review_active()"):
+            "tests/test_stage_line.py::TestReviewFixes"
+            "::test_a_stale_review_marker_is_not_critic",
+        ("plugin/lib/stage_line.py", "observed_stages", "findings_cache_path()"):
+            "tests/test_stage_line.py::TestObservedStages"
+            "::test_critic_from_a_review_or_a_reflection",
         ("plugin/lib/critic_consolidate.py", "begin_review", "review_active()"):
             "tests/test_critic_session_guard.py::TestConcurrentDispatchGuard"
             "::test_refuses_while_a_review_is_live_and_leaves_it_intact",
@@ -1817,10 +1814,11 @@ class TestAnUnanswerableRosterIsAnnouncedAsItself:
         assert "consolidation lib unavailable" in (cm.LAST_ROSTER_ERROR or "")
 
     def test_the_notice_for_an_unanswerable_roster_does_not_claim_liveness(self, tmp_path):
-        """The head an operator actually reads. Loaded in-process rather than
-        driven through the CLI: the branch is reachable only when the
-        consolidation lib cannot answer, and there is no honest way to arrange
-        that across a subprocess boundary without breaking the install itself.
+        """The head an operator actually reads. The hook is loaded as a module
+        and its import patched, rather than driven through `run_plugin_hook`: the
+        branch is reachable only when the consolidation lib cannot answer, and
+        making it unanswerable for a whole CLI run would break the plugin tree
+        that run loads.
         """
         import importlib.machinery  # noqa: PLC0415 — the extensionless hook script
         import importlib.util  # noqa: PLC0415

@@ -11,7 +11,6 @@ main checkout's directory, and only then the directory itself.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -21,13 +20,14 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 sys.path.insert(0, str(ROOT))
 from lib import gitstate  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 HOOK = ROOT / "bin" / "prawduct-hook"
 
 
 def _git(repo: Path, *args: str) -> str:
     proc = subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        ["git", *args],
         cwd=str(repo), capture_output=True, text=True, timeout=15,
     )
     assert proc.returncode == 0, f"git {args} failed: {proc.stderr}"
@@ -72,6 +72,15 @@ def test_a_declared_product_name_wins_as_a_slug(tmp_path):
     assert gitstate.project_label(repo) == "acme-widgets"
 
 
+def test_an_annotated_name_labels_the_product_without_its_comment(tmp_path):
+    """An owner's annotated line: the label is the name alone."""
+    repo = _repo(tmp_path / "widgets", "git@github.com:x/other.git")
+    (repo / ".prawduct" / "project-state.yaml").write_text(
+        'product_identity:\n  name: "acme"          # Owner ruling 2026-11-17.\n'
+    )
+    assert gitstate.project_label(repo) == "acme"
+
+
 def test_a_placeholder_name_declares_nothing(tmp_path):
     repo = _repo(tmp_path / "checkout", "git@github.com:x/real.git")
     _declare(repo, "{{product_name}}")
@@ -101,10 +110,9 @@ def test_the_ledger_records_the_label_not_the_mount_path(tmp_path):
         "commit_reviewed": head, "files_reviewed": ["app.py"],
         "findings": [], "summary": "No issues found.",
     }))
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(repo)}
-    r = subprocess.run(
-        [sys.executable, str(HOOK), "ledger-append", "--event", "review.critic", "--trigger", "explicit"],
-        cwd=str(repo), capture_output=True, text=True, timeout=60, env=env,
+    r = run_hook(
+        "ledger-append", "--event", "review.critic", "--trigger", "explicit",
+        cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)},
     )
     assert r.returncode == 0, r.stderr
     lines = (repo / ".prawduct" / ".governance-ledger.jsonl").read_text().splitlines()
@@ -121,11 +129,7 @@ def test_the_briefing_still_reads_the_declared_name_verbatim(tmp_path):
 def test_review_stats_reports_the_label_not_the_mount_path(tmp_path):
     """The report header, the other place the directory name used to leak."""
     repo = _repo(tmp_path / "opt" / "venv", "git@github.com:pacepace/discodon.git")
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(repo)}
-    r = subprocess.run(
-        [sys.executable, str(HOOK), "review-stats", "--json"],
-        cwd=str(repo), capture_output=True, text=True, timeout=60, env=env,
-    )
+    r = run_hook("review-stats", "--json", cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout)["project"] == "discodon"
 

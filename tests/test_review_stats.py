@@ -22,12 +22,12 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 import subprocess
 from pathlib import Path
 
+from _hook_inproc import run_hook
+
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
-HOOK = ROOT / "bin" / "prawduct-hook"
 LEDGER_REL = ".prawduct/.governance-ledger.jsonl"
 CHUNK_MODE = "chunk (lighter pass, not ready for push)"
 FINAL_MODE = "final (full review, ready for push)"
@@ -37,19 +37,12 @@ CUMULATIVE_MODE = "cumulative (bundle review, ready for merge)"
 def _env(repo: Path) -> dict[str, str]:
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    return {
-        "HOME": str(home),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "CLAUDE_PROJECT_DIR": str(repo),
-    }
+    return scrubbed_env(home, CLAUDE_PROJECT_DIR=str(repo))
 
 
 def _run(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "review-stats", *args],
-        cwd=str(repo), capture_output=True, text=True, env=_env(repo), timeout=30,
-    )
+    """`prawduct-hook review-stats <args>` from ``repo``, in-process (`tests/_hook_inproc.py`)."""
+    return run_hook("review-stats", *args, cwd=repo, env=_env(repo))
 
 
 def _event(
@@ -426,17 +419,32 @@ class TestSpanRollup:
         ])
         report = json.loads(_run(repo, "--json").stdout)
         by = {e["span"]: e for e in report["by_span"]}
-        assert [e["span"] for e in report["by_span"]] == ["bounded", "full"]
+        assert [e["span"] for e in report["by_span"]] == ["bounded", "full", "release"]
         assert by["bounded"]["reviews"] == 1 and by["bounded"]["findings"]["blocking"] == 1
         assert by["full"]["reviews"] == 2
         assert by["full"]["reasons"] == {"path-not-clean": 1, "unrecorded": 1}
         assert "reasons" not in by["bounded"]
 
+    def test_a_release_batch_review_is_its_own_span_not_a_full_one(self, tmp_path):
+        """A release batch review (`critic-begin --span release`) reads from the
+        release anchor, not a branch's bundle: filed under `full`, its anchor
+        sentence would read as a decline code."""
+        repo = tmp_path / "repo"
+        release = _event(mode=CUMULATIVE_MODE, stage="boundary")
+        release["review"].update(span="release", bounded_from=None,
+                                 span_reason="436f44d3 adds the release file .prawduct/releases/v3.10.0.md")
+        _write_ledger(repo, [release])
+        report = json.loads(_run(repo, "--json").stdout)
+        by = {e["span"]: e for e in report["by_span"]}
+        assert (by["release"]["reviews"], by["full"]["reviews"]) == (1, 0)
+        assert by["full"]["reasons"] == {} and "reasons" not in by["release"]
+
     def test_both_spans_are_listed_at_zero(self, tmp_path):
         repo = tmp_path / "repo"
         _write_ledger(repo, [_event(mode=CHUNK_MODE)])
         report = json.loads(_run(repo, "--json").stdout)
-        assert [(e["span"], e["reviews"]) for e in report["by_span"]] == [("bounded", 0), ("full", 0)]
+        assert [(e["span"], e["reviews"]) for e in report["by_span"]] == [
+            ("bounded", 0), ("full", 0), ("release", 0)]
 
     def test_the_human_rendering_prints_the_split_and_the_reasons(self, tmp_path):
         repo = tmp_path / "repo"
@@ -575,6 +583,48 @@ class TestSkipCounting:
         assert "1 corrupt line(s)" in result.stdout
 
 
+class TestReadSortRollup:
+    """A repeat cumulative records how its bundle sorted by what this branch's
+    boundary reviews had rated (`gates.read_sort`). The report sums the class
+    sizes over the cumulatives that recorded one, and counts the rest apart:
+    a first review, an underivable sort and an event from before the key all
+    record none, and none of them is a sort of zero files."""
+
+    def _sorted(self, never: int, changed: int, unchanged: int) -> dict:
+        event = _event(mode=CUMULATIVE_MODE, stage="boundary")
+        event["review"]["read_sort"] = {
+            "never_read": [f"n{i}.py" for i in range(never)],
+            "changed": [f"c{i}.py" for i in range(changed)],
+            "unchanged": [f"u{i}.py" for i in range(unchanged)],
+        }
+        return event
+
+    def test_the_classes_are_summed_and_the_unsorted_counted_apart(self, tmp_path):
+        repo = tmp_path / "repo"
+        unsorted = _event(mode=CUMULATIVE_MODE, stage="boundary")
+        unsorted["review"]["read_sort"] = None  # a first review's cache carries null
+        _write_ledger(repo, [
+            self._sorted(1, 2, 3), self._sorted(0, 1, 4),
+            unsorted,
+            _event(mode=CUMULATIVE_MODE),  # before the key
+            _event(mode=CHUNK_MODE, stage="inner"),  # not a cumulative: not counted
+        ])
+        report = json.loads(_run(repo, "--json").stdout)
+        assert report["read_sort"] == {
+            "reviews": 2, "unsorted": 2, "never_read": 1, "changed": 3, "unchanged": 7,
+        }
+        human = _run(repo).stdout
+        assert "read sort: 2 sorted cumulative(s) — 1 never read, 3 changed, 7 unchanged; 2 with no sort" in human
+
+    def test_a_malformed_sort_is_unsorted_not_zero(self, tmp_path):
+        repo = tmp_path / "repo"
+        bad = _event(mode=CUMULATIVE_MODE, stage="boundary")
+        bad["review"]["read_sort"] = {"never_read": ["a.py"]}  # classes missing
+        _write_ledger(repo, [bad])
+        report = json.loads(_run(repo, "--json").stdout)
+        assert (report["read_sort"]["reviews"], report["read_sort"]["unsorted"]) == (0, 1)
+
+
 class TestJsonSchemaStability:
     """The --json shape is TEL-7A4X's contract — key changes must bump
     REPORT_SCHEMA_VERSION (and these pins) deliberately, never drift."""
@@ -586,7 +636,7 @@ class TestJsonSchemaStability:
         assert list(report) == [
             "schema_version", "project", "generated_at", "window", "dispositions", "events_total",
             "native_review", "skipped", "overall", "by_role_model_mode", "by_scope", "by_stage", "by_span",
-            "consolidated_by", "above_reviewer_ceiling", "top_files",
+            "read_sort", "consolidated_by", "above_reviewer_ceiling", "top_files",
             "files_attributed_total", "learning",
         ]
         # 1 -> 2 when the `learning` block arrived. A key change, so the
@@ -623,7 +673,16 @@ class TestJsonSchemaStability:
         # 13 -> 14 (native-review-inner): `native_review` gained `by_stage`,
         # inner and boundary native runs apart. A nested key change, pinned
         # below so the next one is caught too.
-        assert report["schema_version"] == 14
+        # 14 -> 15 (boundary-review-per-release Chunk 06): `by_span` gained a
+        # `release` entry, the release batch review, which had read as `full`
+        # and filed its anchor sentence among full's decline codes. Added.
+        # 15 -> 16 (#1355 Chunk 01): `read_sort`, how repeat cumulatives'
+        # bundle files sorted by what this branch's boundary reviews had rated.
+        # Added.
+        assert report["schema_version"] == 16
+        assert list(report["read_sort"]) == [
+            "reviews", "unsorted", "never_read", "changed", "unchanged",
+        ]
         assert list(report["native_review"]) == [
             "runs", "duration_measured", "countable_runs", "findings", "by_stage",
         ]
@@ -646,7 +705,7 @@ class TestJsonSchemaStability:
         assert list(report["by_scope"][0]) == ["scope", *stat_keys]
         assert list(report["by_stage"][0]) == ["stage", *stat_keys]
         assert [list(e) for e in report["by_span"]] == [
-            ["span", *stat_keys], ["span", *stat_keys, "reasons"],
+            ["span", *stat_keys], ["span", *stat_keys, "reasons"], ["span", *stat_keys],
         ]
         assert list(report["top_files"][0]) == ["path", "actionable_findings", "findings"]
         for key in ("duration_measured", "duration_self_reported"):
@@ -900,7 +959,7 @@ class TestDurationProvenanceSplit:
             _event(duration=300),
         ])
         report = json.loads(_run(repo, "--json").stdout)
-        assert report["schema_version"] == 14
+        assert report["schema_version"] == 16
         assert report["overall"]["duration_total_seconds"] == 900
         assert report["overall"]["duration_median_seconds"] == 450
 
@@ -1232,6 +1291,7 @@ sys.path.insert(0, str(ROOT))
 from lib import dispositions as _dispositions  # noqa: E402
 from lib import evidence as _evidence  # noqa: E402
 from lib import stats as _stats  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
 
 
 def _git_repo(tmp_path: Path) -> Path:

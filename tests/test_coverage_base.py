@@ -23,20 +23,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import coverage  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 def _env(repo: Path) -> dict[str, str]:
     home = repo.parent / "_home"  # outside the repo: macOS pyc caches land under HOME
     home.mkdir(exist_ok=True)
-    return {
-        "HOME": str(home),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-        "CLAUDE_PROJECT_DIR": str(repo),
-        "CLAUDE_PLUGIN_ROOT": str(ROOT),
-    }
+    return scrubbed_env(home, CLAUDE_PROJECT_DIR=str(repo), CLAUDE_PLUGIN_ROOT=str(ROOT))
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -77,10 +71,7 @@ def _stacked_repo(tmp_path: Path, *, base_line: str, checkout: str = "feature/b"
 
 
 def _resolve_base_cli(repo: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "resolve-base"], cwd=str(repo),
-        capture_output=True, text=True, timeout=60, env=_env(repo),
-    )
+    return run_hook("resolve-base", cwd=repo, env=_env(repo))
 
 
 class TestThePlansBaseSteersTheResolver:

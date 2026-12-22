@@ -27,13 +27,13 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import inspect
-import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+
+from _hook_inproc import run_hook
 
 _ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = _ROOT / "bin" / "prawduct-hook"
@@ -50,16 +50,7 @@ _hook_loader.exec_module(_hook)
 
 
 def _run(repo: Path, argv: list[str]) -> subprocess.CompletedProcess:
-    env = os.environ.copy()
-    env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), *argv],
-        cwd=str(repo),
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=30,
-    )
+    return run_hook(*argv, cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
 
 
 # --- The structural pin ------------------------------------------------------
@@ -565,7 +556,8 @@ def test_every_dispatched_command_appears_in_the_documented_list():
         "check-operator-verification", "accept-operator-verification",
         "verify-operator-verification", "check-change-log-entry",
         "check-branch-pushed",
-        "check-releasability", "archive-plan", "check-released", "check-pr-doc-only",
+        "check-releasability", "check-boundary-coverage", "archive-plan", "check-released",
+        "check-pr-doc-only",
         "check-pr-hygiene", "check-pr-body",
         "check-plugin-active",
         "check-learnings-pairing", "learnings-migrate", "learnings-compact",
@@ -584,6 +576,8 @@ def test_every_dispatched_command_appears_in_the_documented_list():
         "worktrees",
         "git-tidy",
         "stale-plugin-caches",
+        "determinism-scan",
+        "test-caching",
         "plan",
         "native-review",
     }

@@ -16,8 +16,8 @@ reconciled contract:
   * legacy evidence without the field keeps pre-split behavior (absent ⇒ empty)
 
 The gate shipped (v1.4 F4b) with no direct test module — these are its first.
-Real git repos, real hook subprocess: the gate's job is git + filesystem
-inspection, and mocking either would test nothing useful.
+Real git repos, the real hook run in-process (`tests/_hook_inproc.py`): the gate's job is git
++ filesystem inspection, and mocking either would test nothing useful.
 """
 
 from __future__ import annotations
@@ -30,31 +30,21 @@ from pathlib import Path
 
 import pytest
 
+from _hook_inproc import EXITED_PID, run_hook
+
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
 
 
 def _git(repo: Path, *args: str) -> None:
     env = os.environ.copy()
-    env.setdefault("GIT_AUTHOR_NAME", "test")
-    env.setdefault("GIT_AUTHOR_EMAIL", "test@example.com")
-    env.setdefault("GIT_COMMITTER_NAME", "test")
-    env.setdefault("GIT_COMMITTER_EMAIL", "test@example.com")
     subprocess.run(
         ["git", *args], cwd=str(repo), env=env, check=True, capture_output=True
     )
 
 
 def _run_gate(repo: Path) -> subprocess.CompletedProcess:
-    env = os.environ.copy()
-    env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "verify-coverage"],
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=30,
-    )
+    return run_hook("verify-coverage", cwd=repo, env={"CLAUDE_PROJECT_DIR": str(repo)})
 
 
 def _write_evidence(repo: Path, **overrides) -> None:
@@ -253,6 +243,79 @@ class TestOutOfRemitFilesAreNotGated:
         control = _run_gate(gated_repo)
         assert control.returncode == 1
         assert "missing-coverage: web/app.ts" in control.stderr
+
+    def test_a_change_in_only_an_unread_language_is_never_called_covered(
+        self, gated_repo: Path
+    ):
+        """A product whose change is all Swift: the verifier read none of it,
+        so the gate judged nothing. It must not gate on files it cannot vouch
+        for (exit 0), and must not close on an `ok:` that reads as a coverage
+        pass either — architecture.md's per-file dispatch norm: a language
+        with no rules is never reported as passed. A prose-only change keeps
+        its `ok: 0` (`test_a_declared_bucket_still_takes_precedence`): nothing
+        there needed a test."""
+        (gated_repo / "Sources").mkdir()
+        (gated_repo / "Sources" / "App.swift").write_text("let a = 1\n")
+        _git(gated_repo, "add", ".")
+        _git(gated_repo, "commit", "-q", "-m", "swift only")
+        _write_evidence(
+            gated_repo,
+            changes_referenced=[],
+            changes_out_of_remit=["Sources/App.swift", ".prawduct/.test-evidence.json"],
+        )
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 0, result.stderr
+        assert "ok:" not in result.stdout
+        assert (
+            "unchecked: no changed file was judged; 1 of the 2 out-of-remit "
+            "file(s) could be executed by a test and were not read"
+        ) in result.stdout
+
+    def test_a_config_only_change_is_unchecked_too(self, gated_repo: Path):
+        """Config a test could execute (`is_executable_path`) is just as unread
+        as Swift: the line names what was not read, not a language."""
+        (gated_repo / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+        _git(gated_repo, "add", ".")
+        _git(gated_repo, "commit", "-q", "-m", "config only")
+        _write_evidence(
+            gated_repo,
+            changes_referenced=[],
+            changes_out_of_remit=["pyproject.toml", ".prawduct/.test-evidence.json"],
+        )
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 0, result.stderr
+        assert "unchecked: no changed file was judged; 1 of the 2" in result.stdout
+        assert "ok:" not in result.stdout
+
+    def test_a_deleted_out_of_remit_file_leaves_nothing_unchecked(
+        self, gated_repo: Path
+    ):
+        """A verifier may list a deleted path as out of remit. Nothing is left
+        on disk to test, so it does not turn the result into `unchecked:`."""
+        (gated_repo / "Sources").mkdir()
+        (gated_repo / "Sources" / "Old.swift").write_text("let a = 1\n")
+        _git(gated_repo, "add", ".")
+        _git(gated_repo, "commit", "-q", "-m", "add swift")
+        _git(gated_repo, "checkout", "-q", "main")
+        _git(gated_repo, "merge", "-q", "--ff-only", "feature/x")
+        _git(gated_repo, "checkout", "-q", "feature/x")
+        _git(gated_repo, "rm", "-q", "Sources/Old.swift")
+        _git(gated_repo, "commit", "-q", "-m", "delete swift")
+        _write_evidence(
+            gated_repo,
+            changes_referenced=[],
+            changes_out_of_remit=["Sources/Old.swift", ".prawduct/.test-evidence.json"],
+        )
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 0, result.stderr
+        assert "unchecked:" not in result.stdout
+        assert "ok: 0 judged changed file(s) covered" in result.stdout
 
     def test_wrong_typed_out_of_remit_fields_are_schema_violations(
         self, gated_repo: Path
@@ -468,6 +531,81 @@ class TestNonExecutableFilesAreNotGated:
         assert result.returncode == 1
         assert "missing-coverage: config/app.yaml" in result.stderr
 
+    def _declare(self, repo: Path, extra: str = "") -> None:
+        """Declare on the integration branch and bring it into the feature
+        branch, where a declaration is in force."""
+        _git(repo, "checkout", "-q", "main")
+        (repo / ".prawduct" / "project-state.yaml").write_text(
+            "coverage_required: true\nstatic_content_prefixes:\n  - design/\n" + extra
+        )
+        _git(repo, "commit", "-q", "-am", "declare")
+        _git(repo, "checkout", "-q", "feature/x")
+        _git(repo, "merge", "-q", "--no-edit", "main")
+
+    def _add_static(self, repo: Path) -> None:
+        (repo / "design").mkdir(exist_ok=True)
+        (repo / "design" / "site.css").write_text("body { margin: 0 }\n")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-q", "-m", "static")
+        _write_evidence(repo, changes_referenced=[], changes_unjudged=[])
+
+    def test_declared_static_content_is_a_note_not_a_blocker(self, gated_repo: Path):
+        """#1239: nothing executes a declared static file, so the floor asks no
+        test to reference it, and says so rather than dropping it silently."""
+        self._declare(gated_repo)
+        self._add_static(gated_repo)
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 0, result.stderr
+        assert "missing-coverage" not in result.stderr
+        assert "design/site.css" in result.stdout
+
+    def test_the_same_file_undeclared_still_gates(self, gated_repo: Path):
+        self._add_static(gated_repo)
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 1
+        assert "missing-coverage: design/site.css" in result.stderr
+
+    def test_an_uncommitted_declaration_exempts_nothing(self, gated_repo: Path):
+        """The floor judges the committed diff, so it reads HEAD's declaration.
+        One only in the working tree must not exempt a committed file."""
+        self._add_static(gated_repo)
+        (gated_repo / ".prawduct" / "project-state.yaml").write_text(
+            "coverage_required: true\nstatic_content_prefixes:\n  - design/\n"
+        )
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 1
+        assert "missing-coverage: design/site.css" in result.stderr
+
+    def test_a_declaration_only_this_branch_carries_exempts_nothing(self, gated_repo: Path):
+        """A governance change cannot supply its own authority: a branch that
+        declares its own files static still owes them a test reference."""
+        (gated_repo / ".prawduct" / "project-state.yaml").write_text(
+            "coverage_required: true\nstatic_content_prefixes:\n  - design/\n"
+        )
+        self._add_static(gated_repo)  # commits the declaration with the file
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 1
+        assert "missing-coverage: design/site.css" in result.stderr
+
+    def test_a_coupled_prefix_under_the_declaration_still_gates(self, gated_repo: Path):
+        """A path a test reads as data is never static, here as at the
+        freshness check."""
+        self._declare(gated_repo, "suite_coupled_prefixes:\n  - design/\n")
+        self._add_static(gated_repo)
+
+        result = _run_gate(gated_repo)
+
+        assert result.returncode == 1
+        assert "missing-coverage: design/site.css" in result.stderr
+
     @pytest.mark.parametrize(
         "bucket,note",
         [
@@ -514,6 +652,12 @@ class TestVoidRecordGetsTheSuiteRemedy:
     answer with `gates.suite_remedy`'s remedy for the state the record is in,
     not "emit F4a fields" and not a coverage verdict over empty lists."""
 
+    @pytest.fixture(autouse=True)
+    def _fixed_hostname(self, monkeypatch):
+        """The stamp and the gate both name this host; a fixed name keeps them equal without
+        either asking the machine."""
+        monkeypatch.setattr("socket.gethostname", lambda: "test-host")
+
     @staticmethod
     def _void(repo: Path, stamp: dict, **overrides) -> None:
         fields = dict(
@@ -532,15 +676,16 @@ class TestVoidRecordGetsTheSuiteRemedy:
     def _dead_stamp() -> dict:
         from lib import record_progress
 
-        child = subprocess.Popen([sys.executable, "-c", "pass"])
-        child.wait()
         return {
-            "pid": child.pid,
+            "pid": EXITED_PID,  # a pid no process can hold
             "host": record_progress.this_host(),
             "started_at": "2026-11-15T10:00:00Z",
             "command": "x",
         }
 
+    @pytest.mark.uncacheable(
+        "its subject is a live recorder process the gate probes through the process table"
+    )
     def test_a_stub_in_progress_says_wait(self, gated_repo: Path):
         from lib import gates, record_progress
 
@@ -580,3 +725,19 @@ class TestVoidRecordGetsTheSuiteRemedy:
         result = _run_gate(gated_repo)
         assert "record attempt" not in result.stderr
         assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "rel", ["skills/critic/goals-1-3.md", "skills/critic/review-protocol.md"]
+)
+def test_the_critic_reads_unchecked_as_neither_a_pass_nor_a_finding(rel: str):
+    """The Critic is the gate's reader, and its Symbol coverage row once acted
+    only on exit 1, so an exit-0 `unchecked:` would be recorded as covered. Both
+    payloads carry the row (chunk mode reads goals-1-3.md alone), so both are
+    read, each bound to its own Symbol coverage line."""
+    rows = [
+        line for line in (ROOT / rel).read_text().splitlines()
+        if line.startswith("- **Symbol coverage:**")
+    ]
+    assert len(rows) == 1, rel
+    assert "Exit 0 with `unchecked:` → neither a pass nor a finding." in rows[0]

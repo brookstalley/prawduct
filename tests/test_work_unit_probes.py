@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import shlex
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -25,8 +24,8 @@ from lib.advisory_store import (
     read_store,
     run_sync_advisories,
 )
+from _hook_inproc import run_hook
 
-HOOK = Path(__file__).resolve().parents[1] / "plugin" / "bin" / "prawduct-hook"
 
 
 @pytest.fixture(autouse=True)
@@ -38,8 +37,7 @@ def _isolated_registry():
 
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
-         "-c", "commit.gpgsign=false", *args],
+        ["git", "-c", "commit.gpgsign=false", *args],
         cwd=str(repo), capture_output=True, text=True, check=True,
     ).stdout
 
@@ -161,11 +159,10 @@ class TestFollowingTheRemedy:
 
         argv = shlex.split(action)
         assert argv[:3] == ["prawduct-hook", "plan", "bind"]
-        proc = subprocess.run(
-            [sys.executable, str(HOOK), *argv[1:]],
-            cwd=str(repo), capture_output=True, text=True, timeout=60,
-            env={"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-                 "HOME": str(tmp_path), "CLAUDE_PROJECT_DIR": str(repo)},
+        proc = run_hook(
+            *argv[1:], cwd=repo,
+            env={"HOME": str(tmp_path), "CLAUDE_PROJECT_DIR": str(repo),
+                 "PYTHONDONTWRITEBYTECODE": "1"},
         )
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.startswith("bound: ")

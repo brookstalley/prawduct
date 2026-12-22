@@ -327,6 +327,45 @@ def retired_keys_on(line: str) -> list[str]:
 RELEASE_VALUE_RE = re.compile(r"^v\d+\.\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.]+)?$")
 
 
+def normalize_version(release: str) -> str:
+    """``3.2.0`` and ``v3.2.0`` name the same release; tags carry the ``v``.
+
+    Public because ``release_verification`` needs the identical rule: the two
+    gates sit at opposite ends of the same release and must agree on what the
+    operator's argument means, and a second copy is how they would stop agreeing.
+    """
+    return release if release.startswith("v") else f"v{release}"
+
+
+def release_order(version: object) -> "tuple | None":
+    """An ordering key for a release value (:data:`RELEASE_VALUE_RE`, its ``v``
+    optional: :func:`normalize_version`), else None.
+
+    The one home of release order: a date an entry carries says when it was
+    written, not which release cut it. A prerelease sorts below its release, and
+    prerelease identifiers compare as SemVer orders them: split on dots, a
+    numeric identifier by number and below any alphanumeric one, and a shorter
+    run below a longer one it begins (``rc.9`` < ``rc.10`` < ``rc.10.1``)."""
+    version = normalize_version(version) if isinstance(version, str) else ""
+    if not RELEASE_VALUE_RE.match(version):
+        return None
+    numbers, _, pre = version[1:].partition("-")
+    release = tuple(int(part) for part in numbers.split("."))
+    if not pre:
+        return release, (1,)
+    return release, (0, tuple((0, int(part), "") if part.isdigit() else (1, 0, part)
+                              for part in pre.split(".")))
+
+
+def release_rank(release: object, date: str) -> tuple:
+    """How a scope's tagged entries order: by release (:func:`release_order`),
+    a tag that is no version below every version, and the ``date`` only between
+    entries the release cannot tell apart. The maximum is the scope's newest
+    entry of its highest release."""
+    order = release_order(release)
+    return (0, (), date) if order is None else (1, order, date)
+
+
 def validate_change_log_tags(
     entries: list[ChangeLogEntry],
 ) -> tuple[list[str], list[str]]:

@@ -149,22 +149,89 @@ in `docs/governance-telemetry.md`.
 
 The CLI groups by responsibility. Every subcommand is read-only unless marked mutating.
 
+- **Dispatcher option** — `--project-dir <absolute path>` (added 2026-11-26, #1253), accepted
+  after any subcommand and before a bare `--` (later tokens stay the passthrough command's), as
+  `--project-dir <p>` or `--project-dir=<p>`. `_dispatch` removes it before any command parses its
+  arguments, `chdir`s to the path and makes it the project dir over `CLAUDE_PROJECT_DIR` and the
+  cwd, so every command, PDT-WT9K included, sees one tree. Every refusal exits 1, names itself and
+  runs nothing: a missing value, two different trees, a relative path, a path that does not exist,
+  is not a git work tree, or is a subdirectory rather than its toplevel. Not the usage error 2,
+  which `critic-begin` already reads as "scope widened, re-dispatch". The same tree twice, after
+  path normalisation, is one tree. Hooks never pass it; the `context: fork` skills accept
+  it as an argument and pass it to each call, because a fork starts in the launch repo whoever
+  invokes it.
 - **Hook lifecycle** — `clear` (orientation always; session reset only at a boundary, which also ingests the branch's notes and prints `N evidence fact(s) ingested from refs/notes/prawduct` when N > 0 — `--brief-only` skips both, mutating),
   `stop` (session-end gate), `subagent-stop` (consolidate, mutating). Called
   by the harness, not by humans.
 - **Critic data plane** — `critic-begin [--force] [--chunks a,b]` (write dispatch manifest, mutating;
-  `--force` overrides both pre-dispatch refusals, exit-3 no-review-needed and exit-4 budget-exhausted
+  after argument parsing its first stdout line on every outcome is `PRAWDUCT: tree <toplevel> ·
+  <branch or (detached)> @ <sha12>`, the tree it judged (#1253);
+  `--force` overrides the pre-dispatch refusals: exit-3 no-review-needed, exit-4 budget-exhausted,
+  exit-7 stale test evidence and exit-9 credential shapes
   — see § Error Model; `--chunks` names build-plan chunks the review certifies, beside any its span certifies
   (`methodology/planning.md` "Chunk state") — a comma list,
   repeatable, de-duplicated, normalised to the plan's spelling; `--chunk` (the old one-element
-  alias) is gone and is a usage error (exit 1) naming `--chunks`; omitted, the declared set is the code-derived proposal; an id the plan
+  alias) is gone and is a usage error (exit 1) naming `--chunks`; omitted, the declared set is the code-derived proposal
+  (a path proposes a chunk only while every earlier open chunk is proposed — `methodology/planning.md`
+  "Chunk state"), except that a `chunk` dispatch whose proposal names more than one chunk is refused
+  before anything is written (exit 8, `chunks-ambiguous`, § Error Model), and so is a `final`/`cumulative`
+  whose proposal leaves an open chunk unnamed (exit 8, `chunks-unnamed`;
+  `plan_status.ChunkProposal.left_out` owns which, `--force` does not pass it, a release span is not asked);
+  `--chunks proposed` accepts the proposal as it stands and declares nothing; `--chunks none` (added
+  2026-12-17) declares that the review completes no chunk, recorded as `chunks: []` with
+  `chunks_declared: true`, and such a fact certifies nothing by name or by span; the manifest and fact record
+  `chunks_declared` (whether `--chunks` was passed) and `chunks_evidence` (what named each proposed
+  chunk); an id the plan
   does not declare is refused before the tree capture as `unknown-chunk` (exit 1); an empty id is a
   usage error (exit 1); a declared id outside the proposal is recorded with a `WARNING:` note;
   `--session-model <id>` is the model the dispatcher runs as, from which code answers the
   manifest's `reviewer_model` and prints it as a `reviewer model:` line — absent, the reviewer
   ceiling is assumed and a note says so; `--tier` never moves it; on a development build's
   `cumulative`, a `native review paired` line tells the fork to dispatch the manifest's
-  `native_review` wrapper, and a dev cumulative that does not pair says why in a note),
+  `native_review` wrapper, and a dev cumulative that does not pair says why in a note;
+  `--span release`, with `--mode cumulative` only (added 2026-11-26, #1232), is the release batch
+  review: run on the integration base's own checkout at its tip with a clean tree, its interval is
+  the release anchor → HEAD (from the oldest owed entry's first parent instead when one sits at or
+  before the anchor, 2026-11-26), `files_reviewed` is the changed files of every release entry
+  `check-boundary-coverage` reads not covered that still differ at HEAD from that start or from the
+  release anchor (one differing only from the anchor is rated against it), and the rest of
+  the span is `files_context`; the manifest and fact record `span: release` and a `span_reason`
+  naming the anchor, and the fact is never a coverage edge (only the release check's
+  `batch_review_covers` credits it). Refused with exit 1 and `--span release refused (<code>)`
+  on stderr, before anything is written: `off-base` (not the base's checkout, or HEAD is not the
+  base's tip), `dirty-tree`, `no-anchor`, `unevaluable` (the classification could not run),
+  `no-subject` (what is owed changes nothing that still differs from the start or the anchor); exit 3 when every
+  release entry is already covered. `--force` overrides none of them, and the review round budget
+  never charges it. A plain `--mode cumulative` on the integration base's own branch with HEAD at
+  its tip derives `--span release` itself when the release check's policy is `boundary_review:
+  per_release` (added 2026-11-26, #1232, `boundary_coverage.integration_base_tip`,
+  `review_lane.release_policy`; under `per_pr` it stays the plain `cumulative` it was) and says so in a note; a derived span that refuses reads `the release batch review refused
+  (<code>)`. Any other `--span` value, or `--span` with another mode, is exit 1; a `cumulative`
+  other than a release batch review records `read_full` and `read_blocking` on the manifest and
+  fact (added 2026-12-15, #1355): the judgeable subject files it rates on every goal and at
+  BLOCKING-only rigor. A fact without them records nothing as read. On a repeat, where a boundary
+  review on the branch's history already exists, it also records `read_sort`
+  (`{never_read, changed, unchanged}`, `gates.read_sort`) and prints the three counts in a note; a
+  sort that cannot be derived is a note and no key, and the dispatch is otherwise unchanged. A
+  bounded repeat with a sort is narrowed (added 2026-12-15, #1355): its subject files a review
+  already rated go on the manifest as `files_blocking_only` (exactly its `read_blocking`) with
+  `files_shape_reopened` (those on a declared risk surface or a dependency manifest), the dispatch
+  directives name them, and the fact records `files_shape_reopened` and `findings_narrowed` (the
+  findings below BLOCKING consolidation recorded as observations because they name only those
+  files; 0 when it narrowed and demoted none). A file outside the delta still owed a read (never
+  read, or changed since every rating that vouches for it; a rating never vouches for bytes its own
+  review's BLOCKING finding named) makes the span `full` with `span_reason: never-read`. The sort
+  covers judgeable review subjects only, the population `read_full` is written from. A repeat whose base moved is carried when the last
+  boundary review on the branch has a clean path, a suite run met HEAD's tree and the sort was
+  derived (added 2026-12-15, #1355, `gates.carry_verdict`): the span stays `full` with
+  `span_reason: carried`, the files the sort calls unchanged leave `files_reviewed` for
+  `files_carried` (manifest, fact and findings cache; `files_context` too; a later fix is priced
+  against both, `coverage_algebra.reviewed_surface`), changed files are narrowed as on a
+  bounded repeat, no native review is paired, and the fact is a coverage edge when every
+  judgeable changed file is in `files_reviewed` or `files_carried`, so a plugin without the key
+  reads it as no edge. A failed condition keeps `span_reason: base-moved` and the note names it.
+  `dispatch_directives` is on the manifest when a reviewer
+  model is set or the roster has three reviewers),
   `critic-consolidate`
   (merge partials → evidence fact, mutating; reads the Critic's dispatch mark WITHOUT consuming it
   and writes the optional `dispatched_at` review-fact body key when the mark is this review's —
@@ -191,7 +258,9 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   the newest by default, exit 0, or exit 1 with why), `critic-end`, `critic-discard` (archive-then-remove a
   stranded review's partials, mutating), `critic-restore <review-id>` (copy an archived review's
   manifest + partials back so it consolidates under its own id, mutating — `critic-discard`'s
-  inverse), `evidence status|list` (`status` also prints `N transported fact(s) with no note on
+  inverse), `evidence status|list` (`list [--kind <k>] [--id <fact-id>] [-n <count>] [--json]`:
+  one row per fact, newest first, or with `--json` each matching envelope whole as a JSON line, body
+  included — added 2026-11-23, #1141; `status` also prints `N transported fact(s) with no note on
   their commit, on this branch's commits (merge base..HEAD)` — what `evidence sync` re-attaches
   before it pushes; older facts are not counted;
   every `evidence` op exits 0 ok, 1 a reported failure, 2 usage — an unknown op or a bad flag —
@@ -218,9 +287,28 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   From a harness scratch worktree, `test-evidence record` is admitted through the ephemeral guard
   into the shared store only: it appends the `test-run` fact with `narrowed: true` and `ceiling`
   (the paths/args run) and writes no per-worktree `.test-evidence.json`; `--no-rerun` and
-  `--from-counts` there exit 2, since neither records a fact. A narrowed fact is attribution only —
-  the freshness fallback neither vouches nor denies by it. `test-status` prints its verdict line
-  first, then one line per scratch worktree's newest narrowed run (at most 10); its exit code is
+  `--from-counts` there exit 2, since neither records a fact. Each `record` that reads one report
+  per declared command also appends one `test-command-run` fact per command (#1289), with its per-test
+  results beside the store. `record --command <n|id>` runs or ingests (one `--from-junit`) that
+  declared command alone, appends its fact and leaves `.test-evidence.json` untouched; until the fact
+  lands, a marker the gates read as that command's newest, refused run stands. `--parallel` runs the
+  declared commands concurrently. `--command` with `--no-rerun`/`--from-counts`, and `--parallel`
+  with an ingest, a restamp, counts or a single `--command`, exit 2. `record --narrow --command <n|id>
+  --from-junit <report>` (#1277; `--command` may be omitted when one command is declared) appends a
+  narrowed `test-command-run` fact (`narrowed: true`, `ran_at`, per-test results) and, for older
+  plugins, a narrowed `test-run` fact with `cleared`, and leaves `.test-evidence.json` untouched;
+  `--narrow` with any other source or `--rerun-failed` exits 2. A narrowed command run is never a
+  base: the suite readers compose it per test onto its command's newest whole run that met the tree
+  (`suite_ledger.compose`), so a failure there denies its command, a same-tree pass after a failure
+  is a flake judged by `flaky_policy`, and with no base it can deny but never vouch. Every suite
+  verdict (`test-status`, the Stop and PR gates, release readiness) comes from that one composition,
+  per declared command, the worktree's record weighed among the store's runs. A fix round reads the
+  narrowed runs too (`gates.fix_round_clearance`): each declared command's narrow runs on this tree,
+  begun after its newest whole run on the branch, green, and rerunning that command's failures,
+  their manifests covering every test file changed since. When it clears, `test-status` prints
+  `narrow-cleared:` after its stale verdict. `test-status` prints its verdict line
+  first, then one line per scratch worktree's newest narrowed run (at most 10; a `--narrow` fact is not
+  listed there); its exit code is
   unchanged. A record attempt that has not landed prints `running:` (its recorder alive) or
   `stale (interrupted):` (gone) ahead of the verdict, both exit 1 (#1178). `test-status --wait
   [--timeout N]` (default 300s, at most 3600) blocks until the record lands or the recorder dies
@@ -300,10 +388,77 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   `stale_count`, `stale_bytes`, and `profiles[]`, each with `config_roots[]`, `cache`,
   `cache_readable`, `manifest` (`ok` | `missing` | `unreadable`), `ungraded_reason` (`null` when
   graded), `in_use[]`, `stale[]{path, bytes}`, `stale_bytes` and `ungraded[]`.
+- **Determinism scan** — `determinism-scan [--json]` (read-only): the test-determinism and
+  dependency-scope sites that already exist at HEAD, largest blast radius first, and the tool state
+  left in the checkout that changes test outcomes (`lib/determinism_lint.py` owns what counts).
+  `/prawduct:janitor`'s Test Fitness theme reads it. Exit 0 whenever the scan ran, whatever it
+  found; 2 on an unknown argument; 3 when HEAD could not be read. `--json` keys: `status`
+  (`scanned` | `unchecked`); on `unchecked`, `reason`; on `scanned`, `sites[]{check, path, line,
+  detail}`, `tool_state[]{path, detail}`, `scanned` (Python files read, so an empty `sites[]` is a
+  scan of something), `unparsed[]` and `unruled[]` (test files in a language with no rules yet).
 - **PR / release gates & views** — `check-pr-doc-only`, `check-change-log-entry`,
   `check-branch-pushed` (0/1/**3**),
-  `check-releasability [--release vX.Y.Z]`, `check-released vX.Y.Z [--json] [--allow-unverifiable]`,
+  `check-releasability [--release vX.Y.Z]` (under `boundary_review: per_release`, read at the
+  integration branch's tip, it also refuses with exit 1 on `check-boundary-coverage --gate`'s
+  verdict, nothing pending or not: `boundary-uncovered:` naming each entry not covered and the
+  release batch review, or `boundary-unevaluable:`; under `per_pr` only on a `tail-deferred`
+  entry, classified with nothing pending when `per_release` was declared since the release
+  anchor; added 2026-11-26, #1232),
+  `check-released vX.Y.Z [--json] [--allow-unverifiable]`,
   `resolve-base`. (`regen-views` and `stamp-merged` were removed — § Direction, #303.)
+  **`check-boundary-coverage [--json] [--gate]`** (read-only, advisory without `--gate`; owner `lib/boundary_coverage.py`)
+  classifies first-parent commits on the integration base: the one that added each release-pending
+  scope's fragment, unioned with every commit after the **release anchor** that changes a judgeable
+  file, one entry per commit. The anchor is the nearer the tip of the newest first-parent commit
+  adding `.prawduct/releases/<version>.md` and the oldest first-parent commit containing the
+  merge-base of the base and the newest version tag (so a tag on a promotion merge the base never
+  contains still anchors); a candidate reached through a merge's second parent (a back-merge) anchors on
+  the base's own commit that release shipped, never the merge; with neither, no commit is walked and
+  the report says so.
+  Classes: `no-judgeable`, `pr-covered`, `pr-transferred`, `batch-covered`, `release-bookkeeping`,
+  `reverted`, `inner-only`, `tail-deferred`, `uncovered`, `direct` or `unknown`, each with its reason.
+  `reverted` (covered; added 2026-11-26, #1232) is an entry not otherwise covered every judgeable
+  file of whose change is back, at the base's tip, to its content both at the release anchor and
+  where the release span starts (the anchor, or the first parent of the oldest owed entry at or
+  before it), or whose diff against its first parent, read, changes no judgeable file (a merge whose
+  branch's changes were already on the base), so nothing of it ships. A diff git could not read
+  stays owed.
+  `batch-covered` is a commit (merge or single-parent) a boundary review on the base credits by
+  `coverage_algebra.batch_review_covers` — it brackets the commit on the first-parent line, rated
+  every judgeable file of the commit still changed across its interval or, at its head, from the
+  release anchor's tree, and no unresolved blocker stands at its trees — or a single-parent fix after such a review that `verify-resolutions` and
+  free edges compose to; a `critic-begin --span release` review is credited only this way.
+  `tail-deferred` (not covered) is a fix tail the PR gate deferred to the release. `pr-transferred` is a branch that synced
+  its base after its PR's boundary review and that the PR gate passed by its base-advance transfer:
+  the op reads the grant recorded for exactly that span (`gates.recorded_transfer_grant`: the PR gate's,
+  or the Stop gate's when one record serves both), or, with none,
+  re-decides with the gate's own function (`gates.base_advance_transfer`) over the branch's suite
+  runs. It counts as covered and is named in the count line. Grants and suite runs are clone-local
+  (not in `evidence.TRANSPORTED_KINDS`), so in another clone the same merge can read `uncovered`,
+  with a reason saying so. `release-bookkeeping` (covered) is a single-parent commit after the anchor whose
+  judgeable changes are all paths `release_version_files:` declared at the anchor; the undeclared
+  fallback never qualifies. The human form marks each entry not counted as covered
+  `[not covered]`, names the anchor, and ends with a count line naming its denominator and the anchor. Exit 0
+  whenever it answered, whatever it found; 2 on an unknown argument; 3 when it could not evaluate.
+  `--json` keys: `status` (`ok` | `unevaluable`), `base`, `reason` (`null` when `ok`), `counts` (one
+  key per classification), `entries[]{scope, classification, reason, commit, subject, source}`
+  (`source`: `fragment`, `walk` or `both`, or `walk-failed` on the one `unknown` entry standing
+  for a walk git could not run, with no commit; a walked commit no fragment names has an empty `scope`;
+  two fragments one merge added share one entry, scopes joined by `, `), `anchor` (`{commit, tree,
+  source, reason}`, `source` `release-file` | `tag`, or `null`), `no_anchor_reason` (why there is
+  none, else `null`) and `refusals[]` (fragments the pending set refused, which are not classified).
+  `--gate` (added 2026-11-26, #1232) is the release check's blocking reading, the verdict
+  `check-releasability` refuses on (`boundary_coverage.release_gate`), under the policy read at
+  the integration branch's tip (`review_lane.release_policy`). Under `per_release`: exit 1 when any
+  entry is not covered (`boundary-uncovered:` on stderr, with the release batch review as its
+  remedy), 3 when it could not answer — a failed policy read, unevaluable, a fragment the pending
+  set refused, no release anchor, or a walk since the anchor git could not run
+  (`boundary-unevaluable:`, with its route) — else 0. Under `per_pr`: 3 when the report is
+  unevaluable (`boundary-unevaluable:`, as the bare op's 3), 1 when it holds a `tail-deferred`
+  entry (`boundary-uncovered:`: a tail merged unread under `per_release` does not ship unread
+  once the policy goes back), else exit 0 whatever it found, the advice unchanged. Either way stdout adds a `boundary_review: <value> (read at <ref>)` line with
+  the policy's note, and `--gate --json` adds `policy` (`{value, source, note}`) and `gate`
+  (`{exit, code, message}`) to the keys above. The bare op's exits do not change.
   **`check-pr-hygiene [--json]`** (read-only; owner `lib/pr_gate.py`) answers over merge-base…HEAD of
   the checked-out branch, the base from the resolver `resolve-base` uses. Named results:
   `credential-shape` (refuses: a line the branch ADDS matches the plugin's one credential denylist,
@@ -446,13 +601,17 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   `built_unavailable` (null when git answered, else the cause — the plan unreadable, a declared
   `base:` naming no ref, `git log` failing — and the table ends with `built: unavailable (<cause>)`)
   and `chunks`, a list in plan order of `{id, state (open|done|dropped), fact_id, date, imported,
-  built, reason}`; `imported` marks a chunk completed by a `chunk-imported` fact or a legacy
+  built, reason, ahead_of}` (`ahead_of` added 2026-11-23, #1198: for a chunk `done` by a review fact,
+  the earliest open chunk before it, else null — advice, which no gate reads); `imported` marks a chunk completed by a `chunk-imported` fact or a legacy
   `## Status` tick read in memory, `built` is git-derived and certifies nothing (a commit naming the
   chunk in its subject or touching its deliverables, a change fragment still the `plan new` stub
   touching nothing; the short-plan Stop gate reads it only to arm its last-chunk block) and `reason` says why an entry that looked like an answer was not one (an
   unreadable `dropped:` line, a fact whose anchor is not in the branch's history), and for a
   `done` chunk certified by a fact that does not name it, that its review's interval carries a
-  commit whose scoped subject names the chunk (the span rule, `methodology/planning.md` "Chunk state"). It also
+  commit whose scoped subject names the chunk (the span rule, `methodology/planning.md` "Chunk state"),
+  and for one a fact names, how that fact came to name it (the proposal's path or commit, `--chunks`,
+  or that the fact predates the record, #1141). The table prints, under a row with `ahead_of`, a
+  line worded by that route. It also
   prints `lifecycle: <state>[ <released_in>] — <reason>`, and `--json` carries the same as
   `lifecycle: {state, reason, released_in, probed}` — `state` one of `in-progress`,
   `merged-unreleased`, `released`, `superseded`, `unknown`, observed from git, the review facts'
@@ -472,7 +631,7 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   `status-block-undelimited`, `status-block-trailing-comment`, `fact-append-failed`,
   `plan-write-failed`; 2 usage or a path that is not a build plan. The preview is allowed inside a
   scratch worktree; `--apply` is a governance write and is refused there.
-  `plan retract <chunk> --reason R [--fact ID] [--plan <path>] [--json]` (mutating) withdraws one
+  `plan retract <chunk> --reason R [--fact ID | --all] [--plan <path>] [--json]` (mutating) withdraws one
   fact's certification of one chunk by appending a `chunk-retracted` fact (`{scope, chunk,
   fact_id, reason, retracted_at}`), attached as a note on HEAD like an import. `--fact` omitted
   names the fact certifying the chunk now — by name or by its interval; `--plan` omitted, the bound plan. It can only reopen a
@@ -483,7 +642,12 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   `no-scope`, `unknown-chunk`, `box-import` (the chunk's `## Status` box is ticked, and certifies it
   after any withdrawal: untick it first), `not-certified`,
   `unknown-fact`, `other-scope`, `not-named` (the fact neither names the chunk nor certifies it by its interval), `fact-append-failed`; 2 usage or a path that is not
-  a build plan. Refused inside a scratch worktree.
+  a build plan. Refused inside a scratch worktree. `--all` (added 2026-11-23, #1198) withdraws EVERY
+  certification of the chunk, one `chunk-retracted` fact per pair: each fact naming it (a blocked one
+  too) and any span a withdrawal uncovers (`plan_status.retraction_plan`); with `--fact` it is a usage
+  error (2); `--json` carries `action`, `chunk`, `pairs[{fact_id, retraction_id}]`, `state` and
+  `certified_by`; a write failing partway exits 1 `fact-append-failed` naming what was written, and
+  a re-run converges.
   `plan check-claims [--json]` (read-only) asks, for every live plan declaring `branch:` or
   `working-branches:`, whether each named branch exists locally or on a remote. Three outcomes per
   claim, each reported distinctly and carried in `--json` as `outcome`: `exists` (nothing printed);
@@ -562,14 +726,14 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   `accept-operator-verification` refuses on that same unparsed queue rather than recording a bypass
   that covers no entries — an override reached by a different door must not inherit the defect the
   check just closed.
-- **Plugin activation** — `check-plugin-active [--path P] [--context onboard|doctor] [--json]`
+- **Plugin activation** — `check-plugin-active [--path P] [--context onboard|doctor|migrate] [--json]`
   (read-only). Answers whether the harness will actually LOAD the plugin for a repo, which
-  project-scope enablement in `.claude/settings.json` does not settle on its own. **Three-way by
-  construction**: `active` exit 0, `inactive` exit 1, `unknown` exit **3** — the third-outcome
+  project-scope enablement in `.claude/settings.json` does not settle on its own. **Three exit codes
+  by construction**: `active` exit 0, `inactive` or `disabled` exit 1, `unknown` exit **3** — the third-outcome
   shape below, for the reason given there. `--context` selects the WORDING, not the verdict: the
   same `inactive` means "this repo loads nothing" to an onboarding session and "the manifest
   record does not name this path" to a doctor run, which by construction executes inside a
-  session where the plugin did load. `--json` carries `status` for a caller that must branch.
+  session where the plugin did load. `disabled` means installed, but a settings file's `enabledPlugins` sets it to false (named in `disabled_by`); it shares exit 1 with `inactive` because both load nothing, and the text names the different fix. `--json` carries `status` for a caller that must branch.
 - **Learnings pairing** — `check-learnings-pairing [--json]` (**deprecated, inert** since the v2
   cutover). Exits **0** always and writes nothing; `--json` yields empty stdout. It graded
   `.prawduct/learnings.md` against `learnings-detail.md`, and that corpus no longer exists — rules
@@ -740,6 +904,9 @@ files to touch previews first. That framing is descriptive — the binding rule 
     runs the command and relays its human form. The key set is listed once, in the § Operations
     "Stale plugin caches" entry. A profile with a non-null `ungraded_reason` has nothing in it
     graded, so its empty `stale[]` means *not looked at*, not *nothing unused*.
+  - `determinism-scan --json` → **no JSON consumer today.** `/prawduct:janitor`'s Test Fitness
+    theme runs the command and reads its human form. The key set is listed once, in the
+    § Operations "Determinism scan" entry.
   - `learnings-obligation --json` → **no skill consumer today** (`status` — one of `ok` / `missing` /
     `misplaced` / `absent` / `unreadable` — plus `path`, `marker`, `marker_lines[]`,
     `first_rule_line`, `detail`, `repairable`, `applied`, `insert_before_line`, `insert_text`).
@@ -804,7 +971,9 @@ files to touch previews first. That framing is descriptive — the binding rule 
     `generated_at`, `sources` (`local`, `local_skipped`, `contributed` — `bundles`, `lines`,
     `refused`, `schema_ahead`) and `by_version`, keyed by plugin `major.minor` like `stats`.
   - `change-record --json` → **no skill consumer today**: an object keyed by the scope argument,
-    each value `null` when the scope has no record, else `{source, path, closes[]}`.
+    each value `null` when the scope has no record, else `{source, path, closes[]}`. A cut scope
+    answers with its highest release's entries (`--release vX.Y.Z` names another): `closes` is the
+    union over them, `path` the newest-dated entry's. Text mode prints each entry on its own line, with its heading.
   - `render-dispositions --json` → the disposition census, for a change-log entry, a PR body, or any
     consumer that would otherwise recount findings by hand. Top-level `schema_version` (the second
     report to carry one), `reviews[]` (each `review_id`, `ts`, `mode`, `scope`, `chunk`, `rows[]`,
@@ -871,6 +1040,14 @@ would have said, because the argument is only convincing in the concrete.
   `no-upstream`, `upstream-ref-missing`), where a push or an integrate-then-push is the remedy in
   every case. Both codes BLOCK — the third outcome buys the caller an applicable remedy, not a
   different verdict.
+- `check-boundary-coverage` (2026-11-23), *no integration base, an unreadable change record,
+  evidence facts a newer plugin wrote, or a fault inside the classification (named, never a
+  traceback)* — folded into 0 it prints a coverage count over a pending set or a store it never read, so
+  a release reads "all covered" off nothing; folded into 1 it would give advice a failing exit it
+  never has, since every answered run exits 0 whatever it found. It is advice, so 3 blocks nothing
+  that reads it as advice; it is the "could not answer" the scheme reserves. `--gate` keeps that
+  meaning under `per_release`, where it BLOCKS (2026-11-26): a release check that cannot answer
+  refuses the release.
 - `check-pr-hygiene` (2026-11-11), *no base or no merge-base* — folded into 0 it reports a clean
   branch off an interval it never had; folded into 1 it claims a refusing result it never computed.
   A single result it could not read is `unchecked` in the output, not a third exit, unless that
@@ -920,7 +1097,8 @@ Fail-direction is deliberate and per-purpose:
   builder and gates nothing; **exit 1 only when it could not run.** Findings are not a failure
   state, but an unrun check must never read as a clean one — inside a single run, the same rule
   appears per check as the `unchecked` list rather than a silently absent result.
-- **Special sentinels** (documented, not general): `critic-begin` **2** = scope-widened;
+- **Special sentinels** (documented, not general): `critic-begin` **2** = scope-widened, or a
+  verify interval that builds a chunk no full review saw (`new-chunk`, added 2026-12-08);
   `critic-begin` **3** = no review needed (added 2026-08-06);
   `critic-begin` **4** = round budget exhausted (added 2026-09-09);
   `critic-begin` **6** = evidence store unusable for `verify-resolutions` (added 2026-09-22) —
@@ -935,7 +1113,27 @@ Fail-direction is deliberate and per-purpose:
   from **1** because exit 1 on `verify-resolutions` demotes, and a wider mode reviews the same tree
   over the same stale suite; the remedy printed is `gates.suite_remedy`'s (wait for a record attempt
   still running, else run the suite), then the same mode. Absent evidence does not
-  refuse. `--force` dispatches anyway;
+  refuse. A fix round that clears dispatches instead (`gates.fix_round_clearance`, design L6, #1277):
+  each declared command's `record --narrow --command` runs on this tree reran green every test that
+  command's newest whole run on the branch failed, and their manifests cover every test file changed
+  since. The refusal prints what the round still lacks, and offers the narrow route only when every
+  declared command has a whole run on the branch. `--force` dispatches anyway;
+  `critic-begin` **8** = `chunk` dispatch refused because, with `--chunks` omitted, its proposal names
+  more than one chunk (added 2026-11-23, #1141) — a `chunk` review is one chunk's review, and the
+  plan-order rule cannot tell adjacent chunks apart. Refused before the manifest, marker or archive of
+  leftovers is written; stdout names each chunk's proposing paths and the two `--chunks` re-runs; one
+  `guard-refusal` fact is recorded. Distinct from **1** because the skill's exit-1 row reports and
+  stops, and the remedy here is one re-dispatch naming the chunk built. Also a `final`/`cumulative`
+  that would leave an open chunk unnamed (added 2026-11-30, #1261), at the same point and with a
+  `--chunks` line per answer; the coordinator reports it, because which chunks are built is the builder's;
+  `critic-begin` **9** = `cumulative` dispatch refused because `check-pr-hygiene` would refuse the
+  PR for a credential-shaped line the branch adds (added 2026-11-24, `credential-placeholders`) — the
+  PR gate's own check over the same span (merge-base…HEAD), so it refuses only what the PR would,
+  before the boundary review instead of after it. Refused before anything is derived; stdout names
+  each line by file, line and shape, never the text; one `guard-refusal` fact is recorded. Distinct
+  from **1** because the skill's exit-1 row reports and stops, and the remedy here is an edit, then
+  the same mode. A diff the check cannot read dispatches with a note, since the PR gate still fails
+  closed on it. `--force` dispatches anyway;
   `evidence status` **2** = schema-ahead records present (gates can't be trusted until update);
   `test-status --wait` **75** = the wait timed out with the run still in progress (added
   2026-11-15, #1178). sysexits' EX_TEMPFAIL, "try again later", which is the remedy. Folded into
@@ -949,7 +1147,7 @@ Fail-direction is deliberate and per-purpose:
   an old number.)
 
   **`critic-begin` 3 — no review needed.** The dispatch interval holds no judgeable file
-  (`coverage_algebra.is_judgeable_path`) and no finding this mode could resolve, so the coverage gate
+  (`coverage_algebra.is_judgeable_path`) and no blocker this mode could resolve, so the coverage gate
   already composes it as a **free edge** and a review would record a fact nothing needs. It is a
   distinct code for the same reason `check-released` 3 is: both foldings are wrong. Folded into
   **0** the caller proceeds to spawn reviewers against a manifest that was never written; folded into
@@ -964,9 +1162,14 @@ Fail-direction is deliberate and per-purpose:
   `verify-resolutions` anchored to an unchanged tree with nothing outstanding takes the same 3, for
   the same reason — it used to fall out as a bare 1, which the skill's exit table routes to
   "re-dispatch per the demotion property", manufacturing a full round the gate did not want.
+  A `--span release` dispatch takes the same 3 when every release entry already reads covered,
+  because the release check then needs no batch review; `--force` does not override that one,
+  since the review would have nothing to rate.
 
   **`critic-begin` 4 — round budget exhausted.** This build-plan SCOPE has already bought the full
   rounds `review_round_budget` allows (`.prawduct/project-state.yaml`, default 6, `null` disables).
+  The plan's cadence is not counted (the scope's first `cumulative`, and each chunk's first review in any
+  other mode), and a dispatch that is itself one is not refused. It is judged on the chunks it will name.
   A distinct code rather than folded into 3: both refuse a dispatch, but a 3 says the *gate* does not
   want this round and a 4 says the *loop* has run out while the gate may still be unsatisfied, and
   the caller's next move differs — a 3 is "you are done", a 4 is "you are done buying rounds, and any
@@ -979,8 +1182,9 @@ Fail-direction is deliberate and per-purpose:
   BELOW the free-interval refusal, so an interval that needs no review still answers 3: "the loop
   is over" and "there was nothing to review" stay distinct, which is why they are two codes.
   Rounds are counted per build-plan **scope** (intersected with this branch's lineage, since the
-  store is clone-wide); a dispatch that resolves no scope is not budgeted, because there is no
-  body of work to bound and the census the refusal renders is selected from the same set.
+  store is clone-wide). A dispatch that resolves no scope is budgeted by its branch's unplanned rounds
+  (added 2026-12-17): the same set, narrowed to reviews that resolved no scope and were recorded on this
+  branch's name; on a detached HEAD the count is unavailable and never refuses.
   **Where the lineage span holds no commits the bound is this `actor.worktree` instead.** An
   intersection with an empty set is empty, so wherever that span is empty the ceiling was
   unreachable — declared, on by default and silently inert. A trunk-based repo is the case that
@@ -1219,6 +1423,8 @@ external-consumer trigger in Versioning.
 - **stdin JSON** for harness event payloads.
 - **Argv is argv** — arguments passed as a list, never a shell string (see `security-model.md`);
   unknown flags rejected with a usage error (exit 2).
+- **One tree per invocation** — the project dir is resolved once, before dispatch: a valid
+  `--project-dir`, else the worktree toplevel of the cwd or the launch pin (STH-4K7N).
 - **Timestamps** in facts/events are ISO-8601 UTC.
 
 ## Security

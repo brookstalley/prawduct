@@ -47,19 +47,14 @@ if str(ROOT) not in sys.path:
 from lib import telemetry  # noqa: E402
 from lib.coverage import commit_cost  # noqa: E402
 from lib.coverage_algebra import is_judgeable_path  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
 
 
 def _git_env(repo: Path) -> dict[str, str]:
     home = repo.parent / "_home"
     home.mkdir(exist_ok=True)
-    return {
-        "HOME": str(home),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
+    return scrubbed_env(home)
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -84,10 +79,7 @@ def _init_repo(repo: Path) -> None:
 def _run(repo: Path, *args: str) -> subprocess.CompletedProcess:
     env = dict(_git_env(repo))
     env["CLAUDE_PROJECT_DIR"] = str(repo)
-    return subprocess.run(
-        [sys.executable, str(HOOK), "cost-of-commit", *args],
-        cwd=str(repo), capture_output=True, text=True, env=env, timeout=30,
-    )
+    return run_hook("cost-of-commit", *args, cwd=repo, env=env)
 
 
 def _ledger(repo: Path, rounds: list[float], mode: str = "verify-resolutions") -> None:

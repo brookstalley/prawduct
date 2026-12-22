@@ -137,7 +137,7 @@ class TestSuiteCoupledState:
 
     def test_the_repro_path_is_suite_coupled_but_not_judgeable(self):
         """Both halves matter. Judgeable would demand a reviewer for a file the
-        batch-fix directive promises is free to write mid-review; not
+        batch-fix directive promises costs no new review between rounds; not
         suite-coupled is what let the change skip the suite."""
         path = ".prawduct/project-state.yaml"
         assert ca.is_judgeable_path(path) is False
@@ -861,6 +861,29 @@ class TestSubjectSetEdges:
         assert ca.review_edges([fact]) == []
 
 
+class TestCarriedEdges:
+    """A carried repeat rates part of its interval and carries the rest
+    (`gates.carry_verdict`): its edge holds when every judgeable changed file is
+    rated or carried, and not when one is neither."""
+
+    CHANGED = ["lib/a.py", "lib/b.py", "lib/c.py", "docs/guide.md"]
+
+    def _carried(self, reviewed: "list[str]", carried) -> dict:
+        fact = _review("r1", T0, T1, self.CHANGED, reviewed=reviewed)
+        fact["body"][ca.FILES_CARRIED_KEY] = carried
+        return fact
+
+    def test_a_carried_set_covering_the_rest_is_an_edge(self):
+        fact = self._carried(["lib/a.py", "docs/guide.md"], ["lib/b.py", "lib/c.py"])
+        assert [(e["src"], e["dst"]) for e in ca.review_edges([fact])] == [(T0, T1)]
+
+    def test_a_judgeable_file_neither_rated_nor_carried_is_no_edge(self):
+        assert ca.review_edges([self._carried(["lib/a.py"], ["lib/b.py"])]) == []
+
+    def test_a_malformed_carried_set_carries_nothing(self):
+        assert ca.review_edges([self._carried(["lib/a.py"], "lib/b.py lib/c.py")]) == []
+
+
 class TestReviewEligibilityIsItsOwnQuestion:
     """`is_review_subject` answers *may a finding be about this file?*;
     `is_judgeable_path` answers *does an edit here re-open the gate?*
@@ -1118,6 +1141,29 @@ class TestExcusedGapVerdict:
                     assert step["files"] == table[(step["src"], step["dst"])], key_fn
 
 
+class _Stream:
+    """The few draws the generator needs, from a SHA-256 stream keyed by the seed: the same
+    cases on every run and machine, and no draw from the entropy the runner watches."""
+
+    def __init__(self, seed: int):
+        self._seed, self._n = seed, 0
+
+    def random(self) -> float:
+        digest = hashlib.sha256(f"{self._seed}:{self._n}".encode()).digest()
+        self._n += 1
+        return int.from_bytes(digest[:8], "big") / 2**64
+
+    def randint(self, lo: int, hi: int) -> int:
+        return lo + int(self.random() * (hi - lo + 1))
+
+    def choice(self, seq):
+        return seq[self.randint(0, len(seq) - 1)]
+
+    def sample(self, population, k: int) -> list:
+        pool = list(population)
+        return [pool.pop(self.randint(0, len(pool) - 1)) for _ in range(k)]
+
+
 def _random_evidence_case(rng):
     """One generated evidence graph over trees that differ in judgeable and
     doc-only content, so both review edges and free edges occur. Returns
@@ -1152,11 +1198,9 @@ class TestOneEvidenceGraph:
     SEEDS = range(300)
 
     def test_reach_closure_is_exactly_what_find_path_reaches(self):
-        import random
-
         checked = 0
         for seed in self.SEEDS:
-            rng = random.Random(seed)
+            rng = _Stream(seed)
             facts, contents, nodes = _random_evidence_case(rng)
             if len(nodes) < 2:
                 continue
@@ -1175,11 +1219,9 @@ class TestOneEvidenceGraph:
         assert checked > 1000  # the generator really produced graphs to compare
 
     def test_every_non_gap_step_of_an_excused_path_is_an_evidence_edge(self):
-        import random
-
         composed = 0
         for seed in self.SEEDS:
-            rng = random.Random(seed)
+            rng = _Stream(seed)
             facts, contents, nodes = _random_evidence_case(rng)
             if len(nodes) < 2:
                 continue
@@ -1296,3 +1338,86 @@ def test_reviews_linked_from_tolerates_an_unhashable_tree():
     odd = {"id": "r-odd", "kind": "review", "body": {"base_tree": ["t0"], "head_tree": "t9"}}
     good = {"id": "r-ok", "kind": "review", "body": {"base_tree": "t0", "head_tree": "t1"}}
     assert [f["id"] for f in ca.reviews_linked_from([odd, good], "t0")] == ["r-ok"]
+
+
+class TestDeclaredStaticContent:
+    """#1239: a repo declares the paths that hold static content, files nothing
+    executes or parses. They stay judgeable, so review still runs, but they
+    cannot change what the suite says and no test can execute them."""
+
+    STATIC = ("design/",)
+    BRANCH = (  # the reported branch's shape, abstracted
+        "design/site.css",
+        "design/examples/page.html",
+        "design/tokens.json",
+    )
+
+    def test_the_reported_shape_is_static_and_still_judgeable(self):
+        for path in self.BRANCH:
+            assert ca.is_judgeable_path(path) is True, path
+            assert ca.is_static_content(path, self.STATIC, ()) is True, path
+            assert ca.affects_test_outcome(path, (), self.STATIC) is False, path
+            assert ca.is_executable_path(path, self.STATIC) is False, path
+
+    def test_undeclared_the_same_files_cost_the_full_path(self):
+        """The control: every narrowing above is the declaration's doing."""
+        for path in self.BRANCH:
+            assert ca.is_static_content(path, (), ()) is False, path
+            assert ca.affects_test_outcome(path) is True, path
+            assert ca.is_executable_path(path) is True, path
+
+    def test_a_file_outside_the_prefix_is_untouched(self):
+        assert ca.is_static_content("src/app.py", self.STATIC, ()) is False
+        assert ca.affects_test_outcome("src/app.py", (), self.STATIC) is True
+        assert ca.is_executable_path("src/app.py", self.STATIC) is True
+
+    def test_prefixes_are_not_substring_matches(self):
+        assert ca.is_static_content("designs/site.css", self.STATIC, ()) is False
+        assert ca.is_static_content("design/site.css", ("design",), ()) is True, (
+            "no slash is the caller's choice, and then it matches as written"
+        )
+
+    def test_a_coupled_prefix_wins_an_overlap(self):
+        """A test reads `design/data/` as data, so a change there can flip it,
+        whatever the static declaration says."""
+        coupled = ("design/data/",)
+        path = "design/data/values.json"
+        assert ca.is_static_content(path, self.STATIC, coupled) is False
+        assert ca.affects_test_outcome(path, coupled, self.STATIC) is True
+        assert ca.is_executable_path(path, self.STATIC, coupled) is True
+        # control: its sibling outside the coupled prefix is still static
+        assert ca.affects_test_outcome("design/site.css", coupled, self.STATIC) is False
+
+    def test_test_coupled_state_is_never_static(self):
+        for path in ca.TEST_COUPLED_STATE:
+            assert ca.is_static_content(path, (".prawduct/",), ()) is False, path
+            assert ca.affects_test_outcome(path, (), (".prawduct/",)) is True, path
+
+    def test_governance_protected_prose_is_never_static(self):
+        """An agent executes it. The bounds match a path segment, so a declared
+        file under any `skills/` or `templates/` directory stays judged in full."""
+        for path in ("design/skills/guide/SKILL.md", "design/templates/page.html"):
+            assert ca.is_judgeable_path(path) is True, path
+            assert ca.is_static_content(path, self.STATIC, ()) is False, path
+            assert ca.affects_test_outcome(path, (), self.STATIC) is True, path
+
+    def test_a_non_judgeable_file_is_not_static_because_it_is_already_free(self):
+        assert ca.is_static_content("design/notes.md", self.STATIC, ()) is False
+        assert ca.affects_test_outcome("design/notes.md", (), self.STATIC) is False
+
+    def test_a_repo_that_declares_nothing_is_unchanged(self):
+        """With no declaration the three predicates answer exactly as before,
+        over a corpus that covers every branch of each."""
+        corpus = (
+            "src/app.py", "design/site.css", "README.md", "docs/a.md",
+            ".prawduct/project-state.yaml", ".prawduct/backlog.md",
+            "plugin/skills/pr/SKILL.md", "config/app.yaml",
+        )
+        for path in corpus:
+            assert ca.affects_test_outcome(path, (), ()) == (
+                ca.is_judgeable_path(path) or path in ca.TEST_COUPLED_STATE
+            ), path
+            assert ca.is_executable_path(path, (), ()) == (
+                ca.is_judgeable_path(path) and not path.endswith(".md")
+            ), path
+        assert ca.suite_coupled_files(list(corpus)) == ca.suite_coupled_files(list(corpus), (), ())

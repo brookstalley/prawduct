@@ -1,11 +1,13 @@
 """Tests for plugin-native new-product scaffolding (Chunk 14).
 
 The scaffolder lives in the plugin's ``lib/init_product.py`` and is driven through
-``bin/prawduct-hook init-product``. These tests invoke it as a subprocess
+``bin/prawduct-hook init-product``. These tests invoke that entry point
 (CLAUDE_PLUGIN_ROOT set), the established plugin-test pattern (mirrors
 ``test_plugin_migrate.py``), so they exercise the real CLI + plugin-root path
-resolution. The scaffolder reads ``templates/`` and ``VERSION`` via ``core``'s
-``TEMPLATES_DIR`` / ``PRAWDUCT_VERSION``; their ``FRAMEWORK_DIR`` depth was
+resolution: ``run_init`` in-process through ``tests/_hook_inproc.py``, the
+usage-error and human-output tests through ``_init_cli``. The scaffolder reads
+``templates/`` and ``VERSION`` via ``core``'s ``TEMPLATES_DIR`` /
+``PRAWDUCT_VERSION``; their ``FRAMEWORK_DIR`` depth was
 fixed in review-fixes Chunk 1 (the prior ``parent.parent.parent`` was a
 file-sync parity holdover that resolved one level ABOVE the plugin root and
 silently read version ``"dev"`` — ``TestCoreResolution`` pins the fix).
@@ -29,6 +31,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from conftest import scrubbed_env
 
 
 def _writes_no_base_branch_key(text: str) -> bool:
@@ -100,21 +104,34 @@ class TestCoreResolution:
 def _env(target: Path) -> dict:
     home = target.parent / "_home"
     home.mkdir(exist_ok=True, parents=True)
-    return {
-        "HOME": str(home),
-        "CLAUDE_PROJECT_DIR": str(target),
-        "CLAUDE_PLUGIN_ROOT": str(ROOT),
-        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
+    return scrubbed_env(
+        home,
+        CLAUDE_PROJECT_DIR=str(target),
+        CLAUDE_PLUGIN_ROOT=str(ROOT),
+        PATH="/usr/bin:/bin:/usr/sbin:/sbin",
+    )
+
+
+def _init_cli(target: Path, *args: str) -> subprocess.CompletedProcess:
+    """``init-product <target> <args>`` in-process, from outside every repo (see `run_init`),
+    returning the `CompletedProcess` for a test that reads the exit status and streams itself."""
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
+    return run_hook("init-product", str(target), *args, cwd=target.parent, env=_env(target))
 
 
 def run_init(target: Path, name: str, *flags: str) -> dict:
-    """Invoke ``bin/prawduct-hook init-product <target> --name <name> [flags] --json``."""
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "init-product", str(target),
-         "--name", name, *flags, "--json"],
-        capture_output=True, text=True, env=_env(target), timeout=30,
+    """Invoke ``bin/prawduct-hook init-product <target> --name <name> [flags] --json``,
+    in-process (`tests/_hook_inproc.py`): the scaffold is what these test, not the process
+    boundary. ``_env`` is the overlay the child was given. The child inherited the suite's cwd
+    (this checkout), where the hook's pre-dispatch project-dir probe ran git against the live
+    repository; ``target.parent`` is outside every repo, so the probe answers ``CLAUDE_PROJECT_DIR``
+    as it did there, without reading state no fixture controls."""
+    from _hook_inproc import run_hook  # noqa: PLC0415
+
+    proc = run_hook(
+        "init-product", str(target), "--name", name, *flags, "--json",
+        cwd=target.parent, env=_env(target),
     )
     assert proc.returncode == 0, f"init-product failed: {proc.stderr}\n{proc.stdout}"
     return json.loads(proc.stdout)
@@ -305,10 +322,7 @@ def test_reapply_is_idempotent_noop(scaffolded: Path):
 
 def test_usage_error_without_name(tmp_path: Path):
     target = tmp_path / "p"
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "init-product", str(target), "--json"],
-        capture_output=True, text=True, env=_env(target), timeout=30,
-    )
+    proc = _init_cli(target, "--json")
     assert proc.returncode == 1
     assert "error" in json.loads(proc.stdout)
     assert not target.exists()
@@ -401,11 +415,7 @@ def test_value_flags_do_not_swallow_the_next_flag():
 
 def test_invalid_backlog_repo_is_usage_error(tmp_path: Path):
     target = tmp_path / "p"
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "init-product", str(target),
-         "--name", "P", "--backlog-repo", "a/b/c", "--apply", "--json"],
-        capture_output=True, text=True, env=_env(target), timeout=30,
-    )
+    proc = _init_cli(target, "--name", "P", "--backlog-repo", "a/b/c", "--apply", "--json")
     assert proc.returncode == 1
     assert "backlog-repo" in json.loads(proc.stdout)["error"]
     assert not (target / ".prawduct").exists(), "a bad target must not scaffold a half-repo"
@@ -471,19 +481,10 @@ def test_an_unrecognized_token_refuses_before_scaffolding(tmp_path):
 
 
 def _git(repo: Path, *args: str) -> str:
-    home = repo.parent / "_home"
-    home.mkdir(exist_ok=True, parents=True)
     proc = subprocess.run(
         ["git", *args],
         cwd=str(repo), capture_output=True, text=True, timeout=30,
-        env={
-            "HOME": str(home),
-            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-            "GIT_CONFIG_GLOBAL": str(home / "gitconfig"),
-            "GIT_CONFIG_SYSTEM": str(home / "gitconfig-system"),
-            "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
-            "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com",
-        },
+        env=scrubbed_env(repo.parent / "_home", PATH="/usr/bin:/bin:/usr/sbin:/sbin"),
     )
     assert proc.returncode == 0, f"git {args} failed: {proc.stderr}"
     return proc.stdout.strip()
@@ -623,10 +624,6 @@ def test_human_output_names_the_recorded_base_branch(tmp_path: Path):
     silent change to the gates' anchor is exactly the kind of thing an operator
     must be told about."""
     target = make_git_repo(tmp_path / "prod", "develop")
-    proc = subprocess.run(
-        [sys.executable, str(HOOK), "init-product", str(target),
-         "--name", "Prod", "--apply"],
-        capture_output=True, text=True, env=_env(target), timeout=30,
-    )
+    proc = _init_cli(target, "--name", "Prod", "--apply")
     assert proc.returncode == 0, proc.stderr
     assert "base_branch: develop" in proc.stdout

@@ -39,30 +39,31 @@ classification, **and unmarked prose recording a decision** bind; descriptions t
 syncing it to code silently unmake a decision?). Departure, unruled edge-work, normative change (even
 doc-only), or norm birth without a recorded vetoable decision → Goal 3 **BLOCKING** where the
 product has adopted norms (any `## Direction` section, preferences norm row, or recorded
-classification); with none, an observation naming the capture path. Tell: amending a norm to match your own code. Correctness shapes the recommendation, never the need. Stale registry → an observation:
+classification); with none, an observation naming the capture path. Tell: amending a norm to match your own code; never fix a divergence by editing the artifact. Correctness shapes the recommendation, never the need. Stale registry → an observation:
 `/prawduct:doctor`; never a downgrade.
 
 **The manifest's `prior_dispositions` lists findings already accepted or filed in these files, with
 reasons. Do not re-raise one absent material change in its cited files.** `truncated`
 = older answers dropped; `unavailable` = the join failed, so you know nothing.
 
-**Record checks are already answered and recorded** — `critic-consolidate` records every result of
+**Record checks are already answered and recorded**, chunk deliverables included — `critic-consolidate` records every result of
 the manifest's `record_lint` in the review at its own severity for this stage. Never raise, restate,
 re-derive or recount one. `chunk_graded`/`plan_graded` name the subject; `null` there, or in any
 `counts` entry, means **no answer** — not a zero.
 
 ## 1. Nothing Is Broken
 
-- `prawduct-hook test-status`: exit 0 = current; stale/missing → no finding (**WARNING** only at the boundary, where the suite runs) — the *only* freshness signal; `running:` is a suite in flight, never a finding (`--wait`, or note it). Test failures in evidence → **BLOCKING**, listing the failing ids (`.test-evidence.json` `failed_tests`) in the finding's `failed_tests`. A `flaky:` line tagged `flaky_policy: warn` → **WARNING** at the boundary, an observation inside.
+- `prawduct-hook test-status`: exit 0 = current; stale/missing → no finding (the PR gate refuses it) — the *only* freshness signal; `running:` is a suite in flight, never a finding (`--wait`, or note it). Test failures in evidence → **BLOCKING** (none in `verify-resolutions` after `narrow-cleared:`), listing the failing ids (`.test-evidence.json` `failed_tests`) in the finding's `failed_tests`. A `flaky:` line tagged `flaky_policy: warn` → **WARNING** at the boundary, an observation inside.
 - No "pre-existing" exception — every finding is yours regardless of when introduced. RATE it regardless; the bound is on the BUILDER, whose obligation to FIX is limited to BLOCKING (below that a recorded accept discharges it). Never omit or downgrade a finding on this ground.
-- Tests verify behavior, not implementation.
-- Tests deleted or assertions weakened without documented reason → **BLOCKING**. Legitimate consolidation needs a change record.
+- Tests deleted or assertions weakened without documented reason → **BLOCKING**. Removing a test whose every assertion another test makes at its level or a cheaper one is consolidation: the change record names that test.
 - Changed/added behavior has test coverage → **BLOCKING** if untested.
 - Tests are well-structured (behavior not implementation, edge cases, meaningful assertions) → **WARNING** if quality poor.
+- **Determinism and dependency scope** (`docs/test-determinism.md`): in changed tests, conftests, fixtures and fakes, a clock or randomness read the detector missed, build output or tool state in the tree, a collection-time whole-tree scan, or a write into the checkout → **WARNING**; process- or conftest-wide outranks one test.
+- **Test economy**: an added or changed test, or a fixture or configuration tests share, that repeats another test's assertion, runs at a costlier level or more often than its subject needs, or adds a suite-wide cost → **WARNING**: delete, merge, move down or defer it. Open the title, finding or observation, with `test-economy:` so its yield stays countable.
 - **No-behavior-change refactor**: output assertions are exact-match, not substring/contains (substring misses drift — double-prefix, error wrappers) → **WARNING**.
 - For math, data transforms, serialization, complex validation: if test-specs call for property-based tests and they're absent → observation.
 - **Security in changed code:** input validation at trust boundaries (user input, external APIs, file paths) → **BLOCKING** if exploitable; no injection vectors — SQL, command, XSS, path traversal → **BLOCKING**; no hardcoded secrets or credentials → **BLOCKING**; auth/authz on new endpoints or state-changing operations → **WARNING** if missing; dependencies with known critical vulnerabilities → **WARNING**.
-- **Symbol coverage:** run `prawduct-hook verify-coverage`. Exit 1 with `missing-coverage:` stderr lines → **BLOCKING per missing file**; quote each verbatim — wording is `coverage_level`-scaled and must not be softened. Other exit-1 (missing evidence, no `verifier`, invalid schema) → **BLOCKING** with the diagnostic as finding text; a `(running)` void is not a finding.
+- **Symbol coverage:** run `prawduct-hook verify-coverage`. Exit 1 with `missing-coverage:` stderr lines → **BLOCKING per missing file**; quote each verbatim — wording is `coverage_level`-scaled and must not be softened. Other exit-1 (missing evidence, no `verifier`, invalid schema) → **BLOCKING** with the diagnostic as finding text; a `(running)` void is not a finding. Exit 0 with `unchecked:` → neither a pass nor a finding.
 - **Cross-component message contract:** when changed code produces or consumes messages across a process or component boundary (IPC, wire protocol, event stream, pub/sub), read *both* ends — matching types is necessary, never sufficient, and a fixture that synthesizes the producer's signal proves nothing. A consumer awaiting a signal the producer never emits, or ignoring a terminal/error signal it does emit → **BLOCKING**. Open the title with `cross-component-contract:` so its yield stays countable.
 
 ## 2. Nothing Is Missing
@@ -70,7 +71,6 @@ re-derive or recount one. `chunk_graded`/`plan_graded` name the subject; `null` 
 - Every requirement is implemented or explicitly descoped → **BLOCKING** if silently dropped.
 - **Acceptance criteria are observable behavior** ("user can submit form and see confirmation," not "function X exists") → **WARNING** if implementation-only.
 - **Goals present** (`methodology/planning.md`; older plans: Requirements Confidence) — response taken, inferences marked, a Level. Missing, or Medium/Low without what would raise it → **WARNING**.
-- Record checks, chunk deliverables included, come from `record_lint` above.
 - **Behavioral choices**: workflow features configurable via `project-preferences.md` (safe default); hardcoded when two paths reasonable → **WARNING**.
 - For user-visible changes: product verified beyond tests → **WARNING** if no evidence.
 - Error paths have test coverage. Happy path + at least one error case per flow → **WARNING** if missing.
@@ -85,7 +85,6 @@ re-derive or recount one. `chunk_graded`/`plan_graded` name the subject; `null` 
 
 - No unlisted dependencies → **BLOCKING**.
 - No undocumented architectural decisions → **BLOCKING**.
-- Norm departures → **BLOCKING** per Normative authority above; never fix divergence by editing the artifact.
 - No extra functionality beyond what was planned → **WARNING**.
 - No broad exception handling without logging/re-raising → **WARNING**. Waiver pragmas (`prawduct:allow <scope>/<rule-id> -- reason`, legacy `prawduct:ok-broad-except`) are reviewed-but-verifiable: the reason must be present and genuine — for `broad-except`, the catch logs with context at a real boundary. "Intentional," not "exempt"; a reason-less or defect-masking waiver is a finding.
 - **Rationale-vs-diff fit (`Type: trivial` only)**: compare the `**Trivial because:**` claim against the diff. Mismatch (claim "rename", diff adds defs) → **BLOCKING**. Missing or low-information rationale ("small change") → **WARNING**.
@@ -94,7 +93,8 @@ re-derive or recount one. `chunk_graded`/`plan_graded` name the subject; `null` 
 
 - **BLOCKING** — must fix before proceeding.
 - **WARNING** — true *and* worth the builder's time. Name the consequence: *who does what wrong because of this?* No answer → an observation. Confidence is not importance.
-- **Observation** — never a finding, at any stage, and owed no disposition: genuinely ambiguous; or prose whose being wrong changes nothing anyone does. **Prose is an observation unless load-bearing** — a test or a gate reads it, or you name the concrete wrong action a maintainer takes because of it. It never lowers a severity another rule assigns explicitly. That covers comment, docstring and doc wording inside a subject file, counts and phrasing alike; rating any of it WARNING turns it into a fix commit, which is how one round manufactures the next. An inert count is the recurring instance — state the true figure, that nothing reads it, and that no edit is wanted.
+- **Observation** — never a finding, at any stage, and owed no disposition: genuinely ambiguous; or prose whose being wrong changes nothing anyone does. **Prose is an observation unless load-bearing** — a test or a gate reads it, or you name the concrete wrong action a maintainer takes because of it. It never lowers a severity another rule assigns explicitly. That covers comment, docstring and doc wording inside a subject file, counts and phrasing alike. An inert count is the recurring instance — state the true figure, that nothing reads it, and that no edit is wanted.
+- **Good faith caps severity**: a finding whose failure needs this repo's builder, owner or model to act in bad faith later (bypassing a gate to hide work, invoking a skill unasked) is an observation at most, whatever its goal says; a defect already in the change, a crash, git error, stale state, untrusted input, an actor the product's requirements defend against, or a competent mistake keeps its severity — a careful person's misread ambiguous step, forgotten step, or wrong input the code took silently.
 - **A finding's subject is never another finding** — restating one or naming its consequence folds in or is dropped. Test on your own partial: is a finding its subject?
 - **Prose remedies** — stale prose gets one of three: delete the claim, make it relational, or pin it with a test. Never recommend rewording the narration or adding a comment that explains the history; both ship the sentence the next round finds stale. Review and finding ids, chunk numbers and review history never belong in a shipped comment — one narrating history is a **deletion** finding.
 

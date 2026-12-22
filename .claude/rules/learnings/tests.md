@@ -11,7 +11,7 @@ Rules that fire while writing or changing a test.
 - A mutation sweep where every mutant dies is a claim about the harness: assert each test RAN (return code, not an output substring) and include one mutant you expect to survive.
 - When you cite a precedent ("shape mirrors X"), COPY `test_X.py` FIRST and port its cases — its tests enumerate the branches its design creates; borrowing the design alone ships them untested and the gap looks like correct code
 - When a predicate classifies REAL artifacts, at least one test must read the real artifact — a hand-written fixture only confirms your belief. Tell: you grepped the real corpus to WRITE fixtures; that proved it walkable, so walk it
-- RESTORE THE WAY YOU MUTATED: invert the exact replacement, never `git checkout -- <file>`, which reverts to HEAD and takes other uncommitted edits with it. Tell: the file carries unrelated WIP and the undo is file-wide
+- RESTORE THE WAY YOU MUTATED: write back the bytes you read before mutating — never `git checkout -- <file>` (takes uncommitted edits) nor a search for the mutant text (can match elsewhere). Tell: the undo is file-wide or first-match
 - Bind an assertion to the smallest span carrying the behaviour and pair it with a control that must differ — substrings, whole stdout and literal spellings pass on any rewording or unrelated match; assert success before absence.
 - When a test asserts a VALUE and its comment says the value feeds a downstream contract, assert the CONTRACT — the comment does reasoning the test never performs
 - When a test injects a fixed clock, EVERY actor must share that clock — one real-clock participant (a CLI front, an un-injected default) turns fixed stamp + TTL into a scheduled failure at stamp+TTL wall time

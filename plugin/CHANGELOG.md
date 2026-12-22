@@ -10,6 +10,350 @@ The full internal development log (with blast-radius and rationale) lives in the
 Prawduct repo's `.prawduct/change-log.md`; this file is the public digest. The
 release process keeps the two in sync (one headline per shipped release).
 
+## v3.13.1
+
+**A session start no longer slows with every merge in a repo's history.** In a repo with many merges, the session-start hook could run for minutes, or until the host stopped it and the session began without its briefing. A slow `git status` that a hook gives up on also no longer leaves a repo locked against commits.
+
+**`hook-reads-take-no-lock`**: A lock left by an earlier version is not removed for you. If commits fail with that message and no git process is
+running, delete the empty `index.lock` it names.
+
+**`session-start-merge-walk`**: Nothing to do. `plan status`, `/clear`, the Stop gate and the PR gate share the evaluation, so each is faster
+in a repo that works by merging.
+
+## v3.13.0
+
+**Your backlog can now live in Jira or another tracker: set `backlog_backend: external`, run `/prawduct:backlog define` to write how the tracker carries prawduct's items, and every backlog act works the tracker through its connector instead of GitHub Issues or `backlog.md`.** Also in this release: `/prawduct:pr` refuses to open a PR on stale test evidence, a fix round that starts a new chunk is refused at dispatch so new work cannot skip its review, a test that passes only on retry gets a backlog item of its own, a recorded run says how much testament's cache served, `git-tidy` no longer kills a worktree removal partway on a slow disk, and plan citations by name stop raising false record-lint findings.
+
+**`stale-evidence-pr-gate`**: `/prawduct:pr` now refuses to open a PR when `prawduct-hook test-status` says the suite evidence is
+stale, unless the branch is doc-only or the product has no suite. Record a run (`prawduct-hook test-evidence record`)
+and re-run the check; recording moves no tree, so no review round follows. Reviews no longer report
+stale evidence as a warning.
+
+**`cache-served-share`**: A product whose tests run on testament 0.103.0 or later sees its recorded line say what share of the
+run the cache served and how much test time that saved. Nothing changes for other runners.
+
+**`per-command-evidence-findable`**: If your project requires more than one test suite, list each one under `test_commands:` in
+`.prawduct/project-state.yaml` (your existing suite included) and record a suite alone with
+`prawduct-hook test-evidence record --command <n>`. Every declared suite is then required at every PR;
+a suite needed only when certain paths change cannot be declared that way yet.
+
+**`reap-interrupted-removal`**: A `git-tidy` worktree removal no longer times out on a slow filesystem, and if one stops partway,
+`prawduct-hook git-tidy --reap <worktree>` finishes it. Don't commit the deletions. A worktree an
+older version left half-deleted is not finished automatically, because it carries no marker: the
+reap output names `git worktree remove --force <worktree>` for it.
+
+**`cumulative-critic-gaps`**: A fix round whose commits start a new chunk (a `(Chunk N)` subject for a chunk no full review has
+named or read) is refused at dispatch with exit 2. Re-dispatch in the mode the refusal names, with
+its `--chunks`, as you would after a widened scope. Fix commits that name the chunk being repaired
+are unaffected.
+
+A branch that merges its base during a fix round, cleanly, passes the PR gate with no new review
+once a suite run has met the merged tree.
+
+**`external-backlog`**: Nothing changes for a product that does not set `backlog_backend: external`. To keep a product's
+backlog in Jira or another tracker, set `backlog_backend: external` and `backlog_external_tracker:
+Jira` in `.prawduct/project-state.yaml`, and optionally `backlog_external_item_url:
+https://<site>.atlassian.net/browse/{key}`. Work the tracker through its connector; a change's
+`closes:` then carries the tracker's keys.
+
+**`record-lint-refs`**: Plans may cite code as `path/file.ext:name`, and `governed_by:` entries may name a governing
+document by its path (`- artifact: docs/example.md`); neither raises a false finding any more.
+
+**`tracker-definitions`**: A product with `backlog_backend: external` should run `/prawduct:backlog define` and commit the
+definitions it drafts. Nothing changes for products on the markdown or GitHub Issues backlog.
+
+**`ci-retry`**: A test that passes only on a retry now raises a session-start advisory until it has a backlog item
+of its own: say go and one item per flaky test is filed, titled `Flaky test: <id>`.
+
+## v3.12.0
+
+**Tests now earn their cost: your agent proves each behaviour once at the cheapest level that can observe it, runs only what a change can break while it works, and runs your declared suite once, at the boundary, not at session start — and when it needs you, each question is posed in terms you can judge from, its decision in bold with the recommendation beside it.** Also in this release: products on testament can turn on test caching through `/prawduct:doctor`, each declared test command is recorded and judged on its own, agents write the change record and PR description while the suite and the Critic run, a fixed failing test no longer forces a whole-suite rerun before its follow-up review, one defect filed by several reviewers reads as one, the principles roster folds two overlapping principles, and a repo can opt in to a `Stage:` line above each close for programs that read turn text.
+
+**`stage-line`**: New, and off unless you turn it on: the `Stage line` row in `project-preferences.md`. Set it to
+`on` when a program that reads your sessions' turn text (Draupnir, for one) should show which
+build-cycle stage each session is in. Sessions in that repo then write a one-line `Stage:` above
+their closing line, and the Stop hook measures how often it matches what it observes, blocking
+nothing; after 100 compared turns an advisory reports the result. Repos that leave it unset see no change.
+
+**`parallelize-cheap-work`**: Agents now write the change record, PR description and release notes while the suite and the
+Critic run instead of after, and a review no longer refuses to record because those files moved
+under it — a code, test, config or governance-prose change, `.claude/settings.json` and
+`project-state.yaml` still need the builder's attestation. New Principle 27, Parallelize When Rework Is Cheap.
+
+**`principles-roster`**: The principles roster is two shorter: Living Documentation folds into Coherent Artifacts and
+Automatic Reflection into Close the Learning Loop. Documentation may describe future state — a
+plan, a spec, a norm — as long as it is clear which parts are current and which are target.
+
+**`question-framing-judgment`**: Your agent no longer ends questions with "Framed as … say business or technical". It picks the
+terms you can judge from and adds a sentence from another angle only when that helps you decide.
+When a turn ends needing you, each ask's decision is in bold and the agent's recommendation, when
+it has one, starts with "Recommend".
+
+**`verify-coverage-judged-none`**: In a product whose changes are in a language prawduct's floor verifier does not read, `prawduct-hook verify-coverage` now ends with an `unchecked:` line instead of `ok: 0 … covered`, and so does a config-only change the floor verifier did not read. Its exit code is unchanged (0), so nothing that keys on the exit status moves. A language-native coverage tool that writes `coverage_level: executed` evidence is still the way to get a real verdict.
+
+**`narrow-verify`**: When a review's only blocker is a test you fixed, you no longer need to rerun the whole suite before
+`/prawduct:critic verify-resolutions`. Run the fixed tests through your runner with a JUnit report
+(for example `testament run --junit-xml r.xml -- tests/test_x.py`), then run
+`prawduct-hook test-evidence record --narrow --from-junit r.xml`. The whole suite still runs once
+before the PR.
+
+**`question-framing`**: When your agent asks you something that takes understanding to answer, it now puts the question
+in product, business or technical terms, whichever it judges you can best decide from, without
+labelling them. Where another angle matters to your decision, such as what it costs or exactly what
+the agent will do, it adds a plain sentence; where none does, it adds nothing. Ask for it in other
+terms at any time; the options and the recommendation do not change. When a turn ends needing you,
+each ask leads with the decision in bold and puts the agent's recommendation, opening on
+"Recommend", right under it. It reads your expertise per subject from what you ask and adjusts
+as you go. A plain "proceed: yes/no" stays plain.
+
+**`suite-cache-verdict`**: If your product has `Test caching` on, use testament v0.86.0 or later: its reports carry the
+cache verdict in the shape prawduct now reads. An earlier testament writes none, so the merge check
+reports "not checked" and never blocks.
+
+**`test-caching-wave-a`**: If your product runs its tests on testament and the session briefing shows the `uncacheable-tests`
+advisory, ask for the janitor's test sweep (`/prawduct:janitor scope=tests`). It works through
+the causes in one branch and reports before-and-after figures. Products not on testament see no
+change, except that reviews of test files in languages other than Python no longer carry an
+"unchecked" line.
+
+**`test-caching-wave-b`**: If your tests run on testament, run `/prawduct:doctor`. Once every suite has no undeclared
+uncacheable tests, it offers the `Test caching` switch. If some remain, `/prawduct:janitor
+scope=tests` works them through first. Products not on testament see no change.
+
+**`test-ledger`**: If you declare more than one test command, each is now recorded on its own as well as together,
+and the gates judge each command by its own newest run. When one command fails, fix it and
+re-record that command alone (`test-evidence record --command 2`); if nothing else changed, your
+evidence is current again without re-running the rest. `test-evidence record --parallel` runs
+all your commands at once, which suits suites on a remote test pool. A repo with one command
+behaves as before, except that a red run recorded after your saved record on the same tree, from
+any worktree of the clone, now makes the suite stale.
+
+After a review's fix, rerun through your runner the tests your last whole run failed plus every
+test file you changed, with a JUnit report, and ingest it with `test-evidence record --narrow
+--from-junit <report>` (add `--command <n>` if you declare several commands). The follow-up
+`/prawduct:critic verify-resolutions` then dispatches without a whole-suite run; if something is
+missing, its refusal says which test or file. The whole suite still runs once before the PR.
+
+Per-test result files are kept 30 days, or while they are a command's newest run on a branch that
+still exists, and the recorder prunes the rest itself. A review may now name the slow tests in the
+test files you changed, as your recorded runs timed them; it is evidence for the reviewer, and
+nothing is blocked by it.
+
+**`test-proportionality`**: Your agent now proves each behaviour once, at the cheapest level that can observe it, runs only
+what a change can break while it works, and runs your declared suite once, at the boundary. It no
+longer runs the whole suite at session start. Removing a test that another test fully covers,
+at the same or a cheaper level, is allowed and recorded as consolidation, naming that test. The Critic's
+boundary review now warns about a test that repeats another, runs at a costlier level than it
+needs, or adds a cost to every run, and recommends deleting, merging, moving or deferring it.
+
+**`scope-temp-cacheable`**: If you copied the worked pytest producer from `docs/test-report-contract.md`, change its `mkstemp` call to
+`tempfile.mkstemp(dir=str(target.parent), prefix=target.name + ".", suffix=".prawduct.tmp")`. The default name
+is an untracked file in `.prawduct/` that git does not ignore, written before any test runs, and a result cache
+that watches the tree (testament) then caches none of your tests across commits. The managed ignore covers the
+conventional report path under `.prawduct/`; a report kept elsewhere needs its own ignore line for `*.prawduct.tmp`.
+Also unlink the temp file in the `except OSError` branch: its name is now ignored, so a failed write's leftover
+would otherwise pile up unseen.
+
+**`change-record-scope`**: On a trunk repo that cuts change fragments, the items a merge closes now come from the release just
+cut, even when an earlier release used the same scope name. `prawduct-hook change-record <scope>
+--release vX.Y.Z` names one release's record.
+
+**`chunks-named-at-boundary`**: Before a `final` or `cumulative` review, the Critic now asks which chunks it completes when neither the
+commit subjects nor `--chunks` say. Commit each chunk as `<type>(<scope>): … (Chunk <id>)` and it has
+nothing to ask. A plan whose chunks are all committed, with a `cumulative-final` last chunk, gets its one
+boundary review instead of a `chunk` review first. An archived plan's `unbuilt_at_archive` now says which chunks no review certifies.
+
+**`clear-verdict-reminder`**: When a turn hands the session to you but says `DO NOT CLEAR`, and nothing prawduct can see would be
+lost, you now see one line under it: a clear is safe if `.prawduct/.handoff-notes.md` carries the
+work. Agents are told to close `SAFE TO CLEAR` in that case themselves.
+
+**`duplicate-groups`**: When two or three Critic reviewers report the same defect, the review's NEXT-ACTION now says which
+findings are probably one defect, and the findings file links them, so you handle it once. Each finding still
+needs its own resolution or disposition.
+
+## v3.11.0
+
+**A forked skill now acts on the repo its caller names with `--project-dir`, so a Critic review started from a worktree reviews that worktree's tree and every run's first line names the tree it read — and a repo can opt into one boundary review per release instead of per PR with `boundary_review: per_release` in `.prawduct/project-state.yaml`.** Also in this release: file names holding a non-ASCII character, a quote or a backslash are no longer missed by the review, coverage, doc-only and change-record checks; the Critic rates a failure that needs someone to act in bad faith later as an observation, not a warning; an agent can run `/prawduct:janitor` itself, and `/prawduct:doctor` runs a repair once you say yes; and if your repo uses testament, the uncacheable-tests advisory now fires and names each cause's remedy.
+
+**`critic-good-faith-severity`**: Critic reviews no longer rate as warnings or blocking findings a failure that needs the repo's own
+builder, owner or model to act in bad faith later; those come back as observations. Defects already
+in the change, crashes, git errors, stale state, untrusted input, the product's own threat model and
+honest mistakes are rated as before.
+
+**`fork-project-dir`**: A subagent working in a repository other than the one the session started in can now pass
+`--project-dir <that repo's toplevel>` to `/prawduct:critic`, `/prawduct:backlog` or
+`/prawduct:advisory`, and the skill acts on that repo. Every critic run's first line now names the
+tree it reviewed.
+
+**`git-quotepath`**: A file whose name holds a non-ASCII character, a quote or a backslash is now seen by the review,
+coverage, doc-only and change-record checks under its real name. A doc-only branch with such a
+doc now reads as doc-only.
+
+**`test-cacheability-patterns`**: If your repo runs its tests through testament, the uncacheable-tests advisory now actually
+appears at session start. It never fired before, because it read a snapshot shape testament never
+wrote. For each cause it gives the remedy pattern in prawduct's `docs/test-determinism.md`. That
+page now has three more patterns (P9 to P11: run your own CLI in-process in the heavy tests, start
+tool children through one isolating and dating helper, give the clock and randomness one
+replaceable owner) and a section on declaring a test uncacheable on purpose.
+
+The advisory reads only a snapshot of a clean run of a commit on your branch. After a run with
+uncommitted changes, it skips that suite until the suite runs on a clean commit, and it says so at
+session start. A clean run of an older commit on your branch still counts, and it reports the causes
+as they were at that commit, not as they are at HEAD.
+
+Two limits remain. A suite left stale (only ever run narrowed, or last run on a dirty tree or
+another branch) keeps the advisory at "could not look" until you run that suite cleanly, and the
+session-start note names the suite to run. In a repo whose git filters change file bytes
+(autocrlf or eol, LFS, ident), a run's tree may never match a commit's, so the advisory reads
+"could not look" and never fires, rather than giving wrong advice.
+
+**`agent-runnable-doctor-janitor`**: An agent can now invoke `/prawduct:janitor` itself. `/prawduct:doctor` asks before a repair and
+then runs it on your yes, instead of asking you to run it. Nothing new prompts.
+
+**`boundary-coverage-transfer`**: `check-boundary-coverage` and the `boundary coverage:` line in `check-releasability` can now name
+`pr-transferred`: a merge whose branch synced its base after review and that the PR gate passed by
+its base-advance transfer. It counts as covered. `--json` `counts` has a new `pr-transferred` key.
+The answer reads evidence from the clone the release runs in: a merge whose PR gate ran in another
+clone can still read `uncovered`, with a reason saying so.
+
+**`boundary-review-per-release`**: A new opt-in key, `boundary_review:` in `.prawduct/project-state.yaml` (see
+`/prawduct:methodology project-state`). Nothing changes for a repo that does not set it. Set to
+`per_release` on your integration branch, an eligible branch's PR is covered by its inner review,
+a blocker-free fix tail may merge unreviewed (`check-cumulative-critic` exit 0, `satisfied (fix tail
+deferred to the release)`), and `check-releasability` then refuses the release
+(`boundary-uncovered:`) until a release batch review on the integration branch has read that work:
+`/prawduct:critic cumulative` on its own checkout at its tip with a clean tree, where `critic-begin
+--mode cumulative` derives the release span (`--span release` is the explicit form).
+It also refuses (`boundary-unevaluable:`) when it cannot answer, including when the repo has no
+release anchor yet: opt in after your first tagged or cut release. Read the key's entry in
+`project-state-keys.md` before opting in; it lists what can still hold a correct release and how
+to clear each.
+
+`check-boundary-coverage` (and the count line `check-releasability` prints) now also lists every
+judgeable commit since your last release, including work committed on the integration branch
+without a change fragment, so expect more entries and a count line that names the release anchor.
+`--json` adds `anchor`, `no_anchor_reason`, each entry's `source` (`fragment`, `walk` or
+`both`; `walk-failed` when git could not list the commits since the anchor), and two new covered
+classes: `release-bookkeeping`, for a commit that changes only the files `release_version_files:`
+declared at your last release, and `reverted`, for owed work your integration branch has since
+put back as it was (`counts` gains both keys). A merge whose fix tail the PR gate deferred reads `tail-deferred`,
+not covered. Under `per_pr` neither command's exit code changes, unless a fix tail was deferred
+while `per_release` was in force: both then refuse until the release batch review reads it.
+`check-boundary-coverage --gate` is the blocking reading, exit 0 there otherwise unless the check
+could not evaluate (3, as the bare op).
+
+`/prawduct:critic cumulative`, run on your integration branch's own checkout at its tip, reviews
+everything since your last release that no boundary review read, and `check-boundary-coverage` then reads that
+work `batch-covered`. You do not need it while `boundary_review` is `per_pr`. A squash merge whose
+PR review read exactly what it landed now reads `batch-covered` instead of `direct`.
+
+## v3.10.0
+
+**The boundary review now blocks a change that widens every test's import closure (a first-party import added to a root `conftest.py`, an autouse fixture that imports first-party code, or a package `__init__.py` that imports every submodule); waive a deliberate one with `prawduct:allow prawduct/test-scope -- reason`, and `prawduct-hook determinism-scan` lists the sites you already have — and run `prawduct-hook install-tripwire --apply` once, because the unloaded-plugin tripwire now also speaks when `enabledPlugins` switches prawduct off.** Also in this release: forward notes in `.prawduct/.handoff-notes.md` survive a session that ends without writing any; a repo can declare static-document paths that skip the suite re-run and the three-reviewer escalation; placeholder DSNs no longer need a credential waiver, and a cumulative review meets the credential check before it runs; `backlog pick` flags an item whose number the base branch's history already names; dispositions travel between clones; and fixes across chunk certification, review-chain bounds, the round budget and verify-resolutions.
+
+**`handoff-notes-persist`**: Notes in `.prawduct/.handoff-notes.md` now stay in the handoff, marked inherited, until a session writes its own, so a session that ends without writing them no longer loses them. To end notes deliberately, write "nothing beyond the plan".
+
+**`tripwire-disabled`**: The tripwire hook's text changed, so `/prawduct:doctor` reports it `stale` until you run `prawduct-hook install-tripwire --apply`, which replaces only that hook. After that, a session in a repo where `enabledPlugins` sets prawduct to `false` says so at session start, naming the file, instead of running ungoverned in silence.
+
+**`credential-placeholders`**: Placeholder DSNs in docs and tests no longer need a `prawduct/credential-shape` waiver. If a branch adds
+a line the PR's credential check would refuse, `/prawduct:critic cumulative` now stops before the review
+with exit 9 and the lines to answer: waive a fixture or documented example, or rotate and remove a real
+credential, commit, and run the review again.
+
+**`live-review-writes`**: While a Critic review is running, write only `.prawduct/.session-reflected` and
+`.prawduct/.handoff-notes.md`. Anything else, `.prawduct/` included, means passing
+`--tree-changed-by-builder` when the review is consolidated. The flag is also what consolidation
+asks for when it cannot verify the tree at all, whatever was written.
+
+**`static-content`**: To stop a static-document branch paying for a suite run and a three-reviewer boundary review, list the directories that hold such files
+under `static_content_prefixes:` in `.prawduct/project-state.yaml` (a block sequence of path
+prefixes; see `/prawduct:methodology project-state`). Do not list a path your tests read as data.
+Put that one under `suite_coupled_prefixes:`, which wins any overlap. The declaration takes effect
+once it is on the integration branch: the branch that adds it pays the full path itself. Nothing
+changes for a repo that declares nothing.
+
+**`test-determinism`**: A boundary review now blocks a change that adds a first-party module-level import to a root
+`conftest.py`, an autouse fixture that imports first-party code, or a package `__init__.py` that
+imports every submodule. A deliberate case is waived on its line with
+`prawduct:allow prawduct/test-scope -- reason`. Existing sites don't block;
+`prawduct-hook determinism-scan` lists them.
+
+**`yaml-inline-comment`**: A product whose `product_identity.name` line carries a trailing comment gets its proper label from
+now on. Ledger events already written keep the label they were written with.
+These readers now follow YAML's comment rule, like the rest of prawduct's readers: an unquoted ` #` starts
+a comment. A `work_in_progress` description such as `description: fix #745 parsing` now reads as `fix`;
+quote a value that contains ` #` (`description: "fix #745 parsing"`).
+
+**`boundary-coverage-check`**: Nothing changes in how you review or release. `check-releasability` prints a `boundary coverage:` line
+and a `NOTE:` for each pending merge no boundary review covered, and its exit code does not move. When
+`/prawduct:pr` stops at a release branch, it now runs `prawduct-hook check-boundary-coverage` and relays
+what it found before handing back to your release process.
+
+**`dispositions-travel`**: After `evidence sync`, another clone's census, briefing and reviewer prior-dispositions block show
+answers recorded elsewhere. No gate reads a disposition, so nothing that travels lifts a gate.
+
+**`free-interval-warnings`**: After a review whose only open findings are warnings, or whose blockers the gate no longer counts, a fix
+confined to `.prawduct/` or non-governance prose now gets exit 3 (no review needed) from
+`/prawduct:critic verify-resolutions` instead of a review round. The exit-3 output lists the open
+warnings; record each fix with `prawduct-hook disposition <review-id> <fid> --fixed <path>[,<path>...]`,
+or accept it with `--accept "<reason>"`.
+
+**`pick-log-names-item`**: `/prawduct:backlog pick` may now show a `history:` line under a candidate. Read it before
+building: some of the item may already be on your base branch. If your backlog lives in a repo
+other than the code's `origin`, you will not see it.
+
+**`recorder-temp-session-file`**: The managed `.gitignore` section gains `.prawduct/**/*.prawduct.tmp`. A product that lists session files
+one by one sees the gitignore-contract-drift advisory count one more missing entry until the owner says
+go to reconcile it. A product with a wholesale `.prawduct/` rule sees nothing. A leftover temp file from
+an older version keeps its old `.tmp` name, which stays visible to git; it is safe to delete.
+
+**`review-chain-merge-base`**: A branch cut right after another branch merged no longer inherits that branch's `cumulative`.
+Its own boundary review is now asked for, and a verify pass no longer names the merged branch's
+chunks. A branch's own boundary review still counts after its work lands, by a push on trunk or
+a merge commit, so the Stop gate does not ask for a second one.
+
+**`round-budget-cadence`**: A build plan's planned reviews no longer spend the review round budget. That means each chunk's
+first review, in any mode, and the plan's first `cumulative`. A plan with more chunks than
+`review_round_budget` now reaches its boundary review without `--force`, and a planned review still
+runs after loops have used up the budget. Repeated reviews of the same work, including a second
+`cumulative`, are counted as before.
+
+**`scan-and-staging-classes`**: No action needed. A crash while the findings cache was being rewritten no longer leaves an untracked
+`.prawduct/.critic-findings.json.derived`; the staging file is ignored now. If an old one is already in
+your tree, delete it.
+
+**`stop-final-nudge`**: Closing a `cumulative` or `final` that raised findings with a clean `/prawduct:critic
+verify-resolutions` no longer prints a NOTE asking for `/prawduct:critic final`. If you got that
+NOTE after such a close, you did not owe the review. The NOTE still appears when the last review
+before your verify pass was a `chunk`.
+
+**`testament-cache-blockers`**: The scratch repository the `.gitignore` check creates used to run its git with every `GIT_*`
+variable dropped. It now drops only the ones that name a repository (`GIT_DIR`, `GIT_WORK_TREE`,
+`GIT_INDEX_FILE` and the like), so your identity and any git config you give in the environment
+(`GIT_CONFIG_*`) apply to it, as they do to your own git.
+
+**`verify-links-review-id`**: Your verify-resolutions passes now record which review they verify. If another worktree of your
+clone reviewed the same tree, the Stop hook's "run /prawduct:critic final" NOTE now judges the
+review your pass actually verified. If that review is not in your clone's store, the NOTE names
+it and gives both repairs: `prawduct-hook evidence sync` if another clone recorded it, else
+`/prawduct:critic final`. A fix is no longer told it can ride the next review while the PR
+gate still counts an open blocker. Facts recorded before this release behave as before.
+
+**`chunk-plan-order`**: A review no longer certifies a later chunk just because its diff touched that chunk's files while
+an earlier chunk is still open. Earlier certifications are not rewritten: `plan status` flags any
+done chunk with an open chunk before it, and `plan retract <chunk> --all` reopens one that was
+never built. `critic-begin` prints a note when it holds a chunk back. To credit
+a chunk you built ahead of an earlier one, give its commits a scoped subject
+(`<type>(<scope>): … (Chunk N)`) or pass `--chunks N`. A `chunk` review whose diff proposes two
+chunks now stops with exit 8 and asks you to name the one you built with `--chunks`.
+`plan status` now says how each done chunk became done, and flags one with an open chunk before it.
+`plan retract <chunk> --all --reason …` withdraws every certification of a chunk at once.
+
+**`delegate-ceiling-whole-tree-guards`**: When you delegate, a subagent's verification ceiling is its narrow run (your `Delegate
+verification` row, or the narrowest run covering its change) plus your repo's tests that read
+files outside any one change, such as link checks, size budgets, goldens and schema validators,
+named as a class. A narrow test run never reads the files those tests check.
+
 ## v3.9.0
 
 **Prawduct now reads change fragments only: a PR or a release refuses a `.prawduct/change-log.md` that still holds an unreleased entry, so move it onto fragments before your next PR (`/prawduct:doctor` offers the move) — and `critic-begin --chunk` is gone; use `--chunks`.** Also in this release: `/prawduct:pr` runs no separate PR reviewer, because the Critic is the PR boundary's one review; a repeat cumulative review covers only what changed since the branch's last boundary review; reviewers never run above Opus-class by accident; a turn that needs you ends with its asks under **Needs you**; the principles are grouped by how they fire; and fixes across the Stop gate, test evidence, verify-resolutions and the backlog cache.

@@ -23,19 +23,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from lib import work_unit  # noqa: E402
+from _hook_inproc import run_hook  # noqa: E402
+from conftest import scrubbed_env  # noqa: E402
 
 
 def _env(repo: Path) -> dict[str, str]:
     home = repo.parent / "_home"  # outside the repo: macOS pyc caches land under HOME
     home.mkdir(exist_ok=True)
-    return {
-        "HOME": str(home),
-        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
-        "GIT_CONFIG_SYSTEM": "/dev/null",
-        "GIT_TERMINAL_PROMPT": "0",
-        "CLAUDE_PROJECT_DIR": str(repo),
-    }
+    return scrubbed_env(home, CLAUDE_PROJECT_DIR=str(repo))
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -72,11 +67,23 @@ def _plan(repo: Path, rel: str, frontmatter: str) -> Path:
 
 
 def _run(cwd: Path, *args: str, env_repo: Path | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [sys.executable, str(HOOK), "plan", *args],
-        cwd=str(cwd), capture_output=True, text=True, timeout=60,
-        env=_env(env_repo or cwd),
-    )
+    """`prawduct-hook plan <args>` from ``cwd``, in-process (`tests/_hook_inproc.py`)."""
+    return run_hook("plan", *args, cwd=cwd, env=_env(env_repo or cwd))
+
+
+_GH_LISTS_A_MERGED_PR = '[{"number": 41, "headRefOid": "abc", "isCrossRepository": false}]'
+
+
+def _fake_gh_stubs(log: Path) -> dict:
+    """The fake `gh` that `_gone_plan_and_fake_gh` writes, as `run_hook`'s ``stubs``: it logs
+    each call's arguments and lists a merged pull request (`test_the_two_gh_fakes_answer_alike`
+    holds the two equal)."""
+    def gh(argv: list[str], _input):
+        with log.open("a", encoding="utf-8") as handle:
+            handle.write(" ".join(argv[1:]) + "\n")
+        return 0, _GH_LISTS_A_MERGED_PR + "\n", ""
+
+    return {"gh": gh}
 
 
 class TestResolve:
@@ -221,13 +228,17 @@ class TestStatus:
         assert (data["plan_path"], data["scope"], data["finished"]) == (
             ".prawduct/artifacts/build-plan-unit.md", "unit", True,
         )
+        # `ahead_of` joined for #1198 (null: every done row is in order), and a
+        # review-done row's `reason` says its route (#1141); this fixture's fact
+        # records no `chunks_proposed`, so the route is not recorded.
         assert data["chunks"] == [
             {"id": "01", "state": "done", "fact_id": None, "date": None,
-             "imported": True, "built": False, "reason": None},
+             "imported": True, "built": False, "reason": None, "ahead_of": None},
             {"id": "02", "state": "done", "fact_id": "R-two", "date": "2026-10-25",
-             "imported": False, "built": True, "reason": None},
+             "imported": False, "built": True,
+             "reason": "named; route not recorded (fact predates chunks_proposed)", "ahead_of": None},
             {"id": "03", "state": "dropped", "fact_id": None, "date": None,
-             "imported": False, "built": False, "reason": "folded into 02"},
+             "imported": False, "built": False, "reason": "folded into 02", "ahead_of": None},
         ]
 
     def test_the_human_table_renders_every_row_shape(self, tmp_path):
@@ -242,6 +253,8 @@ class TestStatus:
             "  chunk  state    fact   date        tags",
             "  01     done     -      -           imported",
             "  02     done     R-two  2026-10-25  built",
+            # The route under a review-done row (#1141-R7).
+            "      named; route not recorded (fact predates chunks_proposed)",
             "  03     dropped  -      -           -",
             "      folded into 02",
         ]
@@ -307,10 +320,8 @@ class TestStatus:
         rel = ".prawduct/artifacts/build-plan-gone.md"
 
         def status(*flags: str) -> dict:
-            proc = subprocess.run(
-                [sys.executable, str(HOOK), "plan", "status", rel, "--json", *flags],
-                cwd=str(repo), capture_output=True, text=True, timeout=60, env=env,
-            )
+            proc = run_hook("plan", "status", rel, "--json", *flags, cwd=repo, env=env,
+                            stubs=_fake_gh_stubs(log))
             assert proc.returncode == 0, proc.stderr
             return json.loads(proc.stdout)["lifecycle"]
 
@@ -328,13 +339,20 @@ class TestStatus:
         }
         assert log.read_text().startswith("pr list --state merged --head feature/gone")
 
+    @pytest.mark.uncacheable("its subject is the shell script's answers, which run as a child")
+    def test_the_two_gh_fakes_answer_alike(self, tmp_path):
+        _repo_, script_log, env = self._gone_plan_and_fake_gh(tmp_path)
+        stub_log = tmp_path / "stub-calls.log"
+        argv = ["pr", "list", "--state", "merged", "--head", "feature/gone"]
+        proc = subprocess.run(["gh", *argv], capture_output=True, text=True, timeout=30, env=env)
+        stub = _fake_gh_stubs(stub_log)["gh"](["gh", *argv], None)
+        assert stub == (proc.returncode, proc.stdout, proc.stderr)
+        assert stub_log.read_text() == script_log.read_text()
+
     def test_the_lifecycle_line_follows_the_summary_in_the_human_output(self, tmp_path):
         repo, _log, env = self._gone_plan_and_fake_gh(tmp_path)
-        proc = subprocess.run(
-            [sys.executable, str(HOOK), "plan", "status",
-             ".prawduct/artifacts/build-plan-gone.md", "--probe-pr"],
-            cwd=str(repo), capture_output=True, text=True, timeout=60, env=env,
-        )
+        proc = run_hook("plan", "status", ".prawduct/artifacts/build-plan-gone.md", "--probe-pr",
+                        cwd=repo, env=env, stubs=_fake_gh_stubs(_log))
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.splitlines()[1] == (
             "lifecycle: merged-unreleased — `feature/gone` is on no local or remote branch, "

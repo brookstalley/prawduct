@@ -22,7 +22,7 @@ import os
 import shutil
 import subprocess
 import sys
-import time
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -36,11 +36,14 @@ sys.path.insert(0, str(PLUGIN_ROOT))
 
 from lib import evidence, report_scope  # noqa: E402
 
+from _hook_inproc import run_hook  # noqa: E402
 from conftest import (  # noqa: E402
     FULL,
     PARTIAL,
     SCOPE_RECORD_SUFFIX,
+    TEST_NOW_EPOCH,
     classify_invocation,
+    pre_session_git_env,
     write_scope_record,
 )
 
@@ -184,15 +187,18 @@ def _run_hook(repo: Path, *args: str, **env_extra: str) -> subprocess.CompletedP
     the cleanup deleted.
     """
     home = repo.parent / "_home"
-    home.mkdir(exist_ok=True)
-    return subprocess.run(
-        [sys.executable, str(HOOK), *args],
-        capture_output=True, text=True, timeout=90,
-        env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo),
-             "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT),
-             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-             "PYTHONDONTWRITEBYTECODE": "1", **env_extra},
-    )
+    home.mkdir(parents=True, exist_ok=True)
+    env = {"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo),
+           "CLAUDE_PLUGIN_ROOT": str(PLUGIN_ROOT), "PYTHONDONTWRITEBYTECODE": "1", **env_extra}
+    # `tempfile` caches its directory at first use, so TMPDIR set for the call needs the cache
+    # pointed at it too, and put back after.
+    saved_tempdir = tempfile.tempdir
+    if "TMPDIR" in env_extra:
+        tempfile.tempdir = env_extra["TMPDIR"]
+    try:
+        return run_hook(*args, cwd=repo, env=env)
+    finally:
+        tempfile.tempdir = saved_tempdir
 
 
 @pytest.fixture
@@ -205,8 +211,7 @@ def repo_with_report(tmp_path) -> tuple[Path, Path]:
     repo = tmp_path / "repo"
     (repo / ".prawduct").mkdir(parents=True)
     (repo / "test_sample.py").write_text("def test_ok():\n    assert True\n")
-    for cmd in (("init", "-b", "main"), ("add", "-A"), ("-c", "user.email=t@t",
-                "-c", "user.name=t", "commit", "-m", "c1")):
+    for cmd in (("init", "-b", "main"), ("add", "-A"), ("commit", "-m", "c1")):
         subprocess.run(["git", *cmd], cwd=repo, capture_output=True, check=True)
     (repo / ".prawduct" / ".test-evidence.json").write_text(json.dumps({
         "timestamp": "2026-09-17T00:00:00Z", "command": "pytest", "passed": 9,
@@ -354,11 +359,13 @@ class TestTheUndeclaredRunPath:
         # No `test_command:` — this is the interpreter-fallback state, which the
         # template ships as the default.
         (repo / ".prawduct" / "project-state.yaml").write_text("project_name: undeclared\n")
-        for cmd in (("init", "-b", "main"), ("add", "-A"), ("-c", "user.email=t@t",
-                    "-c", "user.name=t", "commit", "-m", "c1")):
+        for cmd in (("init", "-b", "main"), ("add", "-A"), ("commit", "-m", "c1")):
             subprocess.run(["git", *cmd], cwd=repo, capture_output=True, check=True)
         return repo
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_full_fallback_run_records(self, undeclared_repo):
         """The control. Without it the refusal below could be any failure of the
         fallback path rather than the guard doing its job."""
@@ -369,6 +376,9 @@ class TestTheUndeclaredRunPath:
         )
         assert evidence["passed"] == 2
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_narrowed_fallback_run_is_refused(self, undeclared_repo):
         res = _run_hook(undeclared_repo, "test-evidence", "record", "-k", "test_a")
         assert res.returncode == 2, res.stdout + res.stderr
@@ -412,8 +422,7 @@ class TestTheRunPathCleansUpAfterItself:
         (repo / ".prawduct" / "project-state.yaml").write_text(
             f"test_command: {sys.executable} {repo / 'fake_runner.py'} {{junit_xml}}\n"
         )
-        for cmd in (("init", "-b", "main"), ("add", "-A"), ("-c", "user.email=t@t",
-                    "-c", "user.name=t", "commit", "-m", "c1")):
+        for cmd in (("init", "-b", "main"), ("add", "-A"), ("commit", "-m", "c1")):
             subprocess.run(["git", *cmd], cwd=repo, capture_output=True, check=True)
 
         tmpdir = tmp_path / "hooktmp"
@@ -424,7 +433,7 @@ class TestTheRunPathCleansUpAfterItself:
         left = sorted(tmpdir.glob("prawduct-junit-*"))
         assert not left, f"the recorded run left temp files behind: {left}"
 
-    def test_the_stand_in_runner_really_does_write_both_files(self, tmp_path):
+    def test_the_stand_in_runner_really_does_write_both_files(self, tmp_path, monkeypatch):
         """The positive control for the test above. Its subject is an ABSENCE,
         and an absence is what a fixture that never reached the subject also
         produces — so the runner is driven once on its own and both files are
@@ -432,7 +441,8 @@ class TestTheRunPathCleansUpAfterItself:
         report = tmp_path / "r.xml"
         runner = tmp_path / "fake_runner.py"
         runner.write_text(_FAKE_RUNNER)
-        subprocess.run([sys.executable, str(runner), str(report)], check=True)
+        monkeypatch.setattr(sys, "argv", [str(runner), str(report)])
+        exec(compile(_FAKE_RUNNER, str(runner), "exec"), {"__name__": "__main__"})
         assert report.is_file()
         assert report_scope.record_path(report).is_file()
 
@@ -603,6 +613,26 @@ class TestTheWriter:
             "is now trusted rather than checked — not merely report an errno"
         )
 
+    def test_a_write_that_fails_after_the_temp_exists_removes_it(self, tmp_path, capsys):
+        """The temp's name is git-ignored (so testament can key the suite), which
+        also hides a leftover: a failure after `mkstemp` must not leave one.
+
+        Forced at the rename: the record's path is a non-empty DIRECTORY, so
+        `os.replace` raises after the temp was written — the case the cleanup is for.
+        """
+        report = tmp_path / ".prawduct" / ".test-report.xml"
+        blocker = report.with_name(report.name + SCOPE_RECORD_SUFFIX)
+        blocker.mkdir(parents=True)
+        (blocker / "occupant").write_text("x\n")
+
+        written = write_scope_record(_Config(tmp_path, xmlpath=str(report)), FULL, None)
+
+        assert written is None
+        assert "could not write the test-report scope record" in capsys.readouterr().err
+        assert sorted(p.name for p in report.parent.iterdir()) == [blocker.name], (
+            "a failed write left its temp file behind"
+        )
+
     def test_the_record_lands_beside_a_report_in_a_directory_that_does_not_exist_yet(self, tmp_path):
         # pytest creates the report's directory when it writes; the record is
         # written FIRST, at configure time, so it cannot rely on that.
@@ -669,6 +699,7 @@ def test_the_two_surfaces_spell_the_vocabulary_the_same_way():
 # =============================================================================
 
 
+@pytest.mark.uncacheable("its subject is the wiring under a real pytest child process")
 class TestUnderRealPytest:
     """A fake config asserts what I believe pytest passes. This asserts what it
     does — and, because the scratch project runs a COPY of `tests/conftest.py`
@@ -812,7 +843,11 @@ class TestConfigureClaimsTheRunIncomplete:
         config = self._config(tmp_path, str(report))
 
         conftest = self._conftest()
+        observer = os.chmod
         conftest.pytest_configure(config)
+        # A second copy of the module configured here keeps the observer this run installed:
+        # wrapped in its twin, it would credit every later mode change to the tests.
+        assert os.chmod is observer
 
         record = Path(str(report) + conftest.SCOPE_RECORD_SUFFIX)
         assert record.is_file(), (
@@ -856,8 +891,7 @@ def test_an_unsplittable_declared_command_refuses_before_any_suite_runs(tmp_path
         f"  - {sys.executable} {repo / 'first.py'} {{junit_xml}}\n"
         "  - node --test --dest={junit_xml} 'unbalanced\n"
     )
-    for cmd in (("init", "-b", "main"), ("add", "-A"), ("-c", "user.email=t@t",
-                "-c", "user.name=t", "commit", "-m", "c1")):
+    for cmd in (("init", "-b", "main"), ("add", "-A"), ("commit", "-m", "c1")):
         subprocess.run(["git", *cmd], cwd=repo, capture_output=True, check=True)
     res = _run_hook(repo, "test-evidence", "record")
     assert res.returncode == 2, res.stdout + res.stderr
@@ -913,10 +947,10 @@ class TestLifetimeProseMatchesTheSingleSlot:
 # deliberate non-read of the record has to say why (R-1/R-6).
 
 
-def _git_in(repo: Path, *args: str) -> None:
+def _git_in(repo: Path, *args: str, env: "dict[str, str] | None" = None) -> None:
     subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
-        cwd=repo, capture_output=True, check=True,
+        ["git", *args],
+        cwd=repo, capture_output=True, check=True, env=env,
     )
 
 
@@ -927,8 +961,10 @@ def _test_runs(repo: Path) -> list[dict]:
 @pytest.fixture
 def ingest_repo(tmp_path) -> tuple[Path, Path]:
     """A committed repo with a test-affecting tree and a full-scope report whose
-    mtime is set in the PAST but after every file, so each test moves exactly
-    one thing after it and asserts what that one thing does to the stamp."""
+    mtime is set before the suite's clock but after every file, so each test
+    moves exactly one thing after it and asserts what that one thing does to the
+    stamp. A commit a test makes takes the suite's clock, so it lands after the
+    report; the fixture's own commit is dated before every file."""
     repo = tmp_path / "ingest"
     (repo / ".prawduct").mkdir(parents=True)
     (repo / ".prawduct" / "project-state.yaml").write_text("project_name: ingest\n")
@@ -938,17 +974,19 @@ def ingest_repo(tmp_path) -> tuple[Path, Path]:
     (repo / "mod.py").write_text("X = 1\n")
     _git_in(repo, "init", "-b", "main")
     _git_in(repo, "add", "-A")
-    _git_in(repo, "commit", "-m", "c1")
+    # Before the report, so `HEAD@{<run start>}` names this commit by its own entry rather
+    # than by git's oldest-entry fallback.
+    _git_in(repo, "commit", "-m", "c1", env=pre_session_git_env())
     report = repo / ".prawduct" / ".test-report.xml"
     report.write_text(
         '<testsuites><testsuite name="pytest" time="1.0"><testcase name="a"/>'
         '<testcase name="b"/></testsuite></testsuites>\n'
     )
     _record_beside(report)
-    # Every file and directory the suite reads predates the report by an hour;
-    # the report itself is ten minutes old. Set explicitly because a fixture
-    # written in one instant would otherwise tie, and a tie stamps.
-    past = time.time() - 3600
+    # Every file and directory the suite reads predates the report by most of an
+    # hour; the report is ten minutes older than the suite's clock. Set explicitly
+    # because a fixture written in one instant would otherwise tie, and a tie stamps.
+    past = TEST_NOW_EPOCH - 3600
     for path in sorted(repo.rglob("*"), reverse=True):
         if ".git" not in path.relative_to(repo).parts and path != report:
             os.utime(path, (past, past))
@@ -1000,6 +1038,8 @@ class TestIngestStampsATreeOnlyWhenTheReportIsNewer:
         _git_in(repo, "rm", "-q", "tests/test_b.py")
         self._withheld(repo, self._ingest(repo, report))
 
+    # A HEAD move after the run is found at `HEAD@{<run start>}`, and git dates a reflog entry
+    # by the committer date, which is the suite's clock: after the report's start.
     def test_a_deletion_committed_after_the_report_withholds_the_tree(self, ingest_repo):
         """Once committed, the deletion is in neither the index nor a diff
         against HEAD; HEAD's own movement since the report is what shows it."""
@@ -1022,6 +1062,7 @@ class TestIngestStampsATreeOnlyWhenTheReportIsNewer:
         record = json.loads((repo / ".prawduct" / ".test-evidence.json").read_text())
         assert "evidence_tree" in record, res.stderr
 
+    @pytest.mark.uncacheable("its subject is this repo's producer under a real pytest child")
     def test_the_real_producers_flow_still_stamps_the_tree(self, tmp_path):
         """Drives real pytest with this repo's own producer, writing the
         conventional `.prawduct/.test-report.xml`, then ingests it — nothing
@@ -1209,12 +1250,18 @@ class TestTheFallbacksRemedyWorksFromTheFallback:
         _git_in(repo, "commit", "-m", "c1")
         return repo
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_the_fixture_records_a_full_run(self, fallback_repo):
         """The control: every refusal below is the mode it names, not a
         fallback that cannot run here at all."""
         res = _run_hook(fallback_repo, "test-evidence", "record", PRODUCER_MODE="full")
         assert res.returncode == 0, res.stdout + res.stderr
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_narrowing_argument_is_named_and_dropping_it_is_the_way_forward(self, fallback_repo):
         res = _run_hook(fallback_repo, "test-evidence", "record", "-k", "test_a",
                         PRODUCER_MODE="narrowed-by-args")
@@ -1226,6 +1273,9 @@ class TestTheFallbacksRemedyWorksFromTheFallback:
             "the ingest-site advice was printed at the site that just refused"
         )
 
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_partial_record_with_no_narrowing_argument_is_not_told_to_drop_one(
         self, fallback_repo
     ):
@@ -1237,6 +1287,9 @@ class TestTheFallbacksRemedyWorksFromTheFallback:
         assert "prawduct-hook test-evidence record\n" not in remedy
 
     @pytest.mark.parametrize("mode", ["malformed", "mismatch"])
+    @pytest.mark.uncacheable(
+        "its subject is the recorder's own run of `python -m pytest`, a real pytest child"
+    )
     def test_a_record_defect_offers_no_recorder_command(self, fallback_repo, mode):
         res = _run_hook(fallback_repo, "test-evidence", "record", PRODUCER_MODE=mode)
         assert res.returncode == 2, res.stdout + res.stderr

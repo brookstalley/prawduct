@@ -12,6 +12,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parent.parent
 _BOUND = 120
 
@@ -42,6 +44,7 @@ def test_addopts_pin_signal_timeout_and_no_worker_restart(pytestconfig):
     assert _flags(pytestconfig) == ["--timeout-method", "signal", "--max-worker-restart", "0"]
 
 
+@pytest.mark.uncacheable("its subject is a real pytest run of its own: timeouts and workers")
 def test_a_timed_out_test_fails_alone_and_the_run_completes(tmp_path: Path, pytestconfig):
     proc, junit = _run(
         tmp_path,
@@ -64,6 +67,7 @@ def test_a_timed_out_test_fails_alone_and_the_run_completes(tmp_path: Path, pyte
     assert "Timeout" in (results["test_slow"].get("message") or "") + (results["test_slow"].text or "")
 
 
+@pytest.mark.uncacheable("its subject is a real pytest run of its own: a worker killed by the OS")
 def test_a_killed_worker_ends_the_run_non_zero_naming_it(tmp_path: Path, pytestconfig):
     proc, _ = _run(
         tmp_path,

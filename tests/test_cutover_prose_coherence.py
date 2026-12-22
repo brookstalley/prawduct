@@ -29,6 +29,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from conftest import plugin_python_sources  # noqa: E402
+
 import pytest
 
 # Every surface this module reads — skills/, methodology/, docs/, lib/ — lives
@@ -410,7 +412,9 @@ class TestNoUngatedBacklogFileReaders:
     def test_lib_modules_pathing_the_file_are_gated(self):
         """`lib/` was already uniformly cutover-aware when the sweep ran; this
         keeps it that way. A module that *builds the path* to the markdown
-        backlog must reference the cutover predicate or the scalar."""
+        backlog must ask ``lib/backlog_selector`` whether the file is live.
+        Reading the scalar directly no longer counts: the selector is the one
+        owner of that answer (``tests/test_backlog_selector.py``)."""
         # Modules that construct the path but are not live-state readers.
         scaffolding = {
             "lib/init_product.py",  # writes the template at onboarding
@@ -420,20 +424,20 @@ class TestNoUngatedBacklogFileReaders:
         path_expr = re.compile(r"""['"]backlog\.md['"]""")
         offenders = []
         seen_scaffolding = set()
-        for path in sorted((REPO_ROOT / "lib").rglob("*.py")):
+        for path in plugin_python_sources():
             rel = path.relative_to(REPO_ROOT).as_posix()
             if rel.startswith("lib/backlog/"):
                 continue
-            content = path.read_text()
+            content = path.read_text(encoding="utf-8")
             if not path_expr.search(content):
                 continue
             if rel in scaffolding:
                 seen_scaffolding.add(rel)
                 continue
-            if "post_cutover" not in content and "backlog_service_repo" not in content:
+            if "backlog_selector" not in content:
                 offenders.append(rel)
         assert not offenders, (
-            f"These lib modules path to the markdown backlog with no cutover guard: "
+            f"These plugin sources path to the markdown backlog with no cutover guard: "
             f"{offenders}."
         )
         # A scaffolding exemption for a module that no longer paths to the file is
