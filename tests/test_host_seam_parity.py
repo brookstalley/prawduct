@@ -26,7 +26,9 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.requires_history
+# Each case runs two sides' whole hook sequences: up to about 28 s on an idle machine, so the
+# suite's 30 s limit fails them whenever anything else is running.
+pytestmark = [pytest.mark.requires_history, pytest.mark.timeout(180)]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOOL = REPO_ROOT / "tools" / "host-seam-parity.py"
@@ -125,7 +127,6 @@ def _tree_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
-@pytest.mark.timeout(120)  # two sides' whole hook sequences: about 28 s on an idle machine
 def test_a_linked_worktree_is_compared_without_touching_the_real_repo(tmp_path):
     repo = _governed_repo(tmp_path)
     worktree = tmp_path / "wt"
