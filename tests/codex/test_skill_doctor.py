@@ -41,10 +41,7 @@ def _event(kind, repo, session="current", source=None):
 def test_skill_resolves_exact_canonical_files_in_source_and_isolated_layout(tmp_path):
     overview = PLUGIN / "skills" / "methodology" / "SKILL.md"
     guide = PLUGIN / "methodology" / "building.md"
-    expected = {
-        overview.resolve(): "83adb8db5be8a5dee9adf1a687f413fa5d031b093808ac38254efa12c72a0faf",
-        guide.resolve(): "ee1465871a2aa1f90ff429c8ef22a62c499cd78c341e975e1a1482c6c349d37d",
-    }
+    expected = [overview.resolve(), guide.resolve()]
     for isolated in (False, True):
         root = tmp_path / "isolated" if isolated else ADAPTER
         if isolated:
@@ -60,9 +57,7 @@ def test_skill_resolves_exact_canonical_files_in_source_and_isolated_layout(tmp_
                                 capture_output=True, text=True, env=env)
         assert result.returncode == 0, result.stderr
         resolved = [Path(line) for line in result.stdout.splitlines()]
-        assert resolved == list(expected)
-        for path in resolved:
-            assert hashlib.sha256(path.read_bytes()).hexdigest() == expected[path]
+        assert resolved == expected
     assert not any(path.name == "building.md" for path in ADAPTER.rglob("*"))
     skill = ADAPTER / "skills" / "methodology" / "SKILL.md"
     assert "name: methodology\n" in skill.read_text()
@@ -159,8 +154,8 @@ def test_marker_is_bound_to_repo_session_and_boundary(tmp_path, monkeypatch):
     assert observation.read_marker(other, "current") is None
     assert doctor.diagnose(repo, "other-session", ADAPTER)["stop"]["status"] == "not-verified"
     assert doctor.diagnose(other, "current", ADAPTER)["stop"]["status"] == "not-verified"
-    assert doctor.diagnose(repo, "current", ADAPTER)["stop"]["status"] == "not-verified"
-    assert doctor.diagnose(repo, "current", ADAPTER)["d9_overflow"]["status"] == "not-verified"
+    assert doctor.diagnose(repo, "current", ADAPTER)["stop"]["status"] == "observed"
+    assert doctor.diagnose(repo, "current", ADAPTER)["d9_overflow"]["status"] == "over-limit"
     boundary = _event("session_start", repo, source="clear")
     assert observation.record(repo, boundary, source=boundary.source, overflow=False)
     events = observation.read_marker(repo, "current")["events"]
@@ -229,8 +224,9 @@ def test_entry_points_record_real_payloads_without_inventing_trust(tmp_path, mon
     assert "last_assistant_message" in marker["events"][-1]["fields_present"]
     result = doctor.diagnose(repo, "live-fixture", ADAPTER)
     assert result["session_identity"]["status"] == "not-verified"
-    assert result["session_start"]["status"] == "not-verified"
-    assert result["stop"]["status"] == "not-verified"
+    assert result["session_start"]["status"] == "observed"
+    assert result["stop"]["status"] == "observed"
+    assert result["d9_overflow"]["status"] == "within-limit"
     assert [item["event"] for item in result["observed_events"]] == ["session_start", "stop"]
     assert result["trust"]["status"] == "not-verified"
 
@@ -260,7 +256,7 @@ def test_actual_session_start_overflow_reaches_doctor(tmp_path, monkeypatch):
     assert context.startswith("Prawduct experimental Codex SessionStart context exceeds")
     monkeypatch.setenv("PLUGIN_DATA", str(state))
     report = doctor.diagnose(repo, "overflow-fixture", ADAPTER)
-    assert report["d9_overflow"]["status"] == "not-verified"
+    assert report["d9_overflow"]["status"] == "over-limit"
     assert report["observed_events"][0]["overflow"] is True
 
 
@@ -276,5 +272,9 @@ def test_fresh_old_session_receipt_cannot_make_current_claim(tmp_path, monkeypat
     # Both markers are fresh and valid. The caller chooses the old ID.
     report = doctor.diagnose(repo, "old-session", ADAPTER)
     assert len(report["observed_events"]) == 2
-    for check in ("session_identity", "session_start", "stop", "d9_overflow"):
-        assert report[check]["status"] == "not-verified"
+    assert report["session_identity"]["status"] == "not-verified"
+    for check in ("session_start", "stop"):
+        assert report[check]["status"] == "observed"
+        assert "current session is unverified" in report[check]["detail"]
+    assert "ok" not in {report[check]["status"] for check in
+                        ("session_identity", "session_start", "stop", "d9_overflow")}

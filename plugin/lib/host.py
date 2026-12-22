@@ -21,8 +21,9 @@ than a patch at every call site:
   :func:`block` are the only writers of structured hook responses and of the
   Stop hook's blocking exit.
 
-The experimental Codex adapters use this seam for SessionStart context and
-Stop responses. Codex Stop covers reflection only.
+The experimental Codex adapter (``adapters/codex/``) uses this seam for
+SessionStart context and Stop responses. Its Stop runs the reflection gate only,
+and names every gate it leaves out (:func:`codex_stop_coverage`).
 
 ``PRAWDUCT_HOST`` names the host, ``claude`` when unset. A host adapter's hook
 registration sets it explicitly rather than prawduct detecting the host from
@@ -30,7 +31,7 @@ its environment, because hosts export each other's variables for compatibility
 (Codex exports ``CLAUDE_PLUGIN_ROOT``), so detection would guess wrong. An
 unknown name fails closed: each hook entry point asks
 :func:`unknown_host_reason` and refuses to run. Claude has full gate coverage;
-Codex currently has only experimental SessionStart.
+Codex has an experimental SessionStart and a reflection-only Stop.
 
 This module imports nothing from ``lib``. The hook entry points load it by file
 path before ``lib`` is importable, because it is what tells them where ``lib``
@@ -58,10 +59,14 @@ EVENTS = frozenset({"session_start", "stop", "subagent_stop"})
 
 #: The Stop hook's blocking exit. The reason goes on stderr.
 BLOCK_EXIT = 2
-CODEX_UNCOVERED_STOP_GATES = (
-    "critic", "pr", "learnings-unmigrated", "learnings-budget",
-    "clear-verdict", "clear-reason",
-)
+
+#: The registry gates the Codex Stop runs. Every other id in
+#: ``hooks/gates.json`` is reported uncovered, so a new gate is named there
+#: the day it is registered.
+CODEX_COVERED_STOP_GATES = frozenset({"reflection", "host"})
+#: Checks the full Stop records without blocking. They have no registry entry,
+#: so they are named here.
+CODEX_UNCOVERED_STOP_CHECKS = ("clear-verdict", "clear-reason", "close-pointer")
 
 # Claude's names for what a hook reads.
 _PLUGIN_ROOT_VAR = "CLAUDE_PLUGIN_ROOT"
@@ -691,13 +696,31 @@ def config_roots(env: dict | None = None, home: Path | None = None) -> list[Path
 # --- responses ---------------------------------------------------------------
 
 
+def codex_uncovered_stop_gates() -> tuple[str, ...]:
+    """Every gate and check a full Stop runs that the Codex Stop does not, from
+    the gate registry. Raises when the registry cannot be read."""
+    registry = Path(__file__).resolve().parent.parent / "hooks" / "gates.json"
+    gates = json.loads(registry.read_text(encoding="utf-8"))["gates"]
+    return (
+        *(gate["id"] for gate in gates if gate["id"] not in CODEX_COVERED_STOP_GATES),
+        *CODEX_UNCOVERED_STOP_CHECKS,
+    )
+
+
 def codex_stop_coverage() -> list[str]:
-    """The explicit Phase 1 coverage notice required on every Codex Stop."""
-    return [
-        "Prawduct experimental Codex Phase 1 Stop: reflection only.",
-        *(f"{gate}: not covered by the experimental Codex Phase 1 spike"
-          for gate in CODEX_UNCOVERED_STOP_GATES),
-    ]
+    """The explicit Phase 1 coverage notice required on every Codex Stop.
+
+    Never raises: error paths append it to the block they are reporting, so an
+    unreadable registry is a line in the notice.
+    """
+    title = "Prawduct experimental Codex Phase 1 Stop: reflection only."
+    try:
+        uncovered = codex_uncovered_stop_gates()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return [title, "every other gate: not covered; the gate registry could not "
+                       f"be read ({type(exc).__name__}: {exc})"]
+    return [title, *(f"{gate}: not covered by the experimental Codex Phase 1 spike"
+                     for gate in uncovered)]
 
 
 def emit_session_context(text: str, *, reload_skills: bool = False) -> None:

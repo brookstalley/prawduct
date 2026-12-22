@@ -13219,11 +13219,16 @@ def main() -> int:
         return _dispatch()
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- the boundary's floor: every unhandled error is attributed, never a traceback (error-model norm)
         command = sys.argv[1] if len(sys.argv) > 1 else "(no command)"
-        if command == "stop" and _host().host_name() == "codex":
-            return _host().block(
-                f"Prawduct experimental Codex Stop core error: {type(exc).__name__}: {exc}\n"
-                + "\n".join(_host().codex_stop_coverage()) + "\n"
-            )
+        if command == "stop":
+            try:
+                host = _host()
+                if host.host_name() == "codex":
+                    return host.block(
+                        f"Prawduct experimental Codex Stop core error: {type(exc).__name__}: {exc}\n"
+                        + "\n".join(host.codex_stop_coverage()) + "\n"
+                    )
+            except Exception:  # prawduct:allow prawduct/broad-except -- the seam may be what failed; the attributed line below still prints, and the Codex adapter blocks on its exit 1
+                pass
         print(f"error: {command}: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
 

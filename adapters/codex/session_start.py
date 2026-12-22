@@ -38,10 +38,21 @@ def _canonical_plugin() -> Path | None:
     return None
 
 
+def _entry_error(exc: Exception) -> int:
+    print(f"Prawduct experimental Codex SessionStart entry error: {type(exc).__name__}: {exc}",
+          file=sys.stderr)
+    return 1
+
+
 PLUGIN = _canonical_plugin()
 if PLUGIN is not None:
     sys.path.insert(0, str(PLUGIN))
-    from lib import host  # noqa: E402
+    try:
+        from lib import host  # noqa: E402
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- a broken canonical plugin can raise anything on import
+        if __name__ != "__main__":
+            raise  # Stop and the skill report it in their own words.
+        sys.exit(_entry_error(exc))
 
 CONTEXT_LIMIT = 5000
 EXPERIMENTAL = "Prawduct experimental Codex Phase 1 SessionStart briefing."
@@ -132,4 +143,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- the hook's floor: every unhandled error is attributed, never a traceback
+        sys.exit(_entry_error(exc))

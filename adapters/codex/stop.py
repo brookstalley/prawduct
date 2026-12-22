@@ -9,13 +9,37 @@ import subprocess
 import sys
 from pathlib import Path
 
+
+def _governed(directory: Path) -> bool:
+    """Whether ``directory`` is in a checkout that uses Prawduct.
+
+    Read from the filesystem alone, because it decides what a Stop does when the
+    canonical plugin, and so its project resolution, is what failed.
+    """
+    for candidate in (directory, *directory.parents):
+        if (candidate / ".git").exists():
+            return (candidate / ".prawduct").is_dir()
+    return (directory / ".prawduct").is_dir()
+
+
+def _fail(reason: str, project: Path | None = None) -> int:
+    """Block a governed project's Stop with ``reason``; let any other through.
+
+    Uses no canonical code: a broken canonical plugin is one of its callers.
+    """
+    if not _governed(project or Path.cwd()):
+        return 0
+    sys.stderr.write(reason.rstrip("\n") + "\n")
+    return 2
+
+
 def main() -> int:
     from session_start import PLUGIN, UNAVAILABLE
 
     if PLUGIN is None:
-        print(UNAVAILABLE.replace("SessionStart", "Stop"), file=sys.stderr)
-        return 2
+        return _fail(UNAVAILABLE.replace("SessionStart", "Stop"))
     from lib import host
+    from observation import record
 
     os.environ[host.HOST_VARIABLE] = "codex"
     try:
@@ -32,38 +56,28 @@ def main() -> int:
             input=json.dumps(raw), capture_output=True, text=True,
             cwd=project, env=env, timeout=120, check=False,
         )
-    except Exception as exc:
-        from observation import record
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         record(project, event)
-        return host.block(
+        return _fail(
             f"Prawduct experimental Codex Stop entry error: {type(exc).__name__}: {exc}\n"
-            + "\n".join(host.codex_stop_coverage()) + "\n"
+            + "\n".join(host.codex_stop_coverage()), project,
         )
-    sys.stdout.write(result.stdout)
-    sys.stderr.write(result.stderr)
-    from observation import record
     record(project, event)
-    if result.returncode not in (0, 2):
-        return host.block(
-            f"Prawduct experimental Codex Stop core exited {result.returncode}: "
-            f"{result.stderr.strip() or 'no diagnostic'}\n"
-            + "\n".join(host.codex_stop_coverage()) + "\n"
-        )
-    return result.returncode
+    if result.returncode == 0:
+        sys.stdout.write(result.stdout)
+        sys.stderr.write(result.stderr)
+        return 0
+    if result.returncode == 2:
+        return _fail(result.stderr, project)
+    return _fail(
+        f"Prawduct experimental Codex Stop core exited {result.returncode}: "
+        f"{result.stderr.strip() or 'no diagnostic'}\n"
+        + "\n".join(host.codex_stop_coverage()), project,
+    )
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except Exception as exc:
-        reason = f"Prawduct experimental Codex Stop entry error: {type(exc).__name__}: {exc}\n"
-        try:
-            from session_start import PLUGIN
-            if PLUGIN is not None:
-                sys.path.insert(0, str(PLUGIN))
-                from lib import host
-                sys.exit(host.block(reason + "\n".join(host.codex_stop_coverage()) + "\n"))
-        except Exception:  # prawduct:allow prawduct/broad-except -- final Stop fallback must survive a broken canonical import
-            pass
-        sys.stderr.write(reason)
-        sys.exit(2)
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- the hook's floor: Codex runs on past a hook that crashes, so every error must become an attributed block
+        sys.exit(_fail(f"Prawduct experimental Codex Stop entry error: {type(exc).__name__}: {exc}"))

@@ -11,10 +11,10 @@ invalid canonical root fails the hook with an experimental unavailability notice
 on stderr before any session state changes. `startup` and `clear` create a session boundary;
 `resume` and `compact` continue it. Missing or other sources are refused before
 session state changes. Stop runs `python3 "${PLUGIN_ROOT}/stop.py"` and evaluates
-reflection only. Every Stop names six uncovered gates: `critic`, `pr`,
-`learnings-unmigrated`, `learnings-budget`, `clear-verdict`, and `clear-reason`.
-Those gates are not covered by the experimental Codex Phase 1 spike. A missing
-reflection blocks with exit 2 and stderr until `.prawduct/.session-reflected`
+reflection only. Every Stop names each gate this experimental Phase 1 spike does
+not cover, read from the canonical `plugin/hooks/gates.json`. When the canonical
+plugin is missing or broken, Stop blocks with the reason in a repository that has
+`.prawduct/`, and lets every other repository through. A missing reflection blocks with exit 2 and stderr until `.prawduct/.session-reflected`
 contains the required reflection lines.
 
 The hook emits an experimental briefing, the existing banner, governance digest,
@@ -35,9 +35,10 @@ from the governed repository for experimental diagnostics. The argument chooses
 which receipts to inspect; doctor does not infer an ID from old receipts.
 Hook observations are written under Codex's `PLUGIN_DATA` directory, outside
 the repository, for a canonical Git identity and hook-supplied session ID.
-Doctor exposes matching receipts no older than one day, but reports session
-identity, SessionStart, Stop and D-9 overflow as `not-verified`: a caller-supplied
-ID is not independent evidence of the current Codex session. The local
+A receipt no older than one day makes SessionStart and Stop `observed` and D-9
+overflow `over-limit` or `within-limit`; without one they are `not-verified`.
+Session identity is always `not-verified`: a caller-supplied ID is not independent
+evidence of the current Codex session, so `observed` never means `ok`. The local
 `hooks.json` declaration and pinned binary version are checked separately.
 Effective registration and trust remain `not-verified` because this spike has
 no independent read-only host registry or trust receipt. A local declaration

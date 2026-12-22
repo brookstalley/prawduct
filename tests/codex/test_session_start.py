@@ -164,3 +164,28 @@ def test_nested_startup_initializes_root_and_continuation_preserves_it(tmp_path,
     assert [(event["source"], event["boundary"]) for event in events] == [
         ("startup", True), (continuation, False),
     ]
+
+
+@pytest.mark.parametrize("host_source,cwd", [
+    ('raise RuntimeError("broken host import")\n', "."),
+    (None, "bad\0path"),
+])
+def test_unexpected_error_is_attributed_without_a_traceback(tmp_path, host_source, cwd):
+    plugin = CANONICAL_PLUGIN
+    if host_source is not None:
+        plugin = tmp_path / "broken-plugin"
+        for name in ("lib/host.py", "hooks/banner.py", "hooks/digest.py",
+                     "bin/prawduct-hook", "methodology/session-digest.md"):
+            path = plugin / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(host_source if name == "lib/host.py" else "")
+    env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(plugin),
+           "PYTHONDONTWRITEBYTECODE": "1"}
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": cwd, "source": "startup"}),
+        capture_output=True, text=True, cwd=tmp_path, env=env, timeout=120,
+    )
+    assert result.returncode == 1
+    assert not result.stdout
+    assert "Codex SessionStart entry error: " in result.stderr
+    assert "Traceback" not in result.stderr

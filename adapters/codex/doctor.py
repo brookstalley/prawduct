@@ -65,10 +65,23 @@ def diagnose(project: Path, session_id: str | None, adapter: Path) -> dict:
     # Hook stdin carries a current session_id, but this later CLI invocation
     # has no independent documented source for its current session ID. The
     # caller's argument and a matching marker cannot prove currentness.
+    # So a receipt answers "observed" (the hook fired for that ID within the
+    # last day), never "ok".
     def observed(items: list[dict]) -> dict:
-        return {"status": "not-verified",
-                "detail": "matching receipt exists, but current session identity is unverified"
-                if items else "no fresh matching hook observation"}
+        if not items:
+            return {"status": "not-verified", "detail": "no fresh matching hook observation"}
+        return {"status": "observed",
+                "detail": "fired for the supplied session ID; that it is the current session is unverified"}
+
+    def overflow() -> dict:
+        exceeded = starts[-1].get("overflow") if starts else None
+        if not isinstance(exceeded, bool):
+            return {"status": "not-verified",
+                    "detail": "no fresh matching SessionStart overflow observation"}
+        return {"status": "over-limit" if exceeded else "within-limit",
+                "detail": "the last SessionStart context for the supplied session ID "
+                          + ("exceeded" if exceeded else "fit") + " the handler limit"}
+
     return {
         "experimental": True,
         "session_identity": {"status": "not-verified",
@@ -82,10 +95,7 @@ def diagnose(project: Path, session_id: str | None, adapter: Path) -> dict:
         "trust": {"status": "not-verified", "detail": "no read-only Codex hook trust receipt"},
         "session_start": observed(starts),
         "stop": observed(stops),
-        "d9_overflow": {"status": "not-verified",
-                        "detail": "overflow receipt exists, but current session identity is unverified"
-                        if starts and isinstance(starts[-1].get("overflow"), bool) else
-                        "no fresh matching SessionStart overflow observation"},
+        "d9_overflow": overflow(),
         "observed_events": events,
     }
 

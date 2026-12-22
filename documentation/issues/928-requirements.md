@@ -338,13 +338,15 @@ The base the next step builds on is the host seam (#1037): every host payload re
 root read and structured hook response write goes through `plugin/lib/host.py`, chosen by
 `PRAWDUCT_HOST`, behind a golden test of the SessionStart, Stop and SubagentStop output (R-2,
 R-3). Plain text the hooks print in place (the briefing, the Stop's notes ahead of its block) is
-not the seam's yet; #1038 moves it.
+not the seam's: Claude reads it where it is printed, and the Codex adapter captures it and puts it
+in SessionStart context or the Stop response.
 
 Next:
 
-1. **The Codex Phase 1 spike (#1038).** Built on the seam, in `adapters/codex/`, labelled
-   experimental: one skill (`methodology`), the briefing, one Stop gate (`reflection`) and doctor
-   detection, with a live probe for each host-behaviour assumption. Target: the 3.8 release.
+1. **The Codex Phase 1 spike (#1038), built in PR #1118.** On the seam, in `adapters/codex/`,
+   labelled experimental: one skill (`methodology`), the briefing, one Stop gate (`reflection`) and
+   doctor detection. Its live record is on #928. Installed-plugin discovery and hook trust are not
+   verified.
 
 **What the Codex source says about a deny-everything PreToolUse hook** (read from the source at
 tag `rust-v0.156.1`, commit `b412ff32`, on 2026-10-15; none of it was run). It shapes the R-8(a)

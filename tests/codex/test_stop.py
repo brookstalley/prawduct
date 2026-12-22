@@ -16,10 +16,10 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "adapters" / "codex" / "stop.py"
 PLUGIN = REPO / "plugin"
-UNCOVERED = (
-    "critic", "pr", "learnings-unmigrated", "learnings-budget",
-    "clear-verdict", "clear-reason",
-)
+REGISTERED = {gate["id"] for gate in
+              json.loads((PLUGIN / "hooks" / "gates.json").read_text())["gates"]}
+UNCOVERED = (REGISTERED - {"reflection", "host"}) | {
+    "clear-verdict", "clear-reason", "close-pointer"}
 
 
 def _repo(tmp_path):
@@ -50,6 +50,7 @@ def _fire(repo, payload):
 def _assert_uncovered(text):
     for gate in UNCOVERED:
         assert f"{gate}: not covered by the experimental Codex Phase 1 spike" in text
+    assert text.count(": not covered by") == len(UNCOVERED)
 
 
 @pytest.mark.parametrize("payload", [
@@ -130,6 +131,7 @@ def test_ungoverned_stop_still_names_uncovered_gates(tmp_path):
     ("def broken(:\n", "SyntaxError"),
 ])
 def test_host_import_failure_still_blocks(tmp_path, host_source, error):
+    (tmp_path / ".prawduct").mkdir()
     plugin = tmp_path / "broken-plugin"
     for name in ("lib/host.py", "hooks/banner.py", "hooks/digest.py",
                  "bin/prawduct-hook", "methodology/session-digest.md"):
@@ -147,3 +149,67 @@ def test_host_import_failure_still_blocks(tmp_path, host_source, error):
     assert not result.stdout
     assert f"experimental Codex Stop entry error: {error}" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("governed", [False, True])
+def test_broken_install_blocks_only_a_repo_that_uses_prawduct(tmp_path, governed, nested):
+    repo = tmp_path / "repo"
+    work = repo / "src" if nested else repo
+    work.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", "-b", "develop"], cwd=repo, check=True)
+    if governed:
+        (repo / ".prawduct").mkdir()
+    env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(tmp_path / "missing")}
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(work)}),
+        capture_output=True, text=True, cwd=work, env=env, timeout=120,
+    )
+    assert result.returncode == (2 if governed else 0), result.stderr
+    assert bool(result.stderr) == governed
+    assert not result.stdout
+
+
+@pytest.mark.parametrize("governed", [False, True])
+def test_failing_core_blocks_only_a_repo_that_uses_prawduct(tmp_path, governed):
+    plugin = tmp_path / "plugin"
+    for name in ("hooks/banner.py", "hooks/digest.py", "methodology/session-digest.md"):
+        path = plugin / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("")
+    (plugin / "lib").mkdir()
+    (plugin / "lib" / "host.py").write_bytes((PLUGIN / "lib" / "host.py").read_bytes())
+    (plugin / "bin").mkdir()
+    (plugin / "bin" / "prawduct-hook").write_text("raise SystemExit('core is broken')\n")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    if governed:
+        (repo / ".prawduct").mkdir()
+    env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(plugin),
+           "PYTHONDONTWRITEBYTECODE": "1"}
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(repo)}),
+        capture_output=True, text=True, cwd=repo, env=env, timeout=120,
+    )
+    assert result.returncode == (2 if governed else 0), result.stderr
+    if governed:
+        assert "core exited 1: core is broken" in result.stderr
+        # This plugin tree has no gate registry, and the block still says so.
+        assert "the gate registry could not be read (FileNotFoundError" in result.stderr
+
+
+def test_core_floor_attributes_an_error_in_the_seam_itself(monkeypatch, capsys):
+    hook = PLUGIN / "bin" / "prawduct-hook"
+    loader = importlib.machinery.SourceFileLoader("prawduct_codex_seam_fixture", str(hook))
+    spec = importlib.util.spec_from_loader("prawduct_codex_seam_fixture", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+
+    def broken():
+        raise RuntimeError("seam failure")
+
+    monkeypatch.setattr(sys, "argv", [str(hook), "stop"])
+    monkeypatch.setattr(module, "_host", broken)
+    monkeypatch.setattr(module, "_dispatch", broken)
+    assert module.main() == 1
+    assert "error: stop: RuntimeError: seam failure" in capsys.readouterr().err
