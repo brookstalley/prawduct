@@ -531,7 +531,11 @@ def ignore_agent_worktrees(project_dir: Path) -> "str | None":
     one read, because a dozen reads list untracked files and a builder's
     ``git add -A`` must agree with all of them. ``info/exclude`` is local to
     the clone, so no product commits a line for it."""
-    rc, _out = _run_git_text(project_dir, "check-ignore", "-q", ".claude/worktrees/agent")
+    # git judges a path that does not exist as a file, so a `.gitignore` that
+    # ignores files and re-includes directories (`*`, `!*/`) reads as ignored
+    # here. Such a file outranks the rule below too: nothing here could help it.
+    probe = ("check-ignore", "-q", ".claude/worktrees/agent")
+    rc, _out = _run_git_text(project_dir, *probe)
     if rc == 0:
         return None
     if rc != 1:
@@ -543,10 +547,13 @@ def ignore_agent_worktrees(project_dir: Path) -> "str | None":
     try:
         path.parent.mkdir(exist_ok=True)
         held = path.read_bytes() if path.exists() else b""
-        with path.open("ab") as fh:
-            fh.write((b"\n" if held and not held.endswith(b"\n") else b"") + AGENT_WORKTREES_RULE + b"\n")
+        if AGENT_WORKTREES_RULE not in held.splitlines():
+            with path.open("ab") as fh:
+                fh.write((b"\n" if held and not held.endswith(b"\n") else b"") + AGENT_WORKTREES_RULE + b"\n")
     except OSError as exc:
         return f"{path} could not be written ({exc})"
+    if _run_git_text(project_dir, *probe)[0] != 0:
+        return "a .gitignore in this repo re-includes it, which outranks the clone's own rule"
     return None
 
 

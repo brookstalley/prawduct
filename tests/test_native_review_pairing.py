@@ -111,6 +111,20 @@ class TestAgentWorktreesAreNotThisTree:
         assert gitstate.ignore_agent_worktrees(branch_repo) is None
         assert (exclude.read_bytes() if exclude.exists() else None) == before
 
+    def test_a_gitignore_that_re_includes_it_is_said_and_adds_one_line(self, branch_repo):
+        (branch_repo / ".gitignore").write_text(".claude/*\n!.claude/worktrees/\n")
+        for _ in range(2):
+            assert "re-includes" in gitstate.ignore_agent_worktrees(branch_repo)
+        held = (branch_repo / ".git" / "info" / "exclude").read_bytes().splitlines()
+        assert held.count(gitstate.AGENT_WORKTREES_RULE) == 1
+
+    def test_it_is_added_before_the_stale_evidence_check(self, branch_repo, monkeypatch):
+        seen = []
+        monkeypatch.setattr(cc, "_stale_test_evidence", lambda d: seen.append(
+            _git(d, "check-ignore", ".claude/worktrees/agent/")))
+        cc.begin_review(branch_repo, "verify-resolutions", session_model="claude-opus-5-5")
+        assert len(seen) == 1
+
     def test_failing_to_add_it_is_said_and_stops_nothing(self, branch_repo, monkeypatch):
         with monkeypatch.context() as m:
             m.setattr(gitstate, "git_common_dir", lambda _cwd: None)
