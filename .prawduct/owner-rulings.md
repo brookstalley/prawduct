@@ -1532,3 +1532,13 @@ whose state it would change are measured. (3) Delete a leftover `index.lock` in 
 after checking nothing held it. On the "other issues": #1360 (a killed `git status` leaves that lock) joins the
 patch, agent's pick. Left out: #1363 and #1364 need the native review pairing, which only development builds
 run; #1362 has a workaround and changes a certifying rule.
+
+**2026-12-21 (after v3.13.1: triage, state-file comments, leftover locks).** "Yes to all", answering three asks:
+(1) triage #1362, #1363 and #1364 onto the backlog; (2) shrink `.prawduct/project-state.yaml` by removing only the
+explanatory comments copied from the template, keeping every recorded decision; (3) delete three empty `index.lock`
+files in one consuming repo's agent worktrees, after checking nothing used them. My reading: it is also the "go" for
+measuring the already approved change, a review that stops counting commits from before it began.
+
+**2026-12-21 (the review-commit change's PR, and the pointer history).** "Yes to all", answering two asks: (1) open
+and merge the PR for `fix/review-counts-from-its-base` into `develop` once its review is clean; (2) cut the dated
+notes above `active_build_plan` in `.prawduct/project-state.yaml`, which git keeps.
