@@ -32,7 +32,7 @@ _spec.loader.exec_module(floor)
 #: Every file an interpreter is pointed at directly. Each must parse on the
 #: oldest `python3` a consumer still resolves, or it raises SyntaxError before
 #: its floor check can run.
-_CODEX = _PLUGIN.parent / "adapters" / "codex"
+_CODEX = Path(__file__).resolve().parent.parent / "adapters" / "codex"
 
 ENTRY_POINTS = [
     _PLUGIN / "bin" / "prawduct-hook",

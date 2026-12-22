@@ -865,13 +865,13 @@ def _waivers_in_force(waiver_notes: list[str]) -> str:
 
 
 def _reflection_gate(
-    prawduct_dir: Path, span: dict, waivers: dict, attributed, rule_destination: str
+    prawduct_dir: Path, span: dict, waivers: dict, _attributed, rule_destination: str
 ) -> "tuple[_GateMessage | None, str | None]":
     """The reflection gate's verdict on ``span`` (``gates.session_work_span``):
     ``(blocker, waiver note)``, at most one of them set. Every host's Stop asks
     this one function; whether the blocker defers is the caller's.
 
-    ``attributed`` renders a blocker under its gate's attribution line;
+    ``_attributed`` renders a blocker under its gate's attribution line;
     ``rule_destination`` says where a durable rule goes in this repo."""
     reflected_file = prawduct_dir / ".session-reflected"
     text = ""
@@ -885,10 +885,9 @@ def _reflection_gate(
     shape_ok, missing = _gates().reflection_shape(text)
     if shape_ok or not span["judgeable"]:
         return None, None
-    key = _WAIVER_KEY_BY_GATE["reflection"]
-    if key in waivers:
-        return None, f"reflection: waived ({waivers[key]})"
-    return attributed("reflection",
+    if _WAIVER_KEY_BY_GATE["reflection"] in waivers:
+        return None, f"reflection: waived ({waivers[_WAIVER_KEY_BY_GATE['reflection']]})"
+    return _attributed("reflection",
         "REFLECTION: This session changed judgeable code and .prawduct/.session-reflected\n"
         "  does not yet carry a reflection's two lines. Missing:\n"
         + "".join(f"    - {m}\n" for m in missing)
@@ -935,17 +934,18 @@ def _deferral_note(
 
 
 def _stop_block_reason(
-    blockers: list[str], waivers: dict, advisories: list[str],
+    blockers: list[str], waivers: dict, advisory_lines: list[str],
     canary_findings: "list[str] | tuple" = (), *, review_pending: bool = False,
 ) -> str:
     """A blocking Stop's whole reason, for every host: the opening, the
-    blockers, how to waive them, then what does not block."""
+    blockers, how to waive them, then what does not block (``advisory_lines``,
+    from :func:`_stop_advisories_in_block`)."""
     reason = _stop_block_opening()
     reason.extend(blockers)
     footer = _waiver_footer([getattr(b, "gate", None) for b in blockers], review_pending, waivers)
     if footer:
         reason.append(footer)
-    reason.extend(_stop_advisories_in_block(advisories))
+    reason.extend(advisory_lines)
     # Include canary findings so the model sees them alongside blockers
     if canary_findings:
         reason.append("COMPLIANCE CANARY (address if possible):")
@@ -4620,7 +4620,8 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # the notes printed above it are still written here (see `lib/host.py`).
     if blockers:
         exit_code = _host().block(_stop_block_reason(
-            blockers, waivers, stop_advisories, canary_findings, review_pending=abandoned_critic
+            blockers, waivers, _stop_advisories_in_block(stop_advisories), canary_findings,
+            review_pending=abandoned_critic,
         ))
         _record_stop_block(project_dir, blockers)
         return exit_code
@@ -4649,13 +4650,13 @@ def _cmd_stop_codex(project_dir: Path, prawduct_dir: Path, event) -> int:
 
     registry, version = _load_gate_registry(), _plugin_manifest_version()
 
-    def attributed(gate_id: str, body: str) -> _GateMessage:
+    def _attributed(gate_id: str, body: str) -> _GateMessage:
         return _GateMessage(f"{_gate_attribution(gate_id, registry, version)}\n{body}", gate_id)
 
     # No transcript_path: the seam reads Claude's transcript format only, so
     # another session's commits cannot be told apart here. The block says so.
     blocker, waived = _reflection_gate(
-        prawduct_dir, gates.session_work_span(project_dir), waivers, attributed,
+        prawduct_dir, gates.session_work_span(project_dir), waivers, _attributed,
         "this repo's learnings rules files",
     )
     if waived:
@@ -4673,7 +4674,8 @@ def _cmd_stop_codex(project_dir: Path, prawduct_dir: Path, event) -> int:
         "NOTE: under Codex, commits another session made in this checkout count as this "
         "session's. If this session changed nothing, say so in the reflection or waive the gate."
     )
-    exit_code = host.block(_stop_block_reason([blocker], waivers, advisories))
+    exit_code = host.block(
+        _stop_block_reason([blocker], waivers, _stop_advisories_in_block(advisories)))
     _record_stop_block(project_dir, [blocker])
     return exit_code
 

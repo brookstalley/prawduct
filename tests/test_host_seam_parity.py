@@ -125,6 +125,7 @@ def _tree_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
+@pytest.mark.timeout(120)  # two sides' whole hook sequences: about 28 s on an idle machine
 def test_a_linked_worktree_is_compared_without_touching_the_real_repo(tmp_path):
     repo = _governed_repo(tmp_path)
     worktree = tmp_path / "wt"

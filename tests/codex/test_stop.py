@@ -6,6 +6,7 @@ import json
 import importlib.machinery
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -198,9 +199,7 @@ def _plugin_with_core(tmp_path):
         path = plugin / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("")
-    (plugin / "lib").mkdir()
-    for path in (PLUGIN / "lib").glob("*.py"):
-        (plugin / "lib" / path.name).write_bytes(path.read_bytes())
+    shutil.copytree(PLUGIN / "lib", plugin / "lib", ignore=shutil.ignore_patterns("__pycache__"))
     (plugin / "bin").mkdir()
     return plugin
 
