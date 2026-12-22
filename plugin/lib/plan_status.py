@@ -1210,7 +1210,7 @@ def done_chunks_touched(
     if not done:
         return []
     hit = _deliverable_chunks(
-        content, done, _read_plan(content).chunks, paths, _read_worktree(Path(repo_dir)),
+        content, _own_path(plan_path, repo_dir), done, _read_plan(content).chunks, paths, _read_worktree(Path(repo_dir)),
         certifying=False,
     ).chunks
     return [(k, states[k].fact_id) for k in done if _norm(k) in hit]
@@ -1497,17 +1497,12 @@ def _touches(deliverables: list[str], changed: "set[str]") -> bool:
     (``plugin/lib/backlog/``): a one-segment token (``.prawduct/``, ``tests/``)
     names a whole tree, and in a Deliverables bullet it is prose about that
     tree — matching it would read every governance write as this chunk's work.
-    A build plan is matched only by its own path: editing the plan is part of
-    every chunk, and a chunk listing the artifacts directory does not own it.
     """
-    from . import record_lint  # noqa: PLC0415 — lazy; it reads this module's answers
-
-    under = {c for c in changed if not record_lint.is_build_plan(c)}
     for path in deliverables:
         bare = path.rstrip("/")
         if path in changed or bare in changed:
             return True
-        if bare.count("/") >= 1 and any(c.startswith(bare + "/") for c in under):
+        if bare.count("/") >= 1 and any(c.startswith(bare + "/") for c in changed):
             return True
     return False
 
@@ -1708,7 +1703,8 @@ def chunk_proposal(
                     "another plan's; pass --chunks if they are this plan's work"
                 )
     by_path = _deliverable_chunks(
-        content, open_ids, _read_plan(content).chunks, (str(p) for p in diff_paths), read,
+        content, _own_path(plan_path, repo_dir), open_ids, _read_plan(content).chunks,
+        (str(p) for p in diff_paths), read,
         kept_by_words=by_words,
     )
     proposed = by_words | {c for c in open_ids if _norm(c) in by_path.chunks}
@@ -1953,8 +1949,19 @@ class _PathAnswer:
     paths: "dict[str, list[str]]" = field(default_factory=dict)
 
 
+def _own_path(plan_path: Path, repo_dir: "Path | None") -> "str | None":
+    """The plan's own repo-relative path; ``None`` for one outside the repo."""
+    if repo_dir is None:
+        return None
+    try:
+        return Path(plan_path).resolve().relative_to(Path(repo_dir).resolve()).as_posix()
+    except ValueError:
+        return None
+
+
 def _deliverable_chunks(
     content: str,
+    plan_rel: "str | None",
     chunk_ids: "Iterable[str]",
     plan_chunks: "Iterable[str]",
     paths: "Iterable[str]",
@@ -1966,7 +1973,9 @@ def _deliverable_chunks(
     """The chunks of ``chunk_ids`` that touched ``paths`` attribute work to —
     the path half of the chunk-to-commit rule, the one home every reader of it
     asks. A change fragment still the ``plan new`` stub as ``read`` reads it
-    touches nothing (:func:`_work_paths`).
+    touches nothing (:func:`_work_paths`), and nor does the plan itself at
+    ``plan_rel``: every chunk's work edits the plan, so an edit to it says
+    nothing of whose work it was, whatever a Deliverables list covers (#1362).
 
     A path is attributed by who OWNS it among all ``plan_chunks``: every chunk
     whose Deliverables cover it (the path itself, or a directory above it). The
@@ -1985,7 +1994,7 @@ def _deliverable_chunks(
       written early says what a commit changed, never that the chunk was
       built. Words still name a chunk out of order, which is how a delegated
       chunk landing first is credited."""
-    changed = _work_paths(set(paths), read)
+    changed = _work_paths(set(paths) - {plan_rel}, read)
     deliverables = {c: deliverable_paths(content, c) for c in plan_chunks}
     ordered = list(chunk_ids)
     wanted = {_norm(c) for c in ordered}
@@ -2131,7 +2140,7 @@ def built_report(plan_path: Path, repo_dir: Path, *, head: "str | None" = None) 
     if isinstance(walk, str):
         return BuiltReport(set(), walk)
     built = walk.named | _deliverable_chunks(
-        walk.content, walk.plan.chunks, walk.plan.chunks, walk.changed,
+        walk.content, _own_path(plan_path, repo_dir), walk.plan.chunks, walk.plan.chunks, walk.changed,
         _read_at(Path(repo_dir), walk.head), certifying=False,
     ).chunks
     return BuiltReport({c for c in walk.plan.chunks if _norm(c) in built})
@@ -2238,7 +2247,8 @@ def chunks_first_built_in(
     if changed:
         unseen = [c for c in plan.chunks if _norm(c) not in seen]
         by_path = _deliverable_chunks(
-            content, unseen, plan.chunks, changed, _read_at(repo_dir, at or head),
+            content, _own_path(plan_path, repo_dir), unseen, plan.chunks, changed,
+            _read_at(repo_dir, at or head),
             kept_by_words=first_in,
         )
         first_in |= by_path.chunks

@@ -453,17 +453,6 @@ class TestCaptureTree:
         names = _git(repo, "ls-tree", "-r", "--name-only", result["tree"]).splitlines()
         assert "local.bin" not in names and "untracked.py" in names
 
-    def test_capture_leaves_out_the_harness_agent_worktrees(self, tmp_path):
-        """Another checkout, not this tree's content (#1364). The host usually
-        excludes it for git; a clone where it has not must read the same."""
-        repo = _make_repo(tmp_path)
-        before = evidence.capture_tree(repo)
-        _git(repo, "worktree", "add", "-q", "--detach", ".claude/worktrees/agent-x")
-        after = evidence.capture_tree(repo)
-        assert (after["tree"], after["clean"], after["untracked"]) == (before["tree"], True, [])
-        (repo / ".claude" / "new.md").write_text("n\n")  # its neighbours still count
-        assert evidence.capture_tree(repo)["untracked"] == [".claude/new.md"]
-
     def test_capture_untracked_is_empty_on_a_clean_tree(self, tmp_path):
         result = evidence.capture_tree(_make_repo(tmp_path))
         assert result["status"] == "ok"

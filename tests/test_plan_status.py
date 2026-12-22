@@ -1244,16 +1244,28 @@ class TestChunksFirstBuiltIn:
 
     @pytest.mark.parametrize("path, new", [
         (".prawduct/artifacts/build-plan-unit.md", []),
-        (".prawduct/artifacts/data-model.md", ["02"]),
+        (".prawduct/artifacts/migration-plan.md", ["02"]),
     ])
     def test_a_plan_edit_is_no_chunks_work_by_directory(self, repo, path, new):
-        """A chunk listing the artifacts directory holds the plan too (#1362)."""
+        """A chunk listing the artifacts directory holds the plan too (#1362).
+        Only this plan is every chunk's: another file named like one is work."""
         plan = _plan(repo, ("01", "02"), deliverables={
             "01": "`src/c01.py`", "02": "`.prawduct/artifacts/`"})
+        assert plan.name == "build-plan-unit.md"
         anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat(unit): one (Chunk 01)")
         _commit(repo, "src/c01.py", "x = 2\n", "fix(unit): one's blocker (Chunk 01)")
         assert plan_status.chunks_first_built_in(
             plan, repo, since=anchor, head="HEAD", paths=["src/c01.py", path]) == new
+
+    def test_a_plan_edit_does_not_pass_to_the_chunk_that_lists_the_plan(self, repo):
+        plan = _plan(repo, ("01", "02", "03"), deliverables={
+            "02": "`.prawduct/artifacts/`", "03": "`.prawduct/artifacts/build-plan-unit.md`"})
+        plan = plan.rename(plan.with_name("wave1.md"))  # a plan is found under any name
+        plan.write_text(plan.read_text().replace("build-plan-unit.md", "wave1.md"))
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat(unit): one (Chunk 01)")
+        _commit(repo, "src/c01.py", "x = 2\n", "fix(unit): one's blocker (Chunk 01)")
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", paths=[".prawduct/artifacts/wave1.md"]) == []
 
     def test_an_unscoped_plan_counts_only_this_branchs_reviews(self, repo):
         """Unscoped ids repeat across plans, and the store is clone-shared: a

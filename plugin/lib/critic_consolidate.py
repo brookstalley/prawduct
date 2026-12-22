@@ -4805,6 +4805,14 @@ def begin_review(
     # review budget, and the `guard-refusal` bodies below.
     chunk = declared_chunks[0] if declared_chunks else None
 
+    # Before anything lists what is uncommitted: a paired native review runs in
+    # an agent worktree inside this checkout, on disk until after consolidation.
+    unignored = gitstate.ignore_agent_worktrees(project_dir)
+    if unignored is not None:
+        notes_scope.append(
+            f"an agent worktree under .claude/worktrees/ may read as a change to this tree: {unignored}"
+        )
+
     capture = evidence.capture_tree(project_dir)
     if capture.get("status") != "ok":
         return {

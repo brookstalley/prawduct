@@ -1554,12 +1554,6 @@ def _seed_temp_index(
     return True, None, "read-tree"
 
 
-#: What a capture covers: the whole checkout less the harness's agent worktrees.
-#: Each is another checkout, so its coming or going is no change to this one.
-#: The host usually excludes them for git, but not in every clone (#1364).
-_CAPTURED = ("--", ":/", ":(top,exclude,glob)**/.claude/worktrees/**")
-
-
 def capture_tree(project_dir: Path) -> dict:
     """Capture the working tree (tracked changes + untracked, gitignored
     excluded) as a tree object in the shared odb, via a TEMPORARY index.
@@ -1598,7 +1592,7 @@ def capture_tree(project_dir: Path) -> dict:
         ok, reason, seed = _seed_temp_index(project_dir, tmp_name, env, bool(head_commit))
         if not ok:
             return {"status": "error", "reason": reason, "seed": seed}
-        rc, _, err = run_git(project_dir, "add", "-A", *_CAPTURED, env=env)
+        rc, _, err = run_git(project_dir, "add", "-A", env=env)
         if rc != 0:
             return {
                 "status": "error",
@@ -1615,7 +1609,7 @@ def capture_tree(project_dir: Path) -> dict:
         # The REAL index, not the temp one: "untracked" means what a commit of
         # the session's own index would leave out.
         rc, listed, _ = run_git(
-            project_dir, "ls-files", "-z", "--others", "--exclude-standard", *_CAPTURED, strip=False
+            project_dir, "ls-files", "-z", "--others", "--exclude-standard", strip=False
         )
         untracked = sorted(p for p in listed.split("\0") if p) if rc == 0 else None
         return {

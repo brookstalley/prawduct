@@ -1332,8 +1332,6 @@ class TestScratchTreeTestEvidence:
         report = self._report(tmp_path)
         assert _run(scratch, "test-evidence", "record", "--from-junit", str(report)).returncode == 0
         assert _run(durable, "test-evidence", "record", "--from-junit", str(report)).returncode == 0
-        # Its own code, so the durable tree's run cannot vouch for this one.
-        (primary / "own.py").write_text("x = 1\n")
 
         result = _run(primary, "test-status")
 
