@@ -1497,12 +1497,17 @@ def _touches(deliverables: list[str], changed: "set[str]") -> bool:
     (``plugin/lib/backlog/``): a one-segment token (``.prawduct/``, ``tests/``)
     names a whole tree, and in a Deliverables bullet it is prose about that
     tree — matching it would read every governance write as this chunk's work.
+    A build plan is matched only by its own path: editing the plan is part of
+    every chunk, and a chunk listing the artifacts directory does not own it.
     """
+    from . import record_lint  # noqa: PLC0415 — lazy; it reads this module's answers
+
+    under = {c for c in changed if not record_lint.is_build_plan(c)}
     for path in deliverables:
         bare = path.rstrip("/")
         if path in changed or bare in changed:
             return True
-        if bare.count("/") >= 1 and any(c.startswith(bare + "/") for c in changed):
+        if bare.count("/") >= 1 and any(c.startswith(bare + "/") for c in under):
             return True
     return False
 

@@ -1242,6 +1242,19 @@ class TestChunksFirstBuiltIn:
         assert plan_status.chunks_first_built_in(
             plan, repo, since=anchor, head="HEAD", paths=["src/shared.py"]) == []
 
+    @pytest.mark.parametrize("path, new", [
+        (".prawduct/artifacts/build-plan-unit.md", []),
+        (".prawduct/artifacts/data-model.md", ["02"]),
+    ])
+    def test_a_plan_edit_is_no_chunks_work_by_directory(self, repo, path, new):
+        """A chunk listing the artifacts directory holds the plan too (#1362)."""
+        plan = _plan(repo, ("01", "02"), deliverables={
+            "01": "`src/c01.py`", "02": "`.prawduct/artifacts/`"})
+        anchor = _commit(repo, "src/c01.py", "x = 1\n", "feat(unit): one (Chunk 01)")
+        _commit(repo, "src/c01.py", "x = 2\n", "fix(unit): one's blocker (Chunk 01)")
+        assert plan_status.chunks_first_built_in(
+            plan, repo, since=anchor, head="HEAD", paths=["src/c01.py", path]) == new
+
     def test_an_unscoped_plan_counts_only_this_branchs_reviews(self, repo):
         """Unscoped ids repeat across plans, and the store is clone-shared: a
         review on another branch naming 02 has not seen this branch's 02."""

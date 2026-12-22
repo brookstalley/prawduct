@@ -305,6 +305,11 @@ _BLOCK_SCALAR_RE = re.compile(
 _BUILD_PLAN_RE = re.compile(r"(^|/)(?:build-plan[^/]*|[^/]*-plan)\.md$")
 
 
+def is_build_plan(rel: str) -> bool:
+    """Whether a repo-relative path is a build plan among prawduct's artifacts."""
+    return rel.startswith(".prawduct/artifacts/") and bool(_BUILD_PLAN_RE.search(rel))
+
+
 # ---------------------------------------------------------------------------
 # Record classification
 # ---------------------------------------------------------------------------
