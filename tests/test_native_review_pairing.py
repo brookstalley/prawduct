@@ -102,7 +102,7 @@ class TestAgentWorktreesAreNotThisTree:
         exclude.write_text("local.bin")  # no newline at the end
         for _ in range(2):
             assert gitstate.ignore_agent_worktrees(branch_repo) is None
-        assert exclude.read_text() == f"local.bin\n{gitstate.AGENT_WORKTREES_RULE}\n"
+        assert exclude.read_text() == "local.bin\n**/.claude/worktrees/\n"
 
     def test_a_clone_that_ignores_it_already_is_left_alone(self, branch_repo):
         (branch_repo / ".gitignore").write_text(".claude/\n")

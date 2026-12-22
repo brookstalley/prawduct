@@ -518,7 +518,7 @@ def current_branch(project_dir: Path) -> str | None:
 
 #: Where the host keeps its agents' checkouts, as the line it adds to a clone's
 #: ``info/exclude`` for itself.
-AGENT_WORKTREES_RULE = "**/.claude/worktrees/"
+AGENT_WORKTREES_RULE = b"**/.claude/worktrees/"
 
 
 def ignore_agent_worktrees(project_dir: Path) -> "str | None":
@@ -544,7 +544,7 @@ def ignore_agent_worktrees(project_dir: Path) -> "str | None":
         path.parent.mkdir(exist_ok=True)
         held = path.read_bytes() if path.exists() else b""
         with path.open("ab") as fh:
-            fh.write(b"\n" * bool(held and not held.endswith(b"\n")) + f"{AGENT_WORKTREES_RULE}\n".encode())
+            fh.write((b"\n" if held and not held.endswith(b"\n") else b"") + AGENT_WORKTREES_RULE + b"\n")
     except OSError as exc:
         return f"{path} could not be written ({exc})"
     return None
