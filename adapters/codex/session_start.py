@@ -9,50 +9,12 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
-CANONICAL_ROOT_VAR = "PRAWDUCT_CANONICAL_PLUGIN_ROOT"
-REQUIRED_FILES = (
-    "lib/host.py", "hooks/banner.py", "hooks/digest.py",
-    "bin/prawduct-hook", "methodology/session-digest.md",
-)
-
-
-def _canonical_plugin() -> Path | None:
-    """Use an explicit installed root, or the adjacent source-checkout tree."""
-    configured = os.environ.get(CANONICAL_ROOT_VAR)
-    if configured is not None:
-        if not configured.strip() or not Path(configured).is_absolute():
-            return None
-        candidate = Path(configured)
-    else:
-        candidate = Path(__file__).resolve().parents[2] / "plugin"
-    try:
-        root = candidate.resolve(strict=True)
-        if root.is_dir() and all((root / name).is_file() for name in REQUIRED_FILES):
-            return root
-    except (OSError, RuntimeError):
-        pass
-    return None
-
-
-def _entry_error(exc: Exception) -> int:
-    print(f"Prawduct experimental Codex SessionStart entry error: {type(exc).__name__}: {exc}",
-          file=sys.stderr)
-    return 1
-
-
-PLUGIN = _canonical_plugin()
-if PLUGIN is not None:
-    sys.path.insert(0, str(PLUGIN))
-    try:
-        from lib import host  # noqa: E402
-    except Exception as exc:  # prawduct:allow prawduct/broad-except -- a broken canonical plugin can raise anything on import
-        if __name__ != "__main__":
-            raise  # Stop and the skill report it in their own words.
-        sys.exit(_entry_error(exc))
+from _entry import canonical_plugin, ensure_floor, governed
 
 CONTEXT_LIMIT = 5000
 EXPERIMENTAL = "Prawduct experimental Codex Phase 1 SessionStart briefing."
@@ -62,14 +24,24 @@ UNAVAILABLE = ("Prawduct experimental Codex SessionStart unavailable: canonical 
                "to the absolute path of Prawduct's plugin/ directory; no session state changed.")
 
 
-def _run(path: Path, args: list[str], project: Path) -> tuple[str, str]:
-    env = os.environ.copy()
-    env[host.HOST_VARIABLE] = "codex"
-    env[host._CODEX_PROJECT_DIR_VAR] = str(project)
-    result = subprocess.run(
-        [sys.executable, str(path), *args], cwd=project, env=env,
-        capture_output=True, text=True, timeout=120, check=False,
-    )
+def _fail(reason: str) -> int:
+    """Fail the hook with ``reason`` in a governed project; stay silent elsewhere."""
+    if not governed(Path.cwd()):
+        return 0
+    print(reason, file=sys.stderr)
+    return 1
+
+
+def _run(path: Path, args: list[str], project: Path, env: dict) -> tuple[str, str]:
+    """One canonical script's ``(output, notice)``. A script that fails costs its
+    own part of the briefing, never the parts after it."""
+    try:
+        result = subprocess.run(
+            [sys.executable, str(path), *args], cwd=project, env=env,
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return "", f"Prawduct experimental SessionStart: {path.name} did not finish: {type(exc).__name__}: {exc}"
     if result.returncode:
         return "", f"Prawduct experimental SessionStart: {path.name} exited {result.returncode}: {result.stderr.strip()}"
     return result.stdout.strip(), result.stderr.strip()
@@ -84,6 +56,24 @@ def _digest_text(output: str) -> str:
         return "Prawduct experimental SessionStart: digest response could not be read."
 
 
+def _core_learnings(project: Path) -> str:
+    core = project / ".claude" / "rules" / "learnings" / "core.md"
+    if not core.is_file():
+        return ""
+    try:
+        return "Prawduct core learnings:\n" + core.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"Prawduct experimental SessionStart: core learnings could not be read: {type(exc).__name__}: {exc}"
+
+
+def _doctor_command(session_id: str) -> str:
+    """The doctor command for this session. A shell has neither the session ID
+    nor the hook's PLUGIN_DATA, so the hook, which has both, prints it."""
+    doctor = Path(__file__).resolve().parent / "bin" / "doctor"
+    return "Prawduct Codex doctor: " + shlex.join([
+        str(doctor), "--session-id", session_id, "--plugin-data", os.environ["PLUGIN_DATA"]])
+
+
 def _context(parts: list[str]) -> str:
     text = "\n\n".join(part for part in parts if part)
     # Codex's handler threshold is approximate tokens. Four characters per
@@ -95,55 +85,64 @@ def _context(parts: list[str]) -> str:
 
 
 def main() -> int:
-    if PLUGIN is None:
+    plugin = canonical_plugin()
+    if plugin is None:
         # The host seam is unavailable, so fail the hook with a readable
         # diagnostic. No canonical script or state write has run.
-        print(UNAVAILABLE, file=sys.stderr)
-        return 1
+        return _fail(UNAVAILABLE)
+    sys.path.insert(0, str(plugin))
+    from lib import host
+    from lib.gitstate import resolve_project_dir
+    from observation import record, unavailable_reason
+
     os.environ[host.HOST_VARIABLE] = "codex"
     try:
         raw = json.load(sys.stdin)
     except (ValueError, OSError):
         raw = {}
     event = host.read_event("session_start", raw)
+    cwd = event.cwd or os.getcwd()
+    project = resolve_project_dir(cwd, Path(cwd))
+    if not (project / ".prawduct").is_dir():
+        return 0
     if event.session_boundary is None:
         host.emit_session_context(f"{EXPERIMENTAL}\n{REFUSAL}")
         return 0
     if not event.cwd:
         host.emit_session_context(f"{EXPERIMENTAL}\nPrawduct SessionStart refused: missing cwd.")
         return 0
-    from lib.gitstate import resolve_project_dir
 
-    project = resolve_project_dir(event.cwd, Path(event.cwd))
-    if not (project / ".prawduct").is_dir():
-        return 0
-    from observation import record
-
+    env = os.environ.copy()
+    env[host._CODEX_PROJECT_DIR_VAR] = str(project)
     parts = [EXPERIMENTAL]
     for script, args in (
-        (PLUGIN / "hooks" / "banner.py", []),
-        (PLUGIN / "hooks" / "digest.py", []),
-        (PLUGIN / "bin" / "prawduct-hook", ["clear", "--session-start"] + ([] if event.session_boundary else ["--brief-only"])),
+        (plugin / "hooks" / "banner.py", []),
+        (plugin / "hooks" / "digest.py", []),
+        (plugin / "bin" / "prawduct-hook", ["clear", "--session-start"] + ([] if event.session_boundary else ["--brief-only"])),
     ):
-        output, errors = _run(script, args, project)
+        output, errors = _run(script, args, project, env)
         # stderr notices that Claude shows in its terminal must be visible to
         # the Codex model. Place them before the briefing from this command.
         if errors:
             parts.append(errors)
         if output:
             parts.append(_digest_text(output) if script.name == "digest.py" else output)
-    core = project / ".claude" / "rules" / "learnings" / "core.md"
-    if core.is_file():
-        parts.append("Prawduct core learnings:\n" + core.read_text(encoding="utf-8"))
+    parts.append(_core_learnings(project))
+    unrecorded = unavailable_reason(project, event.session_id)
+    parts.append(f"Prawduct Codex doctor: no hook receipts this session: {unrecorded}"
+                 if unrecorded else _doctor_command(event.session_id))
     context = _context(parts)
-    record(project, event, source=event.source,
-           overflow=context.startswith("Prawduct experimental Codex SessionStart context exceeds"))
+    failed = record(project, event, source=event.source,
+                    overflow=context.startswith("Prawduct experimental Codex SessionStart context exceeds"))
+    if failed:
+        print(f"Prawduct experimental Codex SessionStart: no receipt written: {failed}", file=sys.stderr)
     host.emit_session_context(context)
     return 0
 
 
 if __name__ == "__main__":
     try:
+        ensure_floor(__file__)
         sys.exit(main())
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- the hook's floor: every unhandled error is attributed, never a traceback
-        sys.exit(_entry_error(exc))
+        sys.exit(_fail(f"Prawduct experimental Codex SessionStart entry error: {type(exc).__name__}: {exc}"))

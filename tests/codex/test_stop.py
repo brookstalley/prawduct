@@ -63,7 +63,11 @@ def test_reflection_repeats_until_marker_changes(tmp_path, payload):
         result = _fire(repo, payload)
         assert result.returncode == 2
         assert not result.stdout
+        assert "BLOCKED — resolve before ending session:" in result.stderr
+        assert "gate: reflection" in result.stderr
         assert "REFLECTION:" in result.stderr
+        assert '"reflection": "reason' in result.stderr
+        assert "commits another session made in this checkout count" in result.stderr
         _assert_uncovered(result.stderr)
     (repo / ".prawduct" / ".session-reflected").write_text(
         "Expected value 1; actual value 2. No defect; the fixture deliberately changed code.\n"
@@ -79,7 +83,15 @@ def test_waiver_and_background_deferral_are_visible(tmp_path):
     repo = _repo(tmp_path)
     result = _fire(repo, {"background_tasks": [{"type": "agent", "name": "fixture"}]})
     assert result.returncode == 0
-    assert "REFLECTION DEFERRED" in json.loads(result.stdout)["systemMessage"]
+    assert "GATES DEFERRED — 1 background task(s)" in json.loads(result.stdout)["systemMessage"]
+    result = _fire(repo, {"last_assistant_message": "Working.\n\n`RUNNING` · `DO NOT CLEAR` — a review"})
+    assert result.returncode == 0, result.stderr
+    assert "GATES DEFERRED — this turn says RUNNING" in json.loads(result.stdout)["systemMessage"]
+    (repo / ".prawduct" / ".gates-waived").write_text('{"reflexion": "typo", "pr": "old"}')
+    result = _fire(repo, {})
+    assert result.returncode == 2
+    assert "unknown keys (no effect): reflexion" in result.stderr
+    assert "retired keys (no effect): pr" in result.stderr
     (repo / ".prawduct" / ".gates-waived").write_text('{"reflection": "fixture waiver"}')
     result = _fire(repo, {})
     assert result.returncode == 0
@@ -118,12 +130,11 @@ def test_registration_uses_installed_adapter_root():
     assert command == 'python3 "${PLUGIN_ROOT}/stop.py"'
 
 
-def test_ungoverned_stop_still_names_uncovered_gates(tmp_path):
+def test_ungoverned_stop_is_silent(tmp_path):
     repo = tmp_path / "ungoverned"
     repo.mkdir()
     result = _fire(repo, {"last_assistant_message": None})
-    assert result.returncode == 0
-    _assert_uncovered(json.loads(result.stdout)["systemMessage"])
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
 @pytest.mark.parametrize("host_source,error", [
@@ -170,16 +181,50 @@ def test_broken_install_blocks_only_a_repo_that_uses_prawduct(tmp_path, governed
     assert not result.stdout
 
 
-@pytest.mark.parametrize("governed", [False, True])
-def test_failing_core_blocks_only_a_repo_that_uses_prawduct(tmp_path, governed):
+def test_nested_directory_reads_the_checkout_root(tmp_path):
+    repo = _repo(tmp_path)
+    nested = repo / "src"
+    nested.mkdir()
+    result = _fire(nested, {})
+    assert result.returncode == 2
+    assert "REFLECTION:" in result.stderr
+    assert "WORKTREE:" not in result.stderr
+
+
+def _plugin_with_core(tmp_path):
+    """A canonical plugin complete enough to load, whose core each test supplies."""
     plugin = tmp_path / "plugin"
     for name in ("hooks/banner.py", "hooks/digest.py", "methodology/session-digest.md"):
         path = plugin / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("")
     (plugin / "lib").mkdir()
-    (plugin / "lib" / "host.py").write_bytes((PLUGIN / "lib" / "host.py").read_bytes())
+    for path in (PLUGIN / "lib").glob("*.py"):
+        (plugin / "lib" / path.name).write_bytes(path.read_bytes())
     (plugin / "bin").mkdir()
+    return plugin
+
+
+def test_a_missing_python_floor_fails_without_blocking(tmp_path):
+    """Only the user can install Python, so blocking would loop the agent."""
+    repo = _repo(tmp_path)
+    plugin = _plugin_with_core(tmp_path)
+    (plugin / "bin" / "prawduct-hook").write_text("")
+    (plugin / "bin" / "_python_floor.py").write_text(
+        "import sys\ndef ensure(entry):\n    sys.exit('needs a newer Python')\n")
+    env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(plugin),
+           "PYTHONDONTWRITEBYTECODE": "1"}
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(repo)}),
+        capture_output=True, text=True, cwd=repo, env=env, timeout=120,
+    )
+    assert result.returncode == 1
+    assert "needs a newer Python" in result.stderr
+
+
+@pytest.mark.parametrize("governed", [False, True])
+def test_failing_core_blocks_only_a_repo_that_uses_prawduct(tmp_path, governed):
+    plugin = _plugin_with_core(tmp_path)
     (plugin / "bin" / "prawduct-hook").write_text("raise SystemExit('core is broken')\n")
     repo = tmp_path / "repo"
     repo.mkdir()

@@ -525,6 +525,15 @@ class TestRoots:
         assert host.config_home(env={}, home=tmp_path) == tmp_path / ".claude"
         assert host.config_home(env={"CLAUDE_CONFIG_DIR": str(tmp_path / "c")}) == tmp_path / "c"
 
+    def test_codex_has_its_own_config_home_and_no_alternates(self, tmp_path):
+        (tmp_path / ".claude-work").mkdir()
+        codex = {"PRAWDUCT_HOST": "codex", "CLAUDE_CONFIG_DIR": str(tmp_path / "c")}
+        assert host.config_home(env=codex, home=tmp_path) == tmp_path / ".codex"
+        assert host.config_roots(env=codex, home=tmp_path) == [tmp_path / ".codex"]
+        codex["CODEX_HOME"] = str(tmp_path / "x")
+        assert host.config_home(env=codex, home=tmp_path) == tmp_path / "x"
+        assert host.config_roots(env=codex, home=tmp_path) == [tmp_path / "x"]
+
     def test_a_configured_home_expands_tilde_for_every_reader(self, tmp_path, monkeypatch):
         """All three config readers ask `host.config_home`, so a `~` in the
         variable means the user's home for each — the banner's managed-install

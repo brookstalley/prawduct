@@ -17,13 +17,15 @@ when invoked from a subdirectory, initializes boundary state at that root, and
 preserves it for resume and compact events. Regression coverage includes these
 failure paths, recorded hook shapes, packaging, host behavior, and the Python floor.
 
-A broken install blocks Stop only in a repository that uses Prawduct. The uncovered
+Claude and Codex Stops share one reflection gate and one block text. A broken install blocks Stop only in a repository that uses Prawduct. The uncovered
 gates Stop names come from `plugin/hooks/gates.json`. Doctor answers `observed` when
 a hook left a fresh receipt and `not-verified` when none did.
 
 ## Consumer note
 Adds a Codex SessionStart briefing with core learnings, a reflection-only Stop
 gate, the `methodology building` skill, and observed-only doctor diagnostics.
+The adapter is not part of the installed plugin: it lives in `adapters/codex/` of
+the prawduct repository and is set up from a source checkout, per its README.
 Claude Code sessions are unchanged.
 This is an experimental Phase 1 spike, not supported Codex parity. A canonical
 Prawduct plugin root and explicit host hook setup are required; observed receipts

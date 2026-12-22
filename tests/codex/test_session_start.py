@@ -20,7 +20,6 @@ def test_registration_uses_installed_adapter_root():
     registration = json.loads((SCRIPT.parent / "hooks" / "hooks.json").read_text())
     command = registration["hooks"]["SessionStart"][0]["hooks"][0]["command"]
     assert command == 'python3 "${PLUGIN_ROOT}/session_start.py"'
-    assert "PRAWDUCT_CANONICAL_PLUGIN_ROOT" in SCRIPT.read_text()
 
 
 def _repo(tmp_path):
@@ -63,7 +62,8 @@ def _isolated_script(tmp_path):
     root.mkdir()
     script = root / "session_start.py"
     script.write_bytes(SCRIPT.read_bytes())
-    (root / "observation.py").write_bytes((SCRIPT.parent / "observation.py").read_bytes())
+    for name in ("observation.py", "_entry.py"):
+        (root / name).write_bytes((SCRIPT.parent / name).read_bytes())
     return script
 
 
@@ -133,9 +133,10 @@ def test_ungoverned_nested_startup_remains_silent(tmp_path):
     assert not (nested / ".prawduct").exists()
 
 
-def test_overflow_notice_is_first(tmp_path):
+def test_overflow_notice_is_first(monkeypatch):
     spec = importlib.util.spec_from_file_location("codex_session_start", SCRIPT)
     module = importlib.util.module_from_spec(spec)
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
     spec.loader.exec_module(module)
     output = module._context([module.EXPERIMENTAL, "x" * 25000])
     assert output.startswith("Prawduct experimental Codex SessionStart context exceeds")
@@ -161,9 +162,8 @@ def test_nested_startup_initializes_root_and_continuation_preserves_it(tmp_path,
     receipts = list((data / "prawduct-observed-hooks").glob("*.json"))
     assert len(receipts) == 1
     events = json.loads(receipts[0].read_text())["events"]
-    assert [(event["source"], event["boundary"]) for event in events] == [
-        ("startup", True), (continuation, False),
-    ]
+    # The latest event of each kind, so a long session's receipt does not grow.
+    assert [(event["source"], event["boundary"]) for event in events] == [(continuation, False)]
 
 
 @pytest.mark.parametrize("host_source,cwd", [
@@ -171,6 +171,7 @@ def test_nested_startup_initializes_root_and_continuation_preserves_it(tmp_path,
     (None, "bad\0path"),
 ])
 def test_unexpected_error_is_attributed_without_a_traceback(tmp_path, host_source, cwd):
+    (tmp_path / ".prawduct").mkdir()
     plugin = CANONICAL_PLUGIN
     if host_source is not None:
         plugin = tmp_path / "broken-plugin"
@@ -189,3 +190,39 @@ def test_unexpected_error_is_attributed_without_a_traceback(tmp_path, host_sourc
     assert not result.stdout
     assert "Codex SessionStart entry error: " in result.stderr
     assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("canonical_root,source", [
+    ("/missing/prawduct/plugin", "startup"), (str(CANONICAL_PLUGIN), "fork"),
+], ids=["missing-plugin", "unknown-source"])
+def test_ungoverned_repo_is_silent_when_the_hook_would_refuse(tmp_path, canonical_root, source):
+    repo = tmp_path / "ungoverned"
+    repo.mkdir()
+    env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": canonical_root,
+           "PYTHONDONTWRITEBYTECODE": "1"}
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(repo), "source": source}),
+        capture_output=True, text=True, cwd=repo, env=env, timeout=120,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+def test_unreadable_core_learnings_cost_only_their_own_part(tmp_path):
+    repo = _repo(tmp_path)
+    (repo / ".claude" / "rules" / "learnings" / "core.md").write_bytes(b"\xff")
+    output = _fire(repo, tmp_path, "startup")
+    assert "core learnings could not be read: UnicodeDecodeError" in output
+    assert "== SESSION BRIEFING ==" in output
+
+
+def test_a_script_that_hangs_costs_only_its_own_part(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    import session_start
+
+    def hang(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], 120)
+
+    monkeypatch.setattr(session_start.subprocess, "run", hang)
+    output, notice = session_start._run(Path("banner.py"), [], tmp_path, {})
+    assert output == ""
+    assert "banner.py did not finish: TimeoutExpired" in notice

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -46,7 +47,7 @@ def test_skill_resolves_exact_canonical_files_in_source_and_isolated_layout(tmp_
         root = tmp_path / "isolated" if isolated else ADAPTER
         if isolated:
             root.mkdir()
-            for name in ("methodology.py", "session_start.py"):
+            for name in ("methodology.py", "_entry.py"):
                 (root / name).write_bytes((ADAPTER / name).read_bytes())
         env = os.environ.copy()
         env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -91,7 +92,7 @@ def test_no_canonical_plugin_files_are_copied_into_adapter():
 def test_isolated_skill_refuses_missing_root(tmp_path):
     root = tmp_path / "isolated"
     root.mkdir()
-    for name in ("methodology.py", "session_start.py"):
+    for name in ("methodology.py", "_entry.py"):
         (root / name).write_bytes((ADAPTER / name).read_bytes())
     env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(tmp_path / "missing"),
            "PYTHONDONTWRITEBYTECODE": "1"}
@@ -141,13 +142,14 @@ def test_marker_is_bound_to_repo_session_and_boundary(tmp_path, monkeypatch):
     other = _repo(tmp_path / "other")
     monkeypatch.setenv("PRAWDUCT_HOST", "codex")
     monkeypatch.setenv("PLUGIN_DATA", str(tmp_path / "state"))
-    assert not observation.record(repo, _event("session_start", repo, source="fork"),
+    assert observation.record(repo, _event("session_start", repo, source="fork"),
                                   source="fork", overflow=False)
     assert not (tmp_path / "state").exists()
     first = _event("session_start", repo, source="startup")
-    assert observation.record(repo, first, source=first.source, overflow=True)
+    assert observation.record(repo, first, source=first.source, overflow=True) == ""
     stop = _event("stop", repo)
-    assert observation.record(repo, stop)
+    assert observation.record(repo, stop) == ""
+    assert observation.record(repo, stop) == ""
     assert [item["event"] for item in observation.read_marker(repo, "current")["events"]] == [
         "session_start", "stop"]
     assert observation.read_marker(repo, "other-session") is None
@@ -157,7 +159,7 @@ def test_marker_is_bound_to_repo_session_and_boundary(tmp_path, monkeypatch):
     assert doctor.diagnose(repo, "current", ADAPTER)["stop"]["status"] == "observed"
     assert doctor.diagnose(repo, "current", ADAPTER)["d9_overflow"]["status"] == "over-limit"
     boundary = _event("session_start", repo, source="clear")
-    assert observation.record(repo, boundary, source=boundary.source, overflow=False)
+    assert observation.record(repo, boundary, source=boundary.source, overflow=False) == ""
     events = observation.read_marker(repo, "current")["events"]
     assert [item["event"] for item in events] == ["session_start"]
     assert events[0]["fields_present"] == ["cwd", "session_id", "source"]
@@ -192,8 +194,9 @@ def test_receipt_does_not_write_inside_governed_repo(tmp_path, monkeypatch):
     repo = _repo(tmp_path / "repo")
     monkeypatch.setenv("PRAWDUCT_HOST", "codex")
     monkeypatch.setenv("PLUGIN_DATA", str(repo / "state"))
-    assert not observation.record(repo, _event("session_start", repo, source="startup"),
-                                  source="startup", overflow=False)
+    why = observation.record(repo, _event("session_start", repo, source="startup"),
+                             source="startup", overflow=False)
+    assert why == "PLUGIN_DATA is inside the governed checkout"
     assert not (repo / "state").exists()
 
 
@@ -278,3 +281,46 @@ def test_fresh_old_session_receipt_cannot_make_current_claim(tmp_path, monkeypat
         assert "current session is unverified" in report[check]["detail"]
     assert "ok" not in {report[check]["status"] for check in
                         ("session_identity", "session_start", "stop", "d9_overflow")}
+
+
+def test_the_briefing_prints_a_doctor_command_that_finds_its_receipt(tmp_path):
+    """A shell has no PLUGIN_DATA, so doctor works only as the briefing spells it."""
+    repo = _repo(tmp_path / "repo")
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    env.pop("PLUGIN_DATA", None)
+    started = subprocess.run(
+        [sys.executable, str(ADAPTER / "session_start.py")],
+        input=json.dumps({"cwd": str(repo), "session_id": "s 1", "source": "startup"}),
+        capture_output=True, text=True, cwd=repo, timeout=120,
+        env={**env, "PLUGIN_DATA": str(tmp_path / "plugin data")})
+    context = json.loads(started.stdout)["hookSpecificOutput"]["additionalContext"]
+    command = shlex.split(context.split("Prawduct Codex doctor: ")[1].splitlines()[0])
+
+    def doctor_report(argv):
+        result = subprocess.run([sys.executable, *argv], cwd=repo, env=env,
+                                capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    report = doctor_report(command)
+    assert report["session_start"]["status"] == "observed"
+    assert report["stop"]["detail"] == "no fresh matching hook observation"
+    blind = doctor_report(command[:3])
+    assert blind["session_start"]["status"] == "not-verified"
+    assert "PLUGIN_DATA is not set" in blind["session_start"]["detail"]
+    assert blind["receipts"] == {"status": "not-verified", "detail": "PLUGIN_DATA is not set"}
+
+
+def test_a_session_start_removes_receipts_doctor_no_longer_reads(tmp_path, monkeypatch):
+    repo = _repo(tmp_path / "repo")
+    monkeypatch.setenv("PRAWDUCT_HOST", "codex")
+    monkeypatch.setenv("PLUGIN_DATA", str(tmp_path / "state"))
+    for session in ("old", "recent"):
+        observation.record(repo, _event("stop", repo, session=session))
+    old = observation.marker_path(repo, "old")
+    expired = datetime.now(timezone.utc) - observation.MAX_RECEIPT_AGE - timedelta(minutes=1)
+    os.utime(old, (expired.timestamp(), expired.timestamp()))
+    start = _event("session_start", repo, source="startup")
+    assert observation.record(repo, start, source=start.source, overflow=False) == ""
+    assert not old.exists()
+    assert observation.marker_path(repo, "recent").exists()

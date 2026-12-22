@@ -13,8 +13,12 @@ on stderr before any session state changes. `startup` and `clear` create a sessi
 session state changes. Stop runs `python3 "${PLUGIN_ROOT}/stop.py"` and evaluates
 reflection only. Every Stop names each gate this experimental Phase 1 spike does
 not cover, read from the canonical `plugin/hooks/gates.json`. When the canonical
-plugin is missing or broken, Stop blocks with the reason in a repository that has
-`.prawduct/`, and lets every other repository through. A missing reflection blocks with exit 2 and stderr until `.prawduct/.session-reflected`
+plugin is missing or broken, Stop blocks with the reason. Both hooks are silent in
+a repository without `.prawduct/`. Both need the Python version the canonical
+plugin needs: they re-run under one when it is installed, and otherwise
+SessionStart says governance is off and Stop fails without blocking. Commits that
+another session makes in the same checkout count as this session's, and a move
+into another worktree is not announced. A missing reflection blocks with exit 2 and stderr until `.prawduct/.session-reflected`
 contains the required reflection lines.
 
 The hook emits an experimental briefing, the existing banner, governance digest,
@@ -30,11 +34,15 @@ Read both in that order. It never bundles the canonical prose. In an
 isolated installation, set `PRAWDUCT_CANONICAL_PLUGIN_ROOT` to the absolute
 canonical `plugin/` directory before invoking the skill.
 
-Run `"${PLUGIN_ROOT}/bin/doctor" --session-id <hook-session-id>`
-from the governed repository for experimental diagnostics. The argument chooses
-which receipts to inspect; doctor does not infer an ID from old receipts.
+The session briefing prints the doctor command for that session, with its session
+ID and `PLUGIN_DATA` directory filled in, because a shell has neither:
+`<adapter>/bin/doctor --session-id <id> --plugin-data <dir>`. Run it from the
+governed repository for experimental diagnostics. The session ID chooses which
+receipts to inspect; doctor does not infer an ID from old receipts, and says so
+when it could not look for any.
 Hook observations are written under Codex's `PLUGIN_DATA` directory, outside
-the repository, for a canonical Git identity and hook-supplied session ID.
+the repository, for a canonical Git identity and hook-supplied session ID. Each
+session keeps the latest event of each kind, and receipts over a day old are removed.
 A receipt no older than one day makes SessionStart and Stop `observed` and D-9
 overflow `over-limit` or `within-limit`; without one they are `not-verified`.
 Session identity is always `not-verified`: a caller-supplied ID is not independent

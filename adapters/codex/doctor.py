@@ -5,14 +5,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from observation import read_marker, repo_identity
+from observation import MAX_RECEIPT_AGE, marker_path, read_marker, unavailable_reason
 
 PINNED_VERSION = "0.156.1"
-MAX_RECEIPT_AGE = timedelta(days=1)
 
 
 def _version() -> dict:
@@ -57,8 +57,8 @@ def _fresh_events(marker: dict | None) -> list[dict]:
 
 
 def diagnose(project: Path, session_id: str | None, adapter: Path) -> dict:
-    identity = repo_identity(project)
-    marker = read_marker(project, session_id) if identity and session_id else None
+    unlocated = unavailable_reason(project, session_id)
+    marker = read_marker(project, session_id)
     events = _fresh_events(marker)
     starts = [item for item in events if item.get("event") == "session_start"]
     stops = [item for item in events if item.get("event") == "stop"]
@@ -69,7 +69,9 @@ def diagnose(project: Path, session_id: str | None, adapter: Path) -> dict:
     # last day), never "ok".
     def observed(items: list[dict]) -> dict:
         if not items:
-            return {"status": "not-verified", "detail": "no fresh matching hook observation"}
+            return {"status": "not-verified",
+                    "detail": f"receipts could not be looked for: {unlocated}" if unlocated
+                    else "no fresh matching hook observation"}
         return {"status": "observed",
                 "detail": "fired for the supplied session ID; that it is the current session is unverified"}
 
@@ -77,7 +79,8 @@ def diagnose(project: Path, session_id: str | None, adapter: Path) -> dict:
         exceeded = starts[-1].get("overflow") if starts else None
         if not isinstance(exceeded, bool):
             return {"status": "not-verified",
-                    "detail": "no fresh matching SessionStart overflow observation"}
+                    "detail": f"receipts could not be looked for: {unlocated}" if unlocated
+                    else "no fresh matching SessionStart overflow observation"}
         return {"status": "over-limit" if exceeded else "within-limit",
                 "detail": "the last SessionStart context for the supplied session ID "
                           + ("exceeded" if exceeded else "fit") + " the handler limit"}
@@ -86,8 +89,9 @@ def diagnose(project: Path, session_id: str | None, adapter: Path) -> dict:
         "experimental": True,
         "session_identity": {"status": "not-verified",
                              "detail": "caller-supplied ID is not independent current-session evidence"
-                             if identity and session_id else
-                             "supply --session-id in a governed repository to inspect receipts"},
+                             if session_id else "supply --session-id to inspect receipts"},
+        "receipts": {"status": "not-verified" if unlocated else "located",
+                     "detail": unlocated or str(marker_path(project, session_id))},
         "pinned_codex_version": _version(),
         "hook_declaration": _hook_declaration(adapter),
         "registration": {"status": "not-verified",
@@ -103,8 +107,12 @@ def diagnose(project: Path, session_id: str | None, adapter: Path) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session-id", help="hook-supplied session ID whose receipts to inspect")
+    parser.add_argument("--plugin-data", help="the hooks' PLUGIN_DATA directory, which a shell "
+                        "does not have; the session briefing prints this command with it filled in")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     args = parser.parse_args()
+    if args.plugin_data:
+        os.environ["PLUGIN_DATA"] = args.plugin_data
     print(json.dumps(diagnose(args.repo.resolve(), args.session_id,
                               Path(__file__).resolve().parent), indent=2))
     return 0

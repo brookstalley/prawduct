@@ -32,12 +32,18 @@ _spec.loader.exec_module(floor)
 #: Every file an interpreter is pointed at directly. Each must parse on the
 #: oldest `python3` a consumer still resolves, or it raises SyntaxError before
 #: its floor check can run.
+_CODEX = _PLUGIN.parent / "adapters" / "codex"
+
 ENTRY_POINTS = [
     _PLUGIN / "bin" / "prawduct-hook",
     _PLUGIN / "bin" / "test-reference-verify",
     _PLUGIN / "hooks" / "banner.py",
     _PLUGIN / "hooks" / "digest.py",
 ]
+
+#: The Codex adapter finds the floor check through the canonical plugin's root, so its
+#: entry points import their siblings before it: every one of its files must parse.
+CODEX_FILES = [*sorted(_CODEX.glob("*.py")), _CODEX / "bin" / "doctor"]
 
 #: macOS still ships 3.9 as /usr/bin/python3.
 OLDEST_PARSER = (3, 9)
@@ -64,7 +70,17 @@ def _write_python(path: Path, exit_code: int) -> Path:
 
 
 class TestEntryPointsParseOnOldInterpreters:
-    @pytest.mark.parametrize("path", ENTRY_POINTS + [_FLOOR_PATH], ids=lambda p: p.name)
+    @pytest.mark.parametrize("root", [_PLUGIN, _CODEX], ids=["claude", "codex"])
+    def test_every_registered_hook_script_is_listed(self, root):
+        registered = set(re.findall(r"ROOT\}/([\w./-]+)", (root / "hooks" / "hooks.json").read_text()))
+        assert registered, "the scan found nothing: it is broken"
+        assert registered <= {p.relative_to(root).as_posix() for p in ENTRY_POINTS + CODEX_FILES if root in p.parents}
+
+    def test_the_codex_hooks_fail_as_their_claude_counterparts_do(self):
+        assert floor.role_of("/a/session_start.py", ["session_start.py"]) == "banner"
+        assert floor.role_of("/a/stop.py", ["stop.py"]) == "gate"
+
+    @pytest.mark.parametrize("path", ENTRY_POINTS + CODEX_FILES + [_FLOOR_PATH], ids=lambda p: p.name)
     def test_it_parses_at_the_oldest_feature_version(self, path):
         ast.parse(path.read_text(), filename=str(path), feature_version=OLDEST_PARSER)
 
@@ -86,7 +102,7 @@ class TestEntryPointsParseOnOldInterpreters:
         with pytest.raises(SyntaxError):
             ast.parse(newer, feature_version=OLDEST_PARSER)
 
-    @pytest.mark.parametrize("path", ENTRY_POINTS + [_FLOOR_PATH], ids=lambda p: p.name)
+    @pytest.mark.parametrize("path", ENTRY_POINTS + CODEX_FILES + [_FLOOR_PATH], ids=lambda p: p.name)
     @pytest.mark.uncacheable("its subject is a real older interpreter's own parser")
     def test_a_real_older_interpreter_parses_it(self, path):
         """The exact check `feature_version` approximates: the older interpreter's
