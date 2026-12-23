@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from codex_fixtures import adapter, plugin, run_adapter, source_copy  # noqa: F401
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -38,14 +39,23 @@ def _repo(tmp_path):
     return repo
 
 
-def _fire(repo, payload):
-    env = os.environ.copy()
-    env["PRAWDUCT_CANONICAL_PLUGIN_ROOT"] = str(PLUGIN)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    return subprocess.run(
-        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(repo), **payload}),
-        capture_output=True, text=True, cwd=repo, env=env, timeout=120,
-    )
+@pytest.fixture
+def script(adapter):
+    """The copied adapter's Stop entry point, whose canonical plugin is the copy beside it."""
+    return adapter / "stop.py"
+
+
+@pytest.fixture
+def fire(run_adapter, script, plugin):
+    """Fire Stop with ``payload`` for ``repo`` through the copied adapter."""
+    def run(repo, payload):
+        env = os.environ.copy()
+        env["PRAWDUCT_CANONICAL_PLUGIN_ROOT"] = str(plugin)
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        return run_adapter(
+            script, input=json.dumps({"cwd": str(repo), **payload}), cwd=repo, env=env)
+
+    return run
 
 
 def _assert_uncovered(text):
@@ -58,10 +68,10 @@ def _assert_uncovered(text):
     {"session_id": "0199", "turn_id": "turn-1", "last_assistant_message": None},
     {"session_id": "0199", "stop_hook_active": True},
 ])
-def test_reflection_repeats_until_marker_changes(tmp_path, payload):
+def test_reflection_repeats_until_marker_changes(tmp_path, fire, payload):
     repo = _repo(tmp_path)
     for _ in range(2):
-        result = _fire(repo, payload)
+        result = fire(repo, payload)
         assert result.returncode == 2
         assert not result.stdout
         assert "BLOCKED — resolve before ending session:" in result.stderr
@@ -73,38 +83,41 @@ def test_reflection_repeats_until_marker_changes(tmp_path, payload):
     (repo / ".prawduct" / ".session-reflected").write_text(
         "Expected value 1; actual value 2. No defect; the fixture deliberately changed code.\n"
     )
-    result = _fire(repo, payload)
+    result = fire(repo, payload)
     assert result.returncode == 0, result.stderr
     advisory = json.loads(result.stdout)["systemMessage"]
     _assert_uncovered(advisory)
     assert "REFLECTION:" not in advisory
 
 
-def test_waiver_and_background_deferral_are_visible(tmp_path):
+def test_waiver_and_background_deferral_are_visible(tmp_path, fire):
     repo = _repo(tmp_path)
-    result = _fire(repo, {"background_tasks": [{"type": "agent", "name": "fixture"}]})
+    result = fire(repo, {"background_tasks": [{"type": "agent", "name": "fixture"}]})
     assert result.returncode == 0
     assert "GATES DEFERRED — 1 background task(s)" in json.loads(result.stdout)["systemMessage"]
-    result = _fire(repo, {"last_assistant_message": "Working.\n\n`RUNNING` · `DO NOT CLEAR` — a review"})
+    result = fire(repo, {"last_assistant_message": "Working.\n\n`RUNNING` · `DO NOT CLEAR` — a review"})
     assert result.returncode == 0, result.stderr
     assert "GATES DEFERRED — this turn says RUNNING" in json.loads(result.stdout)["systemMessage"]
     (repo / ".prawduct" / ".gates-waived").write_text('{"reflexion": "typo", "pr": "old"}')
-    result = _fire(repo, {})
+    result = fire(repo, {})
     assert result.returncode == 2
     assert "unknown keys (no effect): reflexion" in result.stderr
     assert "retired keys (no effect): pr" in result.stderr
     (repo / ".prawduct" / ".gates-waived").write_text('{"reflection": "fixture waiver"}')
-    result = _fire(repo, {})
+    result = fire(repo, {})
     assert result.returncode == 0
     assert "reflection: waived (fixture waiver)" in json.loads(result.stdout)["systemMessage"]
 
 
-def test_missing_canonical_root_blocks_with_stderr(tmp_path):
+@pytest.mark.uncacheable(
+    "its subject is stop.py as a real python3 child: the exit status the OS reports and the "
+    "stderr pipe a blocked Stop is read from")
+def test_missing_canonical_root_blocks_with_stderr(tmp_path, script):
     repo = _repo(tmp_path)
     env = os.environ.copy()
     env["PRAWDUCT_CANONICAL_PLUGIN_ROOT"] = str(tmp_path / "missing")
     result = subprocess.run(
-        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(repo)}),
+        [sys.executable, str(script)], input=json.dumps({"cwd": str(repo)}),
         capture_output=True, text=True, cwd=repo, env=env,
     )
     assert result.returncode == 2
@@ -131,10 +144,10 @@ def test_registration_uses_installed_adapter_root():
     assert command == 'python3 "${PLUGIN_ROOT}/stop.py"'
 
 
-def test_ungoverned_stop_is_silent(tmp_path):
+def test_ungoverned_stop_is_silent(tmp_path, fire):
     repo = tmp_path / "ungoverned"
     repo.mkdir()
-    result = _fire(repo, {"last_assistant_message": None})
+    result = fire(repo, {"last_assistant_message": None})
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
@@ -142,7 +155,7 @@ def test_ungoverned_stop_is_silent(tmp_path):
     ('raise RuntimeError("broken host import")\n', "RuntimeError"),
     ("def broken(:\n", "SyntaxError"),
 ])
-def test_host_import_failure_still_blocks(tmp_path, host_source, error):
+def test_host_import_failure_still_blocks(tmp_path, run_adapter, script, host_source, error):
     (tmp_path / ".prawduct").mkdir()
     plugin = tmp_path / "broken-plugin"
     for name in ("lib/host.py", "hooks/banner.py", "hooks/digest.py",
@@ -153,10 +166,8 @@ def test_host_import_failure_still_blocks(tmp_path, host_source, error):
     env = os.environ.copy()
     env["PRAWDUCT_CANONICAL_PLUGIN_ROOT"] = str(plugin)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(tmp_path)}),
-        capture_output=True, text=True, cwd=tmp_path, env=env, timeout=120,
-    )
+    result = run_adapter(
+        script, input=json.dumps({"cwd": str(tmp_path)}), cwd=tmp_path, env=env)
     assert result.returncode == 2, result.stderr
     assert not result.stdout
     assert f"experimental Codex Stop entry error: {error}" in result.stderr
@@ -165,7 +176,8 @@ def test_host_import_failure_still_blocks(tmp_path, host_source, error):
 
 @pytest.mark.parametrize("nested", [False, True])
 @pytest.mark.parametrize("governed", [False, True])
-def test_broken_install_blocks_only_a_repo_that_uses_prawduct(tmp_path, governed, nested):
+def test_broken_install_blocks_only_a_repo_that_uses_prawduct(
+        tmp_path, run_adapter, script, governed, nested):
     repo = tmp_path / "repo"
     work = repo / "src" if nested else repo
     work.mkdir(parents=True)
@@ -173,20 +185,17 @@ def test_broken_install_blocks_only_a_repo_that_uses_prawduct(tmp_path, governed
     if governed:
         (repo / ".prawduct").mkdir()
     env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(tmp_path / "missing")}
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(work)}),
-        capture_output=True, text=True, cwd=work, env=env, timeout=120,
-    )
+    result = run_adapter(script, input=json.dumps({"cwd": str(work)}), cwd=work, env=env)
     assert result.returncode == (2 if governed else 0), result.stderr
     assert bool(result.stderr) == governed
     assert not result.stdout
 
 
-def test_nested_directory_reads_the_checkout_root(tmp_path):
+def test_nested_directory_reads_the_checkout_root(tmp_path, fire):
     repo = _repo(tmp_path)
     nested = repo / "src"
     nested.mkdir()
-    result = _fire(nested, {})
+    result = fire(nested, {})
     assert result.returncode == 2
     assert "REFLECTION:" in result.stderr
     assert "WORKTREE:" not in result.stderr
@@ -204,7 +213,7 @@ def _plugin_with_core(tmp_path):
     return plugin
 
 
-def test_a_missing_python_floor_fails_without_blocking(tmp_path):
+def test_a_missing_python_floor_fails_without_blocking(tmp_path, run_adapter, script):
     """Only the user can install Python, so blocking would loop the agent."""
     repo = _repo(tmp_path)
     plugin = _plugin_with_core(tmp_path)
@@ -213,16 +222,14 @@ def test_a_missing_python_floor_fails_without_blocking(tmp_path):
         "import sys\ndef ensure(entry):\n    sys.exit('needs a newer Python')\n")
     env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(plugin),
            "PYTHONDONTWRITEBYTECODE": "1"}
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(repo)}),
-        capture_output=True, text=True, cwd=repo, env=env, timeout=120,
-    )
+    result = run_adapter(script, input=json.dumps({"cwd": str(repo)}), cwd=repo, env=env)
     assert result.returncode == 1
     assert "needs a newer Python" in result.stderr
 
 
 @pytest.mark.parametrize("governed", [False, True])
-def test_failing_core_blocks_only_a_repo_that_uses_prawduct(tmp_path, governed):
+def test_failing_core_blocks_only_a_repo_that_uses_prawduct(
+        tmp_path, run_adapter, script, governed):
     plugin = _plugin_with_core(tmp_path)
     (plugin / "bin" / "prawduct-hook").write_text("raise SystemExit('core is broken')\n")
     repo = tmp_path / "repo"
@@ -231,10 +238,7 @@ def test_failing_core_blocks_only_a_repo_that_uses_prawduct(tmp_path, governed):
         (repo / ".prawduct").mkdir()
     env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(plugin),
            "PYTHONDONTWRITEBYTECODE": "1"}
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(repo)}),
-        capture_output=True, text=True, cwd=repo, env=env, timeout=120,
-    )
+    result = run_adapter(script, input=json.dumps({"cwd": str(repo)}), cwd=repo, env=env)
     assert result.returncode == (2 if governed else 0), result.stderr
     if governed:
         assert "core exited 1: core is broken" in result.stderr

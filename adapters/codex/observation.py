@@ -12,7 +12,7 @@ import json
 import os
 import subprocess
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 #: The oldest receipt doctor reads, and the age at which one is removed.
@@ -103,7 +103,9 @@ def record(project: Path, event, *, source: str | None = None,
     if path is None:
         return why
     previous = None if event.session_boundary is True else read_marker(project, event.session_id)
-    now = datetime.now(timezone.utc)
+    from lib import clock  # the entry point has put the canonical plugin on sys.path
+
+    now = clock.now()
     item = {
         "event": event.event,
         "fields_present": sorted(event.fields_present),

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import subprocess
@@ -39,17 +40,35 @@ def _hook_declaration(adapter: Path) -> dict:
             else "local hooks.json declaration unavailable or changed"}
 
 
+def _now() -> datetime:
+    """The instant receipts are aged against: the canonical plugin's one clock, so the suite's
+    pin reaches it. The wall clock answers only where no canonical plugin (or no ``_entry``
+    beside this file) can be found, since this diagnostic must still run on a broken install."""
+    try:
+        from _entry import canonical_plugin
+        root = canonical_plugin()
+        if root is not None:
+            spec = importlib.util.spec_from_file_location("_doctor_clock", root / "lib" / "clock.py")
+            clock = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(clock)
+            return clock.now()
+    except (ImportError, OSError, AttributeError):
+        pass
+    return datetime.now(timezone.utc)
+
+
 def _fresh_events(marker: dict | None) -> list[dict]:
     if marker is None:
         return []
     fresh = []
+    now = _now()
     for event in marker["events"]:
         if not isinstance(event, dict):
             continue
         try:
             observed = datetime.fromisoformat(event["observed_at"])
             if observed.tzinfo is not None and (timedelta(0) <=
-                    datetime.now(timezone.utc) - observed <= MAX_RECEIPT_AGE):
+                    now - observed <= MAX_RECEIPT_AGE):
                 fresh.append(event)
         except (ValueError, TypeError, KeyError):
             continue

@@ -10,10 +10,16 @@ import sys
 from pathlib import Path
 
 import pytest
+from codex_fixtures import adapter, plugin, run_adapter, source_copy  # noqa: F401
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "adapters" / "codex" / "session_start.py"
-CANONICAL_PLUGIN = REPO / "plugin"
+
+
+@pytest.fixture
+def script(adapter):
+    """The copied adapter's entry point, whose canonical plugin is the copy beside it."""
+    return adapter / "session_start.py"
 
 
 def test_registration_uses_installed_adapter_root():
@@ -33,7 +39,7 @@ def _repo(tmp_path):
     return repo
 
 
-def _fire(repo, tmp_path, source, *, script=SCRIPT, canonical_root=None,
+def _fire(run_adapter, script, repo, tmp_path, source, *, canonical_root=None,
           expect_unavailable=False):
     env = os.environ.copy()
     env["CODEX_HOME"] = str(tmp_path / "codex-home")
@@ -45,10 +51,7 @@ def _fire(repo, tmp_path, source, *, script=SCRIPT, canonical_root=None,
     payload = {"session_id": "0199-test", "cwd": str(repo)}
     if source is not None:
         payload["source"] = source
-    result = subprocess.run(
-        [sys.executable, str(script)], input=json.dumps(payload),
-        capture_output=True, text=True, cwd=repo, env=env, timeout=120,
-    )
+    result = run_adapter(script, input=json.dumps(payload), cwd=repo, env=env)
     if expect_unavailable:
         assert result.returncode == 1
         assert not result.stdout
@@ -57,20 +60,20 @@ def _fire(repo, tmp_path, source, *, script=SCRIPT, canonical_root=None,
     return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
 
-def _isolated_script(tmp_path):
+def _isolated_script(tmp_path, adapter):
     root = tmp_path / "isolated-codex-plugin"
     root.mkdir()
     script = root / "session_start.py"
-    script.write_bytes(SCRIPT.read_bytes())
+    script.write_bytes((adapter / "session_start.py").read_bytes())
     for name in ("observation.py", "_entry.py"):
-        (root / name).write_bytes((SCRIPT.parent / name).read_bytes())
+        (root / name).write_bytes((adapter / name).read_bytes())
     return script
 
 
-def test_isolated_plugin_uses_explicit_canonical_root(tmp_path):
+def test_isolated_plugin_uses_explicit_canonical_root(tmp_path, run_adapter, adapter, plugin):
     repo = _repo(tmp_path)
-    output = _fire(repo, tmp_path, "startup", script=_isolated_script(tmp_path),
-                   canonical_root=CANONICAL_PLUGIN)
+    output = _fire(run_adapter, _isolated_script(tmp_path, adapter), repo, tmp_path, "startup",
+                   canonical_root=plugin)
     assert output.startswith("Prawduct experimental Codex Phase 1")
     assert "═══ Prawduct v" in output
     assert "Keep the current project rules" in output
@@ -78,10 +81,11 @@ def test_isolated_plugin_uses_explicit_canonical_root(tmp_path):
 
 
 @pytest.mark.parametrize("canonical_root", [None, "/missing/prawduct/plugin", "relative/plugin"])
-def test_isolated_plugin_without_valid_canonical_root_refuses(tmp_path, canonical_root):
+def test_isolated_plugin_without_valid_canonical_root_refuses(
+        tmp_path, run_adapter, adapter, canonical_root):
     repo = _repo(tmp_path)
     before = sorted(p.name for p in (repo / ".prawduct").iterdir())
-    output = _fire(repo, tmp_path, "startup", script=_isolated_script(tmp_path),
+    output = _fire(run_adapter, _isolated_script(tmp_path, adapter), repo, tmp_path, "startup",
                    canonical_root=canonical_root, expect_unavailable=True)
     assert "canonical plugin root missing or invalid" in output
     assert "no session state changed" in output
@@ -91,9 +95,10 @@ def test_isolated_plugin_without_valid_canonical_root_refuses(tmp_path, canonica
 @pytest.mark.parametrize("source,boundary", [
     ("startup", True), ("clear", True), ("resume", False), ("compact", False),
 ])
-def test_recorded_sources_select_boundary_and_inject_core(tmp_path, source, boundary):
+def test_recorded_sources_select_boundary_and_inject_core(
+        tmp_path, run_adapter, script, source, boundary):
     repo = _repo(tmp_path)
-    output = _fire(repo, tmp_path, source)
+    output = _fire(run_adapter, script, repo, tmp_path, source)
     assert output.startswith("Prawduct experimental Codex Phase 1")
     assert "Keep the current project rules" in output
     assert "═══ Prawduct v" in output
@@ -105,27 +110,25 @@ def test_recorded_sources_select_boundary_and_inject_core(tmp_path, source, boun
 
 
 @pytest.mark.parametrize("source", [None, "fork", "something-new"])
-def test_unverified_source_refuses_before_state_writes(tmp_path, source):
+def test_unverified_source_refuses_before_state_writes(tmp_path, run_adapter, script, source):
     repo = _repo(tmp_path)
     before = sorted(p.name for p in (repo / ".prawduct").iterdir())
-    output = _fire(repo, tmp_path, source)
+    output = _fire(run_adapter, script, repo, tmp_path, source)
     assert "refused" in output
     assert sorted(p.name for p in (repo / ".prawduct").iterdir()) == before
 
 
-def test_ungoverned_nested_startup_remains_silent(tmp_path):
+def test_ungoverned_nested_startup_remains_silent(tmp_path, run_adapter, script, plugin):
     repo = tmp_path / "ungoverned"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "develop"], cwd=repo, check=True)
     nested = repo / "src"
     nested.mkdir()
     env = os.environ.copy()
-    env["PRAWDUCT_CANONICAL_PLUGIN_ROOT"] = str(CANONICAL_PLUGIN)
+    env["PRAWDUCT_CANONICAL_PLUGIN_ROOT"] = str(plugin)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT)],
-        input=json.dumps({"cwd": str(nested), "source": "startup"}),
-        capture_output=True, text=True, cwd=nested, env=env, timeout=120,
+    result = run_adapter(
+        script, input=json.dumps({"cwd": str(nested), "source": "startup"}), cwd=nested, env=env,
     )
     assert result.returncode == 0, result.stderr
     assert not result.stdout
@@ -144,18 +147,19 @@ def test_overflow_notice_is_first(monkeypatch):
 
 
 @pytest.mark.parametrize("continuation", ["resume", "compact"])
-def test_nested_startup_initializes_root_and_continuation_preserves_it(tmp_path, monkeypatch, continuation):
+def test_nested_startup_initializes_root_and_continuation_preserves_it(
+        tmp_path, monkeypatch, run_adapter, script, continuation):
     repo = _repo(tmp_path)
     nested = repo / "src"
     nested.mkdir()
     data = tmp_path / "plugin-data"
     monkeypatch.setenv("PLUGIN_DATA", str(data))
-    output = _fire(nested, tmp_path, "startup")
+    output = _fire(run_adapter, script, nested, tmp_path, "startup")
     assert "Keep the current project rules" in output
     marker = repo / ".prawduct" / ".session-start"
     assert marker.is_file()
     marker.write_text("preserve boundary\n")
-    output = _fire(nested, tmp_path, continuation)
+    output = _fire(run_adapter, script, nested, tmp_path, continuation)
     assert "Keep the current project rules" in output
     assert marker.read_text() == "preserve boundary\n"
     assert not (nested / ".prawduct").exists()
@@ -166,13 +170,15 @@ def test_nested_startup_initializes_root_and_continuation_preserves_it(tmp_path,
     assert [(event["source"], event["boundary"]) for event in events] == [(continuation, False)]
 
 
-@pytest.mark.parametrize("host_source,cwd", [
-    ('raise RuntimeError("broken host import")\n', "."),
-    (None, "bad\0path"),
+@pytest.mark.parametrize("host_source,cwd,real_child", [
+    ('raise RuntimeError("broken host import")\n', ".", False),
+    pytest.param(None, "bad\0path", True, marks=pytest.mark.uncacheable(
+        "its subject is session_start.py as a real python3 child: the exit status the OS "
+        "reports, the stdout pipe and a stderr carrying no interpreter traceback")),
 ])
-def test_unexpected_error_is_attributed_without_a_traceback(tmp_path, host_source, cwd):
+def test_unexpected_error_is_attributed_without_a_traceback(
+        tmp_path, run_adapter, script, plugin, host_source, cwd, real_child):
     (tmp_path / ".prawduct").mkdir()
-    plugin = CANONICAL_PLUGIN
     if host_source is not None:
         plugin = tmp_path / "broken-plugin"
         for name in ("lib/host.py", "hooks/banner.py", "hooks/digest.py",
@@ -182,35 +188,36 @@ def test_unexpected_error_is_attributed_without_a_traceback(tmp_path, host_sourc
             path.write_text(host_source if name == "lib/host.py" else "")
     env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(plugin),
            "PYTHONDONTWRITEBYTECODE": "1"}
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": cwd, "source": "startup"}),
-        capture_output=True, text=True, cwd=tmp_path, env=env, timeout=120,
-    )
+    payload = json.dumps({"cwd": cwd, "source": "startup"})
+    if real_child:
+        result = subprocess.run([sys.executable, str(script)], input=payload,
+                                capture_output=True, text=True, cwd=tmp_path, env=env, timeout=120)
+    else:
+        result = run_adapter(script, input=payload, cwd=tmp_path, env=env)
     assert result.returncode == 1
     assert not result.stdout
     assert "Codex SessionStart entry error: " in result.stderr
     assert "Traceback" not in result.stderr
 
 
-@pytest.mark.parametrize("canonical_root,source", [
-    ("/missing/prawduct/plugin", "startup"), (str(CANONICAL_PLUGIN), "fork"),
-], ids=["missing-plugin", "unknown-source"])
-def test_ungoverned_repo_is_silent_when_the_hook_would_refuse(tmp_path, canonical_root, source):
+@pytest.mark.parametrize("missing,source", [(True, "startup"), (False, "fork")],
+                         ids=["missing-plugin", "unknown-source"])
+def test_ungoverned_repo_is_silent_when_the_hook_would_refuse(
+        tmp_path, run_adapter, script, plugin, missing, source):
     repo = tmp_path / "ungoverned"
     repo.mkdir()
+    canonical_root = "/missing/prawduct/plugin" if missing else str(plugin)
     env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": canonical_root,
            "PYTHONDONTWRITEBYTECODE": "1"}
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT)], input=json.dumps({"cwd": str(repo), "source": source}),
-        capture_output=True, text=True, cwd=repo, env=env, timeout=120,
-    )
+    result = run_adapter(
+        script, input=json.dumps({"cwd": str(repo), "source": source}), cwd=repo, env=env)
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
 
 
-def test_unreadable_core_learnings_cost_only_their_own_part(tmp_path):
+def test_unreadable_core_learnings_cost_only_their_own_part(tmp_path, run_adapter, script):
     repo = _repo(tmp_path)
     (repo / ".claude" / "rules" / "learnings" / "core.md").write_bytes(b"\xff")
-    output = _fire(repo, tmp_path, "startup")
+    output = _fire(run_adapter, script, repo, tmp_path, "startup")
     assert "core learnings could not be read: UnicodeDecodeError" in output
     assert "== SESSION BRIEFING ==" in output
 

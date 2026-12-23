@@ -9,10 +9,14 @@ import shlex
 import stat
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from codex_fixtures import (  # noqa: F401
+    adapter, codex_is_pinned, plugin, run_adapter, source_copy,
+)
+from conftest import suite_now
 
 REPO = Path(__file__).resolve().parents[2]
 ADAPTER = REPO / "adapters" / "codex"
@@ -23,6 +27,9 @@ sys.path.insert(0, str(PLUGIN))
 import doctor  # noqa: E402
 import observation  # noqa: E402
 from lib import host  # noqa: E402
+
+# No test here is about the real `codex` binary, except through the version probe's own test.
+pytestmark = pytest.mark.usefixtures("codex_is_pinned")
 
 
 def _repo(path):
@@ -39,7 +46,7 @@ def _event(kind, repo, session="current", source=None):
     return host.read_event(kind, raw)
 
 
-def test_skill_resolves_exact_canonical_files_in_source_and_isolated_layout(tmp_path):
+def test_skill_resolves_exact_canonical_files_in_source_and_isolated_layout(tmp_path, run_adapter):
     overview = PLUGIN / "skills" / "methodology" / "SKILL.md"
     guide = PLUGIN / "methodology" / "building.md"
     expected = [overview.resolve(), guide.resolve()]
@@ -54,8 +61,7 @@ def test_skill_resolves_exact_canonical_files_in_source_and_isolated_layout(tmp_
         env.pop("PRAWDUCT_CANONICAL_PLUGIN_ROOT", None)
         if isolated:
             env["PRAWDUCT_CANONICAL_PLUGIN_ROOT"] = str(PLUGIN)
-        result = subprocess.run([sys.executable, str(root / "methodology.py")],
-                                capture_output=True, text=True, env=env)
+        result = run_adapter(root / "methodology.py", env=env)
         assert result.returncode == 0, result.stderr
         resolved = [Path(line) for line in result.stdout.splitlines()]
         assert resolved == expected
@@ -89,19 +95,21 @@ def test_no_canonical_plugin_files_are_copied_into_adapter():
     assert not copies, f"Canonical plugin files copied into adapter: {copies}"
 
 
-def test_isolated_skill_refuses_missing_root(tmp_path):
+def test_isolated_skill_refuses_missing_root(tmp_path, run_adapter):
     root = tmp_path / "isolated"
     root.mkdir()
     for name in ("methodology.py", "_entry.py"):
         (root / name).write_bytes((ADAPTER / name).read_bytes())
     env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(tmp_path / "missing"),
            "PYTHONDONTWRITEBYTECODE": "1"}
-    result = subprocess.run([sys.executable, str(root / "methodology.py")],
-                            capture_output=True, text=True, env=env)
+    result = run_adapter(root / "methodology.py", env=env)
     assert result.returncode == 2
     assert "unavailable" in result.stderr
 
 
+@pytest.mark.uncacheable(
+    "its subject is bin/doctor as a real executable: the shebang, the exec bit and the exit "
+    "status the OS reports")
 def test_exact_doctor_entrypoint_in_governed_repo(tmp_path):
     repo = _repo(tmp_path / "repo")
     entry = ADAPTER / "bin" / "doctor"
@@ -118,7 +126,7 @@ def test_exact_doctor_entrypoint_in_governed_repo(tmp_path):
     assert report["trust"]["status"] == "not-verified"
 
 
-def test_uninstalled_adapter_declaration_is_not_effective_registration(tmp_path):
+def test_uninstalled_adapter_declaration_is_not_effective_registration(tmp_path, run_adapter):
     repo = _repo(tmp_path / "repo")
     adapter = tmp_path / "uninstalled-adapter"
     (adapter / "hooks").mkdir(parents=True)
@@ -127,9 +135,8 @@ def test_uninstalled_adapter_declaration_is_not_effective_registration(tmp_path)
     (adapter / "hooks" / "hooks.json").write_bytes(
         (ADAPTER / "hooks" / "hooks.json").read_bytes())
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-    result = subprocess.run([sys.executable, str(adapter / "doctor.py"),
-                             "--repo", str(repo), "--session-id", "uninstalled"],
-                            capture_output=True, text=True, env=env, timeout=15)
+    result = run_adapter(adapter / "doctor.py", "--repo", str(repo), "--session-id",
+                         "uninstalled", env=env)
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["hook_declaration"]["status"] == "ok"
@@ -182,7 +189,7 @@ def test_doctor_never_promotes_stale_or_absent_identity_and_trust(tmp_path, monk
     path = observation.marker_path(repo, "current")
     marker = json.loads(path.read_text())
     for event in marker["events"]:
-        event["observed_at"] = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+        event["observed_at"] = suite_now(-timedelta(days=2).total_seconds()).isoformat()
     path.write_text(json.dumps(marker))
     stale = doctor.diagnose(repo, "current", ADAPTER)
     assert stale["session_start"]["status"] == "not-verified"
@@ -200,18 +207,18 @@ def test_receipt_does_not_write_inside_governed_repo(tmp_path, monkeypatch):
     assert not (repo / "state").exists()
 
 
-def test_entry_points_record_real_payloads_without_inventing_trust(tmp_path, monkeypatch):
+def test_entry_points_record_real_payloads_without_inventing_trust(
+        tmp_path, monkeypatch, run_adapter, adapter, plugin):
     repo = _repo(tmp_path / "repo")
     state = tmp_path / "plugin-data"
     env = {**os.environ, "PLUGIN_DATA": str(state),
-           "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(PLUGIN),
+           "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(plugin),
            "PYTHONDONTWRITEBYTECODE": "1"}
 
     def fire(script, payload):
-        return subprocess.run([sys.executable, str(ADAPTER / script)],
-                              input=json.dumps({"cwd": str(repo), "session_id": "live-fixture",
-                                                **payload}), capture_output=True,
-                              text=True, cwd=repo, env=env, timeout=120)
+        return run_adapter(adapter / script, cwd=repo, env=env,
+                           input=json.dumps({"cwd": str(repo), "session_id": "live-fixture",
+                                             **payload}))
 
     assert fire("session_start.py", {"source": "unknown"}).returncode == 0
     assert not state.exists()
@@ -241,19 +248,19 @@ def test_pinned_version_needs_exact_observed_binary(monkeypatch):
     assert doctor._version()["status"] == "not-verified"
 
 
-def test_actual_session_start_overflow_reaches_doctor(tmp_path, monkeypatch):
+def test_actual_session_start_overflow_reaches_doctor(
+        tmp_path, monkeypatch, run_adapter, adapter, plugin):
     repo = _repo(tmp_path / "repo")
     core = repo / ".claude" / "rules" / "learnings" / "core.md"
     core.parent.mkdir(parents=True)
     core.write_text("x" * 25000)
     state = tmp_path / "plugin-data"
     env = {**os.environ, "PLUGIN_DATA": str(state),
-           "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(PLUGIN),
+           "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(plugin),
            "PYTHONDONTWRITEBYTECODE": "1"}
     payload = {"cwd": str(repo), "session_id": "overflow-fixture", "source": "startup"}
-    result = subprocess.run([sys.executable, str(ADAPTER / "session_start.py")],
-                            input=json.dumps(payload), capture_output=True, text=True,
-                            cwd=repo, env=env, timeout=120)
+    result = run_adapter(adapter / "session_start.py", input=json.dumps(payload), cwd=repo,
+                         env=env)
     assert result.returncode == 0, result.stderr
     context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
     assert context.startswith("Prawduct experimental Codex SessionStart context exceeds")
@@ -283,22 +290,21 @@ def test_fresh_old_session_receipt_cannot_make_current_claim(tmp_path, monkeypat
                         ("session_identity", "session_start", "stop", "d9_overflow")}
 
 
-def test_the_briefing_prints_a_doctor_command_that_finds_its_receipt(tmp_path):
+def test_the_briefing_prints_a_doctor_command_that_finds_its_receipt(
+        tmp_path, run_adapter, adapter):
     """A shell has no PLUGIN_DATA, so doctor works only as the briefing spells it."""
     repo = _repo(tmp_path / "repo")
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     env.pop("PLUGIN_DATA", None)
-    started = subprocess.run(
-        [sys.executable, str(ADAPTER / "session_start.py")],
+    started = run_adapter(
+        adapter / "session_start.py",
         input=json.dumps({"cwd": str(repo), "session_id": "s 1", "source": "startup"}),
-        capture_output=True, text=True, cwd=repo, timeout=120,
-        env={**env, "PLUGIN_DATA": str(tmp_path / "plugin data")})
+        cwd=repo, env={**env, "PLUGIN_DATA": str(tmp_path / "plugin data")})
     context = json.loads(started.stdout)["hookSpecificOutput"]["additionalContext"]
     command = shlex.split(context.split("Prawduct Codex doctor: ")[1].splitlines()[0])
 
     def doctor_report(argv):
-        result = subprocess.run([sys.executable, *argv], cwd=repo, env=env,
-                                capture_output=True, text=True, timeout=30)
+        result = run_adapter(*argv, cwd=repo, env=env)
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)
 
@@ -318,7 +324,7 @@ def test_a_session_start_removes_receipts_doctor_no_longer_reads(tmp_path, monke
     for session in ("old", "recent"):
         observation.record(repo, _event("stop", repo, session=session))
     old = observation.marker_path(repo, "old")
-    expired = datetime.now(timezone.utc) - observation.MAX_RECEIPT_AGE - timedelta(minutes=1)
+    expired = suite_now() - observation.MAX_RECEIPT_AGE - timedelta(minutes=1)
     os.utime(old, (expired.timestamp(), expired.timestamp()))
     start = _event("session_start", repo, source="startup")
     assert observation.record(repo, start, source=start.source, overflow=False) == ""
