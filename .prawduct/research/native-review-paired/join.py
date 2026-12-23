@@ -77,6 +77,11 @@ def latest(answers: "list[dict]") -> dict:
     return {a["id"]: a for a in answers}
 
 
+def unanswered_strata(doc: dict, answered: "set[str]") -> "list[str]":
+    """Sampled strata with no answered item: they weigh nothing, so the estimate leaves them out."""
+    return sorted(n for n, s in doc["strata"].items() if s["ids"] and not any(i in answered for i in s["ids"]))
+
+
 def stratum_weights(doc: dict, answered: "set[str]") -> dict:
     """Every sampled id -> its weight: the stratum's population over its answered items
     (0 when none is answered, so an unanswered stratum adds nothing and is visible as missing)."""
@@ -182,14 +187,17 @@ def shares(c: collections.Counter) -> "tuple[float, float]":
 
 def bootstrap(key: dict, answers: "list[dict]", meta: dict, stages: dict, doc: dict,
               reps: int = 500, rng=None) -> dict:
-    """goal -> ((native low, high), (non-minor low, high)): 95% percentile intervals over
+    """goal -> ((native low, high), (non-minor low, high), draws): 95% percentile intervals over
     ``reps`` resamples of each sampled stratum's answered items, with replacement. A stratum
     taken whole (its ids are its population) is a census and is not resampled. ``rng`` is
     anything with ``choice`` (default ``random.Random(1130)``), so the same call gives the
-    same intervals."""
+    same intervals. A goal is the point estimate's; a resample in which it has no verified-real
+    finding leaves its share undefined and adds no draw, and ``draws`` counts the ones it did,
+    so a sparse goal's interval says how few resamples it rests on."""
     answered = set(latest(answers))
     rng = random.Random(1130) if rng is None else rng
-    draws = collections.defaultdict(list)
+    goals = set(join(key, answers, meta, stages, stratum_weights(doc, answered))["goal"])
+    draws = {g: [] for g in goals}
     for _ in range(reps):
         weights = {}
         for s in doc["strata"].values():
@@ -203,19 +211,21 @@ def bootstrap(key: dict, answers: "list[dict]", meta: dict, stages: dict, doc: d
             for i in pick:
                 weights[i] = weights.get(i, 0.0) + s["population"] / len(got)
         r = join(key, answers, meta, stages, weights)
-        for goal, c in r["goal"].items():
-            draws[goal].append(shares(c))
+        for goal in goals:
+            c = r["goal"].get(goal)
+            if c and c["both"] + c["critic_only"] + c["native_only"]:
+                draws[goal].append(shares(c))
     def ci(values):
         values = sorted(values)
         return values[int(0.025 * (len(values) - 1))], values[int(0.975 * (len(values) - 1))]
-    return {g: (ci([d[0] for d in v]), ci([d[1] for d in v])) for g, v in draws.items()}
+    return {g: (ci([d[0] for d in v]), ci([d[1] for d in v]), len(v)) for g, v in draws.items() if v}
 
 
 def _n(v) -> str:
     return f"{v:.0f}"
 
 
-def render(r: dict, intervals: "dict | None" = None) -> str:
+def render(r: dict, intervals: "dict | None" = None, reps: "int | None" = None) -> str:
     n = r["reviews"] or 1
     sampled = (f" (a weighted sample of the sheet's {r['sampled_from']} items: every count is an estimate "
                "for the whole sheet)") if r.get("sampled_from") is not None else ""
@@ -238,6 +248,8 @@ def render(r: dict, intervals: "dict | None" = None) -> str:
             band = (cis or {}).get(name)
             ns_ci = f" [{band[0][0]:.0%}–{band[0][1]:.0%}]" if band else ""
             nm_ci = f" [{band[1][0]:.0%}–{band[1][1]:.0%}]" if band else ""
+            if band and reps and band[2] < reps:
+                nm_ci += f" (over {band[2]} of {reps} resamples)"
             lines.append(
                 f"  {name}: {_n(c['both'])} / {_n(c['critic_only'])} ({_n(c['critic_only_minor'])}) / "
                 f"{_n(c['native_only'])} ({_n(c['native_only_minor'])})"
@@ -279,9 +291,13 @@ def main(argv: "list[str]") -> int:
         print(render(join(key, answers, meta, stages)))
         return 0
     doc = json.loads(args.weights.read_text())
-    weights = stratum_weights(doc, set(latest(answers)))
+    answered = set(latest(answers))
+    weights = stratum_weights(doc, answered)
+    for name in unanswered_strata(doc, answered):
+        print(f"WARNING: sampled stratum {name} has no answer, so the estimate leaves its "
+              f"{doc['strata'][name]['population']} item(s) out")
     print(render(join(key, answers, meta, stages, weights),
-                 bootstrap(key, answers, meta, stages, doc, reps=args.reps)))
+                 bootstrap(key, answers, meta, stages, doc, reps=args.reps), reps=args.reps))
     return 0
 
 

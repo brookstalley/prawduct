@@ -61,8 +61,12 @@ def _texts(f: dict) -> tuple:
     return (tuple(f.get("files") or ()), f["text"])
 
 
-def signature(item: dict) -> tuple:
-    """What makes two sheet items the same question, whatever their ids."""
+def signature(item: dict) -> "tuple | None":
+    """What makes two sheet items the same question, whatever their ids — or ``None`` for an
+    item with no recorded head tree, whose words alone could match another review's, so it
+    never carries."""
+    if not item.get("head_tree"):
+        return None
     if item["ask"] == "same defect?":
         return ("same", item["head_tree"], frozenset([_texts(item["first"]), _texts(item["second"])]))
     if "earlier" in item:
@@ -73,10 +77,11 @@ def signature(item: dict) -> tuple:
 def carry(sheet: "list[dict]", old_sheet: "list[dict]", old_answers: "list[dict]") -> "list[dict]":
     """Answers for the items of ``sheet`` an earlier check already answered, under the new ids."""
     answered = {a["id"]: a for a in old_answers}
-    old = {signature(x): x for x in old_sheet}
+    old = {sig: x for x in old_sheet if (sig := signature(x)) is not None}
     out = []
     for item in sheet:
-        prior = old.get(signature(item))
+        sig = signature(item)
+        prior = old.get(sig) if sig is not None else None
         a = answered.get(prior["id"]) if prior else None
         if a is None:
             continue
@@ -98,6 +103,17 @@ def stratum(entry: dict, stages: dict) -> tuple:
     return ("real", stage, entry["source"])
 
 
+def unstaged(key: dict, stages: dict) -> "list[str]":
+    """Reviews in the key the repos gave no stage for. Their items would fall in an
+    ``(unknown)`` stratum that :data:`ALLOCATION` does not list, and be taken whole."""
+    return sorted({k["review"] for k in key.values()} - set(stages))
+
+
+def order(items: "list[dict]") -> "list[dict]":
+    """By repo and tree, so one verifier reads one tree's code once; a tree-less item sorts first."""
+    return sorted(items, key=lambda x: (x["repo"], x.get("head_tree") or "", x["id"]))
+
+
 def draw(sheet: "list[dict]", key: dict, stages: dict, carried_ids: "set[str]", rng) -> dict:
     """``{"strata": {name: {"population": N, "ids": [sampled ids]}}}``. ``rng`` is anything
     with ``sample`` — ``random.Random(seed)`` from :func:`main` — so a seed redraws the same items."""
@@ -116,7 +132,8 @@ def draw(sheet: "list[dict]", key: dict, stages: dict, carried_ids: "set[str]", 
 def main(argv: "list[str]") -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--dir", type=Path, required=True, help="holds blind-sheet.json and blind-key.json; outputs go here")
-    ap.add_argument("--repo", type=Path, action="append", default=[], help="a governed repo (repeatable)")
+    ap.add_argument("--repo", type=Path, action="append", required=True,
+                    help="a governed repo (repeatable): every review on the sheet must be in one")
     ap.add_argument("--carry-from", type=Path, help="an earlier check's dir: its blind-sheet.json and answers-*.json")
     ap.add_argument("--split", type=int, default=11, help="number of verify-N.json files")
     ap.add_argument("--seed", type=int, default=1130)
@@ -129,10 +146,15 @@ def main(argv: "list[str]") -> int:
         carried = carry(sheet, json.loads((args.carry_from / "blind-sheet.json").read_text()), old_answers)
     (args.dir / "answers-carried.json").write_text(json.dumps(carried, indent=1))
     stages = {p["review_id"]: p["stage"] for repo in args.repo for p in compare.load_pairs(repo.resolve())}
+    missing = unstaged(key, stages)
+    if missing:
+        print(f"refused: {len(missing)} sheet review(s) are in none of the given repos, so their items "
+              f"have no stage and would be taken whole: {missing}", file=sys.stderr)
+        return 2
     weights = draw(sheet, key, stages, {a["id"] for a in carried}, random.Random(args.seed))
     (args.dir / "weights.json").write_text(json.dumps(weights, indent=1))
     chosen = {i for name, s in weights["strata"].items() if name != CARRIED for i in s["ids"]}
-    todo = sorted((x for x in sheet if x["id"] in chosen), key=lambda x: (x["repo"], x["head_tree"], x["id"]))
+    todo = order([x for x in sheet if x["id"] in chosen])
     size = -(-len(todo) // args.split)
     for n in range(args.split):
         (args.dir / f"verify-{n + 1}.json").write_text(json.dumps(todo[n * size:(n + 1) * size], indent=1))

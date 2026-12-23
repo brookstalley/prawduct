@@ -102,12 +102,30 @@ class _Cycle:
 
 def test_bootstrap_resamples_only_sampled_strata():
     census = {"strata": {"all": {"population": 5, "ids": sorted(KEY)}}}
-    (low, high), _ = join.bootstrap(KEY, ANSWERS, META, STAGES, census, reps=20, rng=_Cycle())[GOAL]
-    assert low == high == 0.75  # nothing resampled: the census share, exactly
+    (low, high), _, draws = join.bootstrap(KEY, ANSWERS, META, STAGES, census, reps=20, rng=_Cycle())[GOAL]
+    assert low == high == 0.75 and draws == 20  # nothing resampled: the census share, exactly
     sampled = {"strata": {"natives": {"population": 40, "ids": ["V-3", "V-4"]},
                           "rest": {"population": 2, "ids": ["V-1", "V-2"]}}}
     a = join.bootstrap(KEY, ANSWERS, META, STAGES, sampled, reps=50, rng=_Cycle())
-    (_, _), (nm_low, nm_high) = a[GOAL]
+    _, (nm_low, nm_high), _ = a[GOAL]
     assert nm_low < nm_high  # V-3 is minor and V-4 is not, so resampling them moves the non-minor share
     rendered = join.render(join.join(KEY, ANSWERS, META, STAGES, join.stratum_weights(sampled, set(KEY))), a)
     assert "95% intervals" in rendered and "non-minor native share" in rendered
+
+
+def test_a_resample_that_drops_a_sparse_goal_adds_no_draw_and_the_interval_says_so():
+    other = "Nothing Is Broken"
+    key = dict(KEY, **{"V-6": {"review": "r2", "source": "native"}})
+    answers = ANSWERS + [{"id": "V-6", "real": "yes", "goal": other, "minor": False}]
+    # V-6 is the only finding of its goal, sampled beside V-3 from a stratum of 20.
+    doc = {"strata": {"sparse": {"population": 20, "ids": ["V-3", "V-6"]},
+                      "rest": {"population": 4, "ids": ["V-1", "V-2", "V-4", "V-5"]}}}
+    cis = join.bootstrap(key, answers, META, STAGES, doc, reps=12, rng=_Cycle())
+    assert 0 < cis[other][2] < 12  # some resamples hold only V-3: those leave the goal undefined
+    r = join.join(key, answers, META, STAGES, join.stratum_weights(doc, set(join.latest(answers))))
+    assert f"(over {cis[other][2]} of 12 resamples)" in join.render(r, cis, reps=12)
+
+
+def test_a_sampled_stratum_with_no_answer_is_named():
+    doc = {"strata": {"a": {"population": 9, "ids": ["V-1", "V-2"]}, "b": {"population": 3, "ids": ["V-9"]}}}
+    assert join.unanswered_strata(doc, {"V-2"}) == ["b"]

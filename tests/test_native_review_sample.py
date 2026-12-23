@@ -53,3 +53,17 @@ def test_draw_allocates_excludes_carried_and_takes_a_small_stratum_whole():
     assert a["strata"]["real/inner/critic"] == {"population": 5, "ids": sorted(f"C-{i}" for i in range(5))}
     assert a["strata"][sample.CARRIED] == {"population": 1, "ids": ["P-1"]}
     assert "pair/inner/pair" not in a["strata"]  # its one item was carried
+
+
+def test_an_item_with_no_head_tree_never_carries():
+    old = [{"id": "V-9", "ask": "real defect? and which goal?", "head_tree": None, "finding": _f("z")}]
+    new = [{"id": "V-1", "ask": "real defect? and which goal?", "head_tree": None, "finding": _f("z")}]
+    assert sample.signature(new[0]) is None
+    assert sample.carry(new, old, [{"id": "V-9", "real": "no"}]) == []
+
+
+def test_a_review_no_repo_stages_is_named_and_a_treeless_item_still_sorts():
+    key = {"V-1": {"review": "r1", "source": "native"}, "V-2": {"review": "r9", "source": "native"}}
+    assert sample.unstaged(key, {"r1": "inner"}) == ["r9"]
+    items = [{"id": "V-2", "repo": "a", "head_tree": "t"}, {"id": "V-1", "repo": "a", "head_tree": None}]
+    assert [x["id"] for x in sample.order(items)] == ["V-1", "V-2"]
