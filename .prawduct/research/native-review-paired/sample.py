@@ -98,13 +98,13 @@ def stratum(entry: dict, stages: dict) -> tuple:
     return ("real", stage, entry["source"])
 
 
-def draw(sheet: "list[dict]", key: dict, stages: dict, carried_ids: "set[str]", seed: int) -> dict:
-    """``{"strata": {name: {"population": N, "ids": [sampled ids]}}}`` — pure but for the seed."""
+def draw(sheet: "list[dict]", key: dict, stages: dict, carried_ids: "set[str]", rng) -> dict:
+    """``{"strata": {name: {"population": N, "ids": [sampled ids]}}}``. ``rng`` is anything
+    with ``sample`` — ``random.Random(seed)`` from :func:`main` — so a seed redraws the same items."""
     groups = collections.defaultdict(list)
     for item in sheet:
         if item["id"] not in carried_ids:
             groups[stratum(key[item["id"]], stages)].append(item["id"])
-    rng = random.Random(seed)
     strata = {CARRIED: {"population": len(carried_ids), "ids": sorted(carried_ids)}}
     for name in sorted(groups):
         ids = sorted(groups[name])
@@ -129,7 +129,7 @@ def main(argv: "list[str]") -> int:
         carried = carry(sheet, json.loads((args.carry_from / "blind-sheet.json").read_text()), old_answers)
     (args.dir / "answers-carried.json").write_text(json.dumps(carried, indent=1))
     stages = {p["review_id"]: p["stage"] for repo in args.repo for p in compare.load_pairs(repo.resolve())}
-    weights = draw(sheet, key, stages, {a["id"] for a in carried}, args.seed)
+    weights = draw(sheet, key, stages, {a["id"] for a in carried}, random.Random(args.seed))
     (args.dir / "weights.json").write_text(json.dumps(weights, indent=1))
     chosen = {i for name, s in weights["strata"].items() if name != CARRIED for i in s["ids"]}
     todo = sorted((x for x in sheet if x["id"] in chosen), key=lambda x: (x["repo"], x["head_tree"], x["id"]))

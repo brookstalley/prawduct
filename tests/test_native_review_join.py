@@ -89,14 +89,24 @@ def test_a_weighted_sample_scales_each_stratum_to_its_population_and_names_only_
     assert "a weighted sample of the sheet's 5 items" in join.render(r)
 
 
-def test_bootstrap_resamples_only_sampled_strata_and_is_seeded():
+class _Cycle:
+    """A stand-in for random.Random, deterministic: the resampling is the subject, not the generator."""
+
+    def __init__(self):
+        self.n = 0
+
+    def choice(self, items):
+        self.n += 1
+        return items[(self.n // 3) % len(items)]  # runs of repeats, so some resamples differ
+
+
+def test_bootstrap_resamples_only_sampled_strata():
     census = {"strata": {"all": {"population": 5, "ids": sorted(KEY)}}}
-    (low, high), _ = join.bootstrap(KEY, ANSWERS, META, STAGES, census, reps=20)[GOAL]
+    (low, high), _ = join.bootstrap(KEY, ANSWERS, META, STAGES, census, reps=20, rng=_Cycle())[GOAL]
     assert low == high == 0.75  # nothing resampled: the census share, exactly
     sampled = {"strata": {"natives": {"population": 40, "ids": ["V-3", "V-4"]},
                           "rest": {"population": 2, "ids": ["V-1", "V-2"]}}}
-    a = join.bootstrap(KEY, ANSWERS, META, STAGES, sampled, reps=50, seed=7)
-    assert a == join.bootstrap(KEY, ANSWERS, META, STAGES, sampled, reps=50, seed=7)
+    a = join.bootstrap(KEY, ANSWERS, META, STAGES, sampled, reps=50, rng=_Cycle())
     (_, _), (nm_low, nm_high) = a[GOAL]
     assert nm_low < nm_high  # V-3 is minor and V-4 is not, so resampling them moves the non-minor share
     rendered = join.render(join.join(KEY, ANSWERS, META, STAGES, join.stratum_weights(sampled, set(KEY))), a)

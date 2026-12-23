@@ -181,12 +181,14 @@ def shares(c: collections.Counter) -> "tuple[float, float]":
 
 
 def bootstrap(key: dict, answers: "list[dict]", meta: dict, stages: dict, doc: dict,
-              reps: int = 500, seed: int = 1130) -> dict:
+              reps: int = 500, rng=None) -> dict:
     """goal -> ((native low, high), (non-minor low, high)): 95% percentile intervals over
     ``reps`` resamples of each sampled stratum's answered items, with replacement. A stratum
-    taken whole (its ids are its population) is a census and is not resampled."""
+    taken whole (its ids are its population) is a census and is not resampled. ``rng`` is
+    anything with ``choice`` (default ``random.Random(1130)``), so the same call gives the
+    same intervals."""
     answered = set(latest(answers))
-    rng = random.Random(seed)
+    rng = random.Random(1130) if rng is None else rng
     draws = collections.defaultdict(list)
     for _ in range(reps):
         weights = {}

@@ -1,5 +1,5 @@
 """The stratified sample of a blind sheet (#1130's final check): earlier verdicts carry by
-question, not id; strata are drawn reproducibly; a stratum within its allocation is a census."""
+question, not id; each stratum draws its allocation; a stratum within its allocation is a census."""
 
 from __future__ import annotations
 
@@ -34,14 +34,20 @@ def test_carry_matches_by_question_and_swaps_a_flipped_pair():
     assert (a["first_real"], a["second_real"], a["first_goal"], a["second_goal"]) == ("no", "yes", None, "G1")
 
 
-def test_draw_is_seeded_excludes_carried_and_takes_a_small_stratum_whole():
+class _FirstN:
+    """A stand-in for random.Random: the draw's logic is the subject, not the generator."""
+
+    def sample(self, ids, n):
+        return list(ids)[:n]
+
+
+def test_draw_allocates_excludes_carried_and_takes_a_small_stratum_whole():
     key = {f"V-{i}": {"review": "r1", "source": "native"} for i in range(400)}
     key.update({f"C-{i}": {"review": "r1", "source": "critic"} for i in range(5)})
     key["P-1"] = {"review": "r1", "first_source": "critic", "critic_fid": "R-1"}
     sheet = [{"id": i} for i in key]
     stages = {"r1": "inner"}
-    a = sample.draw(sheet, key, stages, {"P-1"}, seed=3)
-    assert a == sample.draw(sheet, key, stages, {"P-1"}, seed=3)
+    a = sample.draw(sheet, key, stages, {"P-1"}, _FirstN())
     native = a["strata"]["real/inner/native"]
     assert native["population"] == 400 and len(native["ids"]) == sample.ALLOCATION[("real", "inner", "native")]
     assert a["strata"]["real/inner/critic"] == {"population": 5, "ids": sorted(f"C-{i}" for i in range(5))}
