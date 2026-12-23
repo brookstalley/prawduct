@@ -1570,3 +1570,8 @@ times, so no goal meets step 6's rule on blocking yield. The native review becom
 the Critic, as #1355's accepted design (decision 2) already says; pairing stays on development builds until that
 lands, so the reviewed trees stay pinned. My reading: the ruling also lets me post the table and the decision on
 #1130, which step 7 of its design asks for.
+
+**2026-12-23 (#1130's branch, next work, verifier worktrees).** "Yes to all", answering three asks: (1) open the PR
+for `research/1130-final-comparison` into `develop` and merge it once its gates pass, which closes #1130; (2) take up
+#1355 (staged review gates) next, which closes #1363 and unblocks the held v3.14.0; (3) remove the leftover verifier
+worktrees under `.claude/worktrees/` after checking each is clean.
