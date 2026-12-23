@@ -52,6 +52,7 @@ prawduct/
 │
 │   # ── repo root — development only; none of it installs ──
 ├── pyproject.toml                        # pytest configuration + project version (the third mirrored version file)
+├── adapters/codex/                       # the experimental Codex host adapter over plugin/ (SessionStart, reflection-only Stop, one skill, doctor)
 ├── tools/                                # measurement scripts and CI's suite runner (ci-suite.py); not shipped, and not the retired v1 sync engine
 ├── documentation/                        # framework design docs (this file lives here, NOT in plugin/docs/)
 ├── tests/

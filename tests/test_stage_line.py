@@ -405,7 +405,7 @@ class TestTheStopMeasuresOncePerTurn:
         deliveries = re.findall(r"_deliver_stop_advisories\((.*)\)", body)
         assert len(deliveries) == 3, deliveries
         assert all("turn=(project_dir, event)" in d for d in deliveries), deliveries
-        block = body[body.index("if blockers:\n        reason = _stop_block_opening()"):]
+        block = body[body.index("if blockers:\n        exit_code = _host().block("):]
         block = block[: block.index("return exit_code")]
         assert "turn=" not in block and "stage_line" not in block
 
