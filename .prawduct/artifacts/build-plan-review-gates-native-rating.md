@@ -30,6 +30,14 @@ governed_by:
       - "additive-first evolution → conforms: a new partial role and agent type are added, none repurposed"
   - artifact: data-model
     dispositions:
+      - "verdicts are computed from the append-only fact ledger, no model in a fact's write path → conforms: the wrapper's rating enters only as a partial that code validates against the code-written manifest and the recorded text before consolidation writes the fact"
+      - "facts are immutable and append-only → conforms: the native block is written once, at consolidation; a native run landing after its round closed changes no fact"
+      - "derived views are never authoritative → conforms: native findings gate only as findings on the fact"
+      - "a governance document reaches a terminal state → inapplicable, because no document's lifecycle changes"
+      - "backlog titles conform on every write path → inapplicable, because nothing writes the backlog"
+      - "a newer-schema fact is surfaced loudly → conforms: the new keys are additive and move no schema version"
+      - "two stores, two lifetimes → conforms: the native text and partial stay per-clone and gitignored; only the rating's counts and the findings reach the shared fact"
+      - "`backlog_service_repo` selects the authoritative backlog → inapplicable, because nothing reads the backlog"
       - "the fact's new `native` block is a persisted format → conforms: its queries are listed under chunk 02 before its fields"
 dropped: []
 partition: "serial — 02 and 04 edit consolidation in plugin/lib/critic_consolidate.py, 01's brief is 02's input, and 03 calibrates what 02 wires"
@@ -118,6 +126,26 @@ design's "level measured for small deltas" is deferred until the trial's cost is
 
 **Decisions made mid-build.** (appended while building)
 
+- Chunk 01: a Critic item is referenced as `<role>#F<k>` (k-th finding) or `<role>#O<k>` (k-th observation),
+  because a role's findings and observations are separate lists and one index would be ambiguous (settled by
+  the constraint that `R-n` ids do not exist before consolidation).
+- Chunk 01: the native partial reuses the reviewer partial schema (`validate_partial`) with `native_index` and
+  `duplicate_of` added, as record-lint's pseudo-role partial does, so chunk 02 merges it through the existing
+  path (settled by "consolidation stays the one writer of the fact").
+- Chunk 01: the rating rule is decision 2's own sentence ("a concrete failure the change ships is BLOCKING")
+  plus `INNER_BLOCKING_SET` from its one home; the inner set alone names no shipped bug, which decision 2 does.
+- Chunk 01, from its review (rev-20261223T151513Z-bb31ec3f, BLOCKING): `submit` running consolidation and the
+  `native` consolidation trigger move to chunk 02. Consolidation learns of the native partial only there, so a
+  chunk-01 `submit` that consolidated would close the round without merging it.
+- Chunk 01's first step, the three readings: consolidation merges partials by `(goal, name, files)`, keeping the
+  highest severity (`merge_findings`), and stamps a pseudo-role's items with `source` (record-lint), which the
+  native partial follows. `verify-resolutions` answers a prior finding by `{review_id, fid}`, and a fid is any
+  string (no reader parses the `R-` prefix), so native findings with ids of their own resolve through the same
+  path. The host's `/code-review` runs forked and returns only its result text (the wrapper prompt already handles
+  its "running in the background" reply), so the wrapper rates from the text, not the review's reasoning.
+- Chunk 01: `brief` waits by a bounded number of polls (90 s a call), never a clock read, and returns exit 75
+  for "run again", so the wrapper's wait is its own repeated call (settled by the no-daemon norm).
+
 **Level: Medium.** The dispatch, consolidation and SubagentStop paths were read for this plan
 (`critic_consolidate.native_review_pairing`, `native_review_prompt`, `native_review_line`, `consolidate`,
 `cmd_subagent_stop`, `native_review.record` and `next_action_clause`). Not yet read: how consolidation
@@ -185,8 +213,12 @@ suite runs once, at the boundary.
   native BLOCKING findings only as findings on the fact): was this round paired, and was its list read,
   unread at the limit, or refused; how many native items were merged as duplicates, rated BLOCKING, rated
   observation; how long consolidation waited for it; and which findings on the fact came from it.
+- **Moved here from chunk 01:** `native-review submit` runs consolidation after it lands the partial, under a
+  new `native` entry in `ledger.CONSOLIDATION_TRIGGERS`; the wrapper prompt gains the `brief` step
+  (`native_review.brief_command`) and the `submit` step.
 - **Surfaces:** plugin/lib/critic_consolidate.py (manifest, wait, merge, `pending_state`, NEXT-ACTION, the
-  wrapper prompt), plugin/lib/native_review.py (module docstring: an inner list is now put to the builder),
+  wrapper prompt), plugin/lib/ledger.py (the trigger), plugin/lib/native_review.py (module docstring: an inner
+  list is now put to the builder; `submit` consolidates; it also checks the partial's `commit_reviewed`),
   plugin/bin/prawduct-hook (the Stop backstop's incomplete-review message), plugin/skills/critic/SKILL.md
   and coordinator.md (the dispatch line no longer says consolidation never waits).
 - **Tests:** in `tests/test_native_review_pairing.py`: a consolidation with the Critic's partials and no

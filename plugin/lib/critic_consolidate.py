@@ -6436,6 +6436,92 @@ def validate_partial(data) -> tuple[bool, str]:
     return True, ""
 
 
+#: The pseudo-role of the paired native review's rated list (#1355 decision 2).
+#: No roster names it: the wrapper writes it in its own worktree and
+#: ``native_review.submit`` copies it to :func:`partial_path` under this role.
+NATIVE_ROLE = "native"
+
+#: The goals a native item is filed under. The native review reads for
+#: correctness only, and its items are rated by the inner BLOCKING set, which
+#: Goals 1-3 own.
+NATIVE_GOALS = ("Nothing Is Broken", "Nothing Is Missing", "Nothing Is Unintended")
+
+
+def critic_item_refs(partials: "list[dict]") -> "dict[str, dict]":
+    """Every item of the Critic's partials by the reference a native rating
+    names it with: ``<role>#F<k>`` for a role's k-th finding and ``<role>#O<k>``
+    for its k-th observation, counted from 1 in the partial's order.
+
+    By partial position because the merged ids (``R-n``) do not exist until
+    consolidation assigns them, and the native rating is written before it."""
+    refs: "dict[str, dict]" = {}
+    for partial in partials:
+        role = partial.get("role")
+        if not _nonempty_str(role):
+            continue
+        for kind, key in (("F", "findings"), ("O", "observations")):
+            for k, item in enumerate(partial.get(key) or [], start=1):
+                if isinstance(item, dict):
+                    refs[f"{role}#{kind}{k}"] = item
+    return refs
+
+
+def validate_native_partial(data, native_count: int, critic_refs) -> tuple[bool, str]:
+    """Validate the native review's rated list: a reviewer partial
+    (:func:`validate_partial`) under role :data:`NATIVE_ROLE` in which each of
+    the native text's ``native_count`` findings is answered exactly once.
+
+    An item rated BLOCKING is a ``findings`` entry with ``severity:
+    blocking``; anything else is an ``observations`` entry. Each carries
+    ``native_index`` (1-based, the brief's ``native #k``) and may carry
+    ``duplicate_of``, a reference in ``critic_refs`` (:func:`critic_item_refs`)
+    to the Critic item it repeats. It keeps its own rating either way: where
+    the two instruments rate one defect differently, the higher rating stands,
+    as it does across the Critic's own duplicate partials.
+
+    Strict, because the wrapper reads this refusal and rewrites the file
+    before it submits: an unanswered native finding would read as rated and
+    harmless, and a doubled one as two."""
+    ok, why = validate_partial(data)
+    if not ok:
+        return False, why
+    if data["role"] != NATIVE_ROLE:
+        return False, f"role {data['role']!r} is not the native review's ({NATIVE_ROLE!r})"
+    if data.get("resolutions"):
+        return False, "a native partial carries no 'resolutions': it rates its own findings, never prior ones"
+    seen: "dict[int, str]" = {}
+    for key in ("findings", "observations"):
+        for idx, item in enumerate(data.get(key) or []):
+            where = f"{key[:-1]}[{idx}]"
+            if key == "findings" and item.get("severity") != "blocking":
+                return False, (
+                    f"{where} is rated {item.get('severity')!r}: a native item is rated blocking "
+                    "(a finding) or not (an observation), nothing between"
+                )
+            if item.get("goal") not in NATIVE_GOALS:
+                return False, f"{where} goal {item.get('goal')!r} is not one of {list(NATIVE_GOALS)}"
+            index = item.get("native_index")
+            if not isinstance(index, int) or isinstance(index, bool):
+                return False, f"{where} 'native_index' {index!r} is not a whole number"
+            if not 1 <= index <= native_count:
+                return False, (
+                    f"{where} names native #{index}, which does not exist: the text holds "
+                    f"{native_count} finding(s), numbered from 1"
+                )
+            if index in seen:
+                return False, f"native #{index} is answered twice, in {seen[index]} and {where}"
+            seen[index] = where
+            dup = item.get("duplicate_of")
+            if dup is not None and not isinstance(dup, str):
+                return False, f"{where} 'duplicate_of' must be one reference string, not {type(dup).__name__}"
+            if dup is not None and dup not in critic_refs:
+                return False, f"{where} 'duplicate_of' {dup!r} names no item of the Critic's partials"
+    missing = [f"#{n}" for n in range(1, native_count + 1) if n not in seen]
+    if missing:
+        return False, f"native {', '.join(missing)} not answered: rate every native finding once"
+    return True, ""
+
+
 def _validate_read_record(data: dict) -> tuple[bool, str]:
     """The read record's keys on a manifest: ``read_full`` and ``read_blocking``
     (what this review rates, each a list of paths, no path in both, written only

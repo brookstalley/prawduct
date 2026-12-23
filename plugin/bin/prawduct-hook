@@ -3188,13 +3188,20 @@ def cmd_native_review(project_dir: Path, argv: list[str]) -> int:
     sidecar names, or from ``--text-file`` (an absolute path) — and appends one
     ``native.review`` ledger event (exit 0, also when already recorded) or says
     why there is nothing to record (exit 1). ``show`` prints a native review's
-    text, the newest by default (exit 0), or why it cannot (exit 1). Exit 2 on a
-    usage error."""
+    text, the newest by default (exit 0), or why it cannot (exit 1). ``brief``
+    prints what the wrapper rates its findings from (exit 0), or exits 75 when
+    the Critic's partials are not all in after ``--wait`` seconds (run it
+    again), 3 when the round is gone (stop), 1 when the text is not recorded.
+    ``submit`` copies the wrapper's rated list into the session as the
+    ``native`` partial once it validates (exit 0), or refuses with nothing
+    written (exit 1; exit 3 when the round is gone). Exit 2 on a usage
+    error."""
     from lib import gitstate, native_review  # noqa: PLC0415 — lazy; the dispatcher seeded sys.path
 
     usage = (
         "usage: prawduct-hook native-review prepare <review id> <session checkout> | "
-        "record <review id> [--text-file <absolute path>] | show [<review id>]"
+        "record <review id> [--text-file <absolute path>] | show [<review id>] | "
+        "brief <review id> [--wait <seconds>] | submit <review id> [--partial-file <absolute path>]"
     )
     op = argv[0] if argv else None
     rest = argv[1:]
@@ -3207,6 +3214,21 @@ def cmd_native_review(project_dir: Path, argv: list[str]) -> int:
         rc, message = native_review.record(project_dir, prawduct_dir, rest[0], text_file=Path(rest[2]))
     elif op == "show" and len(rest) <= 1:
         rc, message = native_review.show(prawduct_dir, rest[0] if rest else None)
+    elif op == "brief" and len(rest) in (1, 3) and (len(rest) == 1 or rest[1] == "--wait"):
+        try:
+            wait = float(rest[2]) if len(rest) == 3 else native_review.BRIEF_WAIT_SECONDS
+        except ValueError:
+            wait = None
+        import math  # noqa: PLC0415 — only this branch reads it
+
+        if wait is None or not math.isfinite(wait) or wait < 0:
+            print(f"native-review: --wait takes a number of seconds, not {rest[2]!r} — {usage}", file=sys.stderr)
+            return 2
+        rc, message = native_review.brief(prawduct_dir, rest[0], wait_seconds=wait)
+    elif op == "submit" and len(rest) == 1:
+        rc, message = native_review.submit(project_dir, prawduct_dir, rest[0])
+    elif op == "submit" and len(rest) == 3 and rest[1] == "--partial-file" and rest[2]:
+        rc, message = native_review.submit(project_dir, prawduct_dir, rest[0], partial_file=Path(rest[2]))
     else:
         shown = " ".join(argv) or "(no arguments)"
         print(f"native-review: cannot read {shown!r} — {usage}", file=sys.stderr)
@@ -12203,7 +12225,7 @@ _USAGE = (
     "Usage: prawduct-hook "
     "{clear [--session-start|--force|--brief-only]|critic-begin --mode <m> [--chosen-by <rationale>] [--tier <t>] [--session-model <id>] [--scope <s>] [--chunks <id>[,<id>...]] [--span release] [--force]|critic-end|critic-discard|"
     "critic-restore <review-id>|critic-consolidate|validate-partial <path>|"
-    "native-review prepare <review-id> <session-checkout>|native-review record <review-id> [--text-file <path>]|native-review show [<review-id>]|"
+    "native-review prepare <review-id> <session-checkout>|native-review record <review-id> [--text-file <path>]|native-review show [<review-id>]|native-review brief <review-id> [--wait <seconds>]|native-review submit <review-id> [--partial-file <path>]|"
     "subagent-stop|"
     "stop|"
     "jurisdiction [--file <path>|<text...>] [--artifacts-only]|"
@@ -12772,7 +12794,8 @@ _EPHEMERAL_READ_ONLY_OPS = {
     # writes nothing under this tree's `.prawduct/` (only the session checkout's
     # sidecar, by its own path) and moves only this tree's HEAD — it exists to
     # run in a disposable tree and refuses everywhere else (#1177).
-    "native-review": frozenset({"show", "prepare"}),
+    # `brief` only reads the session's partials and prints.
+    "native-review": frozenset({"show", "prepare", "brief"}),
     # The one `evidence` read set the skew guard also reads. Its writes are
     # refused here on a narrower ground than this guard's usual one: none of
     # them can strand — the store, the notes ref and `.git/config` belong to

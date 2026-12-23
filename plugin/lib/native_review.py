@@ -97,6 +97,13 @@ def own_text_path(review_tree: Path, review_id: str) -> Path:
     return Path(review_tree) / ".prawduct" / DIRNAME / f"{review_id}.md"
 
 
+def own_partial_path(review_tree: Path, review_id: str) -> Path:
+    """Where the wrapper writes its rated list: beside its text, in its own
+    worktree, for the reason :func:`own_text_path` gives. :func:`submit`, run
+    from the session's checkout, copies it across."""
+    return Path(review_tree) / ".prawduct" / DIRNAME / f"{review_id}.partial.json"
+
+
 def write_dispatch(prawduct_dir: Path, manifest: dict, session_model: "str | None") -> Path:
     """Write the sidecar for a manifest that pairs a native review: everything
     :func:`record` needs once the manifest is gone. The model recorded is the
@@ -263,6 +270,257 @@ def record_command(review_id: str, project: "str | None" = None) -> str:
     wrapper's tree, where record reads the text (:func:`own_text_path`)."""
     command = f"{_hook_command()} native-review record {review_id}"
     return f'cd "{project}" && {command}' if project else command
+
+
+def brief_command(review_id: str, project: str) -> str:
+    """What the wrapper runs once its text is recorded: :func:`brief`, from the
+    session's checkout, where the Critic's partials are."""
+    return f'cd "{project}" && {_hook_command()} native-review brief {review_id}'
+
+
+def submit_command(review_id: str, project: str) -> str:
+    """What the wrapper runs last: :func:`submit`, from the session's checkout,
+    which copies its rated list across from its own worktree."""
+    return f'cd "{project}" && {_hook_command()} native-review submit {review_id}'
+
+
+#: How long one :func:`brief` call waits for the Critic's partials, and how
+#: often it looks. Short enough to fit a tool call's default limit; a longer
+#: wait is the wrapper calling again on :data:`BRIEF_EXIT_WAITING`.
+BRIEF_WAIT_SECONDS = 90
+BRIEF_POLL_SECONDS = 5
+
+#: The Critic's partials are not all in yet: run the brief again.
+BRIEF_EXIT_WAITING = 75
+#: The round this native run belonged to is gone (consolidated without it, or
+#: abandoned): there is nothing to rate, and the wrapper stops.
+BRIEF_EXIT_CLOSED = 3
+
+
+def _pending_manifest(prawduct_dir: Path, review_id: str) -> "dict | None":
+    """The pending review's manifest when it is ``review_id``'s, else ``None``."""
+    from . import critic_consolidate as cc  # noqa: PLC0415 — lazy, matching the lib's other imports
+
+    try:
+        manifest = json.loads(cc.manifest_path(prawduct_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(manifest, dict) or manifest.get("id") != review_id:
+        return None
+    return manifest
+
+
+def _critic_partials(prawduct_dir: Path, manifest: dict) -> "tuple[list[dict], list[str]]":
+    """The roster's partials that parse, and the roles not yet readable. A
+    partial still being written does not parse yet, which is "not in"."""
+    from . import critic_consolidate as cc  # noqa: PLC0415 — lazy, matching the lib's other imports
+
+    partials, missing = [], []
+    for role in manifest.get("roster") or []:
+        try:
+            data = json.loads(cc.partial_path(prawduct_dir, role, manifest["id"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            missing.append(role)
+            continue
+        if isinstance(data, dict):
+            partials.append({**data, "role": data.get("role") or role})
+        else:
+            missing.append(role)
+    return partials, missing
+
+
+_CLOSED = (
+    "the review {review_id} paired with is no longer pending — it consolidated without the "
+    "native list, or was abandoned — so there is nothing to rate: stop."
+)
+
+
+def _native_rule() -> str:
+    from . import critic_consolidate as cc  # noqa: PLC0415 — lazy, matching the lib's other imports
+
+    return (
+        "Rate each native finding against the code as reviewed. It is BLOCKING when it names a "
+        "concrete failure this change ships — a wrong result, a crash, lost or corrupted data, a "
+        "broken contract — that the reviewed code actually produces on an input you can name, or "
+        f"when it is one of the inner BLOCKING set: {cc.INNER_BLOCKING_SET}. Anything else — "
+        "style, a hypothetical with no failing input, a risk the code already guards, a matter of "
+        "taste — is an observation. Rate what the code does, not how the finding is worded."
+    )
+
+
+def _render_brief(review_id: str, manifest: dict, detail: "list[dict] | None",
+                  partials: "list[dict]", project: str) -> str:
+    from . import critic_consolidate as cc  # noqa: PLC0415 — lazy, matching the lib's other imports
+
+    lines = [f"Rate the native review paired with Critic review `{review_id}`.", "", _native_rule(), ""]
+    if detail:
+        lines.append("The native review's findings:")
+        for n, f in enumerate(detail, start=1):
+            where = f"{f.get('file') or '?'}" + (f":{f['line']}" if f.get("line") is not None else "")
+            lines.append(f"- native #{n} ({where}): {f.get('summary') or '(no summary)'}")
+            if f.get("failure_scenario"):
+                lines.append(f"  failure scenario: {f['failure_scenario']}")
+    else:
+        lines.append(
+            "The native review's text holds no countable findings: write the partial with empty "
+            "`findings` and `observations`, and a `summary` that says so."
+        )
+    lines += ["", "The Critic's items, by the reference `duplicate_of` takes:"]
+    refs = cc.critic_item_refs(partials)
+    if refs:
+        for ref, item in refs.items():
+            rating = item.get("severity") or "observation"
+            files = f" ({', '.join(item['files'])})" if item.get("files") else ""
+            lines.append(f"- `{ref}` [{item.get('goal')}] {rating}: {item.get('name')}{files}")
+    else:
+        lines.append("- (none)")
+    example = {
+        "role": cc.NATIVE_ROLE, "dispatch_id": review_id,
+        "commit_reviewed": manifest.get("commit_reviewed"), "goals": list(cc.NATIVE_GOALS),
+        "summary": "<one line>",
+        "findings": [{"native_index": 1, "name": "<title>", "goal": cc.NATIVE_GOALS[0],
+                      "severity": "blocking", "recommendation": "<the failure it ships, and the fix>",
+                      "files": ["<path>"], "duplicate_of": "<optional: a reference above>"}],
+        "observations": [{"native_index": 2, "name": "<title>", "goal": cc.NATIVE_GOALS[1],
+                          "recommendation": "<why it is not BLOCKING>", "files": ["<path>"]}],
+    }
+    lines += [
+        "",
+        "Answer every native finding exactly once: a `findings` entry when it is BLOCKING, an "
+        "`observations` entry otherwise, each with its `native_index`. When it is the same defect "
+        "as a Critic item, add `duplicate_of` with that item's reference and still rate it yourself. "
+        f"`goal` is one of {list(cc.NATIVE_GOALS)}. The shape:",
+        "",
+        "```json",
+        json.dumps(example, indent=2),
+        "```",
+        "",
+        "Write it with the Write tool at `.prawduct/.native-reviews/"
+        f"{review_id}.partial.json` under your OWN worktree's root, never in the session's "
+        f"checkout, then run `{submit_command(review_id, project)}`. If it refuses, fix the file "
+        "as its message says and run it again.",
+    ]
+    return "\n".join(lines)
+
+
+def brief(prawduct_dir: Path, review_id: str, *, wait_seconds: float = BRIEF_WAIT_SECONDS,
+          sleep=None) -> "tuple[int, str]":
+    """What the wrapper rates from: its findings numbered, the Critic's items
+    by reference (``critic_consolidate.critic_item_refs``), the rating rule and
+    the partial's shape. ``(0, brief)``; ``(BRIEF_EXIT_WAITING, why)`` when the
+    Critic's partials are not all in after ``wait_seconds``;
+    ``(BRIEF_EXIT_CLOSED, why)`` when the round is gone; ``(1, reason)`` when
+    the text has not been recorded or the id is not a paired review.
+
+    Waits by polling a bounded number of times, never by reading a clock, so a
+    test that passes ``wait_seconds=0`` reads no time at all."""
+    if not is_safe_id(review_id):
+        return 1, f"not a review id: {review_id!r}"
+    sidecar, reason = _read_sidecar(prawduct_dir, review_id)
+    if sidecar is None:
+        return 1, reason
+    try:
+        text = _read_text(text_path(prawduct_dir, review_id))
+    except OSError:
+        text = ""
+    if not text.strip():
+        return 1, f"the native review's text is not recorded yet: run `native-review record {review_id}` first"
+    manifest = _pending_manifest(prawduct_dir, review_id)
+    if manifest is None:
+        return BRIEF_EXIT_CLOSED, _CLOSED.format(review_id=review_id)
+    if sleep is None:
+        import time  # noqa: PLC0415 — only a real wait pays for it
+
+        sleep = time.sleep
+    import math  # noqa: PLC0415 — lazy, matching the lib's other imports
+
+    finite = isinstance(wait_seconds, (int, float)) and math.isfinite(wait_seconds)
+    polls = int(max(wait_seconds, 0) // BRIEF_POLL_SECONDS) if finite else 0
+    partials, missing = _critic_partials(prawduct_dir, manifest)
+    for _ in range(polls):
+        if not missing:
+            break
+        sleep(BRIEF_POLL_SECONDS)
+        if _pending_manifest(prawduct_dir, review_id) is None:
+            return BRIEF_EXIT_CLOSED, _CLOSED.format(review_id=review_id)
+        partials, missing = _critic_partials(prawduct_dir, manifest)
+    if missing:
+        return BRIEF_EXIT_WAITING, (
+            f"the Critic's {', '.join(missing)} partial(s) are not in yet: run "
+            f"`native-review brief {review_id}` again"
+        )
+    project = str(sidecar.get("worktree") or Path(prawduct_dir).parent)
+    return 0, _render_brief(review_id, manifest, findings_detail(text), partials, project)
+
+
+def submit(project_dir: Path, prawduct_dir: Path, review_id: str,
+           partial_file: "Path | None" = None) -> "tuple[int, str]":
+    """Copy the wrapper's rated list into the session as the ``native``
+    partial, once it validates (``critic_consolidate.validate_native_partial``)
+    against the recorded text and the Critic's partials. ``(0, message)``;
+    ``(1, reason)`` with nothing written, the file left where the wrapper can
+    fix it; ``(BRIEF_EXIT_CLOSED, why)`` when the round is gone.
+
+    Read from ``partial_file`` (absolute) when given, else from the wrapper's
+    own tree, which the sidecar names (:func:`own_partial_path`); the copy in
+    that tree is then deleted, so the harness can clean the tree up."""
+    from . import critic_consolidate as cc  # noqa: PLC0415 — lazy, matching the lib's other imports
+
+    if not is_safe_id(review_id):
+        return 1, f"not a review id: {review_id!r}"
+    sidecar, reason = _read_sidecar(prawduct_dir, review_id)
+    if sidecar is None:
+        return 1, reason
+    manifest = _pending_manifest(prawduct_dir, review_id)
+    if manifest is None:
+        return BRIEF_EXIT_CLOSED, _CLOSED.format(review_id=review_id)
+    if partial_file is not None:
+        if not Path(partial_file).is_absolute():
+            return 1, f"--partial-file must be an absolute path, not {str(partial_file)!r}"
+        source = Path(partial_file)
+    else:
+        kept = sidecar.get("review_tree")
+        tree = kept.get("path") if isinstance(kept, dict) else None
+        if not isinstance(tree, str):
+            return 1, (
+                "the sidecar names no review tree to read the rated list from: pass "
+                "`--partial-file <absolute path>`"
+            )
+        source = own_partial_path(Path(tree), review_id)
+    try:
+        data = json.loads(source.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return 1, f"no rated list at {source}: write it there first"
+    except (OSError, ValueError) as exc:
+        return 1, f"{source} does not parse ({exc})"
+    try:
+        detail = findings_detail(_read_text(text_path(prawduct_dir, review_id)))
+    except OSError:
+        return 1, f"the native review's text is not recorded yet: run `native-review record {review_id}` first"
+    partials, _missing = _critic_partials(prawduct_dir, manifest)
+    ok, why = cc.validate_native_partial(data, len(detail or []), cc.critic_item_refs(partials))
+    if not ok:
+        return 1, f"{source}: {why}"
+    if data["dispatch_id"].strip() != review_id:
+        return 1, f"{source}: 'dispatch_id' {data['dispatch_id']!r} is not this review ({review_id})"
+    if data["commit_reviewed"] != manifest.get("commit_reviewed"):
+        return 1, (
+            f"{source}: 'commit_reviewed' {data['commit_reviewed']!r} is not the commit this review "
+            f"read ({manifest.get('commit_reviewed')})"
+        )
+    target = cc.partial_path(prawduct_dir, cc.NATIVE_ROLE, review_id)
+    try:
+        atomic_write_text(target, json.dumps(data, indent=2))
+    except OSError as exc:
+        return 1, f"the rated list could not be written to {target} ({exc.__class__.__name__}: {exc})"
+    if partial_file is None:
+        _moved_out_of_review_tree(source, sidecar, project_dir)
+    findings, observations = data.get("findings") or [], data.get("observations") or []
+    duplicates = sum(1 for item in (*findings, *observations) if item.get("duplicate_of"))
+    return 0, (
+        f"native rating for {review_id} submitted: {len(findings)} blocking, {len(observations)} "
+        f"observation(s), {duplicates} duplicate(s) of a Critic item"
+    )
 
 
 def _range_head(sidecar: dict) -> "str | None":

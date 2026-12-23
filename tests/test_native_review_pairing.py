@@ -1105,3 +1105,268 @@ class TestTreePins:
         assert native_review.pin_trees(branch_repo, "heads/main", tree, tree) is False
         listed = _git(branch_repo, "for-each-ref", "--format=%(refname)", native_review.PIN_PREFIX)
         assert listed == "", listed
+
+
+# --- The wrapper rates its own findings (#1355 decision 2) ------------------------------------
+
+
+def _critic_partials(repo: Path, manifest: dict) -> None:
+    """One finding and one observation per roster role, written where the
+    manifest's reviewers write theirs."""
+    pd = repo / ".prawduct"
+    for role in manifest["roster"]:
+        cc.partial_path(pd, role, manifest["id"]).write_text(json.dumps({
+            "role": role, "goals": ["Nothing Is Broken"], "dispatch_id": manifest["id"],
+            "commit_reviewed": manifest["commit_reviewed"], "summary": "s",
+            "findings": [{"name": f"{role}-FINDING", "goal": "Nothing Is Broken", "severity": "warning",
+                          "recommendation": "fix it", "files": ["src/app.py"]}],
+            "observations": [{"name": f"{role}-OBSERVATION", "goal": "Nothing Is Missing",
+                              "recommendation": "consider it"}],
+        }))
+
+
+def _rated(manifest: dict, *, findings=None, observations=None) -> dict:
+    return {
+        "role": "native", "goals": list(cc.NATIVE_GOALS), "dispatch_id": manifest["id"],
+        "commit_reviewed": manifest["commit_reviewed"], "summary": "rated",
+        "findings": findings if findings is not None else [
+            {"native_index": 1, "name": "one", "goal": "Nothing Is Broken", "severity": "blocking",
+             "recommendation": "it crashes on x", "files": ["a.py"]},
+        ],
+        "observations": observations if observations is not None else [
+            {"native_index": 2, "name": "two", "goal": "Nothing Is Missing", "recommendation": "style"},
+            {"native_index": 3, "name": "three", "goal": "Nothing Is Unintended", "recommendation": "hypothetical",
+             "duplicate_of": f"{manifest['roster'][0]}#O1"},
+        ],
+    }
+
+
+@pytest.fixture
+def rated_round(branch_repo, monkeypatch):
+    """A paired boundary review whose native text has landed and whose Critic
+    partials are all on disk: what the wrapper's `brief` is run against."""
+    result = _paired(branch_repo, monkeypatch)
+    pd = branch_repo / ".prawduct"
+    native_review.text_path(pd, result["id"]).write_text(THREE)
+    _critic_partials(branch_repo, result["manifest"])
+    return branch_repo, result
+
+
+class TestBrief:
+    def test_the_brief_numbers_every_native_finding_and_names_every_critic_item(self, rated_round):
+        repo, result = rated_round
+        rc, text = native_review.brief(repo / ".prawduct", result["id"], wait_seconds=0)
+        assert rc == 0, text
+        for n, summary in ((1, "SECRET-SUMMARY-ONE"), (2, "SECRET-SUMMARY-TWO"), (3, "SECRET-SUMMARY-THREE")):
+            assert f"native #{n} " in text and summary in text
+        assert "native #4 " not in text
+        for role in result["manifest"]["roster"]:
+            assert f"`{role}#F1`" in text and f"{role}-FINDING" in text
+            assert f"`{role}#O1`" in text and f"{role}-OBSERVATION" in text
+        # The rule is the inner BLOCKING set's one home, not a paraphrase of it.
+        assert cc.INNER_BLOCKING_SET in text
+        # It says where to write and how to hand it over.
+        assert native_review.submit_command(result["id"], str(repo)) in text
+        assert result["manifest"]["commit_reviewed"] in text
+
+    def test_the_brief_waits_for_the_critics_partials_and_then_says_to_run_it_again(self, branch_repo, monkeypatch):
+        result = _paired(branch_repo, monkeypatch)
+        pd = branch_repo / ".prawduct"
+        native_review.text_path(pd, result["id"]).write_text(THREE)
+        slept: list[float] = []
+        rc, text = native_review.brief(pd, result["id"], wait_seconds=10, sleep=slept.append)
+        assert rc == native_review.BRIEF_EXIT_WAITING
+        assert slept, "a brief asked to wait must wait before answering"
+        for role in result["manifest"]["roster"]:
+            assert role in text
+        # Once they land, the same call answers.
+        _critic_partials(branch_repo, result["manifest"])
+        assert native_review.brief(pd, result["id"], wait_seconds=0)[0] == 0
+
+    def test_a_round_that_closed_without_the_list_has_nothing_to_rate(self, rated_round):
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        cc.remove_partials(pd)
+        rc, text = native_review.brief(pd, result["id"], wait_seconds=0)
+        assert rc == native_review.BRIEF_EXIT_CLOSED and "stop" in text
+
+    def test_a_round_that_closes_while_the_brief_waits_ends_the_wait(self, branch_repo, monkeypatch):
+        result = _paired(branch_repo, monkeypatch)
+        pd = branch_repo / ".prawduct"
+        native_review.text_path(pd, result["id"]).write_text(THREE)
+        rc, text = native_review.brief(
+            pd, result["id"], wait_seconds=60, sleep=lambda _s: cc.remove_partials(pd),
+        )
+        assert rc == native_review.BRIEF_EXIT_CLOSED and "stop" in text
+
+    def test_a_text_not_yet_recorded_is_refused(self, branch_repo, monkeypatch):
+        result = _paired(branch_repo, monkeypatch)
+        _critic_partials(branch_repo, result["manifest"])
+        rc, text = native_review.brief(branch_repo / ".prawduct", result["id"], wait_seconds=0)
+        assert rc == 1 and "record" in text
+
+    def test_an_uncountable_text_asks_for_an_empty_partial(self, rated_round):
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        native_review.text_path(pd, result["id"]).write_text("It reads fine to me.")
+        rc, text = native_review.brief(pd, result["id"], wait_seconds=0)
+        assert rc == 0 and "native #1 " not in text
+        assert "no countable findings" in text
+
+
+class TestNativePartialValidation:
+    REFS = {"correctness#F1", "correctness#O1"}
+
+    def _check(self, data, count=3):
+        return cc.validate_native_partial(data, count, self.REFS)
+
+    def _manifest(self):
+        return {"id": "rev-x", "commit_reviewed": "abc", "roster": ["correctness"]}
+
+    def test_every_native_finding_answered_once_is_valid(self):
+        ok, why = self._check(_rated(self._manifest()))
+        assert ok, why
+
+    def test_an_unanswered_native_finding_is_refused(self):
+        data = _rated(self._manifest(), observations=[])
+        ok, why = self._check(data)
+        assert not ok and "#2" in why and "#3" in why
+
+    def test_a_native_finding_answered_twice_is_refused(self):
+        data = _rated(self._manifest())
+        data["observations"][0]["native_index"] = 1
+        ok, why = self._check(data)
+        assert not ok and "#1" in why and "twice" in why
+
+    def test_an_index_past_the_texts_findings_is_refused(self):
+        ok, why = self._check(_rated(self._manifest()), count=2)
+        assert not ok and "#3" in why
+
+    def test_a_duplicate_naming_no_critic_item_is_refused(self):
+        data = _rated(self._manifest())
+        data["observations"][1]["duplicate_of"] = "correctness#F9"
+        ok, why = self._check(data)
+        assert not ok and "correctness#F9" in why
+
+    @pytest.mark.parametrize("bad", [["correctness#F1"], {"ref": "correctness#F1"}, 1])
+    def test_a_duplicate_that_is_not_one_reference_is_refused_not_raised(self, bad):
+        data = _rated(self._manifest())
+        data["observations"][1]["duplicate_of"] = bad
+        ok, why = self._check(data)
+        assert not ok and "duplicate_of" in why
+
+    def test_a_rating_other_than_blocking_or_observation_is_refused(self):
+        data = _rated(self._manifest())
+        data["findings"][0]["severity"] = "warning"
+        ok, why = self._check(data)
+        assert not ok and "blocking" in why
+
+    def test_a_goal_outside_the_correctness_goals_is_refused(self):
+        data = _rated(self._manifest())
+        data["findings"][0]["goal"] = "The Design Is Sound"
+        ok, why = self._check(data)
+        assert not ok and "The Design Is Sound" in why
+
+    def test_a_reviewer_role_is_not_a_native_partial(self):
+        data = _rated(self._manifest())
+        data["role"] = "correctness"
+        ok, why = self._check(data)
+        assert not ok and "native" in why
+
+    def test_a_native_partial_carries_no_resolutions(self):
+        data = _rated(self._manifest())
+        data["resolutions"] = [{"review_id": "rev-y", "fid": "R-1", "disposition": "fixed"}]
+        ok, why = self._check(data)
+        assert not ok and "resolutions" in why
+
+
+class TestSubmit:
+    def _own_tree(self, repo: Path, result: dict, tmp_path: Path) -> Path:
+        tree = tmp_path / "wrapper-tree"
+        tree.mkdir()
+        native_review._update_sidecar(repo / ".prawduct", result["id"], {"review_tree": {"path": str(tree)}})
+        return tree
+
+    def test_submit_moves_the_rated_partial_into_the_session_and_out_of_the_wrapper_tree(
+        self, rated_round, tmp_path
+    ):
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        own = native_review.own_partial_path(self._own_tree(repo, result, tmp_path), result["id"])
+        own.parent.mkdir(parents=True)
+        own.write_text(json.dumps(_rated(result["manifest"])))
+        rc, message = native_review.submit(repo, pd, result["id"])
+        assert rc == 0, message
+        landed = cc.partial_path(pd, cc.NATIVE_ROLE, result["id"])
+        assert json.loads(landed.read_text())["role"] == "native"
+        assert not own.exists() and not own.parent.exists()
+        assert "1 blocking" in message and "2 observation" in message and "1 duplicate" in message
+
+    def test_an_invalid_partial_is_refused_and_nothing_lands(self, rated_round, tmp_path):
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        own = native_review.own_partial_path(self._own_tree(repo, result, tmp_path), result["id"])
+        own.parent.mkdir(parents=True)
+        own.write_text(json.dumps(_rated(result["manifest"], observations=[])))
+        rc, message = native_review.submit(repo, pd, result["id"])
+        assert rc == 1 and "#2" in message
+        assert not cc.partial_path(pd, cc.NATIVE_ROLE, result["id"]).exists()
+        assert own.exists(), "a refused partial stays where the wrapper can fix it"
+
+    def test_a_partial_given_by_path_is_submitted(self, rated_round, tmp_path):
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        given = tmp_path / "rated.json"
+        given.write_text(json.dumps(_rated(result["manifest"])))
+        rc, message = native_review.submit(repo, pd, result["id"], partial_file=given)
+        assert rc == 0, message
+        assert cc.partial_path(pd, cc.NATIVE_ROLE, result["id"]).is_file()
+
+    def test_submit_from_the_wrappers_own_tree_refuses(self, rated_round, tmp_path):
+        """The wrapper's tree holds no sidecar: run there, `submit` has no paired review to
+        land a partial in, and writes nothing in either tree."""
+        repo, result = rated_round
+        tree = tmp_path / "wrapper-tree"
+        (tree / ".prawduct").mkdir(parents=True)
+        given = tmp_path / "rated.json"
+        given.write_text(json.dumps(_rated(result["manifest"])))
+        rc, message = native_review.submit(tree, tree / ".prawduct", result["id"], partial_file=given)
+        assert rc == 1 and "no paired native review" in message
+        assert not cc.partial_path(tree / ".prawduct", cc.NATIVE_ROLE, result["id"]).exists()
+        assert not cc.partial_path(repo / ".prawduct", cc.NATIVE_ROLE, result["id"]).exists()
+
+    def test_a_partial_for_another_commit_is_refused(self, rated_round, tmp_path):
+        repo, result = rated_round
+        rated = _rated(result["manifest"])
+        rated["commit_reviewed"] = "0" * 40
+        given = tmp_path / "rated.json"
+        given.write_text(json.dumps(rated))
+        rc, message = native_review.submit(repo, repo / ".prawduct", result["id"], partial_file=given)
+        assert rc == 1 and "commit_reviewed" in message
+        assert not cc.partial_path(repo / ".prawduct", cc.NATIVE_ROLE, result["id"]).exists()
+
+    def test_submit_after_the_round_closed_records_nothing(self, rated_round, tmp_path):
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        given = tmp_path / "rated.json"
+        given.write_text(json.dumps(_rated(result["manifest"])))
+        cc.remove_partials(pd)
+        rc, message = native_review.submit(repo, pd, result["id"], partial_file=given)
+        assert rc == native_review.BRIEF_EXIT_CLOSED
+        assert not cc.partial_path(pd, cc.NATIVE_ROLE, result["id"]).exists()
+
+    def test_the_cli_reaches_both_verbs(self, rated_round, tmp_path):
+        repo, result = rated_round
+        out = run_hook("native-review", "brief", result["id"], "--wait", "0", cwd=repo)
+        assert out.returncode == 0, out.stderr
+        assert "native #1 " in out.stdout
+        given = tmp_path / "rated.json"
+        given.write_text(json.dumps(_rated(result["manifest"])))
+        out = run_hook("native-review", "submit", result["id"], "--partial-file", str(given), cwd=repo)
+        assert out.returncode == 0, out.stderr
+
+    @pytest.mark.parametrize("wait", ["nan", "inf", "-1", "soon"])
+    def test_the_cli_refuses_a_wait_that_is_not_a_finite_count_of_seconds(self, rated_round, wait):
+        repo, result = rated_round
+        out = run_hook("native-review", "brief", result["id"], "--wait", wait, cwd=repo)
+        assert out.returncode == 2 and "--wait" in out.stderr
