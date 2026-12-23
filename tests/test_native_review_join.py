@@ -72,3 +72,32 @@ def test_runs_from_arguments_alone(tmp_path):
     out = subprocess.run([sys.executable, "-I", str(SCRIPT), "--key", str(tmp_path / "key.json"),
                           "--answers", str(tmp_path / "a.json")], capture_output=True, text=True)
     assert out.returncode == 0 and "reviews 2" in out.stdout
+
+
+def test_a_weighted_sample_scales_each_stratum_to_its_population_and_names_only_sampled_misses():
+    # V-3 and V-4 are a stratum of 10 native findings; only V-3 was sampled. V-2 is a census.
+    doc = {"strata": {"real/inner/native": {"population": 10, "ids": ["V-3"]},
+                      "real/boundary/critic": {"population": 1, "ids": ["V-2"]},
+                      "pair/boundary/pair": {"population": 1, "ids": ["V-1"]}}}
+    answers = [a for a in ANSWERS if a["id"] != "V-1"]  # V-1 sampled, unanswered
+    weights = join.stratum_weights(doc, set(join.latest(answers)))
+    assert weights == {"V-3": 10.0, "V-2": 1.0, "V-1": 0.0}
+    r = join.join(KEY, answers, META, STAGES, weights)
+    g = r["goal"][GOAL]
+    assert (g["critic_only"], g["native_only"], g["native_only_minor"]) == (1, 10, 10)
+    assert r["missing"] == ["V-1"] and r["items"] == 3 and r["sampled_from"] == 5
+    assert "a weighted sample of the sheet's 5 items" in join.render(r)
+
+
+def test_bootstrap_resamples_only_sampled_strata_and_is_seeded():
+    census = {"strata": {"all": {"population": 5, "ids": sorted(KEY)}}}
+    (low, high), _ = join.bootstrap(KEY, ANSWERS, META, STAGES, census, reps=20)[GOAL]
+    assert low == high == 0.75  # nothing resampled: the census share, exactly
+    sampled = {"strata": {"natives": {"population": 40, "ids": ["V-3", "V-4"]},
+                          "rest": {"population": 2, "ids": ["V-1", "V-2"]}}}
+    a = join.bootstrap(KEY, ANSWERS, META, STAGES, sampled, reps=50, seed=7)
+    assert a == join.bootstrap(KEY, ANSWERS, META, STAGES, sampled, reps=50, seed=7)
+    (_, _), (nm_low, nm_high) = a[GOAL]
+    assert nm_low < nm_high  # V-3 is minor and V-4 is not, so resampling them moves the non-minor share
+    rendered = join.render(join.join(KEY, ANSWERS, META, STAGES, join.stratum_weights(sampled, set(KEY))), a)
+    assert "95% intervals" in rendered and "non-minor native share" in rendered

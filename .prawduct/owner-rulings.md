@@ -1542,3 +1542,22 @@ measuring the already approved change, a review that stops counting commits from
 **2026-12-21 (the review-commit change's PR, and the pointer history).** "Yes to all", answering two asks: (1) open
 and merge the PR for `fix/review-counts-from-its-base` into `develop` once its review is clean; (2) cut the dated
 notes above `active_build_plan` in `.prawduct/project-state.yaml`, which git keeps.
+
+**2026-12-22 (today's merges, the live checkout, cleanup, next work).** "yes confirmed, yes to 1363", answering three
+asks: (1) confirm three decisions taken earlier on 2026-12-22 and not recorded that day: landing PR #1118 (the
+experimental Codex adapter) into `develop`, merging PR #1367 (#1362, #1364) into `develop`, and moving
+`prawduct-live` to `9654fe26`; (2) remove the finished worktrees `prawduct-wt-loop-gaps` and `prawduct-wt-merge-walk`,
+both clean and at commits `develop` reaches; (3) take up #1363 (an inner pass's native findings go unsurfaced once
+no boundary review follows), starting at its `design` stage. My reading: "yes confirmed" answers (1) and (2).
+
+**2026-12-22 (#1363 folded into #1355; #1130's final comparison next).** "Yes to all recommendations", answering one
+ask: (a) #1363 (an inner pass's native list goes unseen once no boundary review follows) is not built on its own:
+#1355's accepted design, decision 2, rates the native review's findings inside the correctness loop in every round,
+fix deltas included, which leaves no unread list. #1363 is noted as covered by it. The next work is #1130's final
+blind comparison, which calibrates #1355's adjudicator and closes #1130's decision. Rejected: (b) a stopgap that
+shows a post-boundary inner list in `NEXT-ACTION` and notes it at the PR gate.
+
+**2026-12-22 (#1130's final comparison: how much to verify).** "Yes a", answering one ask: verify a stratified
+sample of about 1,000 of the 6,524 new blind items (by stage, item type and source), plus the 915 carried from
+2026-11-18, with about 11 Opus verifiers in parallel; the totals are weighted back to the whole sheet. Rejected: (b)
+all 6,524 with about 70 verifiers; (c) about 600 with about 7.
