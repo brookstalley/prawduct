@@ -267,6 +267,11 @@ suite runs once, at the boundary.
 - **Acceptance criteria:** the precision of rated BLOCKING against verified real-and-not-minor, the share of
   those rated BLOCKING, and duplicate agreement, each with an interval, are put to the owner with a
   recommendation; the owner rules whether native BLOCKING may gate.
+- **Decisions made mid-build:** duplicate agreement is read over the 118 proposed pairs inside the 120 sampled
+  reviews rather than all 2,179 on the sheet: rating every paired review's findings was some 4× the raters'
+  work, and the sample's interval (89–98%) already answers the question. The script also reads the
+  Critic's own BLOCKING against the same verdicts (`rating.py baseline`), the bar a native BLOCKING is
+  weighed against.
 
 ### Chunk 04: native BLOCKING gates, and every correctness round pairs
 
