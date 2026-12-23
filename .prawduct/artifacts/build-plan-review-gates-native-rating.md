@@ -11,7 +11,7 @@ governed_by:
     dispositions:
       - "review wall-clock is a P0 constraint → ruling: the owner ruled 2026-12-23 that consolidation waits for the native review ('waiting seems faster overall'); the added wait is measured per round on the fact, and the limit bounds it"
       - "proportionality ratchets both ways → conforms: every native item's rating, merge and demotion is counted on the fact, and the every-round pairing is a trial whose cost is measured (owner, 2026-12-23)"
-      - "review rigor is stage-keyed → conforms: native items are rated by the inner BLOCKING set in every round, the rigor the 2026-12-15 amendment gives fix deltas"
+      - "review rigor is stage-keyed → ruling (owner, 2026-12-23, beneath the norm): an inner round's native item is rated BLOCKING on a concrete shipped failure on a named input or the inner BLOCKING set, the calibrated rule; the Critic's reviewers keep the exact set"
       - "state-file growth is advisory → inapplicable, because no state file's size handling changes"
   - artifact: architecture
     dispositions:

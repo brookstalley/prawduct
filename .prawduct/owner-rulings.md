@@ -1600,3 +1600,13 @@ development builds. The ask's numbers: rated-BLOCKING precision 81% [69–89] (i
 [66–97]) against the Critic's reviewer-raised BLOCKING 65% [41–83] on the same verdicts. Rejected: gating
 boundary rounds only. (2) Check whether today's record-lint still raises the false `chunk-ref-missing`
 BLOCKING findings the verdicts found (0 of 20 record-lint BLOCKING real), and fix it on its own branch if so.
+
+**2026-12-23 (#1355 chunk 04 review R-2: what a native item may block on at the inner stage).** "Yes to the
+rec", answering one ask: at inner rounds (`chunk`, `verify-resolutions`) a native item the wrapper rates
+BLOCKING keeps the calibrated rule, a concrete failure the change ships on an input the rater can name (a
+wrong result, a crash, lost or corrupted data, a broken contract), or one of the inner BLOCKING set; it is not
+narrowed to the norm's exact inner set. Recorded as a ruling beneath the stage-keyed-rigor norm in
+`nonfunctional-requirements.md`, whose statement keeps its words. The ask's evidence: that rule's inner
+rated-BLOCKING precision was 78% [62–88] in the calibration. Rejected: restricting native inner ratings to the
+exact set, which was not measured. My reading: it stands with the every-round pairing trial and is weighed at
+that trial's checkpoint (#1372).
