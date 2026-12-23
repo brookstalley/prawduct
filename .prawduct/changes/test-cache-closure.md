@@ -18,7 +18,8 @@ provenance segment reads `git status` of the plugin's own checkout, which no tes
 small wrapper (`tests/codex/_as_fresh_child.py`) hides the test process's own `lib` for the run, so a
 test of a broken or missing plugin finds only the plugin it names. One real child per entry point
 stays, declared uncacheable with its subject (`session_start.py`'s exit status and traceback-free
-stderr, `stop.py`'s exit 2 and stderr pipe, `bin/doctor`'s shebang and exec bit). The adapter's receipt
+stderr, `stop.py`'s exit 2 and stderr pipe, `bin/doctor`'s shebang and exec bit). `methodology.py`
+keeps none: its tests are about path resolution, not the process boundary. The adapter's receipt
 stamp (`observation.record`) and doctor's receipt age read `lib.clock`; doctor falls back to the wall
 clock only on an install with no canonical plugin. `codex --version` is answered by a stand-in.
 
@@ -37,7 +38,9 @@ collector's host at `urllib.request.OpenerDirector.open`, which also covers `agg
 any future urllib transport, with the host spelled in the conftest and held equal to the client's
 endpoint by a test. `tests/test_lib_lazy_imports.py` renegotiates the flat-API contract in the open:
 the package carries no import, dynamic import or module `__getattr__` (with a control per form), and
-no former flat name resolves on it. The determinism guide's P2 names the lazy form;
+no former flat name binds or imports on it, all checked in-process. Two fresh-interpreter probes are
+consolidated away: `test_package_import_alone_is_light` (the no-edges check makes every assertion it
+made, statically) and the flat-name owner probe, which repeated `test_leaf_submodule_does_not_drag_in_heavy`. The determinism guide's P2 names the lazy form;
 `documentation/issues/1318-requirements.md` records the attribution (#1318 asked for it).
 
 ### What each changed test catches
@@ -55,6 +58,8 @@ no former flat name resolves on it. The determinism guide's P2 names the lazy fo
 - `test_G5_…`, `test_G6_…`: breaking `_IntervalGraph.first_parent_range` turns G5 red; a stream that
   always picks the first item turns G5 and G6 red through the shape assertion.
 - `TestLiveCollectorGuard`: inverting the host comparison turns it red.
+- `test_doctor_ages_receipts_on_a_canonical_clock_that_will_not_load`: catching only `ImportError`,
+  `OSError` and `AttributeError` around the canonical clock turns both cases red.
 - `TestThePackageCarriesNoEdges::test_init_reaches_no_module`: any import in `lib/__init__.py` turns
   it red; each form in the control parameters is reported.
 

@@ -19,7 +19,7 @@ So an edit to any one of those paths invalidates nearly the whole suite's cache,
 touches plugin code gets almost no reuse however cacheable its tests are. Cacheable share (95.2%)
 and served share (90.0% on an unchanged tree) are only worth what survives the first edit.
 
-## The issue's stated cause does not hold on today's tree
+## The issue's stated cause does not hold on today's tree (as read 2026-12-14; superseded by Findings below)
 
 The issue (and the sweep's finding it was filed from) says the cause is that `plugin/lib/__init__.py`
 imports its submodules eagerly. It does not:

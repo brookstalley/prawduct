@@ -330,3 +330,28 @@ def test_a_session_start_removes_receipts_doctor_no_longer_reads(tmp_path, monke
     assert observation.record(repo, start, source=start.source, overflow=False) == ""
     assert not old.exists()
     assert observation.marker_path(repo, "recent").exists()
+
+
+@pytest.mark.parametrize("clock_source", ["def now(:\n", "raise RuntimeError('half installed')\n"],
+                         ids=["syntax-error", "raises"])
+def test_doctor_ages_receipts_on_a_canonical_clock_that_will_not_load(
+        tmp_path, monkeypatch, clock_source):
+    """A diagnostic on a broken install still answers: when the canonical plugin's clock
+    module cannot be loaded, receipts are aged against the wall clock (a stand-in here)."""
+    broken = tmp_path / "broken-plugin"
+    import _entry
+
+    for name in _entry.REQUIRED_FILES:
+        (broken / name).parent.mkdir(parents=True, exist_ok=True)
+        (broken / name).write_text("")
+    (broken / "lib" / "clock.py").write_text(clock_source)
+    monkeypatch.setenv("PRAWDUCT_CANONICAL_PLUGIN_ROOT", str(broken))
+    wall = suite_now(3600)
+
+    class Wall(doctor.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return wall
+
+    monkeypatch.setattr(doctor, "datetime", Wall)
+    assert doctor._now() == wall

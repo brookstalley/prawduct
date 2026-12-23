@@ -52,7 +52,7 @@ def _now() -> datetime:
             clock = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(clock)
             return clock.now()
-    except (ImportError, OSError, AttributeError):
+    except Exception:  # prawduct:allow prawduct/broad-except -- a diagnostic on a broken install reads the wall clock rather than fail on a canonical clock.py that will not load
         pass
     return datetime.now(timezone.utc)
 

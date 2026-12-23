@@ -101,16 +101,6 @@ class TestLazyIsolation:
         )
 
     @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
-    def test_package_import_alone_is_light(self):
-        # `import lib` (the package, no submodule) must also stay light — the
-        # eager re-export blocks are what this chunk removed.
-        dragged = _clean_import_probe("import lib", HEAVY_SUBMODULES)
-        assert dragged == set(), (
-            f"`import lib` pulled in {sorted(dragged)} — the package __init__ must "
-            "not eager-import heavy submodules"
-        )
-
-    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
     def test_the_probe_can_fail(self):
         """The positive control, without which every assertion above is vacuous.
 
@@ -222,16 +212,6 @@ class TestLazyIsolation:
         ]
         assert reached == [], f"core.py imports buildplan_refs at line(s) {reached}"
 
-    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
-    def test_importing_one_former_flat_name_loads_only_its_owner(self):
-        # A core-owned name, imported from core, must not import advisory_store/critic_mode/etc.
-        dragged = _clean_import_probe(
-            "from lib.core import GITIGNORE_ENTRIES", HEAVY_SUBMODULES
-        )
-        assert dragged == set(), (
-            f"importing GITIGNORE_ENTRIES from lib.core pulled in {sorted(dragged)} — "
-            "lib/__init__.py must load nothing"
-        )
 
 
 def init_edges(source: str) -> list[str]:
@@ -254,6 +234,19 @@ def init_edges(source: str) -> list[str]:
             found.append(f"{node.lineno}: def {node.name}")
     return found
 
+
+
+def init_bindings(source: str) -> list[str]:
+    """Every top-level statement of ``source`` but its docstring and ``from __future__``
+    imports, each as ``"<line>: <statement type>"``: what would bind a name on the package."""
+    found = []
+    for index, node in enumerate(ast.parse(source).body):
+        if index == 0 and isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            continue
+        if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+            continue
+        found.append(f"{node.lineno}: {type(node).__name__}")
+    return found
 
 class TestThePackageCarriesNoEdges:
     """``lib/__init__.py`` reaches no module, and exports no flat name."""
@@ -280,28 +273,31 @@ class TestThePackageCarriesNoEdges:
     def test_the_edge_check_passes_a_docstring_and_future_import(self):
         assert init_edges('"""Doc."""\nfrom __future__ import annotations\n') == []
 
-    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
-    def test_no_former_flat_name_resolves_on_the_package(self):
-        """In a fresh interpreter, so no submodule an earlier test imported has set
-        an attribute on the package: every former flat name is gone from ``lib``."""
-        code = (
-            "import lib\n"
-            f"print(','.join(sorted(n for n in {sorted(FORMER_FLAT_EXPORTS)!r} "
-            "if hasattr(lib, n))))\n"
-        )
-        result = subprocess.run(
-            [sys.executable, "-c", code], cwd=str(REPO_ROOT),
-            capture_output=True, text=True, timeout=30,
-        )
-        assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == "", f"lib still exports: {result.stdout.strip()}"
+    def test_init_binds_no_name(self):
+        """Beyond reaching no module, ``__init__`` binds nothing at its top level (a docstring
+        and ``from __future__`` aside), so no former flat name, or any other, can be on the
+        package except a submodule the import system sets there."""
+        source = (REPO_ROOT / "lib" / "__init__.py").read_text(encoding="utf-8")
+        assert init_bindings(source) == []
 
-    def test_a_former_flat_name_does_not_import_from_the_package(self):
-        with pytest.raises(ImportError):
-            from lib import infer_mode  # noqa: F401
-        from lib.critic_mode import infer_mode  # noqa: F401  — its owner still has it
+    @pytest.mark.parametrize("source", [
+        "GITIGNORE_ENTRIES = []\n", "def infer_mode():\n    pass\n", "class X:\n    pass\n",
+        "x: int = 1\n", "import importlib\n",
+    ], ids=["assign", "def", "class", "annotated", "import"])
+    def test_the_binding_check_sees_each_form(self, source: str):
+        assert init_bindings(source)
 
-        assert callable(infer_mode)
+    def test_no_former_flat_name_imports_from_the_package(self):
+        import importlib
+
+        import lib
+
+        for name in sorted(FORMER_FLAT_EXPORTS):
+            with pytest.raises(ImportError):
+                exec(f"from lib import {name}", {})  # noqa: S102
+            assert not hasattr(lib, name), name
+        # Control: a name still imports from the module that defines it.
+        assert callable(importlib.import_module("lib.critic_mode").infer_mode)
 
     def test_submodule_imports_resolve(self):
         # `from lib import plan_index` resolves natively through the import system.
