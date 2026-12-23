@@ -1592,3 +1592,11 @@ round (`chunk`, `verify-resolutions`) shows the builder only the native items ra
 recorded on the fact and not printed. A boundary round shows the full rated native list. My reading: this
 answers open question 1 for native items only; the Critic's own observations in narrowed passes stay as they
 are.
+
+**2026-12-23 (#1355 chunk 03: may native BLOCKING gate?).** "Yes to both recs", answering two asks after the
+calibration (`.prawduct/research/native-review-rating/README.md`): (1) a native item the wrapper rates BLOCKING
+gates like a Critic BLOCKING finding, at both stages (inner `chunk`/`verify-resolutions` and boundary), on
+development builds. The ask's numbers: rated-BLOCKING precision 81% [69–89] (inner 78% [62–88], boundary 88%
+[66–97]) against the Critic's reviewer-raised BLOCKING 65% [41–83] on the same verdicts. Rejected: gating
+boundary rounds only. (2) Check whether today's record-lint still raises the false `chunk-ref-missing`
+BLOCKING findings the verdicts found (0 of 20 record-lint BLOCKING real), and fix it on its own branch if so.

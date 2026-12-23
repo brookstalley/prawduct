@@ -51,6 +51,12 @@ The Critic's reviewer-raised WARNING findings score 137/187 = 73% [66–79].
 Nearly all of record-lint's false BLOCKINGs are `chunk-ref-missing` findings. They come from review
 rounds in 2026-11 and early 2026-12, and most predate that check's 2026-12-08 fixes.
 
+## Recommendation and ruling
+
+Recommended: let a native BLOCKING gate at both stages. Its precision matches or beats the Critic's own
+reviewer-raised BLOCKING, a wrong gate costs one fix-or-dispute round, and the inner round is where a real
+defect is cheapest to fix. The owner ruled yes, at both stages (2026-12-23, `.prawduct/owner-rulings.md`).
+
 ## Reproduce
 
     python3 -I .prawduct/research/native-review-rating/rating.py prepare \
