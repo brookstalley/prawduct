@@ -74,6 +74,9 @@ re-exports would narrow that"; the lazy form is what testament's guide names as 
 - The Codex tests run the adapter from a copy of `adapters/codex/` and `plugin/` outside any repository,
   through a small fresh-child wrapper (`tests/codex/_as_fresh_child.py`) that hides the test process's
   own `lib` for the run, so a test of a broken or missing plugin finds only the plugin it names.
+- Measured, the goal's closure figure holds for paths in every closure (106 to 4) and not at 90%
+  (106 to 70): the rest is `bin/prawduct-hook`'s per-command imports, #1352's split, out of scope.
+  The static model's 2 undercounted how many tests the runner sees reaching the hook.
 - One review covers chunks 01-03 together (wall clock: one round instead of two), then the
   cumulative at chunk 04.
 

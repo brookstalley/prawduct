@@ -73,18 +73,23 @@ not what testament keys.
   closures, all at 100%: `.prawduct/`, `plugin/VERSION` and 104 `plugin/lib/` modules
   (`testament cacheability --project prawduct --branch develop --since 1d --limit 400 --json` →
   `result.tier2.suites[0].top_files`, `results` at least 0.9 of the largest).
-- R3, the owners. Two edges, each sufficient alone. (1) `plugin/lib/__init__.py`'s lazy map: its
+- R3, the owners. Two edges, either of which alone puts most of `lib/` in every closure. (1) `plugin/lib/__init__.py`'s lazy map: its
   named modules (`core`, `advisory_store`, `advisory_cmd`, `critic_mode`,
   `operator_verification`, `change_log`, `plan_index`, `waivers`) reach 104 lib modules, and every
   test imports some `lib.<x>`, so every test runs `__init__`. (2) `tests/conftest.py`'s autouse
   live-collector guard imported `lib.contribution`, which reaches 78 (through `evidence` and
   `stats`). A static model of the rule above, weighted by each file's test count, reproduces 105
-  with both edges, 78 with only the conftest edge, and 2 (`lib/__init__.py`, `lib/clock.py`) with
-  neither. The model is a scratch script, not committed; the runner's figure after the change is the
-  measurement (`.prawduct/changes/test-cache-closure.md`).
-- R2, process history: not needed to explain the figure; the static rule accounts for all of it.
-- Candidates 1 and 4 (run-time data reads, the hook script): present in hook tests' closures, but
-  under 90% once the two edges are cut (about 87% for `core`, `gitstate`, `plan_index`).
+  with both edges and 78 with only the conftest edge. The model is a scratch script, not committed.
+- R7, measured after cutting both edges (one no-cache run each, 2026-12-23, each the only run in its
+  window; `testament cacheability --project prawduct --since <the run's start> --limit 400 --json`
+  → `top_files` against the keyed count): paths in every closure fell from 106 to 4 (`.prawduct/`,
+  `lib/__init__.py`, `lib/clock.py`, `tests/conftest.py`); paths in at least 90% fell from 106 to
+  70. The 66 others sit at 92-94%. Inferred, not attributed per test: they match the modules
+  `bin/prawduct-hook` imports inside its commands, which the runner counts for every test that
+  runs or loads the hook. The static model put that share at 82-87%, so the runner reaches the
+  hook from more tests than the model sees. That remainder is candidate 4, the hook script, and
+  narrowing it is #1352's split.
+- R2, process history: not needed to explain the drop; the static rule accounts for it.
 - R8: the general shape is a package `__init__` with a module `__getattr__` that calls
   `importlib.import_module`. `determinism_lint.INIT_CHECK` catches only an `__init__` importing every
   submodule; widening it is listed for #1371, which owns that file. This repo's own guard is
