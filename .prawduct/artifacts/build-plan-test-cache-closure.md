@@ -67,6 +67,15 @@ re-exports would narrow that"; the lazy form is what testament's guide names as 
   hook, testament's own remedy), so a test that never imports the module never carries it.
 
 **Decisions made mid-build:**
+- The live-collector guard moved from wrapping `contribution._post` to refusing the collector's host
+  at `urllib.request.OpenerDirector.open`: a finder that wrapped the module's load would make the
+  conftest the module's importer, which the runner charges to every test in the process. It now also
+  covers `aggregate`'s reads of the collector, and any future transport through urllib.
+- The Codex tests run the adapter from a copy of `adapters/codex/` and `plugin/` outside any repository,
+  through a small fresh-child wrapper (`tests/codex/_as_fresh_child.py`) that hides the test process's
+  own `lib` for the run, so a test of a broken or missing plugin finds only the plugin it names.
+- One review covers chunks 01-03 together (wall clock: one round instead of two), then the
+  cumulative at chunk 04.
 
 ## Build Chunks
 
@@ -79,7 +88,7 @@ re-exports would narrow that"; the lazy form is what testament's guide names as 
   - `adapters/codex/doctor.py` and `adapters/codex/observation.py` read the time through `lib.clock`;
     the `codex --version` probe is answered by a stand-in where the binary is not the subject.
 - **Tests:** the three files by path on the pool, reading each item's `cache`.
-- **Done when:** no undeclared uncacheable item in those files; the chunk's Critic review.
+- **Done when:** no undeclared uncacheable item in those files; reviewed with chunks 02 and 03.
 
 ### Chunk 02: the hook-index and chunk-state tests
 
@@ -87,7 +96,7 @@ re-exports would narrow that"; the lazy form is what testament's guide names as 
   the only child); `tests/test_chunk_state_table.py`'s random histories draw from a counted
   deterministic stream with the same shapes (criss-cross merges, octopuses, forks off old commits).
 - **Tests:** the two files by path, reading each item's `cache`.
-- **Done when:** no undeclared uncacheable item in those files; reviewed with chunk 03.
+- **Done when:** no undeclared uncacheable item in those files; reviewed with chunks 01 and 03.
 
 ### Chunk 03: lib's package carries no edges, and the root conftest imports leaves only
 
@@ -97,7 +106,7 @@ re-exports would narrow that"; the lazy form is what testament's guide names as 
   applies on load.
 - **Tests:** the changed files by path; the guard's own test seen red with the guard disabled.
 - **Done when:** the static closure model reports at most a handful of plugin files in 90% of
-  closures; the Critic review of chunks 02 and 03.
+  closures; one Critic review of chunks 01-03.
 
 ### Chunk 04: measurement, findings and the record
 
