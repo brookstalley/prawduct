@@ -1575,3 +1575,13 @@ lands, so the reviewed trees stay pinned. My reading: the ruling also lets me po
 for `research/1130-final-comparison` into `develop` and merge it once its gates pass, which closes #1130; (2) take up
 #1355 (staged review gates) next, which closes #1363 and unblocks the held v3.14.0; (3) remove the leftover verifier
 worktrees under `.claude/worktrees/` after checking each is clean.
+
+**2026-12-23 (#1355 decision 2: how the native review's findings are rated).** Answering three asks:
+(1) "Yes waiting seems faster overall": consolidation waits for the paired native review, with a limit (about 5
+minutes was proposed); a native run still out at the limit closes the round without it, and the round's result
+says its list was not read. Rejected: rating on arrival, which can turn a passed round blocking minutes later.
+(2) "Yes": a native finding the adjudicator rates BLOCKING gates like a Critic BLOCKING finding, on development
+builds (the only ones that pair), switched on only after the adjudicator is calibrated against #1130's verified
+sample. (3) "Let's try it and see how heavy it is": every correctness round pairs a native review on development
+builds, in place of the one-in-six inner sample, with its cost recorded per round so it can be weighed later. My
+reading of (3): a trial, open to reversal on the measured cost.
