@@ -280,7 +280,11 @@ asks ruled, and how the build is run").
    against the Critic's and rates them by the inner BLOCKING set, calibrated by #1130's final blind
    comparison, which is still owed. Rejected: the correctness reviewer reading the native's list
    first (serial, about +5 min per round 1, and it may anchor on the list), and native findings as
-   observations only.
+   observations only. *Built 2026-12-23* (`build-plan-review-gates-native-rating.md`): the native
+   review's own wrapper rates, and consolidation waits for its list, rather than an adjudicator at
+   consolidation. Calibrated against #1130's verdicts (`.prawduct/research/native-review-rating/`),
+   native BLOCKING gates at both stages, and every correctness round pairs on development builds
+   (owner rulings 2026-12-23).
 3. **"Review rigor is stage-keyed" is amended** so boundary rigor applies once per gate per bundle, and
    fix deltas after a gate passes are read at inner rigor. The owner's confirmation is the ruling
    above. The amendment lands with this build, recorded beneath the clause with this evidence, not

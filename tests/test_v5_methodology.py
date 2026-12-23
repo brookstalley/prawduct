@@ -1334,7 +1334,11 @@ LAST_MEASURED_TOKENS = {
     # norm owns it) paid a word. Then the boundary review's fix round: what sends a bounded repeat to
     # the full span is a file still owed a read, not only a never-read one. Priced against
     # maintainer reads only.
-    "skills/critic/review-cycle.md": 8496,
+    # -5 on 2026-12-23 (review-gates-native-rating Chunk 04, #1355): the manifest's `native_review`
+    # line no longer says the wrapper is sampled at the inner stage and never awaited (both false
+    # now) and says its BLOCKING items are `source: native` findings; paid by cutting the PR-gate
+    # sentence's restatement of the gate the section's first lines already describe.
+    "skills/critic/review-cycle.md": 8491,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -1578,7 +1582,11 @@ LAST_MEASURED_TOKENS = {
     # scope's `cumulative` says a directive holds files already read to BLOCKING only, which it
     # omitted; "against the committed bundle" became "over the bundle" and the `Span:` pointer went
     # (step 4 says `critic-begin` derives every interval).
-    "skills/critic/SKILL.md": 3437,
+    # -8 on 2026-12-23 (review-gates-native-rating Chunk 02, #1355): the four `critic-consolidate
+    # --without-native` grants are paid by cutting two restatements of what the data-plane paragraph
+    # says (what consolidation writes; that the fork writes no findings file or ledger line) and
+    # step 7's "waits on none", now false: a paired native review's dispatch line says what to wait for. Lowered.
+    "skills/critic/SKILL.md": 3429,
     # -8 on 2026-09-28 (opus-55-w3), C-24: the dangling S1/S2/S6 ids cut per the Opus 5.5
     # prompt audit's slice C; the ceiling lowered with it.
     "skills/critic/framework-checks.md": 1108,
@@ -6893,7 +6901,8 @@ class TestCriticSkillRoutesByMode:
         # RAISED 3374 -> 3408 (fork-project-dir Critic round, R-1) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 3408 -> 3442 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 3442 -> 3438 (cumulative-critic-gaps, #1305) with the reading — see LAST_MEASURED_TOKENS.
-        assert tokens < 3438, f"SKILL.md is ~{tokens} tokens, should be <3438"
+        # LOWERED 3438 -> 3430 (review-gates-native-rating Chunk 02, #1355) with the reading — see LAST_MEASURED_TOKENS.
+        assert tokens < 3430, f"SKILL.md is ~{tokens} tokens, should be <3430"
 
     def test_step_2_names_both_payloads(self):
         line = next(ln for ln in self.content.split("\n") if ln.startswith("2. "))
@@ -7252,7 +7261,8 @@ class TestReviewCycle:
         # RAISED 8196 -> 8365 (review-gates-repeat-rounds Chunk 02, #1355) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 8365 -> 8490 (review-gates-repeat-rounds Chunk 03, #1355) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 8490 -> 8497 (review-gates-repeat-rounds Chunk 05, #1355) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 8497, f"review-cycle.md is ~{tokens} tokens, should be <8497"
+        # LOWERED 8497 -> 8492 (review-gates-native-rating Chunk 04): the trim landed under it.
+        assert tokens < 8492, f"review-cycle.md is ~{tokens} tokens, should be <8492"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to

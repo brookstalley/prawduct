@@ -80,7 +80,9 @@ from .timewindow import in_window, is_usable_bound
 #: anchor sentence among the full spans' decline codes.
 #: Bumped to 16 when `read_sort` joined: how a repeat cumulative's bundle files
 #: sorted by what this branch's boundary reviews had rated (#1355), summed.
-REPORT_SCHEMA_VERSION = 16
+#: Bumped to 17 when `native` joined `consolidated_by`'s fixed key set: a round
+#: its paired native review's `submit` consolidated (#1355).
+REPORT_SCHEMA_VERSION = 17
 
 #: The two review stages a `review.critic` record can carry (`stage`, written
 #: by `critic-begin` onto the manifest and carried through the fact and the

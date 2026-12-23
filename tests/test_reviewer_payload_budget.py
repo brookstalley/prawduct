@@ -350,7 +350,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # since a directive holds files a boundary review already read to BLOCKING only; the clause is
     # shorter than its cut for "over the bundle" and the `Span:` pointer. Priced against the SUM:
     # ~4 tokens per review against a coordinator that expects a narrowed repeat to rate everything.
-    "single-pass-inner": 6194,
+    # -8 on 2026-12-23 (review-gates-native-rating Chunk 02, #1355): SKILL.md no longer restates
+    # what consolidation writes, twice; the cut pays for the `--without-native` grants a paired
+    # native review's dispatch line names. A READING; ceiling lowered with it.
+    "single-pass-inner": 6186,
     # RAISED +43 (reviewer-prompt-file-list, 2026-09-22), DECLARED: all of it the
     # `review-protocol.md` template change that sends coordinator reviewers to the
     # manifest for their file sets; see the dispatched-reviewer entry for the price.
@@ -552,7 +555,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # since a directive holds files a boundary review already read to BLOCKING only; the clause is
     # shorter than its cut for "over the bundle" and the `Span:` pointer. Priced against the SUM:
     # ~4 tokens per review against a coordinator that expects a narrowed repeat to rate everything.
-    "single-pass-full": 10584,
+    # -8 on 2026-12-23 (review-gates-native-rating Chunk 02, #1355): SKILL.md no longer restates
+    # what consolidation writes, twice; the cut pays for the `--without-native` grants a paired
+    # native review's dispatch line names. A READING; ceiling lowered with it.
+    "single-pass-full": 10576,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -916,7 +922,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # since a directive holds files a boundary review already read to BLOCKING only; the clause is
     # shorter than its cut for "over the bundle" and the `Span:` pointer. Priced against the SUM:
     # ~4 tokens per review against a coordinator that expects a narrowed repeat to rate everything.
-    "coordinator-fork": 11301,
+    # -8 on 2026-12-23 (review-gates-native-rating Chunk 02, #1355): SKILL.md no longer restates
+    # what consolidation writes, twice; the cut pays for the `--without-native` grants a paired
+    # native review's dispatch line names. A READING; ceiling lowered with it.
+    "coordinator-fork": 11293,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -1017,7 +1026,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # since a directive holds files a boundary review already read to BLOCKING only; the clause is
     # shorter than its cut for "over the bundle" and the `Span:` pointer. Priced against the SUM:
     # ~4 tokens per review against a coordinator that expects a narrowed repeat to rate everything.
-    "coordinator-fork-inner": 6911,
+    # -8 on 2026-12-23 (review-gates-native-rating Chunk 02, #1355): SKILL.md no longer restates
+    # what consolidation writes, twice; the cut pays for the `--without-native` grants a paired
+    # native review's dispatch line names. A READING; ceiling lowered with it.
+    "coordinator-fork-inner": 6903,
     # +23 on 2026-11-11 (bounded-cumulative review round), DECLARED: the reviewer contract's pointer and `Span` field. Priced against the SUM: tens of
     # tokens per review against reviewers dropping, or double-rating, the stale prose a bounded delta leaves behind.
     # +50 on 2026-11-11 (review-round-cost Chunk 01, #961), DECLARED: the same agent-definition edit as `dispatched-reviewer`. Priced against
@@ -1094,11 +1106,11 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
 }
 
 PAYLOAD_CEILINGS = {
-    "single-pass-inner": 6195,
-    "single-pass-full": 10585,
+    "single-pass-inner": 6187,
+    "single-pass-full": 10577,
     "dispatched-reviewer": 9905,
-    "coordinator-fork": 11302,
-    "coordinator-fork-inner": 6912,
+    "coordinator-fork": 11294,
+    "coordinator-fork-inner": 6904,
     "dispatched-reviewer-inner": 5515,
 }
 
