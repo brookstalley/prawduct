@@ -181,13 +181,12 @@ suite runs once, at the boundary.
   item gets exactly one entry: a rating, `blocking` or `observation`, with a one-line reason, and optionally
   `duplicate_of: <role>#<index>` naming the Critic partial item it repeats. The wrapper writes the partial in
   its own worktree and runs a new `native-review submit <review id>` from the session's checkout, which
-  copies it to the session's rendezvous, validates it, and runs consolidation (trigger `native`).
+  validates it and copies it to the session's rendezvous (consolidating from there is chunk 02's).
   First step of the chunk: read how consolidation merges and dedupes partials across roles (#1170), how
   `verify-resolutions` addresses prior findings, and whether the host's `/code-review` forks (what the
   wrapper sees when it rates); record what changes the plan.
 - **Deliverables:** `brief` and `submit` in plugin/lib/native_review.py and their `prawduct-hook
-  native-review` verbs; the `native` partial schema and its validation in plugin/lib/critic_consolidate.py;
-  `native` added to `ledger.CONSOLIDATION_TRIGGERS`.
+  native-review` verbs; the `native` partial schema and its validation in plugin/lib/critic_consolidate.py.
 - **Tests:** in `tests/test_native_review_pairing.py`: the brief numbers every native finding and lists every
   Critic partial item by role and index; a text with no countable findings gives a brief that says so and
   asks for an empty partial; validation refuses a missing item, a doubled item, a `duplicate_of` naming no
@@ -218,7 +217,7 @@ suite runs once, at the boundary.
   (`native_review.brief_command`) and the `submit` step.
 - **Surfaces:** plugin/lib/critic_consolidate.py (manifest, wait, merge, `pending_state`, NEXT-ACTION, the
   wrapper prompt), plugin/lib/ledger.py (the trigger), plugin/lib/native_review.py (module docstring: an inner
-  list is now put to the builder; `submit` consolidates; it also checks the partial's `commit_reviewed`),
+  list is now put to the builder; `submit` consolidates),
   plugin/bin/prawduct-hook (the Stop backstop's incomplete-review message), plugin/skills/critic/SKILL.md
   and coordinator.md (the dispatch line no longer says consolidation never waits).
 - **Tests:** in `tests/test_native_review_pairing.py`: a consolidation with the Critic's partials and no
