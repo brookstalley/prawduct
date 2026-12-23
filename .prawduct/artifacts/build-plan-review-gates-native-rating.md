@@ -129,7 +129,9 @@ raise this to High.
 **Plan review, 2026-12-23.** Read before its first chunk by one Opus reviewer with decision 7's brief
 (`.prawduct/research/review-gates-1355/replay-briefs.md`, capped at five questions per decision 8). It asked
 four. Three were settled in the plan (the three decisions above that cite it). One, what an inner round shows
-of native observations (the design's open question 1), went to the owner.
+of native observations (the design's open question 1), went to the owner, who ruled 2026-12-23: an inner
+round prints only native items rated BLOCKING and records the rest on the fact; a boundary round prints the
+full rated list. Chunk 02's NEXT-ACTION and the brief follow it.
 
 ## Verification Strategy
 

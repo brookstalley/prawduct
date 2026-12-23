@@ -1585,3 +1585,10 @@ builds (the only ones that pair), switched on only after the adjudicator is cali
 sample. (3) "Let's try it and see how heavy it is": every correctness round pairs a native review on development
 builds, in place of the one-in-six inner sample, with its cost recorded per round so it can be weighed later. My
 reading of (3): a trial, open to reversal on the measured cost.
+
+**2026-12-23 (#1355 design open question 1, for native findings).** "Yes to that rec", answering one ask from
+the plan review of `build-plan-review-gates-native-rating.md`: with every correctness round paired, an inner
+round (`chunk`, `verify-resolutions`) shows the builder only the native items rated BLOCKING; the rest are
+recorded on the fact and not printed. A boundary round shows the full rated native list. My reading: this
+answers open question 1 for native items only; the Critic's own observations in narrowed passes stay as they
+are.
