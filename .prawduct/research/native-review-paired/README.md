@@ -55,10 +55,26 @@ forked in, and forked in the session's checkout it detached the session's HEAD.
    the sheet is shuffled; its key entry's `first_source` says whether the Critic's or the native
    finding came first.
 
+### A sheet too large to verify whole: `sample.py`
+
+The final check's sheet held 7,439 items, and the owner ruled (2026-12-22) that a stratified
+sample is verified instead: about 1,000 new items, plus every item an earlier check already
+answered. Between steps 1 and 2:
+
+    python3 -I .prawduct/research/native-review-paired/sample.py --dir <dir> \
+        --repo <repo> [--repo <repo> ...] --carry-from <earlier check's dir> [--split N] [--seed S]
+
+It writes `answers-carried.json` (earlier verdicts, under this sheet's ids), `weights.json` (each
+stratum's population and the ids drawn from it) and `verify-1.json` … `verify-N.json`, which
+replace step 2's whole sheet: hand each verifier one. It refuses when a sheet review is in none
+of the given repos, because an unstaged item would be taken whole. Then join with `--weights
+<dir>/weights.json` and pass `answers-carried.json` among the answers: every count becomes an
+estimate for the whole sheet, and each goal's shares carry a 95% bootstrap interval.
+
 ### Joining the answers: `join.py` (#1197)
 
     python3 -I .prawduct/research/native-review-paired/join.py --key <dir>/blind-key.json \
-        --answers <dir>/answers-*.json --repo <repo> [--repo <repo> ...]
+        --answers <dir>/answers-*.json --repo <repo> [--repo <repo> ...] [--weights <dir>/weights.json]
 
 **Inputs** are all arguments (no scratch directory is assumed): the `blind-key.json` that
 `compare.py --out` wrote beside the sheet; each verifier's answers file (a JSON array of answers
