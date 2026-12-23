@@ -17,7 +17,7 @@ governed_by:
     dispositions:
       - "an independent reviewer never mutates the session it reviews → conforms: the native wrapper writes only its partial and its text, as the Critic's reviewers write only theirs"
       - "authority fails closed; advice fails soft → conforms, with one recorded limit: a native run that never lands within the limit leaves the round with the Critic's verdict alone (the released builds' gate), and the fact and NEXT-ACTION say its list was not read; it never reads as a clean native run"
-      - "local-first, no network, no daemon → conforms: the wait is a no-op consolidation finished by the next stop event, not a process"
+      - "local-first, no network, no daemon → conforms: the wait is a no-op consolidation finished by whichever instrument lands last (the Critic's path or the wrapper's `submit`), or by an explicit `critic-consolidate` past the limit; no process waits"
       - "the plugin writes nothing into a governed repo but its own state → conforms"
       - "Prawduct is written in Python and must never be specific to Python → conforms"
       - "Prawduct guides and reviews; it never implements → conforms: the wrapper is told to fix nothing"
@@ -60,7 +60,7 @@ verified-real non-minor "Nothing Is Broken" findings, and the Critic raised bloc
 
 **Architecture.** What must hold:
 - Consolidation stays the one writer of the fact. The native wrapper hands its judgment over as a partial,
-  as the Critic's reviewers do, and consolidation merges it.
+  which a session-side verb copies in (the wrapper is worktree-isolated), and consolidation merges it.
 - Released builds are unchanged: they never pair, so nothing here runs there.
 - A native list that was not read never reads as a clean native run.
 
@@ -77,10 +77,34 @@ accepted; the wrapper is already holding the review text, so the added cost is o
 context. The risk is self-rating leniency, which chunk 03's calibration measures before anything gates on
 it | user can veto/override: decision 2 said "small adjudicator"]**
 
+**[DECISION: the rated partial reaches the session through a `native-review` verb run in the session's
+checkout, which copies it from the wrapper's worktree, validates it and runs consolidation, as `record`
+already does for the text | the wrapper is worktree-isolated (#1177): the harness refuses its Write into the
+session's checkout (`native_review.own_text_path`), and its SubagentStop payload's cwd is its own tree, where
+`cmd_subagent_stop` finds no manifest; the copy-from-the-session route already works and needs no new agent
+type or hook matcher | plan review 2026-12-23, question 1; user can veto/override]**
+
+**[DECISION: a native item may be both a duplicate and rated; on merge the higher rating wins | it matches
+`merge_findings`, which keeps the highest severity across the Critic's own duplicate partials, and severity
+disagreement between the instruments is common (#1130: of the Critic's 87 real "Nothing Is Broken" blockers
+the native raised 19) | plan review question 3; user can veto/override]**
+
+**[DECISION: inner rounds run the native review at `high`, the level boundary rounds use | the rating is
+calibrated on `high` output (#1130's sample), so gating on another level's output would be uncalibrated; the
+design's "level measured for small deltas" is deferred until the trial's cost is in | plan review question
+4; user can veto/override]**
+
 **Constraints.**
 - The SubagentStop hook consolidates only for agents matching `(^|:)critic-reviewer$`
-  (`plugin/hooks/hooks.json`), and the wrapper is dispatched as a general-purpose Agent today, so its end
-  triggers nothing. The wrapper becomes a plugin agent the matcher also names.
+  (`plugin/hooks/hooks.json`), and the isolated wrapper's own stop runs in its tree. So the wrapper's
+  session-side verb is what consolidates when it is the last to land.
+- The roster has several readers beyond consolidation: coordinator dispatch, rendezvous validation,
+  `pending_state`, the Stop backstop's "incomplete roster → re-dispatch the missing reviewer" block, and the
+  grace-window advice. The Stop backstop self-heals only a complete roster. The native partial is therefore
+  NOT a roster role: consolidation waits on it through its own check, which knows the limit, and every
+  roster reader is checked for what it says while a native partial is outstanding.
+- Critic finding ids (`R-n`) are assigned only at consolidation (`merge_findings`), so the brief names a
+  Critic finding by its partial's role and index, and consolidation maps that to the merged id.
 - Consolidation is idempotent and no-ops until its roster has reported (`subagent_stop` docstring,
   `plugin/bin/prawduct-hook`); the wait reuses that, and adds no process.
 - Native findings must be resolvable by `verify-resolutions` like the Critic's, or a native BLOCKING could
@@ -102,6 +126,11 @@ findings by id, and whether the host's `/code-review` skill forks (which decides
 reasoning the wrapper sees when it rates). Reading those three is chunk 01's first step, and what would
 raise this to High.
 
+**Plan review, 2026-12-23.** Read before its first chunk by one Opus reviewer with decision 7's brief
+(`.prawduct/research/review-gates-1355/replay-briefs.md`, capped at five questions per decision 8). It asked
+four. Three were settled in the plan (the three decisions above that cite it). One, what an inner round shows
+of native observations (the design's open question 1), went to the owner.
+
 ## Verification Strategy
 
 Chunk 01 is proved by rendering a brief for a real past paired review from this repo and reading it.
@@ -119,42 +148,51 @@ suite runs once, at the boundary.
   `native-review brief <review id>`, which waits (bounded) for the Critic's partials, then prints the native
   findings numbered, the Critic's findings with their ids, the inner BLOCKING set (the sentence the
   verify directive already embeds, from its one home) and the partial schema for role `native`. Each native
-  item is answered once: `duplicate_of: <Critic finding id>`, or rated `blocking` or `observation` with a
-  one-line reason. `validate-partial` accepts the role and refuses an item answered twice or not at all.
-- **Deliverables:** `brief` in plugin/lib/native_review.py and its `prawduct-hook native-review brief`
-  verb; the `native` partial schema and its validation in plugin/lib/critic_consolidate.py.
+  item gets exactly one entry: a rating, `blocking` or `observation`, with a one-line reason, and optionally
+  `duplicate_of: <role>#<index>` naming the Critic partial item it repeats. The wrapper writes the partial in
+  its own worktree and runs a new `native-review submit <review id>` from the session's checkout, which
+  copies it to the session's rendezvous, validates it, and runs consolidation (trigger `native`).
+  First step of the chunk: read how consolidation merges and dedupes partials across roles (#1170), how
+  `verify-resolutions` addresses prior findings, and whether the host's `/code-review` forks (what the
+  wrapper sees when it rates); record what changes the plan.
+- **Deliverables:** `brief` and `submit` in plugin/lib/native_review.py and their `prawduct-hook
+  native-review` verbs; the `native` partial schema and its validation in plugin/lib/critic_consolidate.py;
+  `native` added to `ledger.CONSOLIDATION_TRIGGERS`.
 - **Tests:** in `tests/test_native_review_pairing.py`: the brief numbers every native finding and lists every
-  Critic finding id; a text with no countable findings gives a brief that says so and asks for an empty
-  partial; validation refuses a missing item, a doubled item, a `duplicate_of` naming no Critic finding,
-  and a rating outside the two.
+  Critic partial item by role and index; a text with no countable findings gives a brief that says so and
+  asks for an empty partial; validation refuses a missing item, a doubled item, a `duplicate_of` naming no
+  Critic partial item, and a rating outside the two; `submit` from the wrapper's worktree refuses, as
+  `prepare`'s check does in reverse.
 - **Acceptance criteria:** a brief rendered for a real past paired review in this repo names every finding in
   its native text and its Critic fact, and a partial answering it validates.
 
 ### Chunk 02: consolidation waits for the rated native partial and records it
 
-- **Description:** When the manifest pairs a native review, consolidation counts the `native` partial among
-  the partials it waits for, until the limit (inferred 5 minutes after the last Critic partial). The wrapper
-  becomes a plugin agent (new `plugin/agents/native-reviewer.md`, tools: the two `native-review` verbs, the
-  Skill tool, Write and Read) and the SubagentStop matcher names it, so its end consolidates. A
-  consolidation reached past the limit with no native partial closes the round and records the list as
-  unread; NEXT-ACTION says so and names `native-review show`. Native items merge into the fact with
-  `source: native` and ids of their own; a `duplicate_of` item merges into the Critic finding it names. In
-  this chunk every native item gates as an observation whatever its rating: the switch is chunk 04's.
+- **Description:** When the manifest pairs a native review, consolidation also waits for the `native`
+  partial, until the limit (inferred 5 minutes after the last Critic partial), through its own check rather
+  than the roster. Whichever lands last consolidates: the Critic's path as today, or the wrapper's `submit`.
+  A consolidation reached past the limit with no native partial closes the round and records the list as
+  unread; NEXT-ACTION says so and names `native-review show`. A native run still out keeps the critic-active
+  marker live only up to the limit; the Stop backstop and `pending_state` say "waiting for the native review
+  until HH:MM", never "re-dispatch a missing reviewer". Native items merge into the fact with
+  `source: native` and ids of their own; a `duplicate_of` item merges into the Critic finding it names,
+  keeping the higher rating. In this chunk every native item gates as an observation whatever its rating:
+  the switch is chunk 04's.
 - **The fact's `native` block answers these queries** (its consumers: chunk 03's calibration, chunk 04's
-  cost checkpoint, #1355's "Measured after it ships", and the PR gate): was this round paired, and was its
-  list read, unread at the limit, or refused; how many native items were merged as duplicates, rated
-  BLOCKING, rated observation; how long consolidation waited for it; and which findings on the fact came
-  from it.
-- **Surfaces:** plugin/lib/critic_consolidate.py (manifest, wait, merge, NEXT-ACTION),
-  plugin/lib/native_review.py (module docstring: an inner list is now put to the builder), new
-  `plugin/agents/native-reviewer.md`, plugin/hooks/hooks.json (matcher), plugin/bin/prawduct-hook
-  (`cmd_subagent_stop`'s agent-type check), plugin/skills/critic/coordinator.md and
-  plugin/skills/critic/SKILL.md (the dispatch line and the in-flight wait).
+  cost checkpoint, and #1355's "Measured after it ships"; the PR gate's composition is unchanged and reads
+  native BLOCKING findings only as findings on the fact): was this round paired, and was its list read,
+  unread at the limit, or refused; how many native items were merged as duplicates, rated BLOCKING, rated
+  observation; how long consolidation waited for it; and which findings on the fact came from it.
+- **Surfaces:** plugin/lib/critic_consolidate.py (manifest, wait, merge, `pending_state`, NEXT-ACTION, the
+  wrapper prompt), plugin/lib/native_review.py (module docstring: an inner list is now put to the builder),
+  plugin/bin/prawduct-hook (the Stop backstop's incomplete-review message), plugin/skills/critic/SKILL.md
+  and coordinator.md (the dispatch line no longer says consolidation never waits).
 - **Tests:** in `tests/test_native_review_pairing.py`: a consolidation with the Critic's partials and no
-  native partial, inside the limit, no-ops and says what it waits for; the wrapper's stop then consolidates;
-  past the limit it consolidates and records the list unread; a native duplicate merges into the named
-  finding; a native item rated BLOCKING is recorded as rated BLOCKING and gates as an observation; an
-  unpaired review consolidates as today.
+  native partial, inside the limit, no-ops and says what it waits for; the wrapper's `submit` then
+  consolidates; past the limit it consolidates and records the list unread; the Stop backstop names the
+  native wait, not a missing reviewer; a native duplicate merges into the named finding with the higher
+  rating; a native item rated BLOCKING is recorded as rated BLOCKING and gates as an observation; an unpaired
+  review consolidates as today.
 - **Acceptance criteria:** a real paired review on a scratch branch, in both the single-pass and the
   three-reviewer path, ends with one fact holding the native block, and no native list beside it unrated.
 
