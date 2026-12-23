@@ -26,10 +26,12 @@ happens to the native run after that:
   :data:`NATIVE_WAIT_SECONDS`, so whichever lands last consolidates it.
 - **When the round consolidates** the rated list merges into the fact and the
   fact's ``native`` block (:func:`native_block`) says what became of it. The
-  builder's ``NEXT-ACTION`` names it (:func:`rated_clause`): an inner round
-  names only the items rated BLOCKING, so it does not manufacture rounds over
-  unrated items; a boundary round points to the whole rated list (owner,
-  2026-12-23). It gates nothing yet. A round consolidated without a rating
+  builder's ``NEXT-ACTION`` names it (:func:`rated_clause`). An item rated
+  BLOCKING is a BLOCKING finding of the round, gated and resolved like the
+  Critic's (owner, 2026-12-23, after the calibration); an inner round says
+  nothing more of the list, so it does not manufacture rounds over items
+  rated lower, and a boundary round points to the whole rated list (owner,
+  2026-12-23). A round consolidated without a rating
   falls back to :func:`next_action_clause`'s sidecar reading: at the boundary,
   that a second list exists and how to read it; on an inner round, nothing.
 
@@ -1121,26 +1123,30 @@ def show(prawduct_dir: Path, review_id: "str | None" = None) -> "tuple[int, str]
         return 1, f"{path} is unreadable ({exc.__class__.__name__})"
 
 
-def rated_clause(review_id: str, native: dict, stage: "str | None", rated_blocking: "list[dict]") -> str:
+def rated_clause(review_id: str, native: dict, stage: "str | None", native_fids: "list[str]") -> str:
     """The sentence NEXT-ACTION gains for a round that read its native rated
     list into its fact (``native`` block state ``rated``; #1355 decision 2).
-    Per the owner's ruling of 2026-12-23 an inner round names only the items
-    rated BLOCKING, and a boundary round points to the whole rated list; the
-    rest of an inner round's list is on the fact. ``rated_blocking`` holds
-    those items' fact entries (``oid``, ``title``)."""
+    An item rated BLOCKING is a BLOCKING finding of the round (owner ruling
+    2026-12-23), so the sentence names which of the round's blocking ids are
+    the native review's (``native_fids``); per the ruling of the same day an
+    inner round says nothing more of the list, and a boundary round points to
+    the whole of it."""
     counted = (
         f" The paired native review's list was rated (#1355): {native.get('rated_blocking', 0)} "
         f"BLOCKING, {native.get('rated_observation', 0)} observation(s), "
-        f"{native.get('duplicates', 0)} the same defect as a Critic item; it gates nothing yet."
+        f"{native.get('duplicates', 0)} the same defect as a Critic item."
     )
+    if native_fids:
+        counted += (
+            f" Its BLOCKING items gate like the Critic's: {', '.join(native_fids)} "
+            "(`source: native`) are among this round's blocking findings."
+        )
     if stage == "boundary":
         return counted + (
-            " Each rated item is under `observations` with `source: native` (or, as the same "
-            "defect, under the Critic item's `native`); read the BLOCKING ones before fixing, and "
-            f"the text with `{SHOW_COMMAND} {review_id}`."
+            " The rest of the list is under `observations` with `source: native`, or, as the same "
+            f"defect, under the Critic item's `native`; the text is `{SHOW_COMMAND} {review_id}`."
         )
-    named = "; ".join(f"{item.get('oid')} {item.get('title')}" for item in rated_blocking)
-    return counted + (f" Rated BLOCKING: {named}; read them before fixing." if named else "")
+    return counted
 
 
 #: What a boundary round's NEXT-ACTION adds when it closed without reading the

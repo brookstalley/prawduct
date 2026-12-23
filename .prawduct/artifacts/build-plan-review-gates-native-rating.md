@@ -289,6 +289,12 @@ suite runs once, at the boundary.
   development build pairs.
 - **Acceptance criteria:** a real inner round pairs, its native BLOCKING gates, and the next verify pass
   clears it.
+- **Decisions made mid-build:** the owner ruled (2026-12-23) that native BLOCKING gates at both stages. A
+  native BLOCKING naming a Critic item already BLOCKING only annotates it; one naming a Critic item rated
+  lower is its own BLOCKING finding with `duplicate_of`, so the Critic's rating stays the Critic's. Native
+  findings count in `review-stats` beside the Critic's, as record-lint's do; the fact's `native` block and
+  `source: native` keep them separable. The cost per round needs no new code: the fact's
+  `native.waited_seconds` and the ledger's `native.review` events already carry it.
 
 ## Governance Checkpoints
 

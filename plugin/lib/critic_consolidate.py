@@ -69,7 +69,6 @@ staleness" defect class this plan deletes.
 from __future__ import annotations
 
 import fnmatch
-import hashlib
 import itertools
 import json
 import os
@@ -4083,13 +4082,13 @@ def _chunks_ambiguous_reason(proposal) -> str:
 
 # --- The paired native review (#1130) ------------------------------------------
 #
-# On a development build, every boundary review — and a sample of the inner
-# `chunk` and `verify-resolutions` reviews — also runs the host's native
-# `/code-review` over the same interval, so the two can be compared before any
-# Critic goal is ceded to it. The native review is a second instrument the
+# On a development build, every boundary review and every inner `chunk` and
+# `verify-resolutions` review also runs the host's native `/code-review` over
+# the same interval (#1130, #1355). The native review is a second instrument the
 # dispatch starts beside the reviewers. Its wrapper rates its findings against
 # the Critic's (#1355), and consolidation waits for that rated list, up to a
-# limit, so the round's record holds both; it gates nothing yet. What the host does, as
+# limit, so the round's record holds both; an item rated BLOCKING gates like a
+# Critic BLOCKING finding (`merge_native`). What the host does, as
 # measured rather than documented, is in
 # `.prawduct/research/native-review-paired/host-facts-2026-11-12.md` of the
 # prawduct repo.
@@ -4105,34 +4104,21 @@ NATIVE_REVIEW_LEVEL = "high"
 #: a level the host reserves for an explicit request — ``max``, and ``ultra``,
 #: the cloud review. The validator refuses a manifest carrying one.
 NATIVE_REVIEW_FORBIDDEN = ("--fix", "--comment", "--post", "max", "ultra")
-#: The inner reviews that pair, one in this many of them. Inner reviews are
-#: where most of the Critic's correctness reviewing happens, and pairing every
-#: one would roughly triple the experiment's spend; one in six collects an
-#: inner sample about the size of #1130's sixty boundary pairs within its four
-#: weeks at the measured rate. Inner pairs do not count toward #1130's stop.
+#: The inner reviews that pair. Every one does, on a development build: once a
+#: native BLOCKING gates, a round that skipped the native review would gate on
+#: less than its neighbours, and the owner ruled the every-round pairing a trial
+#: whose cost per round is recorded so it can be weighed (2026-12-23). It
+#: replaced a one-in-six sample by review id (#1166).
 NATIVE_REVIEW_INNER_MODES = ("chunk", "verify-resolutions")
-NATIVE_REVIEW_INNER_SAMPLE = 6
-
-
-def native_review_sampled(review_id: "str | None") -> bool:
-    """Whether an inner review falls in the sample — decided by its id, so the
-    same review always gets the same answer and no clock or random state picks
-    what is measured."""
-    if not isinstance(review_id, str) or not review_id:
-        return False
-    digest = hashlib.sha256(review_id.encode("utf-8", "surrogateescape")).hexdigest()
-    return int(digest, 16) % NATIVE_REVIEW_INNER_SAMPLE == 0
 
 
 def native_review_pairing(
     prawduct_dir: Path, mode_token: str, *, version: "str | None" = None,
-    review_id: "str | None" = None,
 ) -> "tuple[bool, str]":
     """Whether this dispatch pairs a native review, and why not when it does
-    not. Pairs every ``cumulative`` review, and a ``chunk`` or
-    ``verify-resolutions`` review whose id falls in the sample, on a development
-    build (``version``, default the running plugin's), in a repo that has not
-    set ``native_review_pairing: false``.
+    not. Pairs every ``cumulative``, ``chunk`` and ``verify-resolutions``
+    review on a development build (``version``, default the running plugin's),
+    in a repo that has not set ``native_review_pairing: false``.
 
     Only an explicit ``false`` opts out: pairing is the development build's
     default, so a misspelt value keeps the measurement running rather than
@@ -4140,13 +4126,9 @@ def native_review_pairing(
     """
     from . import core  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
-    if mode_token in NATIVE_REVIEW_INNER_MODES:
-        if not native_review_sampled(review_id):
-            return False, f"not in the one-in-{NATIVE_REVIEW_INNER_SAMPLE} sample of {mode_token} reviews"
-    elif mode_token != "cumulative":
+    if mode_token not in (*NATIVE_REVIEW_INNER_MODES, "cumulative"):
         return False, (
-            "only a cumulative review and a sample of chunk and verify-resolutions "
-            f"reviews pair, and this is {mode_token}"
+            f"only cumulative, chunk and verify-resolutions reviews pair, and this is {mode_token}"
         )
     if not core.is_dev_version(core.PRAWDUCT_VERSION if version is None else version):
         return False, "a released build never pairs"
@@ -6014,7 +5996,7 @@ def begin_review(
     # on code's answer and not on a skill remembering to. A development build's
     # boundary review that does not pair says why, since a silent skip reads as a
     # native review that never landed; a released build says nothing new.
-    paired, pairing_reason = native_review_pairing(prawduct_dir, mode_token, review_id=review_id)
+    paired, pairing_reason = native_review_pairing(prawduct_dir, mode_token)
     if paired and files_carried:
         # The native review takes a commit range, and a carried repeat's only
         # range is the whole bundle, wider than its subject. The fact's
@@ -6600,17 +6582,24 @@ def merge_native(findings: "list[dict]", observations: "list[dict]", partial: di
     """Merge a rated native list into the fact's merged ``findings`` and
     ``observations``, in place (#1355 decision 2).
 
-    An item naming a Critic item (``duplicate_of``) merges into the entry that
-    item became, which gains a ``native`` list of ``{index, rating}``: one
-    defect, both instruments' ratings beside it. Every other item joins
-    ``observations`` with ``source: native``, its ``native_index`` and its
-    ``rating``, under the next ``O-n``. It gates as an observation whatever it
-    was rated; which rating gates is a later switch, so the record keeps both
-    and changes neither severity. ``keys`` maps each Critic reference to its
-    merge key (:func:`_item_key`) as the partials were written. Returns how
-    many items merged into a Critic entry: an item naming one that
-    consolidation dropped (a verify pass's out-of-scope observation) joins
-    ``observations`` instead, and is not counted."""
+    An item rated BLOCKING gates like a Critic BLOCKING finding (owner ruling
+    2026-12-23, after the calibration in
+    ``.prawduct/research/native-review-rating/``): it joins ``findings`` under
+    the next ``R-n`` with ``source: native``, so the coverage gate holds the
+    round and a verify pass resolves it by that id. One that names a Critic
+    item already BLOCKING adds nothing to gate, so it only annotates that
+    entry, which gains a ``native`` list of ``{index, rating}``. One that names
+    a Critic item rated lower is its own BLOCKING finding, its
+    ``duplicate_of`` naming the Critic item's id, so the Critic's rating stays
+    as the Critic wrote it.
+
+    An item rated observation that names a Critic item annotates it the same
+    way; any other joins ``observations`` with ``source: native``, its
+    ``native_index`` and its ``rating``, under the next ``O-n``. ``keys`` maps
+    each Critic reference to its merge key (:func:`_item_key`) as the partials
+    were written. Returns how many items named a Critic item the record still
+    holds: an item naming one that consolidation dropped (a verify pass's
+    out-of-scope observation) stands alone, and is not counted."""
     merged = 0
     by_key = {}
     for entry in (*findings, *observations):
@@ -6619,9 +6608,10 @@ def merge_native(findings: "list[dict]", observations: "list[dict]", partial: di
         for item in items or []:
             target = by_key.get(keys.get(item.get("duplicate_of")))
             if target is not None:
-                target.setdefault("native", []).append({"index": item["native_index"], "rating": rating})
                 merged += 1
-                continue
+                if rating == "observation" or target.get("severity") == "blocking":
+                    target.setdefault("native", []).append({"index": item["native_index"], "rating": rating})
+                    continue
             entry = {
                 "goal": item["goal"],
                 "title": item["name"],
@@ -6633,8 +6623,13 @@ def merge_native(findings: "list[dict]", observations: "list[dict]", partial: di
             files = [x for x in (item.get("files") or []) if isinstance(x, str) and x.strip()]
             if files:
                 entry["files"] = files
-            entry["oid"] = f"O-{len(observations) + 1}"
-            observations.append(entry)
+            if rating == "blocking":
+                if target is not None:
+                    entry["duplicate_of"] = target.get("fid") or target.get("oid")
+                findings.append({"fid": f"R-{len(findings) + 1}", "severity": "blocking", **entry})
+            else:
+                entry["oid"] = f"O-{len(observations) + 1}"
+                observations.append(entry)
     return merged
 
 
@@ -8723,14 +8718,7 @@ def _native_clause(prawduct_dir: "Path | None", fact: dict) -> str:
     if isinstance(native, dict) and native.get("state") != "rated":
         lead = native_review.UNRATED_LEAD if body.get("stage") == "boundary" else ""
     elif isinstance(native, dict):
-        blocking = [
-            o for o in body.get("observations") or []
-            if o.get("source") == NATIVE_ROLE and o.get("rating") == "blocking"
-        ] + [
-            {"oid": e.get("fid") or e.get("oid"), "title": e.get("title")}
-            for e in (*(body.get("findings") or []), *(body.get("observations") or []))
-            if any(n.get("rating") == "blocking" for n in e.get("native") or [])
-        ]
+        blocking = [f.get("fid") for f in body.get("findings") or [] if f.get("source") == NATIVE_ROLE]
         rated = native_review.rated_clause(fact.get("id"), native, body.get("stage"), blocking)
     return native_review.next_action_clause(prawduct_dir, fact.get("id"), rated, lead)
 
@@ -8800,7 +8788,12 @@ def fact_to_cache_record(
         for key in ("scope", "closure", "members"):
             if f.get(key):
                 entry[key] = f[key]
-        # Additive (#1355): the paired native review rated this same defect.
+        # Additive (#1355): a native BLOCKING names its instrument, its rating
+        # and the Critic item it rates higher; a Critic finding the paired
+        # native review also rated says so.
+        for key in ("source", "native_index", "rating", "duplicate_of"):
+            if f.get(key) is not None:
+                entry[key] = f[key]
         if f.get("native"):
             entry["native"] = [dict(n) for n in f["native"]]
         # Additive key; the schema validator checks required fields only and

@@ -1,9 +1,9 @@
-"""A development build's boundary review, and a sample of its inner ``chunk``
-and ``verify-resolutions`` reviews, start the host's native review beside the
-Critic (#1130, #1166), and nothing else does.
+"""A development build's boundary review, and every inner ``chunk`` and
+``verify-resolutions`` review, start the host's native review beside the
+Critic (#1130, #1166, #1355), and nothing else does.
 
-``critic-begin`` decides the pairing once, in code: a ``cumulative`` review or
-a sampled inner one, a development build (``-dev`` in the plugin version), and
+``critic-begin`` decides the pairing once, in code: a ``cumulative``, ``chunk``
+or ``verify-resolutions`` review, a development build (``-dev`` in the plugin version), and
 no ``native_review_pairing: false`` opt-out. When it pairs, the manifest carries a
 ``native_review`` block — the exact arguments, the wrapper prompt and the text
 path — that the coordinator dispatches verbatim. When it does not, the manifest
@@ -155,43 +155,24 @@ class TestDevelopmentBuild:
 
 
 class TestPairingDecision:
-    def test_final_never_pairs(self, tmp_path, monkeypatch):
-        """``final`` is an inner review the owner did not ask to sample — rare,
-        and not where the Critic's correctness volume is. Even an id the sample
-        would take does not pair it."""
-        monkeypatch.setattr(cc, "native_review_sampled", lambda _id: True)
-        paired, reason = cc.native_review_pairing(tmp_path, "final", version=DEV, review_id="rev-x")
+    def test_final_never_pairs(self, tmp_path):
+        """``final`` is an inner review the owner did not ask to pair: rare,
+        and not where the Critic's correctness volume is."""
+        paired, reason = cc.native_review_pairing(tmp_path, "final", version=DEV)
         assert not paired
         assert "final" in reason
 
     @pytest.mark.parametrize("mode", ["chunk", "verify-resolutions"])
-    def test_an_unsampled_inner_review_does_not_pair(self, tmp_path, monkeypatch, mode):
-        monkeypatch.setattr(cc, "native_review_sampled", lambda _id: False)
-        paired, reason = cc.native_review_pairing(tmp_path, mode, version=DEV, review_id="rev-x")
-        assert not paired
-        assert "sample" in reason
+    def test_every_inner_correctness_review_pairs(self, tmp_path, mode):
+        """Every one, on a development build (owner, 2026-12-23): once a
+        native BLOCKING gates, a round that skipped it would gate on less."""
+        assert cc.native_review_pairing(tmp_path, mode, version=DEV) == (True, "paired")
 
     @pytest.mark.parametrize("mode", ["chunk", "verify-resolutions"])
-    def test_a_sampled_inner_review_pairs(self, tmp_path, monkeypatch, mode):
-        monkeypatch.setattr(cc, "native_review_sampled", lambda _id: True)
-        assert cc.native_review_pairing(tmp_path, mode, version=DEV, review_id="rev-x") == (True, "paired")
-
-    @pytest.mark.parametrize("mode", ["chunk", "verify-resolutions"])
-    def test_a_sampled_inner_review_still_honours_release_and_opt_out(self, tmp_path, monkeypatch, mode):
-        monkeypatch.setattr(cc, "native_review_sampled", lambda _id: True)
-        assert not cc.native_review_pairing(tmp_path, mode, version=RELEASED, review_id="rev-x")[0]
+    def test_an_inner_review_still_honours_release_and_opt_out(self, tmp_path, mode):
+        assert not cc.native_review_pairing(tmp_path, mode, version=RELEASED)[0]
         (tmp_path / "project-state.yaml").write_text("native_review_pairing: false\n")
-        assert not cc.native_review_pairing(tmp_path, mode, version=DEV, review_id="rev-x")[0]
-
-    def test_the_sample_is_one_in_six_and_reproducible(self):
-        """Chosen from the review id, so the same review always gets the same
-        answer and no clock or random state decides what is measured."""
-        ids = [f"rev-20261113T{i:06d}Z-{i * 7919 % 16**8:08x}" for i in range(1200)]
-        taken = [i for i in ids if cc.native_review_sampled(i)]
-        assert cc.NATIVE_REVIEW_INNER_SAMPLE == 6
-        assert 140 <= len(taken) <= 260, len(taken)
-        assert [i for i in ids if cc.native_review_sampled(i)] == taken
-        assert not cc.native_review_sampled(None)
+        assert not cc.native_review_pairing(tmp_path, mode, version=DEV)[0]
 
     def test_a_dev_cumulative_pairs(self, tmp_path):
         assert cc.native_review_pairing(tmp_path, "cumulative", version=DEV) == (True, "paired")
@@ -781,13 +762,12 @@ class TestSidecarFailure:
         assert any("dispatch record was not written" in n and "disk full" in n for n in result["notes"]), result["notes"]
 
 
-# --- The inner sample (#1166) --------------------------------------------------
+# --- Inner reviews (#1166, #1355) --------------------------------------------------
 
 
 def _inner(repo: Path, monkeypatch, mode: str = "chunk") -> dict:
-    """A sampled inner review of a dirty working tree: the shape most inner
+    """An inner review of a dirty working tree: the shape most inner
     reviews have, with no head commit to name."""
-    monkeypatch.setattr(cc, "native_review_sampled", lambda _id: True)
     (repo / "src/app.py").write_text("x = 3\n")
     (repo / "src/new.py").write_text("y = 1\n")  # untracked: the Critic's capture takes it in
     return _begin(repo, mode, monkeypatch, DEV)
@@ -875,8 +855,8 @@ class TestInnerRange:
         got = cc.native_review_range(branch_repo, None, "0" * 40, None, "0" * 40, "rev-t")
         assert got["status"] == "error" and got["reason"]
 
-    def test_control_an_unsampled_inner_review_writes_and_says_nothing(self, branch_repo, monkeypatch):
-        monkeypatch.setattr(cc, "native_review_sampled", lambda _id: False)
+    def test_control_an_opted_out_inner_review_writes_and_says_nothing(self, branch_repo, monkeypatch):
+        (branch_repo / ".prawduct" / "project-state.yaml").write_text("native_review_pairing: false\n")
         (branch_repo / "src/app.py").write_text("x = 3\n")
         result = _begin(branch_repo, "chunk", monkeypatch, DEV)
         assert "native_review" not in result["manifest"]
@@ -1493,30 +1473,83 @@ class TestTheRatedListMergesIntoTheFact:
         assert rc == 0, message
         return _review_fact(repo, result["id"])["body"]
 
-    def test_a_native_item_rated_blocking_is_recorded_so_and_gates_as_an_observation(self, rated_round, tmp_path):
+    def test_a_native_item_rated_blocking_is_a_blocking_finding(self, rated_round, tmp_path):
+        """Owner ruling 2026-12-23, after the calibration: it gates like a Critic
+        BLOCKING finding, under the round's next ``R-n``. The item rated
+        observation stays an observation: the control."""
         repo, result = rated_round
         body = self._consolidated(rated_round, tmp_path, _rated(result["manifest"]))
-        native = [o for o in body["observations"] if o.get("source") == "native"]
-        assert [(o["native_index"], o["rating"]) for o in native] == [(1, "blocking"), (2, "observation")]
-        assert all(o["oid"].startswith("O-") for o in native)
-        assert body["counts"]["blocking"] == 0, "native ratings gate nothing yet"
+        [native] = [f for f in body["findings"] if f.get("source") == "native"]
+        assert native["severity"] == "blocking" and native["native_index"] == 1 and native["rating"] == "blocking"
+        assert native["fid"] == f"R-{len(body['findings'])}"
+        assert body["counts"]["blocking"] == 1
+        assert [(o["native_index"], o["rating"]) for o in body["observations"] if o.get("source") == "native"] == [
+            (2, "observation")]
         cached = json.loads((repo / ".prawduct" / ".critic-findings.json").read_text())
-        assert [(o.get("source"), o.get("rating")) for o in cached["observations"] if o.get("source")] == [
-            ("native", "blocking"), ("native", "observation")]
+        [entry] = [f for f in cached["findings"] if f.get("source") == "native"]
+        assert (entry["fid"], entry["severity"], entry["rating"]) == (native["fid"], "blocking", "blocking")
+        assert cached["next_action"].startswith("1 BLOCKING finding(s) gate this work."), cached["next_action"]
+        assert f"gate like the Critic's: {native['fid']} (`source: native`)" in cached["next_action"]
 
-    def test_a_duplicate_merges_into_the_critic_item_it_names_with_both_ratings(self, rated_round, tmp_path):
+    def test_a_blocking_duplicate_of_a_lower_critic_item_gates_beside_it(self, rated_round, tmp_path):
+        """The Critic rated the defect WARNING and the native review BLOCKING:
+        the native rating gates as its own finding naming the Critic item, and
+        the Critic's rating stays as the Critic wrote it."""
         repo, result = rated_round
         role = result["manifest"]["roster"][0]
         rated = _rated(result["manifest"])
         rated["findings"][0]["duplicate_of"] = f"{role}#F1"
         body = self._consolidated(rated_round, tmp_path, rated)
-        [finding] = [f for f in body["findings"] if f["title"] == f"{role}-FINDING"]
-        assert finding["native"] == [{"index": 1, "rating": "blocking"}]
-        assert finding["severity"] == "warning", "the higher rating is recorded, not applied, until gating"
+        [critic] = [f for f in body["findings"] if f["title"] == f"{role}-FINDING"]
+        assert critic["severity"] == "warning" and "native" not in critic
+        [native] = [f for f in body["findings"] if f.get("source") == "native"]
+        assert native["severity"] == "blocking" and native["duplicate_of"] == critic["fid"]
         [observation] = [o for o in body["observations"] if o["title"] == f"{role}-OBSERVATION"]
         assert observation["native"] == [{"index": 3, "rating": "observation"}]
-        assert not [o for o in body["observations"] if o.get("native_index") in (1, 3)]
+        assert not [o for o in body["observations"] if o.get("native_index") == 3]
         assert body["native"]["duplicates"] == 2
+
+    def test_a_blocking_duplicate_of_a_critic_blocker_only_annotates_it(self, rated_round, tmp_path):
+        """Nothing more to gate: the one defect is already BLOCKING, so it is
+        not counted twice."""
+        repo, result = rated_round
+        role = result["manifest"]["roster"][0]
+        partial = cc.partial_path(repo / ".prawduct", role, result["id"])
+        data = json.loads(partial.read_text())
+        data["findings"][0]["severity"] = "blocking"
+        partial.write_text(json.dumps(data))
+        rated = _rated(result["manifest"])
+        rated["findings"][0]["duplicate_of"] = f"{role}#F1"
+        body = self._consolidated(rated_round, tmp_path, rated)
+        [critic] = [f for f in body["findings"] if f["title"] == f"{role}-FINDING"]
+        assert critic["native"] == [{"index": 1, "rating": "blocking"}]
+        assert not [f for f in body["findings"] if f.get("source") == "native"]
+        assert body["counts"]["blocking"] == 1
+
+    def test_the_coverage_gate_holds_a_native_blocker_until_it_is_resolved(self, rated_round, tmp_path):
+        """What a verify pass writes for any blocker — a resolution fact naming
+        the review and the fid — clears a native one: no path of its own."""
+        from lib import coverage_algebra
+
+        repo, result = rated_round
+        body = self._consolidated(rated_round, tmp_path, _rated(result["manifest"]))
+        [native] = [f for f in body["findings"] if f.get("source") == "native"]
+        changed = list(body["files_changed"])
+
+        def verdict():
+            facts = evidence.facts_of_kind(evidence.read_facts(repo), "review") + evidence.facts_of_kind(
+                evidence.read_facts(repo), "resolution")
+            return coverage_algebra.coverage_verdict(facts, body["base_tree"], body["head_tree"],
+                                                     lambda _a, _b: changed)
+
+        blocked = verdict()
+        assert blocked["status"] == "blocked", blocked
+        assert [(u["review_id"], u["fid"]) for u in blocked["unresolved"]] == [(result["id"], native["fid"])]
+        appended = evidence.append_fact(repo, "resolution", f"rev-verify:{result['id']}:{native['fid']}", {
+            "finding": {"review_id": result["id"], "fid": native["fid"]}, "disposition": "fixed",
+            "verified_by": "rev-verify", "at_tree": body["head_tree"], "rationale": "fixed"})
+        assert appended["status"] == "appended", appended
+        assert verdict()["status"] == "covered"
 
     def test_a_list_that_no_longer_validates_is_recorded_unrated_not_refused(self, rated_round, tmp_path, capsys):
         repo, result = rated_round
@@ -1529,39 +1562,43 @@ class TestTheRatedListMergesIntoTheFact:
 
 
 class TestTheRatedSentence:
-    """Owner ruling 2026-12-23: an inner round names only native items rated BLOCKING; a
-    boundary round points to the whole rated list."""
+    """Owner rulings 2026-12-23: a native BLOCKING is a blocking finding of the round, and the
+    sentence says which of the round's blocking ids are the native review's; an inner round says
+    nothing more of the list, a boundary round points to the whole of it."""
 
     NATIVE = {"state": "rated", "rated_blocking": 1, "rated_observation": 2, "duplicates": 0,
               "waited_seconds": 3}
 
     def _fact(self, stage: str) -> dict:
-        return {"id": "rev-x", "body": {"stage": stage, "native": self.NATIVE, "findings": [], "observations": [
+        return {"id": "rev-x", "body": {"stage": stage, "native": self.NATIVE, "findings": [
+            {"fid": "R-1", "title": "CRITIC-BLOCKER", "severity": "blocking"},
+            {"fid": "R-2", "title": "NATIVE-BLOCKER", "severity": "blocking", "source": "native",
+             "rating": "blocking"},
+        ], "observations": [
             {"oid": "O-1", "title": "CRITIC-NOTE"},
-            {"oid": "O-2", "title": "NATIVE-BLOCKER", "source": "native", "rating": "blocking"},
-            {"oid": "O-3", "title": "NATIVE-STYLE", "source": "native", "rating": "observation"},
+            {"oid": "O-2", "title": "NATIVE-STYLE", "source": "native", "rating": "observation"},
         ]}}
 
-    def test_an_inner_round_names_only_the_items_rated_blocking(self, tmp_path):
+    def test_it_names_the_native_blockers_and_not_the_critics(self, tmp_path):
         sentence = cc._native_clause(tmp_path / ".prawduct", self._fact("inner"))
-        assert "O-2 NATIVE-BLOCKER" in sentence
-        assert "NATIVE-STYLE" not in sentence and "CRITIC-NOTE" not in sentence
+        assert "gate like the Critic's: R-2 (`source: native`)" in sentence, sentence
+        assert "R-1" not in sentence and "gates nothing" not in sentence
+
+    def test_an_inner_round_says_nothing_more_of_the_list(self, tmp_path):
+        sentence = cc._native_clause(tmp_path / ".prawduct", self._fact("inner"))
+        assert "NATIVE-STYLE" not in sentence and "native-review show" not in sentence
 
     def test_a_boundary_round_points_to_the_whole_list(self, tmp_path):
         sentence = cc._native_clause(tmp_path / ".prawduct", self._fact("boundary"))
         assert "`source: native`" in sentence and "native-review show rev-x" in sentence
         assert "1 BLOCKING, 2 observation(s)" in sentence
 
-    def test_an_inner_round_with_nothing_rated_blocking_names_nothing(self, tmp_path):
+    def test_with_no_native_blocker_it_names_none(self, tmp_path):
         fact = self._fact("inner")
-        fact["body"]["observations"] = fact["body"]["observations"][:1]
+        fact["body"]["findings"] = fact["body"]["findings"][:1]
         sentence = cc._native_clause(tmp_path / ".prawduct", fact)
-        assert "Rated BLOCKING" not in sentence
-
-    def test_a_duplicate_rated_blocking_is_named_by_the_critic_items_id(self, tmp_path):
-        fact = self._fact("inner")
-        fact["body"]["findings"] = [{"fid": "R-1", "title": "SHARED", "native": [{"index": 1, "rating": "blocking"}]}]
-        assert "R-1 SHARED" in cc._native_clause(tmp_path / ".prawduct", fact)
+        assert "1 BLOCKING, 2 observation(s)" in sentence
+        assert "gate like" not in sentence
 
 
 class TestTheWrapperIsToldToRateAndSubmit:
@@ -1667,4 +1704,6 @@ class TestChunk02ReviewFixes:
         assert cc.consolidate(repo, trigger="explicit") == 0
         body = _review_fact(repo, result["id"])["body"]
         assert body["native"]["duplicates"] == 0
-        assert [o["native_index"] for o in body["observations"] if o.get("source") == "native"] == [1, 2, 3]
+        # Item 1 was rated BLOCKING, so it stands alone among the findings.
+        assert [f["native_index"] for f in body["findings"] if f.get("source") == "native"] == [1]
+        assert [o["native_index"] for o in body["observations"] if o.get("source") == "native"] == [2, 3]

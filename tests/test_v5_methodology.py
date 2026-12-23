@@ -1334,7 +1334,11 @@ LAST_MEASURED_TOKENS = {
     # norm owns it) paid a word. Then the boundary review's fix round: what sends a bounded repeat to
     # the full span is a file still owed a read, not only a never-read one. Priced against
     # maintainer reads only.
-    "skills/critic/review-cycle.md": 8496,
+    # -5 on 2026-12-23 (review-gates-native-rating Chunk 04, #1355): the manifest's `native_review`
+    # line no longer says the wrapper is sampled at the inner stage and never awaited (both false
+    # now) and says its BLOCKING items are `source: native` findings; paid by cutting the PR-gate
+    # sentence's restatement of the gate the section's first lines already describe.
+    "skills/critic/review-cycle.md": 8491,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -7257,7 +7261,8 @@ class TestReviewCycle:
         # RAISED 8196 -> 8365 (review-gates-repeat-rounds Chunk 02, #1355) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 8365 -> 8490 (review-gates-repeat-rounds Chunk 03, #1355) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 8490 -> 8497 (review-gates-repeat-rounds Chunk 05, #1355) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 8497, f"review-cycle.md is ~{tokens} tokens, should be <8497"
+        # LOWERED 8497 -> 8492 (review-gates-native-rating Chunk 04): the trim landed under it.
+        assert tokens < 8492, f"review-cycle.md is ~{tokens} tokens, should be <8492"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to

@@ -543,13 +543,13 @@ boundary_review: per_release
 ## native_review_pairing (development builds only, on by default)
 
 Only a development build of the plugin (a `-dev` version) reads this key. There, every
-`cumulative` review, and one in six `chunk` and `verify-resolutions` reviews (chosen by review id),
-also starts the host's native `/code-review` over the same interval, at `high`, so the two
-reviews can be compared before any Critic goal is handed to it (#1130, #1166). The native review
-runs beside the Critic's reviewers and rates its own findings against theirs (#1355); once every
-reviewer has reported, consolidation waits up to five minutes for that rated list, so the round's
-record holds both. It blocks nothing yet. An inner review's `NEXT-ACTION` names only the native
-items rated BLOCKING; a boundary review's points to the whole rated list. Its text is kept per clone in `.prawduct/.native-reviews/`. An inner review of a working
+`cumulative`, `chunk` and `verify-resolutions` review also starts the host's native `/code-review`
+over the same interval, at `high` (#1130, #1355). The native review runs beside the Critic's
+reviewers and rates its own findings against theirs; once every reviewer has reported,
+consolidation waits up to five minutes for that rated list, so the round's record holds both. An
+item it rates BLOCKING is a BLOCKING finding of the round (`source: native`), cleared like any
+other by a fix and `verify-resolutions`. An inner review's `NEXT-ACTION` says nothing more of the
+list; a boundary review's points to the whole of it. Its text is kept per clone in `.prawduct/.native-reviews/`. An inner review of a working
 tree is handed to the native review as a range whose working-tree end (and base, when no commit
 holds it) is an unreachable commit over the reviewed tree; recording the run pins both reviewed
 trees under `refs/prawduct/native-trees/` until the experiment stops. The native review runs in a
