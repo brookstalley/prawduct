@@ -4676,6 +4676,11 @@ def begin_review(
             "reason": active_dispatch_refusal(prawduct_dir, age_s, active),
         }
 
+    # Before anything below lists what is uncommitted, the evidence check
+    # included: a paired native review runs in an agent worktree inside this
+    # checkout, on disk until after consolidation.
+    unignored = gitstate.ignore_agent_worktrees(project_dir)
+
     # STALE-EVIDENCE PRECONDITION (#724) — verify-resolutions only, and BEFORE
     # anything is derived: no scope, no tree capture, no anchor read, no
     # manifest, no marker. That mode rates new findings from the inner BLOCKING
@@ -4804,6 +4809,11 @@ def begin_review(
     # The first chunk named, for the readers keyed on one: record-lint, the
     # review budget, and the `guard-refusal` bodies below.
     chunk = declared_chunks[0] if declared_chunks else None
+
+    if unignored is not None:
+        notes_scope.append(
+            f"an agent worktree under .claude/worktrees/ may read as a change to this tree: {unignored}"
+        )
 
     capture = evidence.capture_tree(project_dir)
     if capture.get("status") != "ok":

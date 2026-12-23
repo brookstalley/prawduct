@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent / "plugin"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from lib import contribution, core, ledger, native_review  # noqa: E402
+from lib import contribution, core, evidence, gitstate, ledger, native_review  # noqa: E402
 from lib import critic_consolidate as cc  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 from _hook_inproc import run_hook  # noqa: E402
@@ -72,6 +72,67 @@ def _begin(repo: Path, mode: str, monkeypatch, version: str) -> dict:
     result = cc.begin_review(repo, mode, force=True, session_model="claude-opus-5-5")
     assert result["status"] == "ok", result
     return result
+
+
+class TestAgentWorktreesAreNotThisTree:
+    """The paired review runs in a worktree the host puts inside the checkout.
+    Where the host has not excluded that folder for git, it read as a change to
+    the reviewed tree and consolidation refused (#1364)."""
+
+    def _add_worktree(self, repo: Path) -> None:
+        _git(repo, "worktree", "add", "-q", "--detach", ".claude/worktrees/agent-x")
+
+    def test_one_made_after_dispatch_is_no_change_to_any_reader(self, branch_repo, monkeypatch):
+        _begin(branch_repo, "cumulative", monkeypatch, DEV)
+        reviewed = evidence.capture_tree(branch_repo)["tree"]
+        self._add_worktree(branch_repo)
+        assert evidence.capture_tree(branch_repo)["tree"] == reviewed
+        assert cc.no_judgeable_wip(branch_repo)
+        _git(branch_repo, "add", "-A")  # what a builder commits is what was reviewed
+        assert _git(branch_repo, "write-tree") == reviewed
+
+    def test_one_left_from_before_does_not_hide_committed_work(self, branch_repo, monkeypatch):
+        self._add_worktree(branch_repo)
+        assert not cc.no_judgeable_wip(branch_repo)  # the fixture's clone does not exclude it
+        manifest = _begin(branch_repo, "chunk", monkeypatch, RELEASED)["manifest"]
+        assert "src/app.py" in manifest["files_changed"]
+
+    def test_the_rule_is_added_once_and_keeps_what_the_file_held(self, branch_repo):
+        exclude = branch_repo / ".git" / "info" / "exclude"
+        exclude.write_text("local.bin")  # no newline at the end
+        for _ in range(2):
+            assert gitstate.ignore_agent_worktrees(branch_repo) is None
+        assert exclude.read_text() == "local.bin\n**/.claude/worktrees/\n"
+
+    def test_a_clone_that_ignores_it_already_is_left_alone(self, branch_repo):
+        (branch_repo / ".gitignore").write_text(".claude/\n")
+        exclude = branch_repo / ".git" / "info" / "exclude"
+        before = exclude.read_bytes() if exclude.exists() else None
+        assert gitstate.ignore_agent_worktrees(branch_repo) is None
+        assert (exclude.read_bytes() if exclude.exists() else None) == before
+
+    def test_a_gitignore_that_re_includes_it_is_said_and_adds_one_line(self, branch_repo):
+        (branch_repo / ".gitignore").write_text(".claude/*\n!.claude/worktrees/\n")
+        for _ in range(2):
+            assert "re-includes" in gitstate.ignore_agent_worktrees(branch_repo)
+        held = (branch_repo / ".git" / "info" / "exclude").read_bytes().splitlines()
+        assert held.count(gitstate.AGENT_WORKTREES_RULE) == 1
+
+    def test_it_is_added_before_the_stale_evidence_check(self, branch_repo, monkeypatch):
+        seen = []
+        monkeypatch.setattr(cc, "_stale_test_evidence", lambda d: seen.append(
+            _git(d, "check-ignore", ".claude/worktrees/agent/")))
+        cc.begin_review(branch_repo, "verify-resolutions", session_model="claude-opus-5-5")
+        assert len(seen) == 1
+
+    def test_failing_to_add_it_is_said_and_stops_nothing(self, branch_repo, monkeypatch):
+        with monkeypatch.context() as m:
+            m.setattr(gitstate, "git_common_dir", lambda _cwd: None)
+            reason = gitstate.ignore_agent_worktrees(branch_repo)
+        assert reason and "git directory" in reason
+        monkeypatch.setattr(gitstate, "ignore_agent_worktrees", lambda _dir: reason)
+        notes = _begin(branch_repo, "cumulative", monkeypatch, RELEASED)["notes"]
+        assert any(".claude/worktrees/ may read as a change" in n for n in notes), notes
 
 
 class TestDevelopmentBuild:
