@@ -8963,7 +8963,7 @@ def cmd_infer_critic_mode(project_dir: Path, args: str | None) -> int:
     if lib_root not in sys.path:
         sys.path.insert(0, lib_root)
     try:
-        from lib import infer_mode  # noqa: PLC0415 — lazy keeps top-level cheap
+        from lib.critic_mode import infer_mode  # noqa: PLC0415 — lazy keeps top-level cheap
     except ImportError:
         print(
             "infer-critic-mode unavailable (could not import the plugin lib/ from "

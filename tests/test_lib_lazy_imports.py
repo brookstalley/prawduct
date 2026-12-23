@@ -1,17 +1,21 @@
-"""Lazy-import discipline for the ``lib`` package (STH-9V4K, Chunk 1).
+"""Import discipline for the ``lib`` package.
 
-``lib/__init__.py`` re-exports a flat API (``from lib import infer_mode``,
-``from lib import GITIGNORE_ENTRIES``, …) via a PEP-562 ``__getattr__`` that
-lazy-imports the owning submodule on first access — it must NOT eager-import the
-heavy submodules. This guards the hook's hot path: ``bin/prawduct-hook`` imports
-lib lazily inside functions and is "robust even on an incomplete plugin
-install"; eager re-exports would couple every ``from lib import <leaf>`` to every
-heavy module's importability (and cost ~34ms). These tests pin both halves of
-the contract: the isolation property AND the preserved flat API.
+Two halves. **Isolation**: importing a leaf submodule must not load the heavy
+ones. This guards the hook's hot path: ``bin/prawduct-hook`` imports lib lazily
+inside functions and is "robust even on an incomplete plugin install"; a package
+that loaded its submodules eagerly would couple every ``from lib import <leaf>``
+to every heavy module's importability (and cost ~34ms). **No edges**:
+``lib/__init__.py`` holds no import, no re-exported name and no module
+``__getattr__``, because every importer of any submodule runs it, so whatever it
+reaches is in every test's dependency closure, which is what a test runner keys
+a cached result on. A lazy ``__getattr__`` map (the flat API this package used
+to carry) passes the isolation half and fails this one: the runner counts each
+module the map names. Each former flat name is imported from its own module.
 """
 
 from __future__ import annotations
 
+import ast
 import subprocess
 import sys
 from pathlib import Path
@@ -20,10 +24,9 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent / "plugin"
 
-# The flat API the package must keep resolving via ``from lib import <name>``
-# and ``lib.<name>``. Hard-coded as the contract (not derived from the
-# implementation's map) so that dropping an export from ``__init__`` fails here.
-EXPECTED_FLAT_EXPORTS = frozenset({
+# The flat API the package used to re-export (``from lib import <name>``,
+# ``lib.<name>``). Hard-coded, so a re-export creeping back fails here.
+FORMER_FLAT_EXPORTS = frozenset({
     # core
     "BLOCK_BEGIN", "BLOCK_END", "BUILD_PLAN_POINTER_KEY", "DEFAULT_BUILD_PLAN_REL",
     "FRAMEWORK_DIR", "GITIGNORE_ENTRIES", "MANAGED_FILES", "PRAWDUCT_VERSION",
@@ -220,62 +223,96 @@ class TestLazyIsolation:
         assert reached == [], f"core.py imports buildplan_refs at line(s) {reached}"
 
     @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
-    def test_accessing_one_flat_name_loads_only_its_owner(self):
-        # Touching a core-owned name must not import advisory_store/critic_mode/etc.
+    def test_importing_one_former_flat_name_loads_only_its_owner(self):
+        # A core-owned name, imported from core, must not import advisory_store/critic_mode/etc.
         dragged = _clean_import_probe(
-            "import lib; lib.GITIGNORE_ENTRIES", HEAVY_SUBMODULES
+            "from lib.core import GITIGNORE_ENTRIES", HEAVY_SUBMODULES
         )
         assert dragged == set(), (
-            f"accessing lib.GITIGNORE_ENTRIES pulled in {sorted(dragged)} — "
-            "__getattr__ must import only the owning submodule (core)"
+            f"importing GITIGNORE_ENTRIES from lib.core pulled in {sorted(dragged)} — "
+            "lib/__init__.py must load nothing"
         )
 
 
-class TestFlatApiPreserved:
-    """Every previously-eager export must still resolve, both forms."""
+def init_edges(source: str) -> list[str]:
+    """Every way ``source`` (a package ``__init__``) could reach another module: an
+    import statement (``from __future__`` aside, which loads nothing), a call to
+    ``importlib.import_module`` or ``__import__``, and a module-level
+    ``__getattr__``, which exists to load on access. Each is ``"<line>: <what>"``."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+            continue
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            found.append(f"{node.lineno}: import")
+        elif isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            if name in ("import_module", "__import__"):
+                found.append(f"{node.lineno}: {name}()")
+        elif isinstance(node, ast.FunctionDef) and node.name in ("__getattr__", "__dir__"):
+            found.append(f"{node.lineno}: def {node.name}")
+    return found
 
-    def test_all_expected_names_resolve_via_attribute(self):
-        import lib
 
-        missing = [n for n in sorted(EXPECTED_FLAT_EXPORTS) if not hasattr(lib, n)]
-        assert not missing, f"flat exports no longer resolve via lib.<name>: {missing}"
+class TestThePackageCarriesNoEdges:
+    """``lib/__init__.py`` reaches no module, and exports no flat name."""
 
-    def test_representative_from_imports(self):
-        # Exercise the `from lib import X` form across each owning submodule.
-        from lib import GITIGNORE_ENTRIES, infer_mode  # noqa: F401
-        from lib import run_sync_advisories, list_advisories, count_pending  # noqa: F401
+    def test_init_reaches_no_module(self):
+        source = (REPO_ROOT / "lib" / "__init__.py").read_text(encoding="utf-8")
+        assert init_edges(source) == [], (
+            "lib/__init__.py reaches other modules; every importer of any lib submodule "
+            "then carries them in its dependency closure. Import names from their own module."
+        )
+
+    @pytest.mark.parametrize("source", [
+        "import importlib\n",
+        "from .core import GITIGNORE_ENTRIES\n",
+        "def __getattr__(name):\n    return name\n",
+        "def f():\n    import importlib\n    return importlib.import_module('lib.core')\n",
+        "x = __import__('lib.core')\n",
+    ], ids=["import", "relative-from", "module-getattr", "nested-import-module", "dunder-import"])
+    def test_the_edge_check_sees_each_form(self, source: str):
+        """The control: each form a package ``__init__`` has used, or could, to reach
+        a module must be reported, or the empty answer above means nothing."""
+        assert init_edges(source)
+
+    def test_the_edge_check_passes_a_docstring_and_future_import(self):
+        assert init_edges('"""Doc."""\nfrom __future__ import annotations\n') == []
+
+    @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
+    def test_no_former_flat_name_resolves_on_the_package(self):
+        """In a fresh interpreter, so no submodule an earlier test imported has set
+        an attribute on the package: every former flat name is gone from ``lib``."""
+        code = (
+            "import lib\n"
+            f"print(','.join(sorted(n for n in {sorted(FORMER_FLAT_EXPORTS)!r} "
+            "if hasattr(lib, n))))\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code], cwd=str(REPO_ROOT),
+            capture_output=True, text=True, timeout=30,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "", f"lib still exports: {result.stdout.strip()}"
+
+    def test_a_former_flat_name_does_not_import_from_the_package(self):
+        with pytest.raises(ImportError):
+            from lib import infer_mode  # noqa: F401
+        from lib.critic_mode import infer_mode  # noqa: F401  — its owner still has it
 
         assert callable(infer_mode)
-        assert isinstance(GITIGNORE_ENTRIES, list)
 
-    def test_submodule_exports_resolve(self):
-        # `from lib import plan_index` / `waivers` — native submodule access.
-        # `views` was the first of these until it was deleted; both of its
-        # successors took its place, so both are exercised here.
+    def test_submodule_imports_resolve(self):
+        # `from lib import plan_index` resolves natively through the import system.
         from lib import change_log, plan_index, waivers
 
         assert change_log.__name__ == "lib.change_log"
         assert plan_index.__name__ == "lib.plan_index"
         assert waivers.__name__ == "lib.waivers"
 
-    def test_bare_attribute_access_resolves_every_submodule_export(self):
-        """The form `_SUBMODULE_EXPORTS` exists FOR — `lib.<name>` with no prior
-        submodule import — asserted over the whole set rather than a sample, so
-        adding a member without it working fails here."""
-        import lib
-
-        for name in sorted(lib._SUBMODULE_EXPORTS):
-            assert getattr(lib, name).__name__ == f"lib.{name}"
-
     def test_unknown_attribute_raises(self):
         import lib
 
         with pytest.raises(AttributeError):
             lib.this_name_does_not_exist  # noqa: B018
-
-    def test_dir_includes_lazy_exports(self):
-        import lib
-
-        names = set(dir(lib))
-        assert EXPECTED_FLAT_EXPORTS <= names
-        assert {"change_log", "plan_index", "waivers"} <= names

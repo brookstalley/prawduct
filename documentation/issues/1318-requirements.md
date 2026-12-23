@@ -59,6 +59,37 @@ issue has not named. Candidates, none yet confirmed:
 Which of these dominates decides the change, so this item's first deliverable is the attribution,
 not a fix.
 
+## Findings (2026-12-23, `chore/test-efficiency`, plan `test-cache-closure`)
+
+The issue's stated cause holds in testament's terms, though not in `sys.modules` terms, and the
+section above measured the wrong thing. testament's closure is static: it counts every import
+statement in a file a test reaches, at any depth (function-level imports included), and charges a
+module loaded through `importlib.import_module` to the file that called it (`testament guide
+optimize`, "Narrow what each test imports": a package `__init__` that loads names lazily puts each
+lazily loaded module in every importer's closure). `sys.modules` after an import shows what ran,
+not what testament keys.
+
+- R1/R3, the paths. On `develop` at `24c52cf3`, 106 non-test paths sit in at least 90% of
+  closures, all at 100%: `.prawduct/`, `plugin/VERSION` and 104 `plugin/lib/` modules
+  (`testament cacheability --project prawduct --branch develop --since 1d --limit 400 --json` →
+  `result.tier2.suites[0].top_files`, `results` at least 0.9 of the largest).
+- R3, the owners. Two edges, each sufficient alone. (1) `plugin/lib/__init__.py`'s lazy map: its
+  named modules (`core`, `advisory_store`, `advisory_cmd`, `critic_mode`,
+  `operator_verification`, `change_log`, `plan_index`, `waivers`) reach 104 lib modules, and every
+  test imports some `lib.<x>`, so every test runs `__init__`. (2) `tests/conftest.py`'s autouse
+  live-collector guard imported `lib.contribution`, which reaches 78 (through `evidence` and
+  `stats`). A static model of the rule above, weighted by each file's test count, reproduces 105
+  with both edges, 78 with only the conftest edge, and 2 (`lib/__init__.py`, `lib/clock.py`) with
+  neither. The model is a scratch script, not committed; the runner's figure after the change is the
+  measurement (`.prawduct/changes/test-cache-closure.md`).
+- R2, process history: not needed to explain the figure; the static rule accounts for all of it.
+- Candidates 1 and 4 (run-time data reads, the hook script): present in hook tests' closures, but
+  under 90% once the two edges are cut (about 87% for `core`, `gitstate`, `plan_index`).
+- R8: the general shape is a package `__init__` with a module `__getattr__` that calls
+  `importlib.import_module`. `determinism_lint.INIT_CHECK` catches only an `__init__` importing every
+  submodule; widening it is listed for #1371, which owns that file. This repo's own guard is
+  `tests/test_lib_lazy_imports.py::TestThePackageCarriesNoEdges`.
+
 ## Who is affected
 
 - **The framework builder**: every branch that edits plugin code re-runs nearly the full suite on

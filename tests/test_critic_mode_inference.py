@@ -9,8 +9,7 @@ and porcelain status output (the three subprocess shapes the helper
 relies on).
 
 The module under test lives in ``lib/critic_mode.py`` (the plugin's
-governance lib) and is re-exported as ``lib.infer_mode``; tests import
-the package-level name to confirm the re-export works end-to-end.
+governance lib); tests import it from there, as the hook does.
 """
 
 from __future__ import annotations
@@ -27,7 +26,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent / "plugin"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from lib import buildplan_refs, coverage_algebra, critic_mode, infer_mode  # noqa: E402 — sys.path mutated above
+from lib import buildplan_refs, coverage_algebra, critic_mode  # noqa: E402 — sys.path mutated above
+from lib.critic_mode import infer_mode  # noqa: E402
 from lib import evidence, plan_mint, work_unit  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 from _hook_inproc import run_hook  # noqa: E402

@@ -174,3 +174,41 @@ class TestNonRootMarker:
         conftest.pytest_collection_modifyitems(Config(), [marked, plain])
         assert ("skip" in marked.added) is skipped
         assert "skip" not in plain.added
+
+
+class TestLiveCollectorGuard:
+    """The suite-wide refusal of the deployed collector, which names the host rather than
+    importing the client (the client's reach would be in every test's closure)."""
+
+    def test_the_spelled_host_is_the_clients_endpoint(self):
+        from urllib.parse import urlsplit
+
+        from lib import contribution
+
+        assert contribution.COLLECTOR_ENDPOINT, "no collector is pinned; the guard names one"
+        assert urlsplit(contribution.COLLECTOR_ENDPOINT).hostname == conftest.LIVE_COLLECTOR_HOST
+
+    def test_every_urllib_route_to_the_host_is_refused_and_others_pass(self, monkeypatch):
+        """Over a stand-in for the real `open`, so a broken guard reaches no network: the
+        live host is refused before the stand-in is called, by string URL and by Request,
+        through `urlopen` and through a built opener; another host reaches it."""
+        import urllib.request
+
+        reached = []
+        monkeypatch.setattr(
+            urllib.request.OpenerDirector, "open",
+            lambda self, fullurl, *a, **k: reached.append(
+                fullurl if isinstance(fullurl, str) else fullurl.full_url
+            ),
+        )
+        conftest.refuse_live_collector(monkeypatch)
+        live = f"https://{conftest.LIVE_COLLECTOR_HOST}/v1/report"
+        for call in (
+            lambda: urllib.request.urlopen(live),
+            lambda: urllib.request.build_opener().open(urllib.request.Request(live, data=b"{}")),
+        ):
+            with pytest.raises(AssertionError, match="live collector"):
+                call()
+        assert reached == []
+        urllib.request.build_opener().open("http://127.0.0.1:9/v1/report")
+        assert reached == ["http://127.0.0.1:9/v1/report"]
