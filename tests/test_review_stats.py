@@ -320,7 +320,7 @@ class TestConsolidatedBy:
         report = json.loads(_run(repo, "--json").stdout)
         assert report["consolidated_by"] == {
             "subagent-stop": 0, "explicit": 2,
-            "session-end-backstop": 1, "unrecorded": 0,
+            "session-end-backstop": 1, "native": 0, "unrecorded": 0,
         }
 
     def test_untriggered_and_unknown_values_are_unrecorded_and_pr_is_excluded(self, tmp_path):
@@ -334,7 +334,7 @@ class TestConsolidatedBy:
         report = json.loads(_run(repo, "--json").stdout)
         assert report["consolidated_by"] == {
             "subagent-stop": 1, "explicit": 0,
-            "session-end-backstop": 0, "unrecorded": 2,
+            "session-end-backstop": 0, "native": 0, "unrecorded": 2,
         }
 
     def test_the_human_report_names_every_path(self, tmp_path):
@@ -342,7 +342,7 @@ class TestConsolidatedBy:
         _write_ledger(repo, [_event(trigger="explicit")])
         out = _run(repo).stdout
         assert ("critic reviews consolidated by: subagent-stop 0, explicit 1, "
-                "session-end-backstop 0, unrecorded 0") in out
+                "session-end-backstop 0, native 0, unrecorded 0") in out
 
 
 class TestAboveReviewerCeiling:
@@ -679,7 +679,7 @@ class TestJsonSchemaStability:
         # 15 -> 16 (#1355 Chunk 01): `read_sort`, how repeat cumulatives'
         # bundle files sorted by what this branch's boundary reviews had rated.
         # Added.
-        assert report["schema_version"] == 16
+        assert report["schema_version"] == 17
         assert list(report["read_sort"]) == [
             "reviews", "unsorted", "never_read", "changed", "unchanged",
         ]
@@ -959,7 +959,7 @@ class TestDurationProvenanceSplit:
             _event(duration=300),
         ])
         report = json.loads(_run(repo, "--json").stdout)
-        assert report["schema_version"] == 16
+        assert report["schema_version"] == 17
         assert report["overall"]["duration_total_seconds"] == 900
         assert report["overall"]["duration_median_seconds"] == 450
 

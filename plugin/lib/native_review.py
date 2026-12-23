@@ -17,12 +17,21 @@ happens to the native run after that:
   ledger event — counts, the range, the clocked duration, the file and line of
   each finding, never the finding text (the text stays in the per-clone,
   gitignored file).
-- **When a boundary review consolidates** :func:`next_action_clause` tells the
-  builder, in the same ``NEXT-ACTION`` sentence that already travels to them,
-  that a second list exists and how to read it — the builder works from both
-  (#1130 step 4). It gates nothing. An inner run's list is not put to the
-  builder: the boundary pairing puts the same code's native findings to them,
-  and a second unrated list beside an inner pass would manufacture rounds.
+- **Then it rates its findings** (#1355 decision 2): :func:`brief` prints
+  each native finding beside the Critic's items and the rule they are rated
+  by; the wrapper writes the rated list in its own tree, and :func:`submit`
+  checks it (:func:`check_rated_list`), copies it into the round as the
+  ``native`` partial and consolidates. A round whose Critic reviewers are in
+  waits for that list (:func:`native_wait`), up to
+  :data:`NATIVE_WAIT_SECONDS`, so whichever lands last consolidates it.
+- **When the round consolidates** the rated list merges into the fact and the
+  fact's ``native`` block (:func:`native_block`) says what became of it. The
+  builder's ``NEXT-ACTION`` names it (:func:`rated_clause`): an inner round
+  names only the items rated BLOCKING, so it does not manufacture rounds over
+  unrated items; a boundary round points to the whole rated list (owner,
+  2026-12-23). It gates nothing yet. A round consolidated without a rating
+  falls back to :func:`next_action_clause`'s sidecar reading: at the boundary,
+  that a second list exists and how to read it; on an inner round, nothing.
 
 - **Where it runs** (#1177): the host review checks out what it reads, and
   forked in the session's checkout it detached the session's HEAD. So the
@@ -263,7 +272,7 @@ def prepare_command(review_id: str, project: str) -> str:
 
 
 def record_command(review_id: str, project: "str | None" = None) -> str:
-    """What the wrapper runs last. Given ``project`` it changes directory into
+    """What the wrapper runs once the text is written. Given ``project`` it changes directory into
     the session's checkout first: the wrapper's own tree is disposable, the
     hook's ephemeral-worktree guard refuses a state write from it, and the
     sidecar is not there. It needs no ``--text-file``: the sidecar names the
@@ -295,6 +304,9 @@ BRIEF_EXIT_WAITING = 75
 #: The round this native run belonged to is gone (consolidated without it, or
 #: abandoned): there is nothing to rate, and the wrapper stops.
 BRIEF_EXIT_CLOSED = 3
+#: ``submit``'s exit when the list landed in the round and the round itself
+#: refused to consolidate (a tree changed since dispatch, a bad Critic partial).
+SUBMIT_EXIT_ROUND_REFUSED = 4
 
 
 def _pending_manifest(prawduct_dir: Path, review_id: str) -> "dict | None":
@@ -453,13 +465,44 @@ def brief(prawduct_dir: Path, review_id: str, *, wait_seconds: float = BRIEF_WAI
     return 0, _render_brief(review_id, manifest, findings_detail(text), partials, project)
 
 
+def check_rated_list(prawduct_dir: Path, manifest: dict, data, partials: "list[dict]") -> "tuple[bool, str]":
+    """Whether ``data`` is a rated list this round can take: a valid ``native``
+    partial (``critic_consolidate.validate_native_partial``) answering every
+    finding of the recorded text once, naming only items of the Critic
+    ``partials`` as they were written, for this review and the commit it read.
+    ``submit`` asks before it writes the list into the round, and consolidation
+    asks again before it merges it, so a list put there by hand meets the same
+    bar."""
+    from . import critic_consolidate as cc  # noqa: PLC0415 — lazy, matching the lib's other imports
+
+    review_id = manifest["id"]
+    try:
+        detail = findings_detail(_read_text(text_path(prawduct_dir, review_id)))
+    except OSError:
+        return False, f"the native review's text is not recorded yet: run `native-review record {review_id}` first"
+    ok, why = cc.validate_native_partial(data, len(detail or []), cc.critic_item_refs(partials))
+    if not ok:
+        return False, why
+    if data["dispatch_id"].strip() != review_id:
+        return False, f"'dispatch_id' {data['dispatch_id']!r} is not this review ({review_id})"
+    if data["commit_reviewed"] != manifest.get("commit_reviewed"):
+        return False, (
+            f"'commit_reviewed' {data['commit_reviewed']!r} is not the commit this review "
+            f"read ({manifest.get('commit_reviewed')})"
+        )
+    return True, ""
+
+
 def submit(project_dir: Path, prawduct_dir: Path, review_id: str,
            partial_file: "Path | None" = None) -> "tuple[int, str]":
     """Copy the wrapper's rated list into the session as the ``native``
-    partial, once it validates (``critic_consolidate.validate_native_partial``)
-    against the recorded text and the Critic's partials. ``(0, message)``;
-    ``(1, reason)`` with nothing written, the file left where the wrapper can
-    fix it; ``(BRIEF_EXIT_CLOSED, why)`` when the round is gone.
+    partial, once it validates (:func:`check_rated_list`), then consolidate
+    the round, which may have been waiting for it alone. ``(0, message)``: the
+    list is in and consolidation ran (or no-op'd while a Critic reviewer is
+    still out); ``(1, reason)`` with nothing written, the file left where the
+    wrapper can fix it; ``(SUBMIT_EXIT_ROUND_REFUSED, why)`` when the list is in
+    but the round refused to consolidate, which is the round's to resolve,
+    not the list's; ``(BRIEF_EXIT_CLOSED, why)`` when the round is gone.
 
     Read from ``partial_file`` (absolute) when given, else from the wrapper's
     own tree, which the sidecar names (:func:`own_partial_path`); the copy in
@@ -493,21 +536,10 @@ def submit(project_dir: Path, prawduct_dir: Path, review_id: str,
         return 1, f"no rated list at {source}: write it there first"
     except (OSError, ValueError) as exc:
         return 1, f"{source} does not parse ({exc})"
-    try:
-        detail = findings_detail(_read_text(text_path(prawduct_dir, review_id)))
-    except OSError:
-        return 1, f"the native review's text is not recorded yet: run `native-review record {review_id}` first"
     partials, _missing = _critic_partials(prawduct_dir, manifest)
-    ok, why = cc.validate_native_partial(data, len(detail or []), cc.critic_item_refs(partials))
+    ok, why = check_rated_list(prawduct_dir, manifest, data, partials)
     if not ok:
-        return 1, f"{source}: {why}"
-    if data["dispatch_id"].strip() != review_id:
-        return 1, f"{source}: 'dispatch_id' {data['dispatch_id']!r} is not this review ({review_id})"
-    if data["commit_reviewed"] != manifest.get("commit_reviewed"):
-        return 1, (
-            f"{source}: 'commit_reviewed' {data['commit_reviewed']!r} is not the commit this review "
-            f"read ({manifest.get('commit_reviewed')})"
-        )
+        return 1, why if why.startswith("the native review's text") else f"{source}: {why}"
     target = cc.partial_path(prawduct_dir, cc.NATIVE_ROLE, review_id)
     try:
         atomic_write_text(target, json.dumps(data, indent=2))
@@ -517,10 +549,128 @@ def submit(project_dir: Path, prawduct_dir: Path, review_id: str,
         _moved_out_of_review_tree(source, sidecar, project_dir)
     findings, observations = data.get("findings") or [], data.get("observations") or []
     duplicates = sum(1 for item in (*findings, *observations) if item.get("duplicate_of"))
-    return 0, (
+    submitted = (
         f"native rating for {review_id} submitted: {len(findings)} blocking, {len(observations)} "
         f"observation(s), {duplicates} duplicate(s) of a Critic item"
     )
+    # The round may have been waiting on this list alone: consolidate, which
+    # no-ops while a Critic reviewer is still out and merges once otherwise.
+    # The list is in the round either way, so a refusal is the round's, never
+    # the list's: its own exit, so the wrapper does not "correct" a file that is
+    # valid and gone. The session's `critic-consolidate` meets the same refusal
+    # and its remedy, and merges the list once it is resolved.
+    if cc.consolidate(project_dir, trigger="native") != 0:
+        return SUBMIT_EXIT_ROUND_REFUSED, (
+            f"{submitted}; the list is in the round, but the round could not consolidate (its reason "
+            "is above): stop. The session's `critic-consolidate` reports the same refusal and "
+            "merges the list once it is resolved."
+        )
+    return 0, f"{submitted}; consolidation ran (its result is above)"
+
+
+#: How long a round waits for the paired native review's rated list once every
+#: Critic reviewer has reported (owner, 2026-12-23: consolidation waits, with a
+#: limit). Measured on 721 paired reviews: the native text lands after the
+#: Critic consolidated by a median 34 s at the boundary and 81 s on inner rounds,
+#: and later than 300 s in 2-3% of them.
+NATIVE_WAIT_SECONDS = 300
+
+#: What became of a round's native list, on the fact's ``native`` block:
+#: rated (its partial merged), unrated (its text landed, no rating came),
+#: unread (nothing landed by the limit), refused (``prepare`` refused, so no
+#: review ran).
+NATIVE_STATES = ("rated", "unrated", "unread", "refused")
+
+
+def _wait_started(sidecar: "dict | None") -> "float | None":
+    """When the round began waiting for its rated list (``native_wait_started``,
+    on the plugin's clock), or ``None`` when it has not."""
+    raw = (sidecar or {}).get("native_wait_started")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return datetime.strptime(raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def _stamp(moment: float) -> str:
+    return datetime.fromtimestamp(moment, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def native_wait(prawduct_dir: Path, manifest: dict, *, start: bool = False) -> "str | None":
+    """The UTC deadline (``YYYY-MM-DDTHH:MM:SSZ``) a paired round waits for its
+    native rated list until, or ``None`` when it does not wait. Asked only of
+    a round whose Critic reviewers have all reported.
+
+    The wait runs from the first consolidation that found them all in, which
+    passes ``start`` and stamps that moment in the sidecar on the plugin's
+    clock; a reader that does not start it sees no wait until then. It runs for
+    :data:`NATIVE_WAIT_SECONDS`, and only for a native run that STARTED:
+    ``prepare``, the wrapper's first act, records its tree in the sidecar
+    seconds after dispatch, long before any Critic reviewer reports. A round
+    whose wrapper never ran (never dispatched, or refused) has nothing on the
+    way, and waiting for it would cost every such round the whole limit for
+    nothing. It does not wait once the rated list is in."""
+    from . import critic_consolidate as cc  # noqa: PLC0415 — lazy, matching the lib's other imports
+
+    if not manifest.get("native_review") or not is_safe_id(manifest.get("id")):
+        return None
+    review_id = manifest["id"]
+    if cc.partial_path(prawduct_dir, cc.NATIVE_ROLE, review_id).is_file():
+        return None
+    sidecar, _reason = _read_sidecar(prawduct_dir, review_id)
+    if sidecar is None or sidecar.get("prepare_refused") or not isinstance(sidecar.get("review_tree"), dict):
+        return None
+    now = clock.now().timestamp()
+    began = _wait_started(sidecar)
+    if began is None:
+        if not start:
+            return None
+        began = now
+        if _update_sidecar(prawduct_dir, review_id, {"native_wait_started": _stamp(now)}) is not None:
+            return None  # an unwritable sidecar cannot hold a wait, so the round does not wait
+    deadline = began + NATIVE_WAIT_SECONDS
+    return None if now >= deadline else _stamp(deadline)
+
+
+def wait_sentence(deadline: str) -> str:
+    """What every surface says of a round waiting for its native list."""
+    return (
+        "every Critic reviewer has reported, and the round waits for its paired native review's "
+        f"rated list until {deadline} (#1355): whichever lands last consolidates it. Past that "
+        "time, `critic-consolidate` closes the round without the native list, and the record says "
+        "it was not read."
+    )
+
+
+def native_block(prawduct_dir: Path, manifest: dict, partial: "dict | None") -> dict:
+    """The fact's ``native`` block for a paired round: its state
+    (:data:`NATIVE_STATES`), how its items were rated, and how many seconds the
+    round waited for it (:func:`native_wait`; 0 when it never waited, and at
+    most :data:`NATIVE_WAIT_SECONDS`)."""
+    review_id = manifest["id"]
+    sidecar, _reason = _read_sidecar(prawduct_dir, review_id)
+    items = [*(partial or {}).get("findings", []), *(partial or {}).get("observations", [])]
+    if partial is not None:
+        state = "rated"
+    elif sidecar is not None and sidecar.get("prepare_refused"):
+        state = "refused"
+    elif text_path(prawduct_dir, review_id).is_file():
+        state = "unrated"
+    else:
+        state = "unread"
+    # Capped at the limit: past it the round was not waiting for the native
+    # list but for someone to close it, which is not the native review's cost.
+    began = _wait_started(sidecar)
+    waited = 0 if began is None else round(min(NATIVE_WAIT_SECONDS, max(0.0, clock.now().timestamp() - began)))
+    return {
+        "state": state,
+        "rated_blocking": len((partial or {}).get("findings") or []),
+        "rated_observation": len((partial or {}).get("observations") or []),
+        "duplicates": sum(1 for item in items if item.get("duplicate_of")),
+        "waited_seconds": waited,
+    }
 
 
 def _range_head(sidecar: dict) -> "str | None":
@@ -971,7 +1121,35 @@ def show(prawduct_dir: Path, review_id: "str | None" = None) -> "tuple[int, str]
         return 1, f"{path} is unreadable ({exc.__class__.__name__})"
 
 
-def next_action_clause(prawduct_dir: Path, review_id: "str | None") -> str:
+def rated_clause(review_id: str, native: dict, stage: "str | None", rated_blocking: "list[dict]") -> str:
+    """The sentence NEXT-ACTION gains for a round that read its native rated
+    list into its fact (``native`` block state ``rated``; #1355 decision 2).
+    Per the owner's ruling of 2026-12-23 an inner round names only the items
+    rated BLOCKING, and a boundary round points to the whole rated list; the
+    rest of an inner round's list is on the fact. ``rated_blocking`` holds
+    those items' fact entries (``oid``, ``title``)."""
+    counted = (
+        f" The paired native review's list was rated (#1355): {native.get('rated_blocking', 0)} "
+        f"BLOCKING, {native.get('rated_observation', 0)} observation(s), "
+        f"{native.get('duplicates', 0)} the same defect as a Critic item; it gates nothing yet."
+    )
+    if stage == "boundary":
+        return counted + (
+            " Each rated item is under `observations` with `source: native` (or, as the same "
+            "defect, under the Critic item's `native`); read the BLOCKING ones before fixing, and "
+            f"the text with `{SHOW_COMMAND} {review_id}`."
+        )
+    named = "; ".join(f"{item.get('oid')} {item.get('title')}" for item in rated_blocking)
+    return counted + (f" Rated BLOCKING: {named}; read them before fixing." if named else "")
+
+
+#: What a boundary round's NEXT-ACTION adds when it closed without reading the
+#: native list it was paired with, ahead of the sidecar's own reading.
+UNRATED_LEAD = " The paired native review's list was not rated into this round."
+
+
+def next_action_clause(prawduct_dir: Path, review_id: "str | None", rated: "str | None" = None,
+                       lead: str = "") -> str:
     """The sentence the Critic's ``NEXT-ACTION`` gains when its review was
     paired, or ``""``. Paired means a sidecar exists for the review — the record
     ``critic-begin`` wrote — so every path that renders the findings record from
@@ -985,12 +1163,20 @@ def next_action_clause(prawduct_dir: Path, review_id: "str | None") -> str:
     It never says the native review gates anything, and says nothing of an
     inner run's list (the module docstring says why).
 
+    ``rated`` is :func:`rated_clause`'s sentence for a round that read its
+    rated list into its fact (#1355): it replaces all of the above, at either
+    stage. ``lead`` goes ahead of the sidecar's reading otherwise
+    (:data:`UNRATED_LEAD`). The moved-HEAD warning and the leftover tree ride
+    with either.
+
     Either stage leads with ``head_guard``'s sentence when the session's HEAD
     has left the branch the review was dispatched on, within
     :data:`HEAD_WATCH_SECONDS` of the dispatch (#1177): a moved HEAD is not a
     finding, and it is what the builder must act on before their next commit."""
     if not is_safe_id(review_id) or not sidecar_path(prawduct_dir, review_id).is_file():
-        return ""
+        # The sidecar is per clone; a rated sentence comes from the fact, so a
+        # clone that ingested the review still says it.
+        return rated or ""
     # Only a sidecar that SAYS inner silences the list: one that exists and
     # cannot be read still means a native list was dispatched, and the builder
     # is owed the pointer to it.
@@ -1009,6 +1195,8 @@ def next_action_clause(prawduct_dir: Path, review_id: "str | None") -> str:
     # is a leftover; before that the wrapper is working in it.
     landed = bool(text.strip()) or unreadable
     leftover = _leftover_clause(Path(prawduct_dir).parent, sidecar) if landed else ""
+    if rated is not None:
+        return warning + rated + leftover
     if sidecar is not None and (sidecar.get("stage") or "boundary") != "boundary":
         return warning + leftover
     command = f"`{SHOW_COMMAND} {review_id}`"
@@ -1022,13 +1210,13 @@ def next_action_clause(prawduct_dir: Path, review_id: "str | None") -> str:
     elif sidecar is not None and sidecar.get("prepare_refused"):
         # `prepare` refused its tree, so no review ran and none will land:
         # "may still be running" would be false for good (#1177).
-        return warning + (
+        return warning + lead + (
             " A paired native review of this range (#1130) did not run: its worktree check "
             f"refused ({sidecar['prepare_refused']}). It gates nothing."
         )
     else:
         counted = " (it may still be running)"
-    return warning + (
+    return warning + lead + (
         f" A paired native review of this range (#1130) ran beside it{counted}: read its list "
         f"with {command} and work from both lists before fixing. It gates nothing."
     ) + leftover

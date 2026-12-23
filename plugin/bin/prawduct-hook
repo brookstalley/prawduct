@@ -3146,7 +3146,11 @@ def cmd_critic_consolidate(project_dir: Path, args: list[str] | None = None) -> 
     One optional argument: ``--tree-changed-by-builder "<reason>"``, the
     builder's attestation that the working tree changed after dispatch because
     of their own edits. Only the main session passes it; the hook and the
-    backstop never do, so a changed tree leaves the review for it to decide."""
+    backstop never do, so a changed tree leaves the review for it to decide.
+
+    ``--without-native`` closes a paired round still waiting for its native
+    rated list (#1355), for a caller who saw the native agent end without
+    submitting one; the record says the list was not read."""
     lib_root = _plugin_root()
     if lib_root not in sys.path:
         sys.path.insert(0, lib_root)
@@ -3162,13 +3166,16 @@ def cmd_critic_consolidate(project_dir: Path, args: list[str] | None = None) -> 
             print(f'critic-consolidate: {flag} needs a non-empty "<reason>"', file=sys.stderr)
             return 2
         del rest[at:at + 2]
+    without_native = critic_consolidate.WITHOUT_NATIVE_FLAG in rest
+    rest = [a for a in rest if a != critic_consolidate.WITHOUT_NATIVE_FLAG]
     rejected = _reject_unknown_args("critic-consolidate", rest, {flag})
     if rejected is not None:
         return rejected
     # A HEAD that left the review's branch (#1177) is reported by
     # `consolidate` itself, for this path and the hook paths alike.
     return critic_consolidate.consolidate(
-        project_dir, trigger="explicit", tree_changed_by_builder=reason
+        project_dir, trigger="explicit", tree_changed_by_builder=reason,
+        wait_for_native=not without_native,
     )
 
 
@@ -4230,9 +4237,11 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                 # Self-heal: consolidate deterministically. Success clears the marker
                 # and appends the fact the composition gate then judges; failure
                 # (a malformed partial, a store write error) leaves the marker → block.
+                # Nothing is in flight here, so a paired native review's rated list
+                # is not coming: close the round without it (#1355).
                 try:
                     rc = _critic_consolidate().consolidate(
-                        project_dir, trigger="session-end-backstop"
+                        project_dir, trigger="session-end-backstop", wait_for_native=False,
                     )
                 except Exception:  # prawduct:allow prawduct/broad-except -- gate check must not crash session end
                     rc = 1

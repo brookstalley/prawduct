@@ -44,9 +44,10 @@ kind-named key (`review` for `review.*`):
   carries it). An absent key means *not measured*, never zero. `lib/review_dispatch.py` owns the
   interval, and every reader goes through it.
 - `trigger` is on every `review.critic` event and no other kind: which code path consolidated the
-  review — `subagent-stop` (the hook), `explicit` (`critic-consolidate`) or `session-end-backstop`
-  (the Stop hook's self-heal). The caller names itself (`ledger-append` refuses a `review.critic`
-  without one) because the three leave identical state, so a dead trigger covered by another looks
+  review — `subagent-stop` (the hook), `explicit` (`critic-consolidate`), `session-end-backstop`
+  (the Stop hook's self-heal) or `native` (`native-review submit`, when a paired native review's
+  rated list is the last thing its round waits for, #1355). The caller names itself (`ledger-append`
+  refuses a `review.critic` without one) because the four leave identical state, so a dead trigger covered by another looks
   like a working one. Lines written before the field existed lack it. `review-stats` counts it as
   `consolidated_by`, where a dead path reads as a zero beside the paths covering for it.
 - `review.critic` (the Critic, after writing its findings file, whose only trusted source is the
@@ -291,7 +292,7 @@ by_span          [{span, ...stat block}] — `bounded` / `full` / `release`, cum
                  only; the `full` entry adds `reasons` {decline code: count}
 read_sort        {reviews, unsorted, never_read, changed, unchanged} — repeat
                  cumulatives' bundle files by what the branch had rated (below)
-consolidated_by  {subagent-stop, explicit, session-end-backstop, unrecorded}
+consolidated_by  {subagent-stop, explicit, session-end-backstop, native, unrecorded}
                  — review.critic events per `trigger`, every path listed even
                  at zero; `unrecorded` is events without a known value
 above_reviewer_ceiling  {reviews, model_unrecorded} — reviews recorded on a
@@ -396,7 +397,8 @@ the key. This is the bounded-cumulative lever's yield, read against its falsifie
 differing from every rating) or `unchanged` (byte-identical to one that did not fail it), per the record's `read_sort`
 (`gates.read_sort`). `reviews` counts the cumulatives that recorded a sort; `unsorted` the rest: a
 first review, a sort that could not be derived, a release batch review (which never sorts), an
-event from before the key. Schema 16 added it.
+event from before the key. Schema 16 added it. Schema 17 added `native` to `consolidated_by`'s
+paths: a round its paired native review's `submit` consolidated (#1355).
 Which class a finding's files fell in is a query over the review fact, which carries the lists.
 
 Mode keys are the short tokens (`chunk` / `final` / `cumulative` /

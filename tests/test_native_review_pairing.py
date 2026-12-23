@@ -1287,9 +1287,12 @@ class TestSubmit:
         native_review._update_sidecar(repo / ".prawduct", result["id"], {"review_tree": {"path": str(tree)}})
         return tree
 
-    def test_submit_moves_the_rated_partial_into_the_session_and_out_of_the_wrapper_tree(
+    def test_submit_lands_the_rated_list_in_the_round_and_out_of_the_wrapper_tree(
         self, rated_round, tmp_path
     ):
+        """With every Critic partial in, the list `submit` lands is the last thing the round
+        waits for, so it consolidates: the list is read into the fact, and the partials, its
+        own included, go with the round."""
         repo, result = rated_round
         pd = repo / ".prawduct"
         own = native_review.own_partial_path(self._own_tree(repo, result, tmp_path), result["id"])
@@ -1297,8 +1300,8 @@ class TestSubmit:
         own.write_text(json.dumps(_rated(result["manifest"])))
         rc, message = native_review.submit(repo, pd, result["id"])
         assert rc == 0, message
-        landed = cc.partial_path(pd, cc.NATIVE_ROLE, result["id"])
-        assert json.loads(landed.read_text())["role"] == "native"
+        assert _review_fact(repo, result["id"])["body"]["native"]["state"] == "rated"
+        assert not cc.partial_path(pd, cc.NATIVE_ROLE, result["id"]).exists()
         assert not own.exists() and not own.parent.exists()
         assert "1 blocking" in message and "2 observation" in message and "1 duplicate" in message
 
@@ -1320,7 +1323,8 @@ class TestSubmit:
         given.write_text(json.dumps(_rated(result["manifest"])))
         rc, message = native_review.submit(repo, pd, result["id"], partial_file=given)
         assert rc == 0, message
-        assert cc.partial_path(pd, cc.NATIVE_ROLE, result["id"]).is_file()
+        assert _review_fact(repo, result["id"])["body"]["native"]["state"] == "rated"
+        assert given.exists(), "a list handed over by path is the caller's, and stays"
 
     def test_submit_from_the_wrappers_own_tree_refuses(self, rated_round, tmp_path):
         """The wrapper's tree holds no sidecar: run there, `submit` has no paired review to
@@ -1370,3 +1374,295 @@ class TestSubmit:
         repo, result = rated_round
         out = run_hook("native-review", "brief", result["id"], "--wait", wait, cwd=repo)
         assert out.returncode == 2 and "--wait" in out.stderr
+
+
+# --- The round waits for the rated list and records it (#1355 decision 2) -------------------
+
+
+def _review_fact(repo: Path, review_id: str) -> dict:
+    facts = [f for f in evidence.facts_of_kind(evidence.read_facts(repo), "review") if f.get("id") == review_id]
+    assert len(facts) == 1, facts
+    return facts[0]
+
+
+def _prepared(repo: Path, review_id: str, tmp_path: Path) -> Path:
+    """What `prepare` leaves in the sidecar once the wrapper's tree is detached: the mark
+    that a native run started, which is what the round waits for."""
+    tree = tmp_path / "wrapper-tree"
+    tree.mkdir(exist_ok=True)
+    native_review._update_sidecar(repo / ".prawduct", review_id, {"review_tree": {"path": str(tree)}})
+    return tree
+
+
+def _later(monkeypatch, seconds: float) -> None:
+    moved = core_clock_now() + __import__("datetime").timedelta(seconds=seconds)
+    monkeypatch.setattr(native_review.clock, "now", lambda: moved)
+
+
+def core_clock_now():
+    return native_review.clock.now()
+
+
+class TestTheRoundWaitsForTheRatedList:
+    def test_inside_the_limit_consolidation_waits_and_says_until_when(self, rated_round, tmp_path, capsys):
+        repo, result = rated_round
+        _prepared(repo, result["id"], tmp_path)
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        out = capsys.readouterr().out
+        assert out.startswith("no-op:") and "native review's rated list until" in out
+        assert cc.manifest_path(repo / ".prawduct").is_file(), "a waiting round is still pending"
+        # Every surface that advises on the pending round says the same.
+        assert "native review's rated list until" in (cc.native_wait_reading(repo / ".prawduct") or "")
+
+    def test_then_submit_consolidates_it(self, rated_round, tmp_path):
+        repo, result = rated_round
+        _prepared(repo, result["id"], tmp_path)
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        given = tmp_path / "rated.json"
+        given.write_text(json.dumps(_rated(result["manifest"])))
+        rc, message = native_review.submit(repo, repo / ".prawduct", result["id"], partial_file=given)
+        assert rc == 0, message
+        assert not cc.manifest_path(repo / ".prawduct").is_file()
+        native = _review_fact(repo, result["id"])["body"]["native"]
+        assert native == {"state": "rated", "rated_blocking": 1, "rated_observation": 2,
+                          "duplicates": 1, "waited_seconds": 0}
+        events = [e for e in _ledger_events(repo, "review.critic") if e.get("trigger") == "native"]
+        assert len(events) == 1
+
+    def test_past_the_limit_it_closes_and_records_the_list_unrated(self, rated_round, tmp_path, monkeypatch):
+        repo, result = rated_round
+        _prepared(repo, result["id"], tmp_path)
+        assert cc.consolidate(repo, trigger="explicit") == 0  # starts the wait
+        _later(monkeypatch, native_review.NATIVE_WAIT_SECONDS)
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        body = _review_fact(repo, result["id"])["body"]
+        assert body["native"]["state"] == "unrated"  # its text landed; no rating came
+        assert body["native"]["waited_seconds"] == native_review.NATIVE_WAIT_SECONDS
+        sentence = json.loads((repo / ".prawduct" / ".critic-findings.json").read_text())["next_action"]
+        assert native_review.UNRATED_LEAD in sentence
+        assert f"native-review show {result['id']}" in sentence
+
+    def test_one_second_short_of_the_limit_it_still_waits(self, rated_round, tmp_path, monkeypatch, capsys):
+        repo, result = rated_round
+        _prepared(repo, result["id"], tmp_path)
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        _later(monkeypatch, native_review.NATIVE_WAIT_SECONDS - 1)
+        capsys.readouterr()
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        assert capsys.readouterr().out.startswith("no-op:")
+
+    def test_a_list_that_never_landed_is_recorded_unread(self, branch_repo, tmp_path, monkeypatch):
+        result = _paired(branch_repo, monkeypatch)
+        _critic_partials(branch_repo, result["manifest"])
+        _prepared(branch_repo, result["id"], tmp_path)
+        assert cc.consolidate(branch_repo, trigger="explicit", wait_for_native=False) == 0
+        assert _review_fact(branch_repo, result["id"])["body"]["native"]["state"] == "unread"
+
+    def test_a_native_run_that_never_started_is_not_waited_for(self, rated_round):
+        """No `prepare`, no run on its way: the round does not spend the limit on it."""
+        repo, result = rated_round
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        assert _review_fact(repo, result["id"])["body"]["native"]["state"] == "unrated"
+
+    def test_the_cli_closes_a_waiting_round_without_the_list(self, rated_round, tmp_path):
+        repo, result = rated_round
+        _prepared(repo, result["id"], tmp_path)
+        assert run_hook("critic-consolidate", cwd=repo).returncode == 0
+        assert cc.manifest_path(repo / ".prawduct").is_file()
+        # From another directory, as a fork launched elsewhere runs it (its grant's form).
+        out = run_hook("critic-consolidate", cc.WITHOUT_NATIVE_FLAG, "--project-dir", str(repo), cwd=tmp_path)
+        assert out.returncode == 0, out.stderr
+        assert _review_fact(repo, result["id"])["body"]["native"]["state"] == "unrated"
+
+    def test_an_unpaired_review_consolidates_as_before(self, branch_repo, monkeypatch):
+        (branch_repo / ".prawduct" / "project-state.yaml").write_text("native_review_pairing: false\n")
+        result = _paired(branch_repo, monkeypatch)
+        _critic_partials(branch_repo, result["manifest"])
+        assert cc.consolidate(branch_repo, trigger="explicit") == 0
+        assert "native" not in _review_fact(branch_repo, result["id"])["body"]
+
+
+class TestTheRatedListMergesIntoTheFact:
+    def _consolidated(self, rated_round, tmp_path, rated: dict) -> dict:
+        repo, result = rated_round
+        given = tmp_path / "rated.json"
+        given.write_text(json.dumps(rated))
+        rc, message = native_review.submit(repo, repo / ".prawduct", result["id"], partial_file=given)
+        assert rc == 0, message
+        return _review_fact(repo, result["id"])["body"]
+
+    def test_a_native_item_rated_blocking_is_recorded_so_and_gates_as_an_observation(self, rated_round, tmp_path):
+        repo, result = rated_round
+        body = self._consolidated(rated_round, tmp_path, _rated(result["manifest"]))
+        native = [o for o in body["observations"] if o.get("source") == "native"]
+        assert [(o["native_index"], o["rating"]) for o in native] == [(1, "blocking"), (2, "observation")]
+        assert all(o["oid"].startswith("O-") for o in native)
+        assert body["counts"]["blocking"] == 0, "native ratings gate nothing yet"
+        cached = json.loads((repo / ".prawduct" / ".critic-findings.json").read_text())
+        assert [(o.get("source"), o.get("rating")) for o in cached["observations"] if o.get("source")] == [
+            ("native", "blocking"), ("native", "observation")]
+
+    def test_a_duplicate_merges_into_the_critic_item_it_names_with_both_ratings(self, rated_round, tmp_path):
+        repo, result = rated_round
+        role = result["manifest"]["roster"][0]
+        rated = _rated(result["manifest"])
+        rated["findings"][0]["duplicate_of"] = f"{role}#F1"
+        body = self._consolidated(rated_round, tmp_path, rated)
+        [finding] = [f for f in body["findings"] if f["title"] == f"{role}-FINDING"]
+        assert finding["native"] == [{"index": 1, "rating": "blocking"}]
+        assert finding["severity"] == "warning", "the higher rating is recorded, not applied, until gating"
+        [observation] = [o for o in body["observations"] if o["title"] == f"{role}-OBSERVATION"]
+        assert observation["native"] == [{"index": 3, "rating": "observation"}]
+        assert not [o for o in body["observations"] if o.get("native_index") in (1, 3)]
+        assert body["native"]["duplicates"] == 2
+
+    def test_a_list_that_no_longer_validates_is_recorded_unrated_not_refused(self, rated_round, tmp_path, capsys):
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        bad = _rated(result["manifest"], observations=[])
+        cc.partial_path(pd, cc.NATIVE_ROLE, result["id"]).write_text(json.dumps(bad))
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        assert _review_fact(repo, result["id"])["body"]["native"]["state"] == "unrated"
+        assert "native rated list was not merged" in capsys.readouterr().err
+
+
+class TestTheRatedSentence:
+    """Owner ruling 2026-12-23: an inner round names only native items rated BLOCKING; a
+    boundary round points to the whole rated list."""
+
+    NATIVE = {"state": "rated", "rated_blocking": 1, "rated_observation": 2, "duplicates": 0,
+              "waited_seconds": 3}
+
+    def _fact(self, stage: str) -> dict:
+        return {"id": "rev-x", "body": {"stage": stage, "native": self.NATIVE, "findings": [], "observations": [
+            {"oid": "O-1", "title": "CRITIC-NOTE"},
+            {"oid": "O-2", "title": "NATIVE-BLOCKER", "source": "native", "rating": "blocking"},
+            {"oid": "O-3", "title": "NATIVE-STYLE", "source": "native", "rating": "observation"},
+        ]}}
+
+    def test_an_inner_round_names_only_the_items_rated_blocking(self, tmp_path):
+        sentence = cc._native_clause(tmp_path / ".prawduct", self._fact("inner"))
+        assert "O-2 NATIVE-BLOCKER" in sentence
+        assert "NATIVE-STYLE" not in sentence and "CRITIC-NOTE" not in sentence
+
+    def test_a_boundary_round_points_to_the_whole_list(self, tmp_path):
+        sentence = cc._native_clause(tmp_path / ".prawduct", self._fact("boundary"))
+        assert "`source: native`" in sentence and "native-review show rev-x" in sentence
+        assert "1 BLOCKING, 2 observation(s)" in sentence
+
+    def test_an_inner_round_with_nothing_rated_blocking_names_nothing(self, tmp_path):
+        fact = self._fact("inner")
+        fact["body"]["observations"] = fact["body"]["observations"][:1]
+        sentence = cc._native_clause(tmp_path / ".prawduct", fact)
+        assert "Rated BLOCKING" not in sentence
+
+    def test_a_duplicate_rated_blocking_is_named_by_the_critic_items_id(self, tmp_path):
+        fact = self._fact("inner")
+        fact["body"]["findings"] = [{"fid": "R-1", "title": "SHARED", "native": [{"index": 1, "rating": "blocking"}]}]
+        assert "R-1 SHARED" in cc._native_clause(tmp_path / ".prawduct", fact)
+
+
+class TestTheWrapperIsToldToRateAndSubmit:
+    def test_the_prompt_runs_brief_then_submit_after_record(self, tmp_path):
+        prompt = cc.native_review_prompt("rev-x", str(tmp_path), "high a...b")
+        record = prompt.index(cc.native_review_record_command("rev-x", str(tmp_path)))
+        brief = prompt.index(native_review.brief_command("rev-x", str(tmp_path)))
+        submit = prompt.index(native_review.submit_command("rev-x", str(tmp_path)))
+        assert record < brief < submit
+
+    def test_the_dispatch_line_says_the_round_waits_and_how_to_stop_waiting(self):
+        line = cc.native_review_line({"native_review": {"model": "opus"}})
+        assert "never waits" not in line
+        assert "waits for its rated list" in line and cc.WITHOUT_NATIVE_FLAG in line
+
+
+
+def test_the_wait_limit_is_five_minutes_wherever_it_is_stated():
+    """The limit the owner's 2026-12-23 ruling took (a five-minute wait after the last
+    Critic reviewer) is stated in the code, the dispatch line and the key's docs: one value."""
+    assert native_review.NATIVE_WAIT_SECONDS == 300
+    assert "at most 5 minutes" in cc.native_review_line({"native_review": {"model": None}})
+    docs = (Path(__file__).resolve().parents[1] / "plugin" / "docs" / "project-state-keys.md").read_text()
+    section = docs[docs.index("## native_review_pairing"):]
+    assert "waits up to five minutes" in section[: section.index("\n## ", 1)]
+
+
+class TestChunk02ReviewFixes:
+    """rev-20261223T154728Z-e9d65223: R-1 and its observations."""
+
+    def test_a_round_that_refuses_after_the_list_landed_is_not_the_lists_to_fix(self, rated_round, tmp_path):
+        """R-1: the list is in the round; the round refuses (the tree changed during the
+        review). `submit` says so with its own exit, never "correct the file", and the session's
+        `critic-consolidate` merges the list once the refusal is answered."""
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        (repo / "src" / "app.py").write_text("x = 3\n")  # the builder edited during the review
+        given = tmp_path / "rated.json"
+        given.write_text(json.dumps(_rated(result["manifest"])))
+        rc, message = native_review.submit(repo, pd, result["id"], partial_file=given)
+        assert rc == native_review.SUBMIT_EXIT_ROUND_REFUSED, message
+        assert "stop" in message and "correct" not in message
+        assert cc.partial_path(pd, cc.NATIVE_ROLE, result["id"]).is_file(), "the list stays in the round"
+        out = run_hook("critic-consolidate", cc.TREE_CHANGED_FLAG, "my own edit", cwd=repo)
+        assert out.returncode == 0, out.stderr
+        assert _review_fact(repo, result["id"])["body"]["native"]["state"] == "rated"
+
+    def test_the_cli_passes_the_refused_round_exit_through(self, rated_round, tmp_path):
+        repo, result = rated_round
+        (repo / "src" / "app.py").write_text("x = 3\n")
+        given = tmp_path / "rated.json"
+        given.write_text(json.dumps(_rated(result["manifest"])))
+        out = run_hook("native-review", "submit", result["id"], "--partial-file", str(given), cwd=repo)
+        assert out.returncode == native_review.SUBMIT_EXIT_ROUND_REFUSED, out.stderr
+
+    def test_the_wrapper_is_told_to_stop_on_a_refused_round(self, tmp_path):
+        prompt = cc.native_review_prompt("rev-x", str(tmp_path), "high a...b")
+        assert f"exits {native_review.SUBMIT_EXIT_ROUND_REFUSED}, your list is in" in prompt
+        assert f"Exit {native_review.BRIEF_EXIT_WAITING} " in prompt and f"Exit {native_review.BRIEF_EXIT_CLOSED} " in prompt
+
+    def test_the_fork_is_told_to_relay_the_round_the_wrapper_closed(self):
+        """Observation 2: a round the wrapper's `submit` closed prints its NEXT-ACTION to the
+        wrapper; the fork is told where to read it."""
+        line = cc.native_review_line({"native_review": {"model": None}})
+        assert "`next_action` in `.prawduct/.critic-findings.json`" in line
+
+    def test_a_late_close_records_the_wait_at_most_the_limit(self, rated_round, tmp_path, monkeypatch):
+        """Observation 1: past the limit the round waited for whoever closed it, not the list."""
+        repo, result = rated_round
+        _prepared(repo, result["id"], tmp_path)
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        _later(monkeypatch, native_review.NATIVE_WAIT_SECONDS + 3600)
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        assert _review_fact(repo, result["id"])["body"]["native"]["waited_seconds"] == native_review.NATIVE_WAIT_SECONDS
+
+    def test_every_pending_surface_says_the_round_waits(self, rated_round, tmp_path):
+        """Observation 3: the roster reading, the restore refusal and the dispatch refusal
+        each say the wait, and the dispatch refusal's remedy closes it rather than repeat it."""
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        _prepared(repo, result["id"], tmp_path)
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        state, reading = cc.pending_roster_reading(pd)
+        assert state == "complete" and "rated list until" in reading and "FINISHED" not in reading
+        restore = cc.restore_refusal(pd, ["reviewer"], True)
+        assert "rated list until" in restore and "record it first" not in restore
+        refusal = cc.active_dispatch_refusal(pd, 1, True)
+        assert f"critic-consolidate {cc.WITHOUT_NATIVE_FLAG}" in refusal
+        # Control: a finished roster with no native wait keeps its old remedy.
+        cc.partial_path(pd, cc.NATIVE_ROLE, result["id"]).write_text("{}")
+        assert f"critic-consolidate {cc.WITHOUT_NATIVE_FLAG}" not in cc.active_dispatch_refusal(pd, 1, True)
+        assert "FINISHED" in cc.pending_roster_reading(pd)[1]
+
+    def test_duplicates_counts_what_merged_not_what_the_list_claimed(self, rated_round, monkeypatch):
+        """Observation 4: an item naming a Critic item consolidation dropped joins the
+        observations; the block's count says what the record holds."""
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        cc.partial_path(pd, cc.NATIVE_ROLE, result["id"]).write_text(json.dumps(_rated(result["manifest"])))
+        real = cc.merge_observations
+        monkeypatch.setattr(cc, "merge_observations", lambda rated: [
+            o for o in real(rated) if not o["title"].endswith("-OBSERVATION")])  # as a verify pass drops one
+        assert cc.consolidate(repo, trigger="explicit") == 0
+        body = _review_fact(repo, result["id"])["body"]
+        assert body["native"]["duplicates"] == 0
+        assert [o["native_index"] for o in body["observations"] if o.get("source") == "native"] == [1, 2, 3]

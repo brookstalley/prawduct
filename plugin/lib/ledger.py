@@ -134,12 +134,14 @@ _MACHINE_ONLY_KINDS = frozenset({"native.review"})
 _MACHINE_ONLY_PREFIX = "learning."
 
 #: Which code path consolidated a Critic review — the `trigger` envelope key of a
-#: `review.critic` event. Three paths reach the same `consolidate()` and leave the
+#: `review.critic` event. Four paths reach the same `consolidate()` and leave the
 #: same fact, findings file and cleared marker, so a dead trigger looks exactly
-#: like a working one while the other two cover for it. The value is named by the
+#: like a working one while the others cover for it. The value is named by the
 #: CALLER and never inferred: from inside `consolidate()` the paths are
-#: indistinguishable, which is the whole problem.
-CONSOLIDATION_TRIGGERS = ("subagent-stop", "explicit", "session-end-backstop")
+#: indistinguishable, which is the whole problem. `native` is the paired native
+#: review's `native-review submit`, which consolidates when its rated list is the
+#: last thing a round waits for.
+CONSOLIDATION_TRIGGERS = ("subagent-stop", "explicit", "session-end-backstop", "native")
 
 #: Kinds this plugin once wrote and no longer does, and why — refused at the CLI
 #: with that reason rather than as an unknown kind, because the caller is a stale

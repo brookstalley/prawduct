@@ -2476,7 +2476,13 @@ def restore_refusal(prawduct_dir: Path, present: list[str], active: bool) -> str
             "    prawduct-hook critic-end"
         )
     state, missing = pending_state(prawduct_dir)
-    if state == "complete":
+    native_wait = native_wait_reading(prawduct_dir) if state == "complete" else None
+    if native_wait:
+        remedy = (
+            f"  On disk: {native_wait}\n"
+            "  Restore once it has consolidated."
+        )
+    elif state == "complete":
         remedy = (
             "  On disk: every reviewer has reported. That review is FINISHED and needs\n"
             "  only consolidation — record it first, then restore:\n"
@@ -4080,9 +4086,10 @@ def _chunks_ambiguous_reason(proposal) -> str:
 # On a development build, every boundary review — and a sample of the inner
 # `chunk` and `verify-resolutions` reviews — also runs the host's native
 # `/code-review` over the same interval, so the two can be compared before any
-# Critic goal is ceded to it. The Critic itself is unchanged: the native review
-# is a second instrument its dispatch starts beside the reviewers, it rates and
-# blocks nothing, and consolidation never waits for it. What the host does, as
+# Critic goal is ceded to it. The native review is a second instrument the
+# dispatch starts beside the reviewers. Its wrapper rates its findings against
+# the Critic's (#1355), and consolidation waits for that rated list, up to a
+# limit, so the round's record holds both; it gates nothing yet. What the host does, as
 # measured rather than documented, is in
 # `.prawduct/research/native-review-paired/host-facts-2026-11-12.md` of the
 # prawduct repo.
@@ -4165,7 +4172,9 @@ def native_review_prompt(review_id: str, worktree: str, args: str) -> str:
     tree, at the path ``prepare`` prints, because the harness refuses an
     isolated agent's Write to the session's files; ``record`` copies it across.
     The session-side path is deliberately not named here, so it cannot be
-    written to."""
+    written to. The rated list follows the same road (#1355): ``brief`` says
+    what to rate and where to write it, and ``submit`` copies it across and
+    consolidates the round, which waits for it."""
     from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
     return (
@@ -4185,8 +4194,16 @@ def native_review_prompt(review_id: str, worktree: str, args: str) -> str:
         "worktree's root and never in the session's checkout (the harness refuses that Write "
         "from your worktree), and run "
         f"`{native_review_record_command(review_id, worktree)}`: it copies the text into the "
-        "session's checkout and records it. Edit nothing else and fix nothing. Report one "
-        "line: that command's output."
+        "session's checkout and records it. Then rate the review's findings: run "
+        f"`{native_review.brief_command(review_id, worktree)}`. Exit {native_review.BRIEF_EXIT_WAITING} "
+        "means a Critic reviewer has not reported yet: run it again. Exit "
+        f"{native_review.BRIEF_EXIT_CLOSED} means the round closed without the list: stop. Exit 0 prints each native finding, the Critic's items, the rule to rate by, the "
+        "JSON shape and the path in your own worktree to write it to: write it there with the "
+        f"Write tool, then run `{native_review.submit_command(review_id, worktree)}`. If it exits "
+        "1, correct the file as its message says and run it again; if it exits "
+        f"{native_review.SUBMIT_EXIT_ROUND_REFUSED}, your list is in "
+        "and the round itself refused: stop. Edit nothing else and fix nothing. Report one line: "
+        "the last command's output."
     )
 
 
@@ -4294,9 +4311,29 @@ def native_review_line(manifest: dict) -> "str | None":
         "single-pass, before you start reviewing), dispatch ONE general-purpose Agent, "
         'in the background, with `isolation: "worktree"` (it must never run in this '
         f"checkout), with {model} and the manifest's `native_review.prompt` "
-        "verbatim. Do not wait for it, read its result or mention it in your review: "
-        "consolidation never waits for it, and it records itself."
+        "verbatim. Do not read its result or mention it in your review. Once every reviewer "
+        "has reported, the round waits for its rated list, for at most "
+        f"{native_review_wait_minutes()} minutes, and its `submit` consolidates the round. "
+        "If `critic-consolidate` says the round is waiting, wait for this agent's completion "
+        "notice, then run `critic-consolidate` once more and relay what it says: the round's "
+        "NEXT-ACTION, a refusal, or, when the agent's `submit` already closed the round, that "
+        "nothing is pending, in which case relay the `next_action` in "
+        "`.prawduct/.critic-findings.json`. If it still says the round is waiting, the agent ended "
+        f"without its list: run `critic-consolidate {WITHOUT_NATIVE_FLAG}`, which closes the round "
+        "now and records the native list as not read."
     )
+
+
+#: The ``critic-consolidate`` flag that closes a paired round without waiting
+#: for its native rated list.
+WITHOUT_NATIVE_FLAG = "--without-native"
+
+
+def native_review_wait_minutes() -> int:
+    """The native wait in whole minutes, for the dispatch line."""
+    from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
+
+    return max(1, round(native_review.NATIVE_WAIT_SECONDS / 60))
 
 
 def _validate_native_review(block) -> "tuple[bool, str]":
@@ -6522,6 +6559,85 @@ def validate_native_partial(data, native_count: int, critic_refs) -> tuple[bool,
     return True, ""
 
 
+def _item_key(item: dict) -> tuple:
+    """The merge key :func:`merge_findings` and :func:`merge_observations` give
+    a partial item, so a native reference finds the merged entry it became
+    whatever consolidation did to it in between (a note demoted, a warning
+    promoted)."""
+    files = [x for x in (item.get("files") or []) if isinstance(x, str) and x.strip()]
+    return (item.get("goal"), item.get("name"), tuple(files))
+
+
+def _load_native_partial(prawduct_dir: Path, manifest: dict, partials: "list[dict]") -> "dict | None":
+    """The round's ``native`` partial when it is there and still a rated list
+    this round can take (``native_review.check_rated_list``), else ``None``.
+    Never a refusal: the native review is a second instrument, and a bad list
+    costs its rating, not the Critic's round. Why one was not taken is said on
+    stderr, and the fact records the list as unrated."""
+    from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
+
+    path = partial_path(prawduct_dir, NATIVE_ROLE, manifest["id"])
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"critic-consolidate: the native rated list at {path} was not read ({exc})", file=sys.stderr)
+        return None
+    ok, why = native_review.check_rated_list(prawduct_dir, manifest, data, partials)
+    if not ok:
+        print(f"critic-consolidate: the native rated list was not merged — {why}", file=sys.stderr)
+        return None
+    return data
+
+
+#: Which way a native item was rated, as the fact records it.
+NATIVE_RATINGS = ("blocking", "observation")
+
+
+def merge_native(findings: "list[dict]", observations: "list[dict]", partial: dict,
+                 keys: "dict[str, tuple]") -> int:
+    """Merge a rated native list into the fact's merged ``findings`` and
+    ``observations``, in place (#1355 decision 2).
+
+    An item naming a Critic item (``duplicate_of``) merges into the entry that
+    item became, which gains a ``native`` list of ``{index, rating}``: one
+    defect, both instruments' ratings beside it. Every other item joins
+    ``observations`` with ``source: native``, its ``native_index`` and its
+    ``rating``, under the next ``O-n``. It gates as an observation whatever it
+    was rated; which rating gates is a later switch, so the record keeps both
+    and changes neither severity. ``keys`` maps each Critic reference to its
+    merge key (:func:`_item_key`) as the partials were written. Returns how
+    many items merged into a Critic entry: an item naming one that
+    consolidation dropped (a verify pass's out-of-scope observation) joins
+    ``observations`` instead, and is not counted."""
+    merged = 0
+    by_key = {}
+    for entry in (*findings, *observations):
+        by_key.setdefault((entry.get("goal"), entry.get("title"), tuple(entry.get("files") or [])), entry)
+    for rating, items in (("blocking", partial.get("findings")), ("observation", partial.get("observations"))):
+        for item in items or []:
+            target = by_key.get(keys.get(item.get("duplicate_of")))
+            if target is not None:
+                target.setdefault("native", []).append({"index": item["native_index"], "rating": rating})
+                merged += 1
+                continue
+            entry = {
+                "goal": item["goal"],
+                "title": item["name"],
+                "recommendation": item["recommendation"],
+                "source": NATIVE_ROLE,
+                "native_index": item["native_index"],
+                "rating": rating,
+            }
+            files = [x for x in (item.get("files") or []) if isinstance(x, str) and x.strip()]
+            if files:
+                entry["files"] = files
+            entry["oid"] = f"O-{len(observations) + 1}"
+            observations.append(entry)
+    return merged
+
+
 def _validate_read_record(data: dict) -> tuple[bool, str]:
     """The read record's keys on a manifest: ``read_full`` and ``read_blocking``
     (what this review rates, each a list of paths, no path in both, written only
@@ -7063,6 +7179,21 @@ def pending_state(prawduct_dir: Path) -> tuple[str, list[str]]:
     return "complete", []
 
 
+def native_wait_reading(prawduct_dir: Path) -> "str | None":
+    """What to say of a complete roster still waiting for its paired native
+    review's rated list (``native_review.wait_sentence``), or ``None`` when it
+    is not waiting. Beside :func:`pending_state` rather than inside it, for the
+    reason its docstring gives: "complete" still answers whether the Critic's
+    reviewers are in, and only what a surface SAYS changes while the round waits."""
+    from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
+
+    condition, _detail, manifest = manifest_condition(prawduct_dir)
+    if condition != MANIFEST_VALID or not manifest.get("native_review"):
+        return None
+    deadline = native_review.native_wait(prawduct_dir, manifest)
+    return None if deadline is None else native_review.wait_sentence(deadline)
+
+
 def pending_roster_reading(prawduct_dir: Path) -> tuple[str, str]:
     """What a pending roster MEANS — the one home, for every surface that advises on one.
 
@@ -7133,7 +7264,10 @@ def pending_roster_reading(prawduct_dir: Path) -> tuple[str, str]:
     disk's.
     """
     state, missing = pending_state(prawduct_dir)
-    if state == "complete":
+    native_wait = native_wait_reading(prawduct_dir) if state == "complete" else None
+    if native_wait:
+        reading = f"  On disk: {native_wait}\n"
+    elif state == "complete":
         reading = (
             "  On disk: every reviewer has reported. That review is FINISHED and needs\n"
             "  only consolidation.\n"
@@ -7221,7 +7355,13 @@ def active_dispatch_refusal(
     # (:func:`pending_roster_reading` says why); only the remedy below is local
     # to refusing a dispatch.
     state, situation = pending_roster_reading(prawduct_dir)
-    if state == "complete":
+    if state == "complete" and native_wait_reading(prawduct_dir):
+        situation += (
+            "  Dispatching now would discard it. Wait for the native list, or close the round now\n"
+            "  without it:\n"
+            f"    prawduct-hook critic-consolidate {WITHOUT_NATIVE_FLAG}\n"
+        )
+    elif state == "complete":
         situation += (
             "  Dispatching now would discard it:\n"
             "    prawduct-hook critic-consolidate\n"
@@ -8076,9 +8216,16 @@ def build_fact_body(
     *,
     dispatched_at: "str | None" = None,
     store: "dict | None" = None,
+    native: "dict | None" = None,
 ) -> dict:
     """Assemble the review fact body (design D4) from the manifest interval
-    and the merged partials. The derived cache is rendered FROM this body
+    and the merged partials.
+
+    ``native`` is a paired round's native rated list as :func:`_consolidate`
+    read it (``partial``, its references' merge ``keys``, and the ``block``
+    ``native_review.native_block`` built): its items merge in
+    (:func:`merge_native`) and the block rides as ``native``. ``None`` on an
+    unpaired round, which carries no ``native`` key at all. The derived cache is rendered FROM this body
     (:func:`fact_to_cache_record`), so it carries everything the cache needs.
 
     ``dispatched_at`` is this review's dispatch-clock stamp, when the mark
@@ -8093,6 +8240,10 @@ def build_fact_body(
     # result already answered on the record is not re-raised.
     rated = partials + [record_lint_partial(manifest, store)]
     findings = merge_findings(rated)
+    observations = merge_observations(rated)
+    native_merged = None
+    if native is not None and native.get("partial") is not None:
+        native_merged = merge_native(findings, observations, native["partial"], native["keys"])
     blocking, warning, note = _severity_counts(findings)
     # Parallel reviewers → wall-clock is the slowest, not the sum. None when no
     # reviewer reported a duration.
@@ -8134,7 +8285,7 @@ def build_fact_body(
         # ``coverage_algebra`` walks ``findings`` alone. What it buys is an id a
         # later verify pass can name, and a demotion rate that is a query over
         # the store rather than a number the reviewer asserts about its own output.
-        "observations": merge_observations(rated),
+        "observations": observations,
         "duration_seconds": max(durations) if durations else None,
         "scope": manifest.get("scope"),
         # How the scope was decided, carried so attribution is auditable rather
@@ -8190,6 +8341,14 @@ def build_fact_body(
     verifies = manifest.get(coverage_algebra.VERIFIES_KEY)
     if verifies is not None:
         body[coverage_algebra.VERIFIES_KEY] = verifies
+    # What became of a paired round's native list (#1355): read, unrated,
+    # unread at the limit or refused, how it was rated, and how long the round
+    # waited for it. The calibration and the cost trial read it from the store.
+    if native is not None:
+        # `duplicates` counts what the record merged, not what the list claimed.
+        body["native"] = (
+            native["block"] if native_merged is None else {**native["block"], "duplicates": native_merged}
+        )
     # The dispatch clock, on the one record every worktree of the clone can
     # read. `duration_seconds` above is the reviewers' own estimate; this is
     # the stamp code read before they were spawned, and the interval ends at
@@ -8548,12 +8707,32 @@ def derive_branch_cache(
     return {"status": "derived", "review": review, "reason": None}
 
 
-def _native_clause(prawduct_dir: "Path | None", review_id) -> str:
+def _native_clause(prawduct_dir: "Path | None", fact: dict) -> str:
+    """The paired native review's sentence for this record's NEXT-ACTION. A
+    fact that read its rated list into itself (``native`` block state
+    ``rated``) speaks from the fact (``native_review.rated_clause``); any other
+    speaks from the sidecar, which knows whether the run landed since, led at
+    the boundary by the fact's word that the list was not rated in."""
     if prawduct_dir is None:
         return ""
     from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
-    return native_review.next_action_clause(prawduct_dir, review_id)
+    body = fact.get("body") or {}
+    native = body.get("native")
+    rated, lead = None, ""
+    if isinstance(native, dict) and native.get("state") != "rated":
+        lead = native_review.UNRATED_LEAD if body.get("stage") == "boundary" else ""
+    elif isinstance(native, dict):
+        blocking = [
+            o for o in body.get("observations") or []
+            if o.get("source") == NATIVE_ROLE and o.get("rating") == "blocking"
+        ] + [
+            {"oid": e.get("fid") or e.get("oid"), "title": e.get("title")}
+            for e in (*(body.get("findings") or []), *(body.get("observations") or []))
+            if any(n.get("rating") == "blocking" for n in e.get("native") or [])
+        ]
+        rated = native_review.rated_clause(fact.get("id"), native, body.get("stage"), blocking)
+    return native_review.next_action_clause(prawduct_dir, fact.get("id"), rated, lead)
 
 
 def fact_to_cache_record(
@@ -8621,6 +8800,9 @@ def fact_to_cache_record(
         for key in ("scope", "closure", "members"):
             if f.get(key):
                 entry[key] = f[key]
+        # Additive (#1355): the paired native review rated this same defect.
+        if f.get("native"):
+            entry["native"] = [dict(n) for n in f["native"]]
         # Additive key; the schema validator checks required fields only and
         # `--json` readers tolerate unknown ones (api-contract § Direction).
         entry["fix_cost"] = finding_fix_cost(f.get("files"))
@@ -8655,6 +8837,13 @@ def fact_to_cache_record(
             entry["files"] = list(o["files"])
         if o.get("check"):
             entry["check"] = o["check"]
+        # Additive (#1355): a native item names its instrument and its rating,
+        # and a Critic observation the native review also rated says so.
+        for key in ("source", "native_index", "rating"):
+            if o.get(key) is not None:
+                entry[key] = o[key]
+        if o.get("native"):
+            entry["native"] = [dict(n) for n in o["native"]]
         observations.append(entry)
     counts = body.get("counts") or {}
     blocking = counts.get("blocking", 0)
@@ -8714,7 +8903,7 @@ def fact_to_cache_record(
                 kept for kept in ([fid for fid in g if fid not in waived] for g in groups)
                 if len(kept) > 1
             ],
-        ) + _native_clause(prawduct_dir, fact.get("id")),
+        ) + _native_clause(prawduct_dir, fact),
         # Additive key: `--json` readers tolerate unknown fields.
         "likely_duplicate_groups": groups,
     }
@@ -9735,13 +9924,15 @@ def withheld_members_clause(withheld: "list[dict]") -> str:
 
 
 def consolidate(
-    project_dir: Path, *, trigger: str, tree_changed_by_builder: "str | None" = None
+    project_dir: Path, *, trigger: str, tree_changed_by_builder: "str | None" = None,
+    wait_for_native: bool = True,
 ) -> int:
     """Consolidate the pending review (:func:`_consolidate`), reporting a HEAD
     that left the review's branch (#1177) on EVERY exit.
 
     The one owner of that report, because every path that consolidates — the
-    explicit command, the SubagentStop hook, the Stop backstop — comes through
+    explicit command, the SubagentStop hook, the Stop backstop, a paired native
+    review's ``submit`` — comes through
     here, and the manifest the branch is read from is deleted on success. HEAD
     is compared with the manifest's ``branch`` ONCE, at entry, and the answer
     rides whatever is emitted:
@@ -9771,7 +9962,7 @@ def consolidate(
     if moved is None:
         return _consolidate(
             project_dir, trigger=trigger, tree_changed_by_builder=tree_changed_by_builder,
-            moved=None,
+            moved=None, wait_for_native=wait_for_native,
         )
     import contextlib  # noqa: PLC0415 — only a moved HEAD pays for it
     import io  # noqa: PLC0415
@@ -9783,6 +9974,7 @@ def consolidate(
             rc = _consolidate(
                 project_dir, trigger=trigger,
                 tree_changed_by_builder=tree_changed_by_builder, moved=moved,
+                wait_for_native=wait_for_native,
             )
     finally:
         # rc 0 is an exit whose carrier already says it (the record or the
@@ -9796,7 +9988,7 @@ def consolidate(
 
 def _consolidate(
     project_dir: Path, *, trigger: str, tree_changed_by_builder: "str | None",
-    moved: "str | None",
+    moved: "str | None", wait_for_native: bool = True,
 ) -> int:
     """Merge complete reviewer partials into evidence facts + the derived
     cache. Idempotent. Reached only through :func:`consolidate`; ``moved`` is
@@ -9808,8 +10000,14 @@ def _consolidate(
     the caller knows which one it is. An unknown value raises ``ValueError``
     before anything is read or written — it is a caller bug, not a review state.
 
+    ``wait_for_native`` False closes a paired round without waiting for its
+    native rated list, for a caller that knows the list will not come (the
+    session is ending with nothing in flight, or the builder saw the native
+    agent end without submitting it).
+
     Exit codes:
-      - ``0`` + ``no-op:`` — nothing to do (no manifest, or roster incomplete —
+      - ``0`` + ``no-op:`` — nothing to do (no manifest, a paired round still
+        inside its wait for the native rated list, or roster incomplete —
         the message names the missing roles). The common in-flight case as
         reviewers finish one by one; the incomplete message also states the
         dispatch age and whether silence is still normal (wait) or past the
@@ -9883,6 +10081,28 @@ def _consolidate(
                 handed_off=bool(manifest.get("reviewer_model"))),
         ))
         return 0
+
+    # A paired native review's rated list (#1355). The round waits for it past
+    # the Critic's roster, up to its limit (`native_review.native_wait`), unless
+    # the caller knows it will never come (`wait_for_native=False`). Read
+    # against the partials as their reviewers wrote them, which is what its
+    # references name; an unreadable list is recorded as unrated and never
+    # fails the Critic's round.
+    native = None
+    if manifest.get("native_review"):
+        from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
+
+        if wait_for_native:
+            deadline = native_review.native_wait(prawduct_dir, manifest, start=True)
+            if deadline is not None:
+                print(_lead_with_moved_head(moved, "no-op: " + native_review.wait_sentence(deadline)))
+                return 0
+        native_partial = _load_native_partial(prawduct_dir, manifest, partials)
+        native = {
+            "partial": native_partial,
+            "keys": {ref: _item_key(item) for ref, item in critic_item_refs(partials).items()},
+            "block": native_review.native_block(prawduct_dir, manifest, native_partial),
+        }
 
     # Observations arrive from every stage, and a finding a reviewer still
     # rates `note` joins them here rather than being refused.
@@ -10016,7 +10236,8 @@ def _consolidate(
         dispatched_at, _clock_reason = review_dispatch.peek(
             prawduct_dir, "review.critic", review_dispatch.head_sha(project_dir)
         )
-        body = build_fact_body(manifest, partials, dispatched_at=dispatched_at, store=store)
+        body = build_fact_body(manifest, partials, dispatched_at=dispatched_at, store=store,
+                               native=native)
         if dropped:
             # On the fact, not only stderr: without it a verify pass that noticed
             # nothing and one whose every observation was dropped read alike, and

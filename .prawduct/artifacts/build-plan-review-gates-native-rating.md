@@ -145,6 +145,33 @@ design's "level measured for small deltas" is deferred until the trial's cost is
   its "running in the background" reply), so the wrapper rates from the text, not the review's reasoning.
 - Chunk 01: `brief` waits by a bounded number of polls (90 s a call), never a clock read, and returns exit 75
   for "run again", so the wrapper's wait is its own repeated call (settled by the no-daemon norm).
+- Chunk 02: the wait runs from the first consolidation that finds every Critic partial in, stamped in the
+  native sidecar on the plugin's clock (`native_wait_started`), not from the partials' file times. One clock
+  for the start and the deadline: file times against a pinned or skewed clock would wait forever or never.
+  It waits only for a run whose `prepare` recorded its tree; a wrapper that never started costs no wait.
+- Chunk 02: a native item that is not a duplicate is its own entry under `observations` (`O-n`, `source:
+  native`, `native_index`, `rating`), which is how "ids of their own" was read: every reader of an `O-n`
+  (verify-resolutions, dispositions) already handles it, and a new id prefix would have needed each taught.
+  A duplicate is recorded on the Critic entry it names (`native: [{index, rating}]`), and neither severity
+  changes in this chunk: "the higher rating wins" is applied by chunk 04's switch, when ratings gate.
+- Chunk 02: a rated list that no longer validates at consolidation is recorded `unrated` with its reason on
+  stderr; it never fails the Critic's round (the native review is a second instrument).
+- Chunk 02: the Stop backstop closes a waiting round without the list when nothing is in flight (the list is
+  not coming), and defers when work is in flight; a deferred gate shows only its first line, so the wait's
+  wording lives in `pending_roster_reading`, the restore refusal and `critic-consolidate`'s no-op instead.
+  `pending_state` keeps its four values (its docstring says why): `native_wait_reading` sits beside it.
+- Chunk 02: `critic-consolidate --without-native` closes a waiting round now, for a fork that saw the native
+  agent end without submitting; the dispatch line names it.
+- Chunk 02: `coordinator.md`, named under Surfaces, needed no change: it never said consolidation does not
+  wait. The sentence that did is the dispatch line `critic-begin` prints (`native_review_line`), changed
+  here, and so is `SKILL.md`'s "wait on none". The `--without-native` grants were paid in `SKILL.md` by
+  cutting two restatements of its data-plane paragraph, so its ceiling went down, not up.
+- Chunk 02: the `review-stats` report schema went to 17, as when a key last joined a fixed key set:
+  `native` is a new `consolidated_by` path.
+- Chunk 02: NEXT-ACTION speaks from the fact only for a rated list. A round closed without one keeps the
+  sidecar's live reading (still running, landed with N findings, not countable), led at the boundary by "was
+  not rated into this round"; an inner round's unrated list stays unnamed, as the ruling's "only BLOCKING"
+  implies when nothing was rated.
 
 **Level: Medium.** The dispatch, consolidation and SubagentStop paths were read for this plan
 (`critic_consolidate.native_review_pairing`, `native_review_prompt`, `native_review_line`, `consolidate`,
