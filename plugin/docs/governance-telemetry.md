@@ -65,8 +65,8 @@ kind-named key (`review` for `review.*`):
   the way every run is dispatched since #1177). `dispatched_at` is the time
   `critic-begin` stamped. The kind sits outside `review.` and the payload under `native`, so a
   reader that takes `review.*` events as Critic reviews (older builds of this plugin included)
-  skips it as unknown; `review-stats` reports it in its own `native_review` block, in no Critic
-  total. `ledger-append` refuses to write it.
+  skips it as unknown; `review-stats` reports the run in its own `native_review` block, and the
+  findings its wrapper rated BLOCKING in the paired round's (#1355). `ledger-append` refuses to write it.
 - `learning.written`, `learning.fired` and `learning.compacted` — the learning loop, below.
 - **Consumers skip unknown event kinds and unknown fields** — that contract is
   what lets producers grow without migrating the ledger.
@@ -279,7 +279,8 @@ events_total     reportable review.* events (Critic reviews; native.review is
                  not one)
 native_review    {runs, duration_measured, countable_runs, findings, by_stage}
                  — a development build's paired native review runs (#1130),
-                 counted in no other key: a second instrument, not a review.
+                 each run counted here only; the BLOCKING it rated is a finding
+                 of its Critic round, so a stat block's `findings` holds it.
                  by_stage (schema 14) holds the same four figures per stage of
                  the paired Critic review (an event with no stage counts as
                  boundary)
@@ -319,7 +320,9 @@ a clock read either side of dispatch, and the estimate of the reviews that have 
 two disjoint populations, because a median over the mixture measures
 neither; schema 6 added them — the human line leads with the first and labels the second an
 estimate), `findings`
-(`{blocking, warning, note, other}`), `remedies` (below), `findings_per_review`,
+(`{blocking, warning, note, other}`: every finding on the round's fact, whatever its `source` — a
+reviewer's, record-lint's, and since #1355 the paired native review's BLOCKING, so a development
+build's rounds count the native blockers too; the fact's `source` field separates them), `remedies` (below), `findings_per_review`,
 `actionable_rate` (0–1; severity-labelled — the human line calls it `severity-actionable`),
 `dispositions` (below), `observations` (items a reviewer rated below a finding —
 never counted in `findings`), `reviews_recording_observations`

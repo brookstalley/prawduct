@@ -72,8 +72,8 @@ verified-real non-minor "Nothing Is Broken" findings, and the Critic raised bloc
 - Released builds are unchanged: they never pair, so nothing here runs there.
 - A native list that was not read never reads as a clean native run.
 
-**Inferred: the wait limit is 5 minutes, counted from the last Critic partial landing** (proposed in the ask,
-not restated in the ruling). Measured 2026-12-23 across the governed repos' ledgers (721 paired reviews):
+**The wait limit is 5 minutes, counted from the last Critic partial landing** (proposed in the ask the
+owner answered "Yes waiting seems faster overall", 2026-12-23). Measured 2026-12-23 across the governed repos' ledgers (721 paired reviews):
 the native text lands after the Critic's consolidation by a median 34 s at the boundary (p95 227 s; 3% over
 300 s) and 81 s on inner rounds (p95 252 s; 2% over 300 s). The rating step adds to that, and chunk 02
 measures it.
@@ -295,6 +295,22 @@ suite runs once, at the boundary.
   findings count in `review-stats` beside the Critic's, as record-lint's do; the fact's `native` block and
   `source: native` keep them separable. The cost per round needs no new code: the fact's
   `native.waited_seconds` and the ledger's `native.review` events already carry it.
+- **Acceptance evidence:** the criterion's sequence ran through this checkout's own CLI on a scratch
+  repo (2026-12-23: an inner `chunk` round paired, its native BLOCKING held the branch `blocked R-1`,
+  and a `verify-resolutions` pass took it to `covered`), with only the host's `/code-review` text
+  written by hand; `TestAVerifyPassClearsANativeBlocker` runs the same sequence in the suite. A
+  real round has not yet produced a native BLOCKING to gate: the cumulative review of this branch
+  paired, and its native list missed the round because this session's hooks run the installed
+  plugin, whose SubagentStop consolidates without waiting. The first real native BLOCKING on a
+  development build is the live half, read at the trial's checkpoint.
+- **The boundary review's fix round** (`rev-20261223T172316Z-1fc808cf` and its paired native list):
+  `brief` and `submit` count a Critic partial in only when consolidation would take it, and `submit`
+  pins each `duplicate_of` to its item (`duplicate_key`), so a rewritten partial cannot move a
+  reference; `brief` stops once the review's marker is gone or expired; the brief says how to read
+  the code as reviewed, since `record` has moved the wrapper's tree; a verify pass drops native
+  observations, as it does the Critic's that judge no named fix; the fact records how the round
+  closed (`closed_by`, and `unrated_reason` for a refused list), which `native_phase` reads once
+  for every surface; an unrated list says so at both stages.
 
 ## Governance Checkpoints
 

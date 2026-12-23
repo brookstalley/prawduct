@@ -74,6 +74,8 @@ the script name no repo.
 Limits:
 
 - One rater per finding, so the rating's own variance is unmeasured.
+- The raters ran on Opus. The wrapper runs on the model the dispatch line names (the reviewer
+  model, else the session's), so a round on another model gates on a rating this did not measure.
 - The verifier and the raters are both models.
 - A rater stood in for the wrapper with the same rule and the same inputs, but it is not the
   wrapper's own run.

@@ -6533,12 +6533,54 @@ def validate_native_partial(data, native_count: int, critic_refs) -> tuple[bool,
             dup = item.get("duplicate_of")
             if dup is not None and not isinstance(dup, str):
                 return False, f"{where} 'duplicate_of' must be one reference string, not {type(dup).__name__}"
-            if dup is not None and dup not in critic_refs:
+            pinned = item.get(DUPLICATE_KEY)
+            if pinned is not None and _pinned_key(pinned) is None:
+                return False, f"{where} '{DUPLICATE_KEY}' is not [goal, name, [files]]"
+            # A pinned reference names its item by identity (`submit` pinned
+            # it), so a reviewer who rewrote its partial since cannot make it
+            # name another item; an unpinned one is checked by position.
+            if dup is not None and pinned is None and dup not in critic_refs:
                 return False, f"{where} 'duplicate_of' {dup!r} names no item of the Critic's partials"
     missing = [f"#{n}" for n in range(1, native_count + 1) if n not in seen]
     if missing:
         return False, f"native {', '.join(missing)} not answered: rate every native finding once"
     return True, ""
+
+
+#: The key ``submit`` writes beside a native item's ``duplicate_of``: the
+#: merge key (:func:`_item_key`) of the Critic item the reference named when
+#: the list was checked, as ``[goal, name, [files]]``.
+DUPLICATE_KEY = "duplicate_key"
+
+
+def _pinned_key(raw) -> "tuple | None":
+    """A ``duplicate_key`` as the merge-key tuple, or ``None`` when malformed."""
+    if (isinstance(raw, list) and len(raw) == 3 and all(isinstance(x, str) for x in raw[:2])
+            and isinstance(raw[2], list) and all(isinstance(x, str) for x in raw[2])):
+        return (raw[0], raw[1], tuple(raw[2]))
+    return None
+
+
+def pin_native_references(data: dict, partials: "list[dict]") -> dict:
+    """``data`` with each ``duplicate_of`` pinned to the identity of the item
+    it names now (:data:`DUPLICATE_KEY`). A reference is a position in a
+    reviewer's partial, and consolidation reads the partials again later: a
+    reviewer that rewrote its partial in between would shift every position
+    after the change, and a reference could come to name another item — a
+    native BLOCKING absorbed into an unrelated Critic blocker as an annotation,
+    its own defect gating nothing. :func:`merge_native` merges by the pin."""
+    refs = critic_item_refs(partials)
+    pinned = dict(data)
+    for key in ("findings", "observations"):
+        items = []
+        for item in data.get(key) or []:
+            target = refs.get(item.get("duplicate_of")) if isinstance(item, dict) else None
+            if target is not None:
+                goal, name, files = _item_key(target)
+                item = {**item, DUPLICATE_KEY: [goal, name, list(files)]}
+            items.append(item)
+        pinned[key] = items
+    return pinned
 
 
 def _item_key(item: dict) -> tuple:
@@ -6550,27 +6592,29 @@ def _item_key(item: dict) -> tuple:
     return (item.get("goal"), item.get("name"), tuple(files))
 
 
-def _load_native_partial(prawduct_dir: Path, manifest: dict, partials: "list[dict]") -> "dict | None":
-    """The round's ``native`` partial when it is there and still a rated list
-    this round can take (``native_review.check_rated_list``), else ``None``.
-    Never a refusal: the native review is a second instrument, and a bad list
-    costs its rating, not the Critic's round. Why one was not taken is said on
-    stderr, and the fact records the list as unrated."""
+def _load_native_partial(prawduct_dir: Path, manifest: dict,
+                         partials: "list[dict]") -> "tuple[dict | None, str | None]":
+    """``(list, None)``: the round's ``native`` partial when it is there and
+    still a rated list this round can take (``native_review.check_rated_list``);
+    ``(None, reason)`` when one is there and is not; ``(None, None)`` when
+    none is. Never a refusal: a bad list costs its rating, not the Critic's
+    round. The reason goes on the fact (``unrated_reason``), which a reader
+    opens, as well as to stderr, which a hook-run consolidation loses."""
     from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
     path = partial_path(prawduct_dir, NATIVE_ROLE, manifest["id"])
     if not path.is_file():
-        return None
+        return None, None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        print(f"critic-consolidate: the native rated list at {path} was not read ({exc})", file=sys.stderr)
-        return None
-    ok, why = native_review.check_rated_list(prawduct_dir, manifest, data, partials)
-    if not ok:
-        print(f"critic-consolidate: the native rated list was not merged — {why}", file=sys.stderr)
-        return None
-    return data
+        why = f"it was not read ({exc})"
+    else:
+        ok, why = native_review.check_rated_list(prawduct_dir, manifest, data, partials)
+        if ok:
+            return data, None
+    print(f"critic-consolidate: the native rated list was not merged — {why}", file=sys.stderr)
+    return None, why
 
 
 #: Which way a native item was rated, as the fact records it.
@@ -6578,7 +6622,7 @@ NATIVE_RATINGS = ("blocking", "observation")
 
 
 def merge_native(findings: "list[dict]", observations: "list[dict]", partial: dict,
-                 keys: "dict[str, tuple]") -> int:
+                 keys: "dict[str, tuple]", *, verify: bool = False) -> "tuple[int, int]":
     """Merge a rated native list into the fact's merged ``findings`` and
     ``observations``, in place (#1355 decision 2).
 
@@ -6595,18 +6639,23 @@ def merge_native(findings: "list[dict]", observations: "list[dict]", partial: di
 
     An item rated observation that names a Critic item annotates it the same
     way; any other joins ``observations`` with ``source: native``, its
-    ``native_index`` and its ``rating``, under the next ``O-n``. ``keys`` maps
-    each Critic reference to its merge key (:func:`_item_key`) as the partials
-    were written. Returns how many items named a Critic item the record still
-    holds: an item naming one that consolidation dropped (a verify pass's
-    out-of-scope observation) stands alone, and is not counted."""
-    merged = 0
+    ``native_index`` and its ``rating``, under the next ``O-n`` — except on a
+    ``verify`` pass, where an observation must judge a named fix
+    (:func:`scope_verify_observations`) and a native one judges none, so it is
+    dropped. A reference resolves by its pin (:data:`DUPLICATE_KEY`) when it
+    has one, else by ``keys``, each Critic reference's merge key
+    (:func:`_item_key`) as the partials stand. Returns how many items named a
+    Critic item the record still holds — an item naming one that consolidation
+    dropped stands alone, and is not counted — and how many observations a
+    verify pass dropped."""
+    merged = dropped = 0
     by_key = {}
     for entry in (*findings, *observations):
         by_key.setdefault((entry.get("goal"), entry.get("title"), tuple(entry.get("files") or [])), entry)
     for rating, items in (("blocking", partial.get("findings")), ("observation", partial.get("observations"))):
         for item in items or []:
-            target = by_key.get(keys.get(item.get("duplicate_of")))
+            pinned = _pinned_key(item.get(DUPLICATE_KEY))
+            target = by_key.get(pinned if pinned is not None else keys.get(item.get("duplicate_of")))
             if target is not None:
                 merged += 1
                 if rating == "observation" or target.get("severity") == "blocking":
@@ -6627,10 +6676,12 @@ def merge_native(findings: "list[dict]", observations: "list[dict]", partial: di
                 if target is not None:
                     entry["duplicate_of"] = target.get("fid") or target.get("oid")
                 findings.append({"fid": f"R-{len(findings) + 1}", "severity": "blocking", **entry})
+            elif verify:
+                dropped += 1
             else:
                 entry["oid"] = f"O-{len(observations) + 1}"
                 observations.append(entry)
-    return merged
+    return merged, dropped
 
 
 def _validate_read_record(data: dict) -> tuple[bool, str]:
@@ -8236,9 +8287,12 @@ def build_fact_body(
     rated = partials + [record_lint_partial(manifest, store)]
     findings = merge_findings(rated)
     observations = merge_observations(rated)
-    native_merged = None
+    native_merged = native_dropped = None
     if native is not None and native.get("partial") is not None:
-        native_merged = merge_native(findings, observations, native["partial"], native["keys"])
+        native_merged, native_dropped = merge_native(
+            findings, observations, native["partial"], native["keys"],
+            verify=mode_token_of(manifest.get("mode")) == "verify-resolutions",
+        )
     blocking, warning, note = _severity_counts(findings)
     # Parallel reviewers → wall-clock is the slowest, not the sum. None when no
     # reviewer reported a duration.
@@ -8340,9 +8394,14 @@ def build_fact_body(
     # unread at the limit or refused, how it was rated, and how long the round
     # waited for it. The calibration and the cost trial read it from the store.
     if native is not None:
-        # `duplicates` counts what the record merged, not what the list claimed.
+        # `duplicates` counts what the record merged, not what the list claimed;
+        # a verify pass's dropped native observations are counted apart from
+        # the Critic's `observations_dropped`.
         body["native"] = (
-            native["block"] if native_merged is None else {**native["block"], "duplicates": native_merged}
+            native["block"] if native_merged is None else {
+                **native["block"], "duplicates": native_merged,
+                **({"observations_dropped": native_dropped} if native_dropped else {}),
+            }
         )
     # The dispatch clock, on the one record every worktree of the clone can
     # read. `duration_seconds` above is the reviewers' own estimate; this is
@@ -8707,7 +8766,7 @@ def _native_clause(prawduct_dir: "Path | None", fact: dict) -> str:
     fact that read its rated list into itself (``native`` block state
     ``rated``) speaks from the fact (``native_review.rated_clause``); any other
     speaks from the sidecar, which knows whether the run landed since, led at
-    the boundary by the fact's word that the list was not rated in."""
+    either stage by the fact's word that the list was not rated in, and why."""
     if prawduct_dir is None:
         return ""
     from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
@@ -8716,7 +8775,7 @@ def _native_clause(prawduct_dir: "Path | None", fact: dict) -> str:
     native = body.get("native")
     rated, lead = None, ""
     if isinstance(native, dict) and native.get("state") != "rated":
-        lead = native_review.UNRATED_LEAD if body.get("stage") == "boundary" else ""
+        lead = native_review.unrated_lead(native)
     elif isinstance(native, dict):
         blocking = [f.get("fid") for f in body.get("findings") or [] if f.get("source") == NATIVE_ROLE]
         rated = native_review.rated_clause(fact.get("id"), native, body.get("stage"), blocking)
@@ -10090,11 +10149,12 @@ def _consolidate(
             if deadline is not None:
                 print(_lead_with_moved_head(moved, "no-op: " + native_review.wait_sentence(deadline)))
                 return 0
-        native_partial = _load_native_partial(prawduct_dir, manifest, partials)
+        native_partial, unrated_reason = _load_native_partial(prawduct_dir, manifest, partials)
         native = {
             "partial": native_partial,
             "keys": {ref: _item_key(item) for ref, item in critic_item_refs(partials).items()},
-            "block": native_review.native_block(prawduct_dir, manifest, native_partial),
+            "block": native_review.native_block(prawduct_dir, manifest, native_partial,
+                                                waited_for=wait_for_native, unrated_reason=unrated_reason),
         }
 
     # Observations arrive from every stage, and a finding a reviewer still

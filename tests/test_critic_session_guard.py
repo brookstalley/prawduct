@@ -1438,6 +1438,13 @@ class TestMarkerAndFindingsReaderInventory:
         ("plugin/lib/critic_marker.py", "boundary_sweep", "clear_marker()"):
             "tests/test_critic_session_guard.py::TestBoundarySweepDecidesByRecoverability"
             "::test_an_expired_marker_with_an_incomplete_roster_is_swept",
+        # The paired native wrapper's `brief` stops polling a round whose marker
+        # is gone or expired (#1355): a marker kept longer keeps the wrapper
+        # rating; one swept sooner closes the round without its native list,
+        # which the fact records as unrated rather than losing.
+        ("plugin/lib/native_review.py", "_round_open", "review_active()"):
+            "tests/test_native_review_pairing.py::TestTheRatingHoldsAcrossTheRound"
+            "::test_brief_stops_once_the_review_is_no_longer_live",
         ("plugin/bin/prawduct-hook", "cmd_clear", "review_active()"):
             "tests/test_critic_session_guard.py::TestClearGuardCLI"
             "::test_bare_clear_refuses_with_active_marker",

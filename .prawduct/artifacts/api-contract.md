@@ -187,8 +187,8 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   `--session-model <id>` is the model the dispatcher runs as, from which code answers the
   manifest's `reviewer_model` and prints it as a `reviewer model:` line — absent, the reviewer
   ceiling is assumed and a note says so; `--tier` never moves it; on a development build's
-  `cumulative`, a `native review paired` line tells the fork to dispatch the manifest's
-  `native_review` wrapper, and a dev cumulative that does not pair says why in a note;
+  `cumulative`, `chunk` or `verify-resolutions`, a `native review paired` line tells the fork to
+  dispatch the manifest's `native_review` wrapper, and one that does not pair says why in a note;
   `--span release`, with `--mode cumulative` only (added 2026-11-26, #1232), is the release batch
   review: run on the integration base's own checkout at its tip with a clean tree, its interval is
   the release anchor → HEAD (from the oldest owed entry's first parent instead when one sits at or
@@ -232,8 +232,12 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   reads it as no edge. A failed condition keeps `span_reason: base-moved` and the note names it.
   `dispatch_directives` is on the manifest when a reviewer
   model is set or the roster has three reviewers),
-  `critic-consolidate`
-  (merge partials → evidence fact, mutating; reads the Critic's dispatch mark WITHOUT consuming it
+  `critic-consolidate [--tree-changed-by-builder "<reason>"] [--without-native]`
+  (merge partials → evidence fact, mutating; `--tree-changed-by-builder` is the builder's
+  attestation that the tree changed after dispatch by their own edits, which only the main
+  session passes; a paired round whose roster is in waits up to five
+  minutes for the native rated list, printing `no-op:` and the deadline, exit 0, and
+  `--without-native` closes it without the list (#1355); reads the Critic's dispatch mark WITHOUT consuming it
   and writes the optional `dispatched_at` review-fact body key when the mark is this review's —
   the ledger append after it still consumes the mark; when a partial fails its check it names the
   role, the partials that passed and are kept, and the one-reviewer re-dispatch remedy, exit 1),
@@ -255,7 +259,15 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   when already recorded — exit 1 with the reason when there is no sidecar or no text, the
   `--text-file` is not an absolute path to a file, or the id could leave
   `.prawduct/.native-reviews/`, exit 2 on a usage error), `native-review show [<review-id>]` (read-only; prints a native review's text,
-  the newest by default, exit 0, or exit 1 with why), `critic-end`, `critic-discard` (archive-then-remove a
+  the newest by default, exit 0, or exit 1 with why), `native-review brief <review-id>
+  [--wait <seconds>]` (read-only; the wrapper runs it after `record`: prints the rating brief once
+  every Critic partial consolidation would take is in, exit 0 — exit 75 when one is not in after
+  its wait (run it again), exit 3 when the round is no longer open (stop), exit 1 with the reason
+  when the text is not recorded), `native-review submit <review-id>
+  [--partial-file <absolute path>]` (mutating; checks the wrapper's rated list, writes it into the
+  round as the `native` partial with its references pinned, then consolidates, exit 0 — exit 1 with
+  what to fix and nothing written, exit 4 when the list is in and the round refused to consolidate,
+  exit 3 when the round is gone), `critic-end`, `critic-discard` (archive-then-remove a
   stranded review's partials, mutating), `critic-restore <review-id>` (copy an archived review's
   manifest + partials back so it consolidates under its own id, mutating — `critic-discard`'s
   inverse), `evidence status|list` (`list [--kind <k>] [--id <fact-id>] [-n <count>] [--json]`:

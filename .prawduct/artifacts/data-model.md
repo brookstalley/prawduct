@@ -164,7 +164,15 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   `recommendation` and no severity. A `verify-resolutions` pass keeps only observations whose
   `about: {review_id, fid}` names the finding or observation whose fix they judge; it counts the rest
   in `observations_dropped` (absent when none), so "noticed nothing" and "everything dropped" stay
-  distinguishable. An observation is carried on `record_lint`'s terms: data
+  distinguishable. **A paired round (#1355)** carries a `native` block — `state` (`rated`,
+  `unrated`, `unread`, `refused`), `closed_by` (`list`, `list-refused` with `unrated_reason`,
+  `no-run`, `timed-out`, `closed-early`, `no-wait`), `rated_blocking`, `rated_observation`,
+  `duplicates`, `waited_seconds`, and on a verify pass `observations_dropped` for the native
+  observations it dropped. A native item rated BLOCKING is a `findings` entry with `source:
+  native`, its `native_index`, `rating` and, when it rates a lower Critic item higher, that item's
+  id as `duplicate_of`; it gates and resolves like any other. A native observation is an
+  `observations` entry with the same keys. A Critic entry the native review rated too carries a
+  `native` list of `{index, rating}`. An observation is carried on `record_lint`'s terms: data
   *about* the review, not a finding *in* it. It never reaches `counts`, composition walks
   `findings` alone, and so no gate can read one. What it buys is an id the builder can answer
   against, so declining an observation stops costing the reasoning — before it had one, the only
@@ -556,13 +564,15 @@ release-pending entries into fragments.
   `critic-begin`: the tree interval, the roster a review will attest, `rendezvous`, the resolved
   per-role write paths, the review `stage` with the code-rendered `signals` line every reviewer
   is handed, and `reviewer_model`, the model a reviewer is dispatched on or null for the session's
-  own — dispatch guidance no verdict reads; on a development build's `cumulative`, `native_review`,
-  the paired native review's arguments, model, text path and wrapper prompt, also guidance no
-  verdict reads) and one partial per reviewer at those paths (model-written, schema-validated
+  own — dispatch guidance no verdict reads; on a development build's `cumulative`, `chunk` and
+  `verify-resolutions`, `native_review`, the paired native review's arguments, model, text path and
+  wrapper prompt) and one partial per reviewer at those paths (model-written, schema-validated
   before consolidation, each declaring the `dispatch_id` that binds it to its review). Partial paths
   are keyed by review id, so two reviews in one worktree never share a name; the shape lives in
-  `critic_consolidate.partial_path` and nothing else spells it. The whole directory is removed on
-  successful consolidation.
+  `critic_consolidate.partial_path` and nothing else spells it. A paired round's `native` partial,
+  the wrapper's rated list, sits beside them (`native-review submit` writes it, each `duplicate_of`
+  pinned to its item as `duplicate_key`), and consolidation waits for it up to five minutes once
+  the roster is in (#1355). The whole directory is removed on successful consolidation.
 - **Review archive** — `.prawduct/.critic-partials-archive/<review-id>/` (gitignored) — where a
   review's manifest + partials go instead of being deleted, whenever a dispatch sweeps leftovers or
   `critic-discard` clears a stranded roster. **Not debris**: it is the last trace an unconsolidated
