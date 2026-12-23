@@ -409,8 +409,8 @@ def _render_brief(review_id: str, manifest: dict, detail: "list[dict] | None",
         "",
         "Write it with the Write tool at `.prawduct/.native-reviews/"
         f"{review_id}.partial.json` under your OWN worktree's root, never in the session's "
-        f"checkout, then run `{submit_command(review_id, project)}`. If it refuses, fix the file "
-        "as its message says and run it again.",
+        f"checkout, then run `{submit_command(review_id, project)}`. If it exits 1, fix the file "
+        "as its message says and run it again; on any other non-zero exit, stop.",
     ]
     return "\n".join(lines)
 

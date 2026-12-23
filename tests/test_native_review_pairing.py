@@ -1168,6 +1168,8 @@ class TestBrief:
         # It says where to write and how to hand it over.
         assert native_review.submit_command(result["id"], str(repo)) in text
         assert result["manifest"]["commit_reviewed"] in text
+        # Only a refused file is the wrapper's to fix; a refused round is not (review R-1).
+        assert "If it exits 1, fix the file" in text and "any other non-zero exit, stop" in text
 
     def test_the_brief_waits_for_the_critics_partials_and_then_says_to_run_it_again(self, branch_repo, monkeypatch):
         result = _paired(branch_repo, monkeypatch)

@@ -3200,8 +3200,9 @@ def cmd_native_review(project_dir: Path, argv: list[str]) -> int:
     the Critic's partials are not all in after ``--wait`` seconds (run it
     again), 3 when the round is gone (stop), 1 when the text is not recorded.
     ``submit`` copies the wrapper's rated list into the session as the
-    ``native`` partial once it validates (exit 0), or refuses with nothing
-    written (exit 1; exit 3 when the round is gone). Exit 2 on a usage
+    ``native`` partial once it validates and consolidates the round (exit 0),
+    or refuses with nothing written (exit 1; exit 3 when the round is gone);
+    exit 4 when the list landed and the round itself refused to consolidate. Exit 2 on a usage
     error."""
     from lib import gitstate, native_review  # noqa: PLC0415 — lazy; the dispatcher seeded sys.path
 
