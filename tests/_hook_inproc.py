@@ -933,6 +933,38 @@ def run_hook(
     )
 
 
+def run_python(
+    script: Path | str,
+    *args: str,
+    input: str | None = None,
+    cwd: Path | str | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
+    """Run ``python3 <script> <args>`` in this process; return what `subprocess.run([sys.executable,
+    script, *args], input=input, cwd=cwd, env=env, capture_output=True, text=True)` of a fresh child
+    would have.
+
+    For an entry point that is not the hook and has no `main()` to call: an adapter's hook script,
+    which runs as `__main__`, reads stdin and starts the canonical plugin's scripts as Python
+    children of its own. It runs through the same twin a hook's Python child does
+    (:func:`_python_children`), so its own Python children run in this process too and only the
+    vouched git children start. ``env`` is the WHOLE environment, as `subprocess.run(env=...)`
+    gives a child (``None`` inherits this process's), unlike :func:`run_hook`'s overlay. The pid
+    and the tree-key memo's exit save are handled as :func:`run_hook` handles them."""
+    with ExitStack() as stack:
+        stack.enter_context(_exited_pid())
+        stack.enter_context(_python_children())
+        try:
+            return subprocess.run(
+                [sys.executable, str(script), *args], input=input, cwd=cwd, env=env,
+                capture_output=True, text=True,
+            )
+        finally:
+            memo = sys.modules.get("lib.tree_key_memo")
+            if memo is not None:
+                memo.flush_all()
+
+
 def _fresh_script(script: Path) -> types.ModuleType:
     """A new module executing ``script``. Not named `__main__`, so its own `sys.exit(main())`
     does not run."""

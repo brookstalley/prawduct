@@ -1610,3 +1610,15 @@ narrowed to the norm's exact inner set. Recorded as a ruling beneath the stage-k
 rated-BLOCKING precision was 78% [62–88] in the calibration. Rejected: restricting native inner ratings to the
 exact set, which was not measured. My reading: it stands with the every-round pairing trial and is weighed at
 that trial's checkpoint (#1372).
+
+**2026-12-23 (testament cacheability: sweep every cause in one pass).** Asked: "Testament can't cache some
+tests in the `default` suite. Should I sweep all 20 causes in one pass, or will you decide cause by cause
+whether to fix each or mark it expected? The top cause, tests that start a subprocess, would free 14 tests on
+its own. I recommend the sweep: it measures before and after, and it starts only when you say yes." The
+owner: "Yes to sweep". No earlier complaint about test cost was made in that session. My reading, kept apart
+from the words: one branch (`chore/test-efficiency`) fixes or declines every cause `testament cacheability`
+lists for `default`, with a before/after measurement of one run each, without weakening any test; a test whose
+subject is a real process boundary keeps one real child and is declined with a reason rather than faked. I
+read "sweep" as also covering what keeps cacheable tests from being reused (closure breadth), since the same
+measurement reports it; proportionality fixes to prawduct's own gates are written up as findings, not built.
+Landed in `.prawduct/artifacts/build-plan-test-efficiency.md` and `.prawduct/changes/test-efficiency.md`.
