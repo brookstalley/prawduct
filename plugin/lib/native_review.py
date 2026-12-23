@@ -348,15 +348,17 @@ _CLOSED = (
 )
 
 
-def _round_open(prawduct_dir: Path, review_id: str) -> bool:
-    """Whether the round this native run belongs to can still take its list:
-    its manifest is pending, and the review is live (``critic_marker``: the
-    marker is there and within its age limit). A round whose marker is gone
-    (``critic-end``, ``critic-discard``) or expired never consolidates on its
-    own, so a wrapper polling it would poll forever."""
+def _reviewers_still_coming(prawduct_dir: Path) -> bool:
+    """Whether the Critic's missing partials can still arrive: the review is
+    live (``critic_marker``: the marker is there and within its age limit).
+    Asked only while a partial is missing. A round whose reviewers have all
+    reported consolidates whatever its marker's age, so the marker never
+    closes it; a round still missing one, whose marker is gone (``critic-end``,
+    ``critic-discard``) or expired, has no reviewer left to report, and a
+    wrapper polling it would poll forever."""
     from . import critic_marker  # noqa: PLC0415 — lazy, matching the lib's other imports
 
-    return _pending_manifest(prawduct_dir, review_id) is not None and critic_marker.review_active(prawduct_dir)[0]
+    return critic_marker.review_active(prawduct_dir)[0]
 
 
 def _native_rule() -> str:
@@ -469,7 +471,7 @@ def brief(prawduct_dir: Path, review_id: str, *, wait_seconds: float = BRIEF_WAI
     if not text.strip():
         return 1, f"the native review's text is not recorded yet: run `native-review record {review_id}` first"
     manifest = _pending_manifest(prawduct_dir, review_id)
-    if manifest is None or not _round_open(prawduct_dir, review_id):
+    if manifest is None:
         return BRIEF_EXIT_CLOSED, _CLOSED.format(review_id=review_id)
     if sleep is None:
         import time  # noqa: PLC0415 — only a real wait pays for it
@@ -481,12 +483,14 @@ def brief(prawduct_dir: Path, review_id: str, *, wait_seconds: float = BRIEF_WAI
     polls = int(max(wait_seconds, 0) // BRIEF_POLL_SECONDS) if finite else 0
     partials, missing = _critic_partials(prawduct_dir, manifest)
     for _ in range(polls):
-        if not missing:
+        if not missing or not _reviewers_still_coming(prawduct_dir):
             break
         sleep(BRIEF_POLL_SECONDS)
-        if not _round_open(prawduct_dir, review_id):
+        if _pending_manifest(prawduct_dir, review_id) is None:
             return BRIEF_EXIT_CLOSED, _CLOSED.format(review_id=review_id)
         partials, missing = _critic_partials(prawduct_dir, manifest)
+    if missing and not _reviewers_still_coming(prawduct_dir):
+        return BRIEF_EXIT_CLOSED, _CLOSED.format(review_id=review_id)
     if missing:
         return BRIEF_EXIT_WAITING, (
             f"the Critic's {', '.join(missing)} partial(s) are not in yet: run "
@@ -684,7 +688,7 @@ def native_wait(prawduct_dir: Path, manifest: dict, *, start: bool = False) -> "
         return None
     review_id = manifest["id"]
     sidecar, _reason = _read_sidecar(prawduct_dir, review_id)
-    if (native_phase(prawduct_dir, review_id, sidecar) not in ("running", "landed")
+    if (sidecar is None or native_phase(prawduct_dir, review_id, sidecar) not in ("running", "landed")
             or not isinstance(sidecar.get("review_tree"), dict)):
         return None
     now = clock.now().timestamp()

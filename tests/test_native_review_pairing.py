@@ -489,7 +489,7 @@ class TestRecord:
         assert rc == 0, message
         assert "3 finding(s)" in message
         [event] = _ledger_events(branch_repo, "native.review")
-        # Boundary review R-2: every ledger reader, older builds included, takes a
+        # Every ledger reader, older builds included, takes a
         # `review.*` event with a `review` payload as a Critic review — this one
         # must look like neither, so those readers skip it as unknown.
         assert not event["event"].startswith("review.") and "review" not in event
@@ -671,7 +671,7 @@ class TestNextAction:
         assert "(3 finding(s))" in sentence and "still running" not in sentence
 
     def test_the_record_rendered_from_the_fact_names_it_too(self, branch_repo, monkeypatch):
-        """Boundary review R-5: the clause belongs to the record, so a clone that
+        """The clause belongs to the record, so a clone that
         re-renders `.critic-findings.json` from the fact (`derive_branch_cache`)
         tells its builder the same thing consolidation did."""
         result = self._consolidate(branch_repo, monkeypatch)
@@ -706,7 +706,7 @@ class TestNextAction:
         assert "(text unreadable)" in sentence and "may still be running" not in sentence
 
     def test_a_text_with_bad_bytes_neither_breaks_record_nor_consolidate(self, branch_repo, monkeypatch):
-        """Boundary review R-7: the text is model output; one undecodable byte
+        """The text is model output; one undecodable byte
         must not make every retry fail."""
         result = self._consolidate(branch_repo, monkeypatch)
         pd = branch_repo / ".prawduct"
@@ -1379,6 +1379,10 @@ def _prepared(repo: Path, review_id: str, tmp_path: Path) -> Path:
     return tree
 
 
+def _marker_aged(monkeypatch, seconds: float) -> None:
+    monkeypatch.setattr(critic_marker, "_marker_age_seconds", lambda _marker: seconds)
+
+
 def _later(monkeypatch, seconds: float) -> None:
     moved = core_clock_now() + __import__("datetime").timedelta(seconds=seconds)
     monkeypatch.setattr(native_review.clock, "now", lambda: moved)
@@ -1452,7 +1456,7 @@ class TestTheRoundWaitsForTheRatedList:
         assert _review_fact(repo, result["id"])["body"]["native"]["state"] == "unrated"
 
     def test_a_round_with_no_native_run_on_its_way_says_so(self, branch_repo, tmp_path, monkeypatch):
-        """Review R-5: a dispatch whose wrapper never ran is recorded apart from a
+        """A dispatch whose wrapper never ran is recorded apart from a
         timeout, so the trial's checkpoint does not read it as the limit being short."""
         result = _paired(branch_repo, monkeypatch)
         _critic_partials(branch_repo, result["manifest"])
@@ -1726,8 +1730,7 @@ class TestTheWaitAndTheListAfterReview:
 
 
 class TestTheRatingHoldsAcrossTheRound:
-    """The boundary review of chunk 04, and the native review paired with it: the rating
-    reads what consolidation will read, keeps naming what it named, judges the code as
+    """The rating reads what consolidation will read, keeps naming what it named, judges the code as
     reviewed, and a round that cannot take it stops being polled."""
 
     def test_brief_counts_a_partial_in_only_when_consolidation_would_take_it(self, rated_round):
@@ -1742,15 +1745,40 @@ class TestTheRatingHoldsAcrossTheRound:
         path.write_text(good)  # the control: the same file, valid
         assert native_review.brief(pd, result["id"], wait_seconds=0)[0] == 0
 
-    def test_brief_stops_once_the_review_is_no_longer_live(self, rated_round):
-        """`critic-end` clears the marker and leaves the manifest; a wrapper told to
-        run `brief` again on 75 would otherwise poll forever."""
+    def test_brief_stops_waiting_for_a_reviewer_once_the_review_is_no_longer_live(self, rated_round, monkeypatch):
+        """`critic-end` clears the marker and leaves the manifest, and an expired
+        marker has no reviewer left behind it; a wrapper told to run `brief` again
+        on 75 would otherwise poll forever."""
         repo, result = rated_round
         pd = repo / ".prawduct"
-        assert native_review.brief(pd, result["id"], wait_seconds=0)[0] == 0
+        cc.partial_path(pd, result["manifest"]["roster"][0], result["id"]).unlink()
+        assert native_review.brief(pd, result["id"], wait_seconds=0)[0] == native_review.BRIEF_EXIT_WAITING
+        _marker_aged(monkeypatch, critic_marker.CRITIC_ACTIVE_TTL_SECONDS + 1)
+        assert native_review.brief(pd, result["id"], wait_seconds=0)[0] == native_review.BRIEF_EXIT_CLOSED
+        monkeypatch.undo()
         critic_marker.clear_marker(pd)
         assert cc.manifest_path(pd).is_file()
         assert native_review.brief(pd, result["id"], wait_seconds=0)[0] == native_review.BRIEF_EXIT_CLOSED
+
+    def test_a_round_whose_reviewers_all_reported_is_answered_whatever_the_markers_age(self, rated_round, monkeypatch):
+        """A round that runs past the marker's age limit still consolidates once its
+        roster is in, so its native list is still wanted."""
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        _marker_aged(monkeypatch, critic_marker.CRITIC_ACTIVE_TTL_SECONDS + 1)
+        assert not critic_marker.review_active(pd)[0]
+        assert native_review.brief(pd, result["id"], wait_seconds=0)[0] == 0
+        critic_marker.clear_marker(pd)
+        assert native_review.brief(pd, result["id"], wait_seconds=0)[0] == 0
+
+    def test_a_round_waits_for_a_landed_list_with_no_readable_sidecar(self, rated_round, tmp_path):
+        """With the text in and the sidecar unreadable there is no prepared run to
+        wait for; the wait answers none rather than raising."""
+        repo, result = rated_round
+        pd = repo / ".prawduct"
+        native_review.sidecar_path(pd, result["id"]).write_text("{not json")
+        assert native_review.text_path(pd, result["id"]).is_file()
+        assert native_review.native_wait(pd, result["manifest"], start=True) is None
 
     def test_brief_says_how_to_read_the_code_as_reviewed(self, rated_round, tmp_path):
         repo, result = rated_round
@@ -1808,7 +1836,7 @@ class TestTheRatingHoldsAcrossTheRound:
         assert cc.DUPLICATE_KEY not in written["observations"][0]  # no reference, no pin
 
     def test_a_blocking_duplicate_of_a_critic_observation_gates_naming_it(self, rated_round):
-        """Review O-1: the observation's id is what `duplicate_of` names."""
+        """The observation's id is what `duplicate_of` names."""
         repo, result = rated_round
         role = result["manifest"]["roster"][0]
         partial = {"findings": [{"native_index": 1, "duplicate_of": f"{role}#O1"}], "observations": []}
@@ -1822,7 +1850,7 @@ class TestTheRatingHoldsAcrossTheRound:
         assert "native" not in observations[0]
 
     def test_a_verify_pass_drops_native_observations_and_keeps_native_blockers(self, rated_round):
-        """Native review, important #3: an observation on a verify pass judges a named
+        """An observation on a verify pass judges a named
         fix, and a native one judges none."""
         repo, result = rated_round
         pd = repo / ".prawduct"
@@ -1838,7 +1866,7 @@ class TestTheRatingHoldsAcrossTheRound:
         assert len([o for o in kept["observations"] if o.get("source") == "native"]) == 2
 
     def test_an_inner_round_that_closed_without_its_list_says_so(self, tmp_path):
-        """Review O-2: the native list is one of the round's two gating instruments now."""
+        """The native list is one of the round's two gating instruments, so its absence is said."""
         fact = {"id": "rev-x", "body": {"stage": "inner", "findings": [], "observations": [],
                                         "native": {"state": "unread", "closed_by": "no-run"}}}
         sentence = cc._native_clause(tmp_path / ".prawduct", fact)
@@ -1878,3 +1906,32 @@ class TestAVerifyPassClearsANativeBlocker:
         assert cc.consolidate(repo, trigger="explicit") == 0  # its native run never started: no wait
         _git(repo, "commit", "-qam", "fix the crash")
         assert gates.branch_coverage_verdict(repo)["status"] == "covered"
+
+
+class TestTheDataModelNamesTheNativeFactKeys:
+    """`.prawduct/artifacts/data-model.md` names every key a paired round writes on its
+    fact: the `native` block's keys, each `closed_by` value, and the keys a native
+    finding carries. Read from a round consolidated here, so a key added to the writer
+    fails until the data model names it."""
+
+    def test_every_written_key_is_named(self, rated_round, tmp_path):
+        model = (Path(__file__).resolve().parent.parent / ".prawduct" / "artifacts" / "data-model.md").read_text()
+        repo, result = rated_round
+        role = result["manifest"]["roster"][0]
+        rated = _rated(result["manifest"])
+        rated["findings"][0]["duplicate_of"] = f"{role}#F1"
+        given = tmp_path / "rated.json"
+        given.write_text(json.dumps(rated))
+        rc, message = native_review.submit(repo, repo / ".prawduct", result["id"], partial_file=given)
+        assert rc == 0, message
+        body = _review_fact(repo, result["id"])["body"]
+        [native_finding] = [f for f in body["findings"] if f.get("source") == "native"]
+        written = set(body["native"]) | {"source", "native_index", "rating", "duplicate_of"} & set(native_finding)
+        # The keys a rated round does not write, each from the writer that does.
+        optional = {"unrated_reason": native_review, "observations_dropped": cc}
+        for key, module in optional.items():
+            assert f'"{key}"' in Path(module.__file__).read_text(), key
+        names = sorted(written | set(optional) | set(native_review.NATIVE_CLOSED_BY))
+        assert len(written) >= 9, written  # the block's seven keys and the finding's
+        missing = [k for k in names if f"`{k}`" not in model]
+        assert not missing, f"data-model.md does not name {missing}"

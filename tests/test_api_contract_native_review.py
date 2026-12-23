@@ -1,11 +1,9 @@
 """The CLI contract names every verb and flag of the paired native review's surface (#1355).
 
-The boundary review of #1355's chunk 04 found `.prawduct/artifacts/api-contract.md` still describing
-the native review before it was rated and awaited: `native-review brief` and `submit`, and
-`critic-consolidate --without-native`, were missing. The contract says exit codes are the contract,
-so an undocumented verb is an undocumented contract. This reads the verbs and flags from the
-dispatcher's own usage string and the consolidation flags from their constants, so a verb added
-later fails here until the contract names it.
+The contract says exit codes are the contract, so an undocumented verb is an undocumented contract,
+and prose describing a CLI drifts as verbs are added. This reads the verbs and flags from the
+dispatcher's own usage string, and the consolidation flags from the constants its handler reads, so a
+verb or flag added later fails here until the contract names it.
 """
 
 from __future__ import annotations
@@ -54,6 +52,15 @@ def test_every_native_review_flag_is_in_the_contract():
     assert not missing, f"api-contract.md does not document {missing}"
 
 
+def _critic_consolidate_flags() -> "list[str]":
+    start = HOOK.index("def cmd_critic_consolidate(")
+    body = HOOK[start: HOOK.index("\ndef ", start + 1)]
+    names = sorted(set(re.findall(r"critic_consolidate\.([A-Z_]+_FLAG)\b", body)))
+    return [getattr(cc, name) for name in names]
+
+
 def test_every_critic_consolidate_flag_is_in_the_contract():
-    for flag in (cc.TREE_CHANGED_FLAG, cc.WITHOUT_NATIVE_FLAG):
-        assert flag in CONTRACT, f"api-contract.md does not document critic-consolidate {flag}"
+    flags = _critic_consolidate_flags()
+    assert {"--tree-changed-by-builder", "--without-native"} <= set(flags), flags
+    missing = [f for f in flags if f not in CONTRACT]
+    assert not missing, f"api-contract.md does not document critic-consolidate {missing}"
