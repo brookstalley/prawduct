@@ -1561,3 +1561,12 @@ shows a post-boundary inner list in `NEXT-ACTION` and notes it at the PR gate.
 sample of about 1,000 of the 6,524 new blind items (by stage, item type and source), plus the 915 carried from
 2026-11-18, with about 11 Opus verifiers in parallel; the totals are weighted back to the whole sheet. Rejected: (b)
 all 6,524 with about 70 verifiers; (c) about 600 with about 7.
+
+**2026-12-23 (#1130's decision: what the Critic cedes to the native review).** "Agree cede no goal", answering one
+ask after the final blind comparison (658 comparable paired reviews, 5.7 weeks; 1,906 verified items weighted to the
+sheet's 7,439): the Critic cedes no goal outright. On "Nothing Is Broken" the native review raised 84% of the non-minor
+verified-real findings, but the Critic's 87 real blocking findings there were raised by the native review only 19
+times, so no goal meets step 6's rule on blocking yield. The native review becomes a correctness instrument beside
+the Critic, as #1355's accepted design (decision 2) already says; pairing stays on development builds until that
+lands, so the reviewed trees stay pinned. My reading: the ruling also lets me post the table and the decision on
+#1130, which step 7 of its design asks for.
