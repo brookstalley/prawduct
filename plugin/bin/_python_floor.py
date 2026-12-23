@@ -132,11 +132,11 @@ def role_of(entry, argv):
     ``cli``: everything a person or skill runs."""
     name = os.path.basename(entry)
     sub = argv[1] if len(argv) > 1 else ""
-    if name == "banner.py":
+    if name in ("banner.py", "session_start.py"):  # the second is the Codex adapter's
         return "banner"
     if name == "digest.py" or (name == "prawduct-hook" and sub == "clear"):
         return "quiet"
-    if name == "prawduct-hook" and sub in ("stop", "subagent-stop"):
+    if name == "stop.py" or (name == "prawduct-hook" and sub in ("stop", "subagent-stop")):
         return "gate"
     return "cli"
 
