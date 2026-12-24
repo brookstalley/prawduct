@@ -190,7 +190,7 @@ Read `/prawduct:methodology building` before writing any code, and follow its bu
 - Verify each chunk with the narrowest tests that prove it; the declared suite runs at the boundary, before the work lands
 - Run `/prawduct:critic` as each chunk's "Done when" directs (medium+ changes)
 - Update artifacts as you go — if your cleanup changes something an artifact describes, update the artifact
-- If `project-preferences.md` specifies PR preferences, follow them; otherwise, wait for the user to request a PR via `/prawduct:pr`
+- Open and merge PRs (`/prawduct:pr`) as `project-preferences.md`'s PR rows allow; with no row, ask
 
 
 ### Step 7: Close

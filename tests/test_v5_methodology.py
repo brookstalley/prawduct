@@ -638,7 +638,9 @@ LAST_MEASURED_TOKENS = {
     # by its own glosses on mode inference and overrides. Ceiling lowered with it.
     # -83 on 2026-12-24 (cut-session-reflection): the session reflection, its Stop gate and its step in the
     # chunk close are gone. Ceiling lowered with it.
-    "methodology/building.md": 5791,
+    # -3 on 2026-12-24 (preference-rows-decide): when to open a PR defers to the preference rows. Ceiling
+    # lowered with it.
+    "methodology/building.md": 5788,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -2111,7 +2113,9 @@ LAST_MEASURED_TOKENS = {
     # A READING.
     # -56 on 2026-12-24 (cut-session-reflection): no gate grades a reflection, and `critic` no longer
     # covers one. A CUT.
-    "methodology/session-hygiene.md": 4145,
+    # -14 on 2026-12-24 (preference-rows-decide): a known next PR is no longer a reason to hand the turn
+    # back. A CUT.
+    "methodology/session-hygiene.md": 4131,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
@@ -2755,8 +2759,10 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # framework 3060 -> 2984, product 2179 -> 2149 on 2026-12-24 (cut-session-reflection): the digest's
     # Enforcement paragraph and handoff bullet, and AGENTS.md's Learning Loop, stop describing
     # the session reflection. A cut.
-    "framework": 2984,
-    "product": 2149,
+    # framework 2984 -> 2982, product 2149 -> 2147 on 2026-12-24 (preference-rows-decide): opening and merging PRs
+    # defers to the preference rows, paid by two glosses in the merge-commit rule. A cut.
+    "framework": 2982,
+    "product": 2147,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2943,8 +2949,8 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # with the reading's cut, one over.
     # 3061 -> 2985, 2180 -> 2150 on 2026-12-24 (cut-session-reflection): ratcheted with the reading's cut,
     # one over each.
-    "framework": 2985,
-    "product": 2150,
+    "framework": 2983,
+    "product": 2148,
 }
 
 
@@ -4438,7 +4444,8 @@ class TestBuildingMethodology:
         # RAISED 5866 -> 5879 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 5879 -> 5875 (review-loop-gaps, 2026-12-17) with the reading — see LAST_MEASURED_TOKENS.
         # LOWERED 5875 -> 5792 (cut-session-reflection, 2026-12-24) with the reading — see LAST_MEASURED_TOKENS.
-        assert tokens < 5792, f"building.md is ~{tokens} tokens, should be <5792"
+        # LOWERED 5792 -> 5789 (preference-rows-decide, 2026-12-24) the same way.
+        assert tokens < 5789, f"building.md is ~{tokens} tokens, should be <5789"
 
 
 # =============================================================================

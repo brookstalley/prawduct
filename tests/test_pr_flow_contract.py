@@ -341,6 +341,45 @@ class TestEveryRerunRunsTheFlakyTestsBullet:
             assert "Step 1d's **Flaky tests** bullet on it" in line, line[:120]
 
 
+class TestThePreferenceRowsDecideWhoOpensAPr:
+    """An owner who set `PR creation` or `PR merge` to `automatic` was still
+    asked, because the digest every session reads said not to open a PR unless
+    asked. Every shipped sentence that says when to open or merge a PR defers
+    to the rows, and keeps the ask where no row allows it."""
+
+    @pytest.mark.parametrize(
+        ("surface", "start", "still_asks"),
+        [
+            ("methodology/session-digest.md", "Open and merge PRs", "else ask"),
+            ("methodology/building.md", "**Open and merge as", "with no row, ask"),
+            ("methodology/session-hygiene.md", "*approve* (", "a PR or merge `project-preferences.md` does not allow"),
+            ("templates/build-plan.md", "`/prawduct:pr create` is gated on it", "with no row, ask"),
+            ("skills/janitor/SKILL.md", "- Open and merge PRs", "with no row, ask"),
+        ],
+    )
+    def test_the_sentence_defers_to_the_rows(self, surface, start, still_asks):
+        text = (PLUGIN / surface).read_text()
+        assert text.count(start) == 1
+        sentence = " ".join(text[text.index(start):][:260].split())
+        assert "`project-preferences.md`" in sentence
+        assert still_asks in sentence
+
+    def test_no_shipped_prose_waits_for_the_user_to_ask_for_a_pr(self):
+        waits = re.compile(
+            r"unless asked|when the user asks for a PR|wait for the user to (?:ask|request)", re.IGNORECASE
+        )
+        assert waits.search("Don't create PRs unless asked")
+        surfaces = [p for d in ("methodology", "templates", "skills") for p in (PLUGIN / d).rglob("*.md")]
+        assert len(surfaces) > 20
+        found = [
+            f"{p.relative_to(PLUGIN)}: {line.strip()[:120]}"
+            for p in surfaces
+            for line in p.read_text().splitlines()
+            if waits.search(line) and re.search(r"\bPRs?\b", line)
+        ]
+        assert found == []
+
+
 class TestStepOneNamesTheRecorder:
     """Step 1 tells the caller to run the suite; it must also name the command
     that RECORDS one, because the two are the same command and only one of them
