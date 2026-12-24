@@ -22,8 +22,6 @@ Its readers:
   object, so the week-idle wait is waived; every proof still applies, except
   that finishing a removal that stopped partway rests on the proof its marker
   recorded (:func:`_finish_removal`).
-* The ``tidy-available`` advisory, which proposes that dry run at session start,
-  offline.
 * The stranded-branch scan shares ``gitstate.held_branches``, so "checked out"
   has one definition across both.
 

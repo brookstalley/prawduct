@@ -125,7 +125,8 @@ Checked against `develop` at `0b0ddffc`.
    mandatory (the single-use rule), even when R9 turns cleanup off.
 5. **Delegate reaping deletes the branch too.** Reaping an integrated delegate removes its worktree
    and its `worktree-agent-<id>` branch through the same command. `delegation.md` says so.
-6. **Session-start advisory.** One advisory, `git-hygiene:tidy-available`, fires when the
+6. **Session-start advisory.** *Retired 2026-12-24 (#181): its cost grew with the clone.
+   `/prawduct:pr` and `/prawduct:janitor` run `git-tidy` instead.* One advisory, `git-hygiene:tidy-available`, fires when the
    classifier finds candidates: integrated local branches that are not held; worktree entries whose
    directory is gone; integrated remote branches, read from local remote-tracking refs; and sibling
    worktrees that are clean, integrated and idle for 7 days or more, listed by name. It makes no

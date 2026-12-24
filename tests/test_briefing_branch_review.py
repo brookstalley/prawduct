@@ -15,6 +15,7 @@ Real git throughout, on the two-branch fixture the verify-anchor tests use.
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 from test_critic_consolidate import (
@@ -475,7 +476,7 @@ class TestTheSessionStartCost:
         _commit_file(repo, "src/app.py", "x = 1\n", "init")
         (repo / ".prawduct").mkdir(exist_ok=True)
         asked = self._count(monkeypatch, cc, "verify_anchor")
-        git = self._count(monkeypatch, briefing.subprocess, "run")
+        git = self._count(monkeypatch, subprocess, "run")
 
         assert briefing._summarize_critic_findings(repo / ".prawduct", repo) is None
         assert asked == [], asked

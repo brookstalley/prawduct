@@ -9,19 +9,20 @@ read-only, for four readers:
 
 * ``prawduct-hook worktrees`` — the full table, on demand. Its ``--prs`` flag
   is this module's one network leg (:func:`check_pull_requests`).
-* The session briefing — sibling WORKTREES as counts only.
+* ``git-tidy`` (``git_hygiene.plan``) — which sibling worktrees are idle.
 * The ``stranded-branch`` advisory (``stranded_branch_probes``) — one per
   stranded BRANCH, by name, dismissible, resolving itself once the branch is
   pushed or deleted.
 * The ``finished-branch-unlanded`` advisory (same module) — one per finished,
   pushed, unmerged branch (:func:`unlanded_branches`), offline.
 
-The briefing names no worktree, path or branch. A list of sibling worktrees
-reads to an agent as a menu of work to pick up, and agents have followed it
-into a directory where another live session was working (owner ruling on #410,
-reaffirmed 2026-09-28). A stranded branch is different: it is checked out
-nowhere, so it is nobody's live work, and an advisory naming it points at
-nothing another session holds.
+Session start does not run the worktree scan: its cost grows with the clone.
+Nor does the briefing list sibling worktrees: such a list reads to an agent as a
+menu of work to pick up, and agents have followed it into a directory where
+another live session was working (owner ruling on #410, reaffirmed 2026-09-28).
+A stranded branch is different: it is checked out nowhere, so it is nobody's
+live work, and an advisory naming it points at nothing another session holds.
+A delegate's finished worktree is named too, by ``adhoc_delegate_probes``.
 
 **Liveness is the newest of several signals, and the report names which one
 won.** No single signal is trustworthy on its own:
@@ -67,9 +68,9 @@ ACTIVE_WITHIN_SECONDS = 30 * 60
 #: No signal for this long: nobody has touched the worktree in a week.
 IDLE_AFTER_SECONDS = 7 * 24 * 3600
 
-#: The whole worktree scan, not each call. The briefing runs at SessionStart
-#: in every governed repo, and a clone can hold dozens of worktrees; past this,
-#: the rest are reported unchecked rather than making the session wait. One
+#: The whole worktree scan, not each call. A clone can hold dozens of
+#: worktrees; past this, the rest are reported unchecked rather than making the
+#: caller wait. One
 #: wedged call is bounded separately, by the framework-wide git budget
 #: (``PRAWDUCT_GIT_TIMEOUT``, read by ``evidence.run_git``).
 SCAN_BUDGET_SECONDS = 4.0
@@ -337,7 +338,7 @@ def stranded_branches(
     "Checked out" is ``gitstate.held_branches``, which git hygiene shares.
 
     ``count_commits`` adds one ``rev-list --count`` per stranded branch — the
-    table wants it, the advisory and the briefing do not."""
+    table wants it, the advisory does not."""
     if records is None:
         records = gitstate.worktree_records(project_dir)
         if records is None:
@@ -466,12 +467,14 @@ def unlanded_branches(
         if facts is None:
             facts = evidence.read_facts(project_dir)
         plans = claims[name]
-        if not all(plan_status.is_finished(p, facts, repo_dir=project_dir) for p in plans):
-            continue
+        # First, because it is cheap and settles the common case: a branch that merged
+        # and was kept, whose plan waits for the release. Chunk state is not cheap.
         if not all(
             plan_lifecycle.observe(p, repo_dir=project_dir, facts=facts).state == plan_lifecycle.IN_PROGRESS
             for p in plans
         ):
+            continue
+        if not all(plan_status.is_finished(p, facts, repo_dir=project_dir) for p in plans):
             continue
         rows.append(UnlandedRow(
             name=name, last_commit=last, plans=[plan_index.display_path(p, artifacts) for p in plans]
@@ -517,9 +520,8 @@ def scan(
 ) -> Report:
     """The report. Never raises: a failed probe is a named problem.
 
-    ``branches=False`` skips both branch comparisons — the briefing's case,
-    since stranded and unlanded branches reach the session through their
-    advisories instead. ``check_prs`` asks ``gh`` about the unlanded ones
+    ``branches=False`` skips both branch comparisons, for a caller asking about
+    worktrees only (``git_hygiene.plan``). ``check_prs`` asks ``gh`` about the unlanded ones
     (:func:`check_pull_requests`); only ``worktrees --prs`` passes it."""
     now = clock.now().timestamp() if now is None else now
     roots = config_roots() if roots is None else roots
@@ -569,41 +571,6 @@ def scan(
 
 
 # --- renderers ----------------------------------------------------------------
-
-
-def briefing_line(report: Report) -> str | None:
-    """One line of WORKTREE counts for the session briefing, or None when there
-    is nothing to say. Names no worktree, path or branch — see the module doc.
-    When the scan could not run, the line says so: silence would read as
-    "nothing to report" when nothing was checked."""
-    if not report.worktrees_checked:
-        return (
-            "Worktrees: could not check sibling worktrees this session — "
-            "`prawduct-hook worktrees` says why."
-        )
-    others = [w for w in report.worktrees if not w.is_current]
-    idle = [w for w in others if w.state == IDLE]
-    idle_dirty = sum(1 for w in idle if w.dirty)
-    active = sum(1 for w in others if w.state == ACTIVE)
-    unchecked = [p for p in report.problems if "scan budget" in p]
-    parts: list[str] = []
-    if idle:
-        n = len(idle)
-        dirty_note = f" ({idle_dirty} with uncommitted changes)" if idle_dirty else ""
-        parts.append(f"{n} idle {IDLE_AFTER_SECONDS // 86400}+ days{dirty_note}")
-    if active:
-        parts.append(
-            f"{active} other{'s' if active != 1 else ''} with an agent active in the last "
-            f"{ACTIVE_WITHIN_SECONDS // 60} min"
-        )
-    if unchecked:
-        parts.append(unchecked[0])
-    if not parts:
-        return None
-    return (
-        "Worktrees: " + " · ".join(parts) + ". `prawduct-hook worktrees` lists them. Tell the "
-        "user; act on another worktree only when the user or an advisory asks you to."
-    )
 
 
 def age_text(seconds: float) -> str:

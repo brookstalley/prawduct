@@ -2848,7 +2848,7 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
         )
 
     siblings = [
-        w for w in _briefing()._detect_worktrees(project_dir)
+        w for w in _briefing()._detect_worktrees(project_dir) or []
         if w.get("is_active") != "true"
     ]
     if siblings:
@@ -7283,10 +7283,6 @@ def cmd_test_evidence(project_dir: Path, argv: list[str]) -> int:
             # already had — and, on the reviewed tree, checks every failure is
             # accounted for.
             run_fact["failed_tests"] = record["failed_tests"]
-        if record.get("flaky"):
-            # The record's own value and cap. Its reader is the session-start flaky-test
-            # advisory (`flaky_test_probes`), which finds every flake of the lookback here.
-            run_fact["flaky"] = record["flaky"]
         # The runner's cache verdict (wave B), only where the owner turned the
         # switch on: a product that did not sees no new read or field (R3). Read
         # from the report this run already parsed; its reader is the merge
@@ -8451,8 +8447,7 @@ def cmd_handoff(project_dir: Path, argv: list[str]) -> int:
 def cmd_worktrees(project_dir: Path, argv: list[str]) -> int:
     """List every worktree with its inferred liveness, and the local branches
     no remote carries. Read-only. Thin wrapper — body lives in
-    ``lib.stranded_work``; the session briefing renders the same report as
-    counts only."""
+    ``lib.stranded_work``."""
     lib_root = _plugin_root()
     if lib_root not in sys.path:
         sys.path.insert(0, lib_root)
