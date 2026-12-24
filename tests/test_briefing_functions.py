@@ -30,7 +30,7 @@ import pytest
 
 from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH
 
-from lib import briefing, gates, gitstate, work_unit
+from lib import briefing, gates, work_unit
 
 
 # --------------------------------------------------------------------------- #
@@ -107,239 +107,6 @@ class TestBranchScopedPlanBriefing:
         assert "the build-plan pointer could not be checked" in text
         assert "OSError" in text, "the reader is owed what actually failed"
 
-    def test_a_retained_plan_with_its_pointer_cleared_says_nothing(self, tmp_path: Path):
-        """The gitflow retention window, after a branch-declaring plan merges.
-
-        Its branch is deleted, so the claim resolves for nobody; with the pointer
-        cleared, nothing resolves the finished plan and the briefing is silent.
-        Leaving the pointer aimed at it is what produced an "archive the plan"
-        advisory during the one window the PR skill says to retain it — an
-        advisory whose only correct action was to ignore it.
-        """
-        _init_git_repo(tmp_path, branch="develop")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text("")  # pointer cleared
-        _plan(
-            prawduct,
-            "build-plan-shipped.md",
-            "---\nartifact: build-plan\nbranch: feat/long-merged\n---\n\n"
-            "## Status\n\n- [x] Chunk 01: shipped\n",
-        )
-        findings = briefing.staleness_scan(tmp_path)
-        assert not any("archive the plan" in f for f in findings), findings
-        assert "== SESSION BRIEFING ==" in briefing.assemble_session_briefing(
-            tmp_path, findings
-        )
-
-    def test_the_pointer_left_on_a_branch_declaring_plan_is_now_inert(
-        self, tmp_path: Path
-    ):
-        """A plan declaring ``branch:`` governs that branch and no other, so a
-        pointer left aimed at it after the merge no longer puts it back in force
-        on ``develop`` — the advisory whose only correct action was to ignore it
-        cannot fire, whether or not the pointer was cleared."""
-        _init_git_repo(tmp_path, branch="develop")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text(
-            "active_build_plan: artifacts/build-plan-shipped.md\n"
-        )
-        _plan(
-            prawduct,
-            "build-plan-shipped.md",
-            "---\nartifact: build-plan\nbranch: feat/long-merged\n---\n\n"
-            "## Status\n\n- [x] Chunk 01: shipped\n",
-        )
-        findings = briefing.staleness_scan(tmp_path)
-        assert not any("archive the plan" in f for f in findings), findings
-
-    def test_a_pointer_only_plan_still_nags(self, tmp_path: Path):
-        """The control, and the pointer-resolved case the rule keeps: a plan
-        declaring no branch is governed by the pointer as before. Without it the
-        assertions above pass on any repo where the advisory is broken."""
-        _init_git_repo(tmp_path, branch="develop")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text(
-            "active_build_plan: artifacts/build-plan-shipped.md\n"
-        )
-        _plan(
-            prawduct,
-            "build-plan-shipped.md",
-            "---\nartifact: build-plan\n---\n\n## Status\n\n- [x] Chunk 01: shipped\n",
-        )
-        findings = briefing.staleness_scan(tmp_path)
-        assert any("archive the plan" in f for f in findings), findings
-
-    def test_a_plan_claiming_a_missing_branch_is_reported(self, tmp_path: Path):
-        _init_git_repo(tmp_path, branch="work")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text("")
-        _plan(
-            prawduct,
-            "build-plan-gone.md",
-            "---\nartifact: build-plan\nbranch: feat/long-merged\n---\n\n"
-            "## Status\n\n- [ ] Chunk 01: a chunk\n",
-        )
-        findings = briefing.staleness_scan(tmp_path)
-        assert any("feat/long-merged" in f and "not a branch in this repo" in f
-                   for f in findings), findings
-
-    def test_a_FINISHED_plan_claiming_a_missing_branch_says_nothing(self, tmp_path: Path):
-        """The gitflow retention window, which is the whole point of the narrowing.
-
-        A merged branch goes away, so a plan with every box ticked and a claim on
-        a branch that is gone is the documented end state — `/prawduct:pr`'s Merge
-        Flow "Confirm the bookkeeping merged WITH the PR" step says to RETAIN it there until the release archives it. Firing would nag
-        every session for weeks with the one remedy that flow forbids.
-
-        This is the test that fails if the `plan_status.is_finished` filter is
-        deleted (it was `_has_unfinished_chunk`, a box count, before #1051; the
-        ticked box still reads as an imported `done` until the plan is
-        migrated); the sibling above passes either way, because its plan has an
-        open chunk.
-        """
-        _init_git_repo(tmp_path, branch="work")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text("")
-        _plan(
-            prawduct,
-            "build-plan-merged.md",
-            "---\nartifact: build-plan\nbranch: feat/long-merged\n---\n\n"
-            "## Status\n\n- [x] Chunk 01: a chunk\n",
-        )
-        findings = briefing.staleness_scan(tmp_path)
-        assert not any("not a branch in this repo" in f for f in findings), findings
-
-    def test_a_plan_finished_by_a_dropped_chunk_claiming_a_missing_branch_says_nothing(
-        self, tmp_path: Path
-    ):
-        """`is_finished` is the facts' and the declarations' answer, not the
-        boxes': the box is unticked, but the chunk is DROPPED, so the plan is
-        finished and the narrowing above holds. The missing-branch sibling with
-        the same unticked box and no `dropped:` is the control."""
-        _init_git_repo(tmp_path, branch="work")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text("")
-        _plan(
-            prawduct,
-            "build-plan-merged.md",
-            "---\nartifact: build-plan\nbranch: feat/long-merged\n"
-            "dropped:\n  - 01: descoped\n---\n\n"
-            "## Status\n\n- [ ] Chunk 01: a chunk\n",
-        )
-        findings = briefing.staleness_scan(tmp_path)
-        assert not any("not a branch in this repo" in f for f in findings), findings
-
-    @staticmethod
-    def _git(repo: Path, *args: str) -> None:
-        env = dict(os.environ)
-        subprocess.run(["git", *args], cwd=str(repo), env=env,
-                       capture_output=True, text=True, check=True)
-
-    @staticmethod
-    def _unit(prawduct: Path, scope: str, branch: str) -> None:
-        """A plan with an open chunk and its fragment, as `plan new` mints them."""
-        _plan(
-            prawduct,
-            f"build-plan-{scope}.md",
-            f"---\nartifact: build-plan\nscope: {scope}\nbranch: {branch}\nbase: develop\n"
-            "---\n\n### Chunk 01: a chunk\n\n- **Deliverables:** `src/a.py`\n",
-        )
-        (prawduct / "changes").mkdir(exist_ok=True)
-        (prawduct / "changes" / f"{scope}.md").write_text(
-            f"---\nschema: 1\ntype: fix\nscope: {scope}\ndate: 2026-10-27\n"
-            f"title: {scope}\n---\n\nWhat changed.\n\n## Consumer note\nNothing to do.\n"
-        )
-
-    def test_a_merged_unreleased_plan_with_an_open_chunk_says_nothing(self, tmp_path: Path):
-        """#1106: a plan merged `--no-ff` into develop, its branch deleted, waiting for
-        its release. Whatever makes a chunk read open (#1065, #1079), its lifecycle is
-        already past the merge, so "fix the frontmatter, or create the branch" is the
-        wrong remedy: the PR skill says to RETAIN it until the release."""
-        _init_git_repo(tmp_path, branch="develop")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text("")
-        self._git(tmp_path, "add", ".")
-        self._git(tmp_path, "commit", "-q", "-m", "state")
-        self._git(tmp_path, "checkout", "-q", "-b", "fix/merged")
-        self._unit(prawduct, "merged", "fix/merged")
-        self._git(tmp_path, "add", ".")
-        self._git(tmp_path, "commit", "-q", "-m", "plan(merged): the plan")
-        self._git(tmp_path, "checkout", "-q", "develop")
-        self._git(tmp_path, "merge", "-q", "--no-ff", "-m", "merge fix/merged", "fix/merged")
-        self._git(tmp_path, "branch", "-q", "-D", "fix/merged")
-        findings = briefing.staleness_scan(tmp_path)
-        assert not any("not a branch in this repo" in f for f in findings), findings
-
-    def test_a_mistyped_branch_on_unmerged_work_still_nags(self, tmp_path: Path):
-        """The control, and the case the check exists for: the plan and its fragment
-        are on the feature branch only, and the plan names a branch that was never
-        created. Its pending fragment is no evidence of a merge, so the lifecycle
-        must not read it as merged — else this goes silent with the sibling above."""
-        _init_git_repo(tmp_path, branch="develop")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text("")
-        self._git(tmp_path, "add", ".")
-        self._git(tmp_path, "commit", "-q", "-m", "state")
-        self._git(tmp_path, "checkout", "-q", "-b", "fix/real")
-        self._unit(prawduct, "typo", "fix/typo")
-        self._git(tmp_path, "add", ".")
-        self._git(tmp_path, "commit", "-q", "-m", "plan(typo): the plan")
-        findings = briefing.staleness_scan(tmp_path)
-        assert any("fix/typo" in f and "not a branch in this repo" in f
-                   for f in findings), findings
-
-    def test_a_bound_plan_with_every_chunk_dropped_suggests_archiving(self, tmp_path: Path):
-        """The "all chunks complete" line reads `plan_status`: every chunk done
-        or dropped. The control is the same plan with the chunk left open —
-        active work, no line."""
-        _init_git_repo(tmp_path, branch="feat/s")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text("")
-        body = (
-            "---\nartifact: build-plan\nscope: s\nbranch: feat/s\n{extra}---\n\n"
-            "## Build Chunks\n\n### Chunk 01: a chunk\n"
-        )
-        plan = _plan(prawduct, "build-plan-s.md", body.format(extra=""))
-        assert not any("done or dropped" in f for f in briefing.staleness_scan(tmp_path))
-        plan.write_text(body.format(extra="dropped:\n  - 01: descoped\n"))
-        findings = briefing.staleness_scan(tmp_path)
-        assert any(
-            "build-plan-s.md has every chunk done or dropped" in f for f in findings
-        ), findings
-
-    def test_a_plan_claiming_an_existing_branch_is_not_reported(self, tmp_path: Path):
-        # The paired negative, or the assertion above passes against a scan that
-        # reports every branch-declaring plan.
-        _init_git_repo(tmp_path, branch="work")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text("")
-        _plan(
-            prawduct,
-            "build-plan-live.md",
-            "---\nartifact: build-plan\nbranch: work\n---\n\n"
-            "## Status\n\n- [ ] Chunk 01: a chunk\n",
-        )
-        findings = briefing.staleness_scan(tmp_path)
-        assert not any("not a branch in this repo" in f for f in findings), findings
-
-    def test_an_unaskable_git_accuses_nobody(self, tmp_path: Path, monkeypatch):
-        # `local_branches` returning None means "could not ask", which is not
-        # evidence that the branch is missing. Treating the two alike would
-        # accuse every plan in every repo where git is unavailable — the
-        # fail-open shape, pointed the other way.
-        _init_git_repo(tmp_path, branch="work")
-        prawduct = _prawduct(tmp_path)
-        (prawduct / "project-state.yaml").write_text("")
-        _plan(
-            prawduct,
-            "build-plan-gone.md",
-            "---\nartifact: build-plan\nbranch: feat/long-merged\n---\n\n"
-            "## Status\n\n- [ ] Chunk 01: a chunk\n",
-        )
-        monkeypatch.setattr(gitstate, "local_branches", lambda _p: None)
-        findings = briefing.staleness_scan(tmp_path)
-        assert not any("not a branch in this repo" in f for f in findings), findings
-
     def test_two_claimants_are_a_broken_binding_and_the_briefing_names_both(
         self, tmp_path: Path
     ):
@@ -357,16 +124,12 @@ class TestBranchScopedPlanBriefing:
                 "---\nartifact: build-plan\nbranch: work\n---\n\n"
                 f"## Status\n\n{boxes}\n",
             )
-        findings = briefing.staleness_scan(tmp_path)
-        text = briefing.assemble_session_briefing(tmp_path, findings)
+        text = briefing.assemble_session_briefing(tmp_path, briefing.staleness_scan(tmp_path))
         assert "== SESSION BRIEFING ==" in text
-        line = next(ln for ln in text.splitlines() if "binding is broken" in ln)
+        (line,) = [ln for ln in text.splitlines() if "build-plan-" in ln]
+        assert "binding is broken" in line
         assert "2 live plans claim `work`" in line
         assert "build-plan-a.md" in line and "build-plan-b.md" in line
-        # Reported in ONE place: repeating it as a staleness finding teaches the
-        # reader to skip both copies, and neither plan governs, so neither is
-        # this branch's to call stale.
-        assert not any("build-plan-" in f for f in findings), findings
 
     def test_a_legacy_binding_names_its_route_and_the_remedy(self, tmp_path: Path):
         """A plan governing through the legacy window says so where the author
@@ -648,11 +411,9 @@ class TestGetActiveWork:
     def test_a_finished_plan_is_reported_as_finished(self, tmp_path):
         """Renegotiated (#1051). This was `test_completed_plan_is_not_active_work`:
         a ticked-box plan fell back to WIP, because the handoff stamped it as the
-        next session's **Task** "in progress" while `staleness_scan` said "all
-        chunks complete" from the same bytes (SCN-4H9T). Both now read
-        `plan_status`, and the work line says `finished` rather than naming a
-        chunk — so the two cannot disagree, which was the defect — while a plan
-        that stays live until it is archived is shown for what it is."""
+        next session's **Task** "in progress" (SCN-4H9T). The work line says
+        `finished` rather than naming a chunk, so a plan that stays live until it
+        is archived is shown for what it is."""
         pr = _prawduct(tmp_path)
         plan = pr / "plan.md"
         plan.write_text(_TWO_CHUNK_PLAN.replace(
@@ -1248,9 +1009,8 @@ class TestAssembleSessionBriefingSections:
         out = briefing.assemble_session_briefing(tmp_path, [])
         assert "operating on 'main'" in out
         assert "scoped to THIS worktree only" in out
-        # The orientation line and the worktree-count line give ONE rule: the
-        # delegate-worktree advisory legitimately directs cleanup elsewhere, so a
-        # flat prohibition here would contradict it one line down.
+        # The delegate-worktree advisory legitimately directs cleanup elsewhere, so
+        # a flat prohibition here would contradict it further down the briefing.
         assert "do not read or modify them unless the user or an advisory asks you to" in out
         assert "do not read or modify them." not in out
         # Regression guard: the old "- <branch> @ <path>" sibling enumeration must not
@@ -1258,82 +1018,6 @@ class TestAssembleSessionBriefingSections:
         # "side", which collides with "conSIDEr" elsewhere in the briefing vocabulary.
         assert "- side @ /b" not in out
         assert "/b" not in out
-
-    def test_sibling_worktrees_are_counted_never_named(self, tmp_path):
-        """A real idle sibling worktree reaches the briefing as a count; its path
-        and branch, like the sibling in the test above, must not (#410). A
-        stranded branch does not reach the briefing at all: it travels as its
-        own advisory."""
-        from lib import stranded_work
-
-        def git(cwd, *args):
-            subprocess.run(
-                ["git", "-c", "commit.gpgsign=false",
-                 "-c", "init.defaultBranch=main", *args],
-                cwd=str(cwd), check=True, capture_output=True,
-            )
-        repo = tmp_path / "repo"
-        git(tmp_path, "init", "-q", "--bare", str(tmp_path / "origin.git"))
-        git(tmp_path, "init", "-q", str(repo))
-        self._state(repo, "")
-        (repo / "a.txt").write_text("a")
-        git(repo, "add", "a.txt")
-        git(repo, "commit", "-q", "-m", "a")
-        git(repo, "remote", "add", "origin", str(tmp_path / "origin.git"))
-        git(repo, "push", "-q", "origin", "main")
-        wt = tmp_path / "sibling-secret-path"
-        git(repo, "worktree", "add", "-q", "-b", "fix/secret-sibling-branch", str(wt))
-        git(repo, "switch", "-q", "-c", "fix/stranded-elsewhere")
-        (repo / "b.txt").write_text("b")
-        git(repo, "add", "b.txt")
-        git(repo, "commit", "-q", "-m", "b")
-        git(repo, "switch", "-q", "main")
-        old = TEST_NOW_EPOCH - 30 * 86400
-        for p in wt.rglob("*"):
-            os.utime(p, (old, old), follow_symlinks=False)
-        gitdir = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=str(wt),
-                                capture_output=True, text=True, check=True).stdout.strip()
-        os.utime(Path(gitdir) / "logs" / "HEAD", (old, old))
-        out = briefing.assemble_session_briefing(repo, [])
-
-        line = next((ln for ln in out.splitlines() if ln.startswith("Worktrees:")), None)
-        assert line is not None, "positive control: the idle sibling is reported"
-        assert "1 idle 7+ days" in line
-        for name in ("sibling-secret-path", "secret-sibling-branch", "stranded-elsewhere"):
-            assert name not in out
-
-    def test_no_worktree_line_when_there_is_nothing_to_say(self, tmp_path, monkeypatch):
-        from lib import stranded_work
-        self._state(tmp_path, "")
-        monkeypatch.setattr(stranded_work, "scan", lambda d, **k: stranded_work.Report())
-        out = briefing.assemble_session_briefing(tmp_path, [])
-        assert "Worktrees:" not in out
-
-    def test_the_briefing_never_pays_for_the_branch_scan(self, tmp_path, monkeypatch):
-        """Stranded branches reach the session through their advisory, which
-        runs its own scan; the briefing asking too would walk every branch twice
-        at every session start."""
-        from lib import stranded_work
-        self._state(tmp_path, "")
-        calls = []
-        monkeypatch.setattr(stranded_work, "scan", lambda d, **k: calls.append(k) or stranded_work.Report())
-        briefing.assemble_session_briefing(tmp_path, [])
-        assert calls == [{"branches": False}]
-
-    def test_a_raising_scan_costs_its_own_line_only(self, tmp_path, monkeypatch):
-        """The scan fails soft by contract; if the contract is ever wrong, one
-        line — not the whole briefing — is what is lost."""
-        from lib import stranded_work
-        self._state(tmp_path, "")
-
-        def boom(d, **k):
-            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
-        monkeypatch.setattr(stranded_work, "scan", boom)
-
-        out = briefing.assemble_session_briefing(tmp_path, [])
-
-        assert "== SESSION BRIEFING ==" in out and "Project: P" in out
-        assert "Worktrees: could not check sibling worktrees (UnicodeDecodeError)" in out
 
     def test_staleness_lines_rendered(self, tmp_path):
         self._state(tmp_path, "")

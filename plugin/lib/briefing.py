@@ -2,7 +2,7 @@
 
 Extracted from ``bin/prawduct-hook`` (STH-9V4K, Chunk 7 — the final chunk). Holds
 the session-start surface the SessionStart (``clear``) hook renders: the
-content-based staleness scan, the structured session briefing (project identity,
+architecture and dependency staleness scan, the structured session briefing (project identity,
 work-in-progress, other-branch WIP, worktree awareness, advisories, the learnings
 layout state, backlog), the subagent governance briefing, and the
 cross-``/clear`` session handoff. Plus the previous-session governance check ``cmd_clear`` warns on.
@@ -34,7 +34,6 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -49,13 +48,11 @@ from . import (
     learnings_files,
     plan_index,
     plan_status,
-    stranded_work,
     caching_switch,
     stage_line,
     work_unit,
 )
 from .backlog import legacy as backlog
-from .coverage import _resolve_base_branch
 from .core import (
     BUILD_PLAN_POINTER_KEY,
     PRAWDUCT_VERSION,
@@ -70,94 +67,6 @@ from .core import (
 # =============================================================================
 # Staleness Scan (v5: content-based artifact freshness)
 # =============================================================================
-
-
-def _past_its_merge(plan_path: Path, project_dir: Path, facts: object) -> bool:
-    """Whether ``plan status``'s lifecycle puts this plan past its merge.
-
-    A merged-unreleased plan is RETAINED live until its release, and a released
-    or superseded one is history. Either way a missing branch is the expected end
-    state, so the missing-branch finding — whose remedy is the frontmatter — is
-    wrong for it, whatever makes one of its chunks read open. Only a lifecycle
-    that answers is trusted; ``unknown`` and ``in-progress`` keep the finding.
-    """
-    # Imported here: plan_lifecycle reaches gates through release_readiness.
-    from . import plan_lifecycle
-
-    state = plan_lifecycle.observe(plan_path, repo_dir=project_dir, facts=facts).state
-    return state in (
-        plan_lifecycle.MERGED_UNRELEASED,
-        plan_lifecycle.RELEASED,
-        plan_lifecycle.SUPERSEDED,
-    )
-
-
-def _plan_work_possibly_unmerged(
-    project_dir: Path, prawduct_dir: Path
-) -> tuple[bool, str]:
-    """Is the completed plan's work plausibly still unmerged? ``(bool, reason)``.
-
-    The build plan is session-local and gitignored, so it survives a branch
-    switch: complete every chunk on a feature branch, check out the base branch,
-    and the staleness scan recommends retiring a plan whose work has not shipped.
-    Following that advice orphans live work — reported from the field, when the
-    advice was to *delete*. Archival makes the loss recoverable rather than
-    total, and changes nothing about the timing this predicate decides: a plan
-    that is still the live description of unshipped work belongs in the live
-    directory.
-
-    Two independent sufficient signals, either one enough:
-
-    1. **Foreign-branch WIP** — ``project-state.yaml`` records work in progress
-       on a branch other than the current one. That is the reported repro
-       exactly: a plan surviving a switch onto the base branch.
-    2. **Branch ahead of base** — the current branch is not the base and
-       ``git merge-base --is-ancestor HEAD <base>`` says HEAD is not reachable
-       from it, i.e. this branch has commits the base does not.
-
-    Signal 1 is checked first and does not need a resolvable branch, so on a
-    detached HEAD every recorded WIP entry counts as foreign and the answer is
-    "keep". That is deliberate — an unidentifiable HEAD is the *worst* moment to
-    recommend retiring a plan — but it means the fail-toward-``(False, "")``
-    posture below describes signal 2 only.
-
-    Signal 2 fails toward ``(False, "")`` on every uncertainty: no base resolves,
-    git unavailable, any return code other than the "not an ancestor" 1. Both
-    signals may only ADD a keep-recommendation on positive evidence; neither may
-    silently suppress a legitimate end-of-life nudge, because a plan that really
-    is finished and merged should still be archived.
-    """
-    try:
-        current_branch = gitstate.current_branch(project_dir)
-        others = _get_other_branch_wip(prawduct_dir, current_branch or "")
-        if others:
-            return True, (
-                f"{len(others)} other branch(es) still record work in progress"
-            )
-
-        base, _ = _resolve_base_branch(project_dir)
-        if not base or current_branch is None:
-            return False, ""
-        # `base` may be `origin/develop`; compare against the bare branch name
-        # too, so standing ON the base branch is recognized either spelling.
-        if current_branch in (base, base.removeprefix("origin/")):
-            return False, ""
-        proc = subprocess.run(
-            ["git", "merge-base", "--is-ancestor", "HEAD", base],
-            cwd=str(project_dir),
-            capture_output=True,
-            encoding="utf-8",
-            errors="surrogateescape",
-            timeout=10,
-        )
-        # rc 0 = HEAD is reachable from base (merged). rc 1 = not an ancestor
-        # (unmerged). Any other rc is an error — fail toward "merged" so the
-        # ordinary nudge survives.
-        if proc.returncode == 1:
-            return True, f"its commits are not yet in {base}"
-        return False, ""
-    except (OSError, subprocess.SubprocessError):
-        return False, ""
 
 
 def _extract_dependency_names(dep_file: Path) -> list[str]:
@@ -193,9 +102,8 @@ def _extract_dependency_names(dep_file: Path) -> list[str]:
 
 
 def _read_facts_once(project_dir: Path):
-    """A thunk reading the evidence store at most once — the staleness checks
-    ask ``plan_status`` about several plans and need the facts only when one is
-    actually asked about."""
+    """A thunk reading the evidence store at most once: the handoff's sections
+    share one parse of it, and a handoff that needs no facts reads none."""
     cache: list[dict] = []
 
     def facts() -> dict:
@@ -282,125 +190,6 @@ def staleness_scan(project_dir: Path) -> list[str]:
                         )
         except Exception:  # prawduct:allow prawduct/broad-except -- staleness scan is best-effort
             pass
-
-    # 4. Stale build plan detection — check Status section first, fall back to WIP
-    #
-    # Only the plan this checkout is bound to. A broken binding (two plans
-    # claiming one branch) is reported by `assemble_session_briefing` and not
-    # here: it is context for the whole session rather than a staleness finding,
-    # and saying it twice in one briefing is how a reader learns to skip both.
-    build_plan_path: Path | None = work_unit.resolve(project_dir).plan_path
-
-    # 4b. A plan with work left, claiming a branch this repo does not have —
-    # advice, fails soft.
-    #
-    # **Only for a plan with an unfinished chunk**, and that narrowing is the
-    # whole control. A merged branch goes away, so a FINISHED plan claiming a
-    # branch that is gone is the ordinary, documented end state — it reads
-    # live-but-inactive until the release archives it, and on gitflow `/prawduct:pr`
-    # step 7 says to RETAIN it for that entire window. Firing there would nag
-    # every session for weeks with the one remedy the PR skill forbids, and a
-    # control that fires repeatedly with no yield stops being read at all
-    # (`nonfunctional-requirements.md` § Direction).
-    #
-    # What is left is the case with real yield: a plan the author believes is
-    # governing this work, naming a branch that does not exist, resolving for
-    # nobody and saying nothing. That is a typo or a branch never created, and
-    # the remedy is the frontmatter — never "archive the plan".
-    # "Unfinished" is `plan_status.is_finished`'s answer, never a box count
-    # (#1051): a plan reads finished once every chunk is done or dropped by the
-    # facts, which is the reviewed state rather than the ticked one. And a plan
-    # whose lifecycle is already past its merge is retained however its chunks
-    # read, so `plan status`'s lifecycle is asked too: a chunk-state defect must
-    # not be able to reach this message.
-    facts = _read_facts_once(project_dir)
-    try:
-        claims = plan_index.branch_claiming_plans(prawduct_dir / "artifacts")
-        # The checked-out branch demonstrably exists, so claims naming it need
-        # no lookup — which is the ordinary case (you are on the branch your
-        # plan claims) and keeps a ~70 ms subprocess off the common path. They
-        # are dropped before the finished test, which reads the facts.
-        checked_out = gitstate.current_branch(project_dir)
-        unproven = [
-            c for c in claims
-            if c[1] != checked_out
-            and not plan_status.is_finished(c[0], facts(), repo_dir=project_dir)
-        ]
-        # `None` means git could not be asked — NOT that no branch exists. An
-        # emptiness test on an unknown is the fail-open shape: accusing every
-        # plan in a repo where git is unavailable.
-        existing = gitstate.local_branches(project_dir) if unproven else None
-        if existing is not None:
-            for claim_path, claimed_branch in unproven:
-                if claimed_branch not in existing and not _past_its_merge(
-                    claim_path, project_dir, facts()
-                ):
-                    label = plan_index.display_path(claim_path, prawduct_dir / "artifacts")
-                    findings.append(
-                        f"build plan: {label} has chunks left and declares "
-                        f"`branch: {claimed_branch}`, which is not a branch in this "
-                        "repo — no checkout can bind to it, so its gates govern "
-                        "nothing. Fix the frontmatter, or create the branch it names."
-                    )
-    except Exception:  # prawduct:allow prawduct/broad-except -- staleness scan is best-effort
-        pass
-
-    # `None`: no plan is bound to this checkout, so nothing governs it — another
-    # branch's plan is that branch's to report, and a finished plan retained for
-    # its release must not nag every other branch to archive it.
-    if build_plan_path is not None and build_plan_path.is_file():
-        build_plan_label = work_unit.repo_rel(build_plan_path, project_dir)
-        try:
-            states = plan_status.chunk_states(build_plan_path, facts(), repo_dir=project_dir)
-            if not plan_status.is_finished(
-                build_plan_path, facts(), repo_dir=project_dir, states=states
-            ):
-                pass  # Active work — not stale
-            elif states:
-                # Every chunk done or dropped by the facts — work complete.
-                unmerged, unmerged_reason = _plan_work_possibly_unmerged(
-                    project_dir, prawduct_dir
-                )
-                if unmerged:
-                    findings.append(
-                        f"build plan: {build_plan_label} has every chunk done or dropped but "
-                        f"{unmerged_reason} — keep the plan live until it merges "
-                        "(archiving now would orphan unshipped work)"
-                    )
-                else:
-                    findings.append(
-                        f"build plan: {build_plan_label} has every chunk done or dropped — "
-                        "if work is done, archive the plan "
-                        "(`prawduct-hook archive-plan <path> --state completed`)"
-                    )
-            else:
-                # No chunks at all — check WIP as fallback for old-style repos
-                current_branch = _get_current_branch(project_dir)
-                wip = _parse_wip(prawduct_dir, branch=current_branch)
-                if not wip.get("description"):
-                    unmerged, unmerged_reason = _plan_work_possibly_unmerged(
-                        project_dir, prawduct_dir
-                    )
-                    if unmerged:
-                        findings.append(
-                            f"build plan: {build_plan_label} exists but no active work, and "
-                            f"{unmerged_reason} — keep the plan live until it merges "
-                            "(archiving now would orphan unshipped work)"
-                        )
-                    else:
-                        findings.append(
-                            f"build plan: {build_plan_label} exists but no active work — "
-                            "if work is complete, archive the plan; if it stopped, archive "
-                            "it as superseded (`prawduct-hook archive-plan <path> "
-                            "--state superseded --superseded-by <what replaced it>`)"
-                        )
-        except Exception:  # prawduct:allow prawduct/broad-except -- staleness scan is best-effort
-            pass
-
-    # (The former check 5 — "project-state.yaml has a completed build plan" —
-    # read `build_plan.chunks[].status` in project-state.yaml as progress. That
-    # reading is retired (#1051 ST7): progress is the facts', so the check has
-    # no subject left.)
 
     return findings
 
@@ -664,12 +453,9 @@ def _get_active_work(
     borrowing a binding refuses.
 
     A FINISHED bound plan is still reported, its ``current_chunk`` reading
-    :data:`CURRENT_CHUNK_FINISHED` (#1051). It used to fall back to WIP: a
-    ticked-box plan was stamped as the next session's ``**Task**`` "in
-    progress" while ``staleness_scan`` said "all chunks complete" from the same
-    bytes. Both now read ``plan_status``, and the line says ``finished`` rather
-    than naming a chunk, so the two cannot disagree — and a plan that stays
-    live until it is archived is shown for what it is.
+    :data:`CURRENT_CHUNK_FINISHED` (#1051): the line says ``finished`` rather
+    than naming a chunk or falling back to WIP, so a plan that stays live until
+    it is archived is shown for what it is.
 
     ``facts`` is an optional :func:`_read_facts_once` thunk, so a caller that
     reads the evidence store for other sections parses it once.
@@ -1111,19 +897,6 @@ def assemble_session_briefing(
             f"are scoped to THIS worktree only. Other worktrees belong to their own "
             f"sessions; do not read or modify them unless the user or an advisory asks you to."
         )
-
-    # Sibling worktrees as COUNTS only — idle, and active in another session.
-    # Naming a sibling is what the block above refuses to do, for the reason it
-    # gives; the names are one command away. Stranded branches reach the session
-    # as advisories instead (`stranded_branch_probes`), so no branch scan here.
-    # `scan` fails soft by contract; the guard is for the contract being wrong,
-    # because one advisory line must never cost the whole briefing.
-    try:
-        worktree_line = stranded_work.briefing_line(stranded_work.scan(project_dir, branches=False))
-    except Exception as exc:  # prawduct:allow prawduct/broad-except -- one line must not take down the briefing
-        worktree_line = f"Worktrees: could not check sibling worktrees ({type(exc).__name__})."
-    if worktree_line:
-        lines.append(worktree_line)
 
     # Handoff from previous session — source-aware (SCN-5B8Q Chunk 02).
     handoff_path = prawduct_dir / ".session-handoff.md"

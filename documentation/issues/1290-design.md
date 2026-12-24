@@ -121,7 +121,7 @@ is **unknown**, and is reported as unknown, never as clean.
 `suite_ledger.stage_overlap(project_dir, facts)` owns this. It is an advisory, `overlapping-test-stages`,
 one per pair of commands. Its evidence is the two command ids, never a count, so a dismissal holds until
 either command changes. The summary gives the number of shared tests, their time per run, and the first
-few ids that pass `flaky_test_probes.checked_id`.
+few ids that match `caching_switch.TEST_ID_RE`.
 
 Running one test under two environments (two language versions, two databases) shares ids on purpose.
 The advisory says so, and dismissing it is the answer. Overlap inside a stage is not raised: commands in

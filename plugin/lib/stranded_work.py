@@ -5,18 +5,17 @@ local-only branch while the next session plans to build it again, a finished
 and pushed branch can wait days for a pull request nobody opened, and a clone
 collects worktrees with no sign of which still have an agent in them. This
 module answers those questions from git, build plans and file timestamps,
-read-only, for four readers:
+read-only, for three readers:
 
 * ``prawduct-hook worktrees`` — the full table, on demand. Its ``--prs`` flag
   is this module's one network leg (:func:`check_pull_requests`).
-* The session briefing — sibling WORKTREES as counts only.
+* ``git-tidy`` (``git_hygiene.plan``) — which sibling worktrees are idle.
 * The ``stranded-branch`` advisory (``stranded_branch_probes``) — one per
   stranded BRANCH, by name, dismissible, resolving itself once the branch is
   pushed or deleted.
-* The ``finished-branch-unlanded`` advisory (same module) — one per finished,
-  pushed, unmerged branch (:func:`unlanded_branches`), offline.
 
-The briefing names no worktree, path or branch. A list of sibling worktrees
+Session start scans no worktree: the walk's cost grows with the clone. Nothing
+shown there names a sibling worktree either. A list of sibling worktrees
 reads to an agent as a menu of work to pick up, and agents have followed it
 into a directory where another live session was working (owner ruling on #410,
 reaffirmed 2026-09-28). A stranded branch is different: it is checked out
@@ -67,9 +66,9 @@ ACTIVE_WITHIN_SECONDS = 30 * 60
 #: No signal for this long: nobody has touched the worktree in a week.
 IDLE_AFTER_SECONDS = 7 * 24 * 3600
 
-#: The whole worktree scan, not each call. The briefing runs at SessionStart
-#: in every governed repo, and a clone can hold dozens of worktrees; past this,
-#: the rest are reported unchecked rather than making the session wait. One
+#: The whole worktree scan, not each call. A clone can hold dozens of
+#: worktrees; past this, the rest are reported unchecked rather than making the
+#: caller wait. One
 #: wedged call is bounded separately, by the framework-wide git budget
 #: (``PRAWDUCT_GIT_TIMEOUT``, read by ``evidence.run_git``).
 SCAN_BUDGET_SECONDS = 4.0
@@ -387,7 +386,7 @@ def stranded_branches(
 def unlanded_branches(
     project_dir: Path, *, records: list[dict] | None = None, now: float | None = None
 ) -> tuple[list[UnlandedRow], str | None]:
-    """``(rows, problem)`` — #843's pushed arm, offline: local branches that
+    """``(rows, problem)``, offline: finished work never landed (#843), the local branches that
     every live build plan claiming them calls finished, whose tip a remote has,
     that have not merged into their base, and whose last commit is at least
     :data:`UNLANDED_AFTER_SECONDS` old. Oldest first.
@@ -403,8 +402,7 @@ def unlanded_branches(
     moved on from. An unpushed tip is the local arm's (:func:`stranded_branches`),
     and a long-lived branch is never a pull request's head.
 
-    Whether a pull request was ever opened is NOT asked here: this runs at
-    session start, where nothing touches the network.
+    Whether a pull request was ever opened is NOT asked here:
     :func:`check_pull_requests` asks, from ``worktrees --prs`` only.
 
     Costs nothing beyond reading plan frontmatter unless a plan claims a
@@ -517,9 +515,8 @@ def scan(
 ) -> Report:
     """The report. Never raises: a failed probe is a named problem.
 
-    ``branches=False`` skips both branch comparisons — the briefing's case,
-    since stranded and unlanded branches reach the session through their
-    advisories instead. ``check_prs`` asks ``gh`` about the unlanded ones
+    ``branches=False`` skips both branch comparisons, for a caller asking about
+    worktrees only (``git_hygiene.plan``). ``check_prs`` asks ``gh`` about the unlanded ones
     (:func:`check_pull_requests`); only ``worktrees --prs`` passes it."""
     now = clock.now().timestamp() if now is None else now
     roots = config_roots() if roots is None else roots
@@ -569,41 +566,6 @@ def scan(
 
 
 # --- renderers ----------------------------------------------------------------
-
-
-def briefing_line(report: Report) -> str | None:
-    """One line of WORKTREE counts for the session briefing, or None when there
-    is nothing to say. Names no worktree, path or branch — see the module doc.
-    When the scan could not run, the line says so: silence would read as
-    "nothing to report" when nothing was checked."""
-    if not report.worktrees_checked:
-        return (
-            "Worktrees: could not check sibling worktrees this session — "
-            "`prawduct-hook worktrees` says why."
-        )
-    others = [w for w in report.worktrees if not w.is_current]
-    idle = [w for w in others if w.state == IDLE]
-    idle_dirty = sum(1 for w in idle if w.dirty)
-    active = sum(1 for w in others if w.state == ACTIVE)
-    unchecked = [p for p in report.problems if "scan budget" in p]
-    parts: list[str] = []
-    if idle:
-        n = len(idle)
-        dirty_note = f" ({idle_dirty} with uncommitted changes)" if idle_dirty else ""
-        parts.append(f"{n} idle {IDLE_AFTER_SECONDS // 86400}+ days{dirty_note}")
-    if active:
-        parts.append(
-            f"{active} other{'s' if active != 1 else ''} with an agent active in the last "
-            f"{ACTIVE_WITHIN_SECONDS // 60} min"
-        )
-    if unchecked:
-        parts.append(unchecked[0])
-    if not parts:
-        return None
-    return (
-        "Worktrees: " + " · ".join(parts) + ". `prawduct-hook worktrees` lists them. Tell the "
-        "user; act on another worktree only when the user or an advisory asks you to."
-    )
 
 
 def age_text(seconds: float) -> str:

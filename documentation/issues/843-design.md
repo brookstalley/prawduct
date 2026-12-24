@@ -14,6 +14,9 @@ backlog session · issue: https://github.com/brookstalley/prawduct/issues/843`
 > so the egress site count is unchanged. "Finished" is `plan_status.is_finished` (facts, #1051), not
 > `_has_unfinished_chunk`, and "unmerged" is `plan_lifecycle.observe` answering `in-progress`.
 >
+> **The advisory was retired 2026-12-24 (#181):** reading every claiming plan's chunk state cost too
+> much at session start. `prawduct-hook worktrees --prs` still answers.
+>
 > **Partly built, 2026-09-28 (`feature/stranded-work`).** Two pieces of this design shipped there,
 > one of them changed. **Shipped:** Decision 4's parser move — `gitstate.worktree_records`, now read
 > by `adhoc_delegate_probes`, `briefing._detect_worktrees` and `stranded_work`, with one departure:

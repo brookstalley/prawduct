@@ -1,9 +1,5 @@
-"""Tests for lib/stranded_work.py — stranded branches and worktree liveness.
-
-The briefing line must NAME nothing (owner ruling on #410): every test of it
-pairs the no-names assertion with a positive control that the line exists, so
-an implementation that simply returns nothing cannot pass.
-"""
+"""Tests for lib/stranded_work.py — stranded branches, finished branches never
+landed, and worktree liveness."""
 
 from __future__ import annotations
 
@@ -445,8 +441,6 @@ class TestDegradation:
         report = _scan(clone)
         assert report.worktrees_checked is False
         assert "could not list worktrees" in report.problems
-        line = sw.briefing_line(report)
-        assert line is not None and "could not check" in line, "silence would read as all-clear"
 
     def test_a_failed_remote_listing_is_named(self, clone, monkeypatch):
         self._fail(monkeypatch, "for-each-ref")
@@ -494,7 +488,6 @@ class TestDegradation:
         plain.mkdir()
         report = _scan(plain)
         assert report.problems == [] and report.worktrees == [] and report.branches == []
-        assert sw.briefing_line(report) is None
         assert sw.stranded_branches(plain) == ([], True, None)
 
     def test_a_failed_status_leaves_the_dirty_count_unknown(self, clone, tmp_path, monkeypatch):
@@ -509,68 +502,12 @@ class TestDegradation:
         report = _scan(clone, budget_seconds=-1)
         assert all(w.state == UNKNOWN for w in report.worktrees)
         assert any("scan budget" in p for p in report.problems)
-        line = sw.briefing_line(report)
-        assert line is not None and "not checked within" in line
 
     def test_an_unresolvable_home_yields_no_roots(self, monkeypatch):
         def no_home():
             raise RuntimeError("Could not determine home directory.")
         monkeypatch.setattr(sw.Path, "home", staticmethod(no_home))
         assert sw.config_roots(env={}) == []
-
-
-def _row(path, state, *, current=False, dirty=0, branch="b"):
-    return sw.WorktreeRow(path=path, branch=branch, is_current=current, ephemeral=None,
-                          state=state, dirty=dirty)
-
-
-class TestBriefingLine:
-    SECRET_PATH = "/src/secret-worktree-path"
-    SECRET_BRANCH = "feature/secret-branch-name"
-
-    def test_silent_when_nothing_to_say(self):
-        report = sw.Report(worktrees=[_row("/here", ACTIVE, current=True), _row("/x", RECENT)])
-        assert sw.briefing_line(report) is None
-
-    def test_counts_worktrees_and_names_nothing(self):
-        report = sw.Report(
-            worktrees=[
-                _row("/here", ACTIVE, current=True),
-                _row(self.SECRET_PATH, IDLE, dirty=3, branch=self.SECRET_BRANCH),
-                _row("/src/other", IDLE),
-                _row("/src/live", ACTIVE),
-            ],
-            branches=[sw.BranchRow(self.SECRET_BRANCH, 0.0, 2)],
-        )
-
-        line = sw.briefing_line(report)
-
-        assert line is not None, "positive control: there is something to say"
-        assert line.startswith("Worktrees: 2 idle 7+ days (1 with uncommitted changes)")
-        assert "1 other with an agent active" in line
-        assert "prawduct-hook worktrees" in line
-        assert "branch" not in line, "stranded branches travel as advisories now"
-        for name in (self.SECRET_PATH, self.SECRET_BRANCH, "/src/other", "/src/live", "secret"):
-            assert name not in line, f"the briefing named {name!r} (#410)"
-
-    def test_it_defers_to_the_user_and_to_advisories(self):
-        # The delegate-worktree advisory legitimately directs cleaning up another
-        # worktree; a flat "never touch" here contradicted it.
-        line = sw.briefing_line(sw.Report(worktrees=[_row("/x", IDLE)]))
-        assert "only when the user or an advisory asks" in line
-        assert "never" not in line
-
-    def test_the_current_worktree_is_never_counted(self):
-        report = sw.Report(worktrees=[_row("/here", IDLE, current=True, dirty=5)])
-        assert sw.briefing_line(report) is None
-
-    def test_an_active_sibling_alone_is_worth_a_line(self):
-        line = sw.briefing_line(sw.Report(worktrees=[_row("/here", ACTIVE, current=True), _row("/x", ACTIVE)]))
-        assert line is not None and "1 other with an agent active" in line
-
-    def test_unknown_and_missing_are_not_called_idle(self):
-        report = sw.Report(worktrees=[_row("/a", UNKNOWN), _row("/b", MISSING)])
-        assert sw.briefing_line(report) is None
 
 
 # --- command ------------------------------------------------------------------
@@ -608,6 +545,32 @@ class TestCommand:
         # advisory legitimately directs cleanup of another worktree.
         assert "only when the user or an advisory asks" in out
 
+    def test_transcripts_are_read_under_the_configured_home(self, clone, tmp_path, tmp_path_factory):
+        """`CLAUDE_CONFIG_DIR` is where the command looks for session transcripts: a
+        fresh one makes an otherwise idle sibling read as active. Control: the same
+        tree without the variable reads idle, so the difference is the variable's."""
+        from _hook_inproc import run_hook
+
+        wt = tmp_path / "wt"
+        git(clone, "worktree", "add", "-q", "-b", "side", str(wt))
+        reflog = Path(git(wt, "rev-parse", "--absolute-git-dir").strip()) / "logs" / "HEAD"
+        month_ago = TEST_NOW_EPOCH - 30 * DAY
+        os.utime(reflog, (month_ago, month_ago))
+        transcripts = tmp_path / "config" / "projects" / sw.encode_project_dir(wt.resolve())
+        transcripts.mkdir(parents=True)
+        (transcripts / "session.jsonl").write_text("{}\n")
+
+        def sibling(**env):
+            res = run_hook("worktrees", "--json", cwd=clone,
+                           env={"HOME": str(tmp_path_factory.mktemp("home")),
+                                "CLAUDE_PROJECT_DIR": str(clone), **env})
+            assert res.returncode == 0, res.stderr
+            (row,) = [w for w in json.loads(res.stdout)["worktrees"] if not w["is_current"]]
+            return row["state"], row["last_activity"]["source"]
+
+        assert sibling() == (IDLE, "reflog")
+        assert sibling(CLAUDE_CONFIG_DIR=str(tmp_path / "config")) == (ACTIVE, "transcript")
+
     def test_unknown_argument_is_a_usage_error(self, clone, capsys):
         assert sw.worktrees_cmd(clone, ["--all"]) == 2
         err = capsys.readouterr().err
@@ -617,7 +580,22 @@ class TestCommand:
 # --- finished, pushed, unmerged branches and their pull requests (#843) ------
 
 
-def _finished(repo: Path, branch: str, *, age_days: float = 3) -> None:
+def _claim(repo: Path, branch: str, *, name: str | None = None, ticked: bool = True) -> None:
+    """A build plan claiming ``branch`` with base ``main``, its one chunk ticked or not."""
+    artifacts = repo / ".prawduct" / "artifacts"
+    artifacts.mkdir(parents=True, exist_ok=True)
+    (repo / ".prawduct" / "changes").mkdir(exist_ok=True)
+    scope = name or branch.replace("/", "-")
+    (artifacts / f"build-plan-{scope}.md").write_text(
+        f"---\nartifact: build-plan\nscope: {scope}\nbranch: {branch}\nbase: main\n---\n\n"
+        "# Build Plan\n\n## Build Chunks\n\n### Chunk 01: c01\n\n"
+        f"## Status\n\n- [{'x' if ticked else ' '}] Chunk 01\n"
+    )
+
+
+def _finished(
+    repo: Path, branch: str, *, age_days: float = 3, push: bool = True, ticked: bool = True
+) -> None:
     """Cut ``branch`` from main, commit on it ``age_days`` ago, push it, and
     write the ticked build plan claiming it."""
     git(repo, "switch", "-q", "-c", branch, "main")
@@ -631,16 +609,10 @@ def _finished(repo: Path, branch: str, *, age_days: float = 3) -> None:
         cwd=str(repo), check=True, capture_output=True,
         env={**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
     )
-    git(repo, "push", "-q", "origin", branch)
+    if push:
+        git(repo, "push", "-q", "origin", branch)
     git(repo, "switch", "-q", "main")
-    artifacts = repo / ".prawduct" / "artifacts"
-    artifacts.mkdir(parents=True, exist_ok=True)
-    (repo / ".prawduct" / "changes").mkdir(exist_ok=True)
-    scope = branch.replace("/", "-")
-    (artifacts / f"build-plan-{scope}.md").write_text(
-        f"---\nartifact: build-plan\nscope: {scope}\nbranch: {branch}\nbase: main\n---\n\n"
-        "# Build Plan\n\n## Build Chunks\n\n### Chunk 01: c01\n\n## Status\n\n- [x] Chunk 01\n"
-    )
+    _claim(repo, branch, ticked=ticked)
 
 
 @pytest.fixture
@@ -766,10 +738,142 @@ class TestUnlandedBranches:
         source = (repo_root / "plugin" / "lib" / "stranded_work.py").read_text()
         assert "git_hygiene.any_pr_for" in source, "control: the caller the clause names exists"
 
-    def test_the_briefing_scan_never_looks(self, clone, monkeypatch):
+    def test_a_worktrees_only_scan_never_looks(self, clone, monkeypatch):
         _finished(clone, "fix/x")
-        monkeypatch.setattr(sw, "unlanded_branches", lambda *a, **k: pytest.fail("briefing paid for it"))
+        monkeypatch.setattr(sw, "unlanded_branches", lambda *a, **k: pytest.fail("asked about worktrees only"))
         assert _scan(clone, branches=False).unlanded == []
+
+
+def _unlanded(repo: Path) -> list[str]:
+    rows, problem = sw.unlanded_branches(repo)
+    assert problem is None, problem
+    return [r.name for r in rows]
+
+
+class TestWhichBranchesAreUnlanded:
+    """Each silent case carries the control that differs only in the fact it turns on."""
+
+    def test_the_branch_checked_out_here_is_not_exempt(self, clone):
+        # #843 Decision 3: the cost example was a finished branch its own session
+        # had moved on from; "wherever I stand" is no pass.
+        _finished(clone, "fix/x")
+        git(clone, "switch", "-q", "fix/x")
+        assert _unlanded(clone) == ["fix/x"]
+
+    def test_one_open_claimant_among_several_keeps_it_quiet(self, clone):
+        _finished(clone, "fix/x")
+        assert _unlanded(clone) == ["fix/x"], "positive control"
+        _claim(clone, "fix/x", name="second", ticked=False)
+        assert _unlanded(clone) == []
+
+    def test_a_branch_no_plan_claims_has_no_reading_of_finished(self, clone):
+        _finished(clone, "fix/x")
+        (clone / ".prawduct" / "artifacts" / "build-plan-fix-x.md").unlink()
+        _claim(clone, "fix/other")
+        assert _unlanded(clone) == []
+
+    def test_a_branch_finished_within_a_day_is_not_yet_a_problem(self, clone):
+        _finished(clone, "fix/x", age_days=0.5)
+        _finished(clone, "fix/y", age_days=1.1)
+        assert _unlanded(clone) == ["fix/y"]
+
+    def test_an_unpushed_branch_is_stranded_not_unlanded(self, clone):
+        _finished(clone, "fix/x", push=False)
+        assert _unlanded(clone) == []
+        assert [b.name for b in _scan(clone).branches] == ["fix/x"], "control: the other list has it"
+
+    def test_a_merged_branch_has_landed(self, clone):
+        _finished(clone, "fix/x")
+        assert _unlanded(clone) == ["fix/x"], "positive control"
+        git(clone, "merge", "-q", "--no-ff", "-m", "merge fix/x", "fix/x")
+        git(clone, "push", "-q", "origin", "main")
+        assert _unlanded(clone) == []
+
+    def test_a_long_lived_branch_is_never_a_pull_requests_head(self, clone):
+        _finished(clone, "release/1.0")
+        _finished(clone, "relief/1.0")
+        assert _unlanded(clone) == ["relief/1.0"]
+
+    def test_a_branch_another_worktree_holds_is_left_alone(self, clone, tmp_path):
+        _finished(clone, "fix/x")
+        assert _unlanded(clone) == ["fix/x"], "positive control"
+        git(clone, "worktree", "add", "-q", str(tmp_path / "wt"), "fix/x")
+        assert _unlanded(clone) == []
+
+    def test_a_failed_worktree_listing_is_a_problem_not_nothing_found(self, clone, monkeypatch):
+        _finished(clone, "fix/x")
+        monkeypatch.setattr(sw.gitstate, "worktree_records", lambda _root: None)
+        rows, problem = sw.unlanded_branches(clone)
+        assert rows == [] and "could not list worktrees" in problem
+
+
+class TestSessionStartSweepsNothing:
+    """Session start's cost must not grow with the clone's plans, branches or
+    worktrees (issue #181), so the assertions are on the work itself, through the
+    real ``clear``."""
+
+    @staticmethod
+    def _start(clone, tmp_path_factory):
+        from _hook_inproc import run_hook
+        home = tmp_path_factory.mktemp("home")
+        res = run_hook("clear", "--session-start", cwd=clone,
+                       env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(clone)})
+        assert res.returncode == 0, res.stderr
+        assert "== SESSION BRIEFING ==" in res.stdout, res.stdout
+        return res.stdout
+
+    def test_only_the_bound_plans_chunk_state_is_derived(self, clone, tmp_path_factory, monkeypatch):
+        from lib import plan_status
+        _finished(clone, "fix/pushed-unmerged")
+        _claim(clone, "fix/never-created", ticked=False)
+        _claim(clone, "fix/here", ticked=False)
+        (clone / ".prawduct" / "project-state.yaml").write_text("product_identity:\n  name: P\n")
+        git(clone, "switch", "-q", "-c", "fix/here")
+        derived: list[str] = []
+        real = plan_status.chunk_states
+
+        def recording(plan_path, *a, **k):
+            derived.append(Path(plan_path).name)
+            return real(plan_path, *a, **k)
+        monkeypatch.setattr(plan_status, "chunk_states", recording)
+        self._start(clone, tmp_path_factory)
+        assert set(derived) == {"build-plan-fix-here.md"}, "the bound plan's, and no other's"
+
+    def test_no_worktree_is_walked(self, clone, tmp_path, tmp_path_factory, monkeypatch):
+        _claim(clone, "fix/x")
+        (clone / ".prawduct" / "project-state.yaml").write_text("product_identity:\n  name: P\n")
+        git(clone, "worktree", "add", "-q", "-b", "side", str(tmp_path / "sibling"))
+        walked: list[str] = []
+        real = sw._scan_worktree
+
+        def recording(record, **k):
+            walked.append(Path(record["worktree"]).name)
+            return real(record, **k)
+        monkeypatch.setattr(sw, "_scan_worktree", recording)
+        self._start(clone, tmp_path_factory)
+        assert walked == []
+        _scan(clone, branches=False)
+        assert sorted(walked) == ["repo", "sibling"], "control: the recorder sees a walk"
+
+    def test_an_advisory_whose_probe_was_retired_resolves_itself(self, clone, tmp_path_factory):
+        """A clone that updates with one of these open must not carry it forever:
+        nothing is left that could answer it."""
+        prawduct = clone / ".prawduct"
+        prawduct.mkdir()
+        (prawduct / "project-state.yaml").write_text("product_identity:\n  name: P\n")
+        retired = [("git-hygiene", "tidy-available"), ("flaky-tests", "unfiled-flaky-tests"),
+                   ("branch-landing", "finished-branch-unlanded")]
+        store = prawduct / ".advisories.json"
+        store.write_text(json.dumps({"schema_version": 1, "advisories": [
+            {"id": f"{feature}-{kind}-v1-abc123", "feature": feature, "type": kind,
+             "probe_version": 1, "state": "active", "priority": "info", "evidence": ["x"],
+             "trigger_summary": f"old {kind}", "triggered_at": "2026-01-01T00:00:00Z"}
+            for feature, kind in retired
+        ]}))
+        out = self._start(clone, tmp_path_factory)
+        assert not [kind for _f, kind in retired if f"old {kind}" in out]
+        after = {a["id"]: a["state"] for a in json.loads(store.read_text())["advisories"]}
+        assert [after[f"{f}-{k}-v1-abc123"] for f, k in retired] == ["resolved"] * 3
 
 
 class TestRecordHelpers:

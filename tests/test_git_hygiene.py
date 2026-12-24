@@ -77,6 +77,45 @@ def targets(p: gh.Plan, kind: str) -> set[str]:
     return {a.target for a in p.actions if a.kind == kind}
 
 
+# --- the setting, and what offline means ---------------------------------------
+
+
+@pytest.mark.parametrize("text, enabled", [
+    ("- **Branch cleanup**: off\n", False),
+    ("- **Branch cleanup**: OFF\n", False),
+    ("- **Branch cleanup**: `off` (keep them here)\n", False),
+    ("- **Branch cleanup**: propose\n", True),
+    ("- **Branch cleanup**: sometimes\n", True),
+    ("- **Branch cleanup**: (unset)\n", True),
+    ("nothing relevant here\n", True),
+], ids=["off", "caps", "annotated", "propose", "unrecognised", "unset", "absent"])
+def test_only_an_explicit_off_disables_branch_cleanup(tmp_path, text, enabled):
+    prefs = tmp_path / ".prawduct" / "artifacts"
+    prefs.mkdir(parents=True)
+    (prefs / "project-preferences.md").write_text(text)
+    assert gh.cleanup_enabled(tmp_path) is enabled
+
+
+def test_an_offline_plan_starts_no_network_process(clone, monkeypatch):
+    """The cost `--offline` promises to avoid is the network call, so the assertion
+    is on every process the plan starts, not on a proxy."""
+    feature(clone, "feat/a")
+    merge(clone, "feat/a")
+    git(clone, "push", "-q", "origin", "feat/a", "main")
+    git(clone, "remote", "set-url", "origin", "https://unreachable.invalid/x.git")
+    started: list[list[str]] = []
+    real_run = subprocess.run
+
+    def recording_run(args, *a, **k):
+        started.append(list(args))
+        return real_run(args, *a, **k)
+    monkeypatch.setattr(subprocess, "run", recording_run)
+    proposed = targets(plan(clone), DELETE_REMOTE_BRANCH)
+    assert proposed == {"origin/feat/a"}, "the remote leg was reached"
+    assert started, "the recorder saw the plan's git calls"
+    assert [a for a in started if a[0] == "gh" or set(a) & {"fetch", "push", "ls-remote", "pull"}] == []
+
+
 # --- branches -----------------------------------------------------------------
 
 
