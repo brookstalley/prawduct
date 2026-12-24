@@ -4,7 +4,7 @@ Two questions organise the suite, as for its precedent `learnings-migrate`:
 
 **Can a rule be lost?** Only by an owner-approved drop. Every row needs a
 decision, `moved-to` must find its text at the destination, an unapproved drop
-is refused, and the written files must pass the Stop gate's own format check.
+is refused.
 `REFUSALS` holds one case per refusal site in the module, and a test counts
 the sites from the source so a new one cannot ship without a case.
 

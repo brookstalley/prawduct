@@ -1388,8 +1388,6 @@ class TestUncheckedReporting:
                 "learnings-over-budget": 0,
                 "learnings-budget-unreasoned": 0,
                 "learnings-core-raise-unapproved": 0,
-                "learnings-rule-too-long": 0,
-                "learnings-rule-body": 0,
                 "learnings-area-dead": 0,
                 # Record-scoped: no fragment changed, so it honestly found nothing.
                 "change-fragment": 0,
@@ -1707,7 +1705,7 @@ class TestEveryCheckCarriesASeverity:
         assert grade("chunk-ref-missing no-subject — x") == ("chunk-ref-missing", None)
         assert grade("chunk-ref-missing graded chunk 01 of p.md: x") == ("chunk-ref-missing", None)
         # Everything else inherits one step below its check's rating.
-        assert grade("learnings-rule-body unchecked on f — x")[1] == "warning"
+        assert grade("learnings-over-budget unchecked on f — x")[1] == "warning"
         assert grade("change-fragment unchecked on f — x")[1] is None
 
     def test_a_crash_reaches_the_review_at_the_deliverable_checks_severity(self):
@@ -2254,98 +2252,50 @@ class TestLearningsBudget:
 
 
 def _rules(repo: Path, name: str, lines: "list[str]", header: str = "# Learnings\n\n") -> Path:
-    """A rules file built from real rule lines, for the format checks."""
+    """A rules file built from real rule lines."""
     path = repo / learnings_files.RULES_DIR_REL / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(header + "".join(line + "\n" for line in lines))
     return path
 
 
-_LONG = "- " + "a long rule " * 30  # well over the line limit
+_LONG = "- " + "a long rule " * 30  # over 250 characters
 
 
-class TestLearningsFormat:
-    """One line per rule, no bodies, and which lines a check may read.
-
-    The regime is decided by the corpus at the BASE tree: a compacted corpus
-    fails on any violation, a not-yet-compacted one is frozen, so only lines this
-    interval added are graded. Each test names the change that turns it red.
+class TestLearningsBudgetAcrossAMove:
+    """What a rule's shape, a lowered budget and a migration do to the size check:
+    nothing, nothing, and a judgement on the corpus total. Each test names the change
+    that turns it red.
     """
 
     def _lint_budget(self, repo: Path, base: str) -> dict:
         return _lint(repo, [], base, _tree(repo))
 
-    def test_a_compacted_corpus_fails_on_a_new_long_rule(self, tmp_path):
-        # Red if the too-long check is removed or the limit is raised past _LONG.
+    def test_a_rules_shape_is_no_finding(self, tmp_path):
+        """A 300-character rule with a body under it, added to a compacted
+        corpus. Red if a format check returns."""
         repo = _make_repo(tmp_path)
         _rules(repo, "core.md", ["- short rule"])
         base = _commit(repo, "compliant")
-        _rules(repo, "core.md", ["- short rule", _LONG])
-
-        found = _checks(self._lint_budget(repo, base), "learnings-rule-too-long")
-        assert len(found) == 1 and found[0]["line"] == 4
-        assert str(learnings_files.RULE_LINE_MAX) in found[0]["detail"]
-
-    def test_a_compacted_corpus_fails_on_a_body(self, tmp_path):
-        # Red if body lines stop being flagged under a rule.
-        repo = _make_repo(tmp_path)
-        _rules(repo, "core.md", ["- short rule"])
-        base = _commit(repo, "compliant")
-        _rules(repo, "core.md", ["- short rule", "", "The story of how we learned it."])
-
-        found = _checks(self._lint_budget(repo, base), "learnings-rule-body")
-        assert len(found) == 1 and "commit message" in found[0]["detail"]
-
-    def test_a_frozen_corpus_passes_what_it_already_held(self, tmp_path):
-        """Not compacted yet: the old long rules and bodies are not this
-        interval's doing, so they are not this interval's finding. Red if the
-        freeze regime grades the whole file."""
-        repo = _make_repo(tmp_path)
-        _rules(repo, "core.md", [_LONG, "body text under it", "- short"])
-        base = _commit(repo, "legacy shape")
-        _rules(repo, "core.md", [_LONG, "body text under it"])  # shrank
+        _rules(repo, "core.md", ["- short rule", _LONG, "The story of how we learned it."])
 
         result = self._lint_budget(repo, base)
-        assert _checks(result, "learnings-rule-too-long") == []
-        assert _checks(result, "learnings-rule-body") == []
+        assert [f for f in result["findings"] if f["check"].startswith("learnings-")] == []
 
-    def test_a_frozen_corpus_fails_on_an_added_violation(self, tmp_path):
-        # Red if the freeze regime stops grading added lines.
+    def test_a_lowered_budget_does_not_block_a_file_that_did_not_grow(self, tmp_path):
+        """The file is over the new ceiling and nobody wrote to it. Red if "over" alone
+        blocks, which told the owner who tightened a budget that the file had grown. The
+        control is one byte of growth past the same ceiling."""
         repo = _make_repo(tmp_path)
-        _rules(repo, "core.md", [_LONG, "old body"])
-        base = _commit(repo, "legacy shape")
-        _rules(repo, "core.md", [_LONG, "old body", _LONG + " and another", "new body"])
+        _state(repo, 'learnings_budgets:\n  critic.md: {kb: 32, reason: "room"}\n')
+        _rules_file(repo, "critic.md", 20 * 1024)
+        base = _commit(repo, "a raised budget")
+        _state(repo, "")
+        assert _checks(self._lint_budget(repo, base), "learnings-over-budget") == []
 
-        result = self._lint_budget(repo, base)
-        assert len(_checks(result, "learnings-rule-too-long")) == 1
-        assert len(_checks(result, "learnings-rule-body")) == 1
-
-    def test_a_moved_line_is_not_an_added_line(self, tmp_path):
-        """A rule moved between files, or reordered, is the same text. Red if
-        the added-line diff is positional rather than by content."""
-        repo = _make_repo(tmp_path)
-        _rules(repo, "core.md", [_LONG, "- b"])
-        base = _commit(repo, "legacy shape")
-        _rules(repo, "core.md", ["- b", _LONG])
-
-        assert _checks(self._lint_budget(repo, base), "learnings-rule-too-long") == []
-
-    def test_a_rule_moved_to_an_area_file_is_not_an_added_line(self, tmp_path):
-        """Moving a legacy-shaped rule out of core.md is the over-budget remedy,
-        so the frozen regime must not grade it as written in its new file. A
-        genuinely new long rule in the same file is the control. Red if the
-        already-held lines come from the same file's base rather than the
-        corpus's."""
-        repo = _make_repo(tmp_path)
-        _rules(repo, "core.md", [_LONG, "body text under it", "- b"])
-        base = _commit(repo, "legacy shape")
-        _rules(repo, "core.md", ["- b"])
-        _rules(repo, "tests.md", [_LONG, "body text under it", _LONG + " and a new one"])
-
-        result = self._lint_budget(repo, base)
-        too_long = _checks(result, "learnings-rule-too-long")
-        assert [f["path"].endswith("tests.md") for f in too_long] == [True]
-        assert _checks(result, "learnings-rule-body") == []
+        _rules_file(repo, "critic.md", 20 * 1024 + 1)
+        (over,) = _checks(self._lint_budget(repo, base), "learnings-over-budget")
+        assert over["path"].endswith("critic.md")
 
     def test_the_post_migration_move_into_core_blocks(self, tmp_path):
         """Outside the migration session, core.md is judged per file: moving rules
@@ -2367,11 +2317,10 @@ class TestLearningsFormat:
         over = _checks(self._lint_budget(repo, base), "learnings-over-budget")
         assert [f["path"] for f in over] == [_CORE_REL]
 
-    def test_the_migration_session_is_judged_on_the_total_not_the_lines(self, tmp_path):
-        """The migration commit writes every line fresh, so its lines are moved,
-        not authored, and the format check does not read them. Red if the
-        migration session grades added lines (it would block the migration the
-        framework directs)."""
+    def test_the_migration_session_is_judged_on_the_total(self, tmp_path):
+        """The migration commit moves the corpus into core.md, so core.md is
+        over its cap without having grown. Red if the migration session judges
+        core.md alone (it would block the migration the framework directs)."""
         repo = _make_repo(tmp_path)
         legacy = repo / learnings_files.LEGACY_REL
         legacy.parent.mkdir(parents=True, exist_ok=True)
@@ -2381,35 +2330,7 @@ class TestLearningsFormat:
         _rules(repo, "core.md", [_LONG] * 50)
 
         result = self._lint_budget(repo, base)
-        assert _checks(result, "learnings-rule-too-long") == []
         assert _checks(result, "learnings-over-budget") == []
-
-
-    def test_the_migration_session_grades_no_area_file_lines_either(self, tmp_path):
-        """learnings-migrate writes area files from the legacy corpus, so their
-        lines are moved too. Red if the migration session reads as compliant at
-        base (no new-layout file existed there), which grades every written
-        area file as authored."""
-        repo = _make_repo(tmp_path)
-        legacy = repo / learnings_files.LEGACY_REL
-        legacy.parent.mkdir(parents=True, exist_ok=True)
-        legacy.write_text("# Learnings\n" + (_LONG + "\nand a body\n") * 10)
-        base = _commit(repo, "legacy corpus")
-        legacy.unlink()
-        _rules(repo, "core.md", ["- short"])
-        _rules(repo, "eval.md", [_LONG, "and a body"] * 10)
-
-        result = self._lint_budget(repo, base)
-        assert _checks(result, "learnings-rule-too-long") == []
-        assert _checks(result, "learnings-rule-body") == []
-
-    def test_an_unresolvable_base_counts_the_format_checks_as_not_run(self, tmp_path):
-        # Red if the format counters read 0 ("ran, found nothing") there.
-        repo = _make_repo(tmp_path)
-        _rules(repo, "core.md", [_LONG])
-        result = _lint(repo, [], "0" * 40, _tree(repo))
-        assert result["counts"]["learnings-rule-too-long"] is None
-        assert result["counts"]["learnings-rule-body"] is None
 
 
 class TestCorpusStatus:
@@ -2417,15 +2338,15 @@ class TestCorpusStatus:
 
     def test_counts_and_compliance(self, tmp_path):
         repo = _make_repo(tmp_path)
-        _rules(repo, "core.md", ["- ok", _LONG, "a body line"])
+        _rules_file(repo, "core.md", _CORE_CAP + 500)
         status = record_lint.corpus_status(repo, repo / ".prawduct")
         assert status["compliant"] is False
-        assert (status["too_long"], status["body"]) == (1, 1)
+        assert status["over"] == ["core.md"]
         assert status["core_cap_bytes"] == _CORE_CAP
 
     def test_a_compliant_corpus(self, tmp_path):
         repo = _make_repo(tmp_path)
-        _rules(repo, "core.md", ["- ok", "- also ok"])
+        _rules(repo, "core.md", ["- ok", _LONG, "a body line"])
         assert record_lint.corpus_status(repo, repo / ".prawduct")["compliant"] is True
 
     def test_no_rules_tree_is_none(self, tmp_path):

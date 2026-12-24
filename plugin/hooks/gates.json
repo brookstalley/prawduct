@@ -26,18 +26,6 @@
       "summary": "a learnings_budgets: override in project-state.yaml must carry a reason"
     },
     {
-      "id": "learnings-rule-too-long",
-      "name": "learnings-rule-too-long",
-      "since": "3.7.0",
-      "summary": "every learnings rule is one line of at most 250 characters (in a not-yet-compacted corpus: every line the session added)"
-    },
-    {
-      "id": "learnings-rule-body",
-      "name": "learnings-rule-body",
-      "since": "3.7.0",
-      "summary": "learnings rules carry no body lines; the story behind a rule belongs in the commit message"
-    },
-    {
       "id": "host",
       "name": "unknown-host",
       "since": "3.8.0",

@@ -97,8 +97,6 @@ CHECKS = (
     "learnings-over-budget",
     "learnings-budget-unreasoned",
     "learnings-core-raise-unapproved",
-    "learnings-rule-too-long",
-    "learnings-rule-body",
     "learnings-area-dead",
     "change-fragment",
     "retired-claim-survives",
@@ -118,8 +116,6 @@ SEVERITY = {
     "learnings-over-budget": "blocking",
     "learnings-budget-unreasoned": "blocking",
     "learnings-core-raise-unapproved": "warning",
-    "learnings-rule-too-long": "blocking",
-    "learnings-rule-body": "blocking",
     "learnings-area-dead": "warning",
     "change-fragment": "warning",
     "retired-claim-survives": "warning",
@@ -1199,7 +1195,7 @@ def _check_chunk_refs(
 
 
 # ---------------------------------------------------------------------------
-# The learnings budget and format — one-line rules, a core.md cap only the owner raises
+# The learnings budget — a core.md cap only the owner raises
 # ---------------------------------------------------------------------------
 
 
@@ -1219,11 +1215,6 @@ _LEARNINGS_BUDGETS_KEY = "learnings_budgets"
 #: declaration this reader cannot parse compromises both of them at once — the
 #: ceiling it states and the reason it gives for it.
 _BUDGET_CHECKS = ("learnings-over-budget", "learnings-budget-unreasoned")
-
-#: The format checks. They read the same files the size check reads, so any
-#: path on which the size check produced no answer produced none for them
-#: either, and they count ``None`` there too.
-_FORMAT_CHECKS = ("learnings-rule-too-long", "learnings-rule-body")
 
 #: The repo-relative record the override lives in — named in every finding, so a
 #: reader is told where to go rather than which knob abstractly exists.
@@ -1443,54 +1434,19 @@ def budget_in_force(name: str, budgets_now: dict, budgets_base: dict) -> int:
     return min(_effective_kb(name, budgets_now), _effective_kb(name, budgets_base)) * 1024
 
 
-def _shape_findings(rel: str, violations: "list") -> "list[dict]":
-    """One finding per file per kind: a 139KB corpus has hundreds of body lines,
-    and a finding per line would bury the one sentence that says what to do."""
-    out: list[dict] = []
-    for kind, check, what in (
-        ("too-long", "learnings-rule-too-long",
-         f"rule line(s) over {learnings_files.RULE_LINE_MAX} characters"),
-        ("body", "learnings-rule-body", "body line(s) under a rule"),
-    ):
-        hits = [v for v in violations if v.kind == kind]
-        if not hits:
-            continue
-        shown = ", ".join(str(v.line) for v in hits[:5])
-        more = f" and {len(hits) - 5} more" if len(hits) > 5 else ""
-        out.append(
-            _finding(
-                check,
-                rel,
-                hits[0].line,
-                f"{len(hits)} {what} (line {shown}{more}) — a rule is ONE line of at "
-                f"most {learnings_files.RULE_LINE_MAX} characters, its reason and the "
-                "instance that earned it included as a clause. What does not fit is "
-                "two rules, or narrative, and narrative belongs in the "
-                "commit message",
-            )
-        )
-    return out
-
-
 def _check_learnings_budget(
     project_dir: Path,
     prawduct_dir: Path,
     base_tree: str,
     layout: "learnings_files.Layout | None" = None,
 ) -> "tuple[list[dict], list[str], set[str]]":
-    """The curation gate: size and shape of the learnings rules files.
+    """The curation gate: size of the learnings rules files.
 
     Returns ``(findings, unchecked, no_answer)``.
 
-    **Two regimes, chosen by the corpus at the base tree:**
-
-    * **Compliant at base** (every file within its budget, every rule one line,
-      no bodies): any violation now is a finding. A compliant corpus that is
-      over now got there this interval, so "over" is enough.
-    * **Non-compliant at base** (not yet compacted): **frozen**. A file over its
-      budget may not grow, and a line this interval ADDED may not break the
-      format. The corpus is not asked to stop the world; what it is asked is
-      not to get worse, with no credit and no waiver.
+    A file over its budget may not grow, with no credit and no waiver. One that
+    did not grow passes, whatever put it over: a corpus not yet compacted, or a
+    ceiling lowered this interval. The briefing names it either way.
 
     **The migration session** is the one whose base holds the legacy
     ``.prawduct/learnings.md`` and no ``core.md``. The corpus moved, it did not
@@ -1567,10 +1523,9 @@ def _check_learnings_budget(
         unchecked.append(
             f"{_BUDGET_CHECKS[0]} unchecked — git could not resolve the base "
             f"tree {base_tree[:12]} ({err.strip() or 'no such tree'}); a growth "
-            "comparison needs both sides, and the format checks grade against it"
+            "comparison needs both sides"
         )
         no_answer.add(_BUDGET_CHECKS[0])
-        no_answer.update(_FORMAT_CHECKS)
         return findings, unchecked, no_answer
 
     # The ceilings in force THIS interval: a raise written in the same interval
@@ -1582,15 +1537,13 @@ def _check_learnings_budget(
     for path in layout.files:
         try:
             rel = path.relative_to(project_dir).as_posix()
-            now_text = path.read_text(encoding="utf-8")
             now = path.stat().st_size
-        except (ValueError, OSError, UnicodeDecodeError) as exc:
+        except (ValueError, OSError) as exc:
             unchecked.append(
                 f"{_BUDGET_CHECKS[0]} unchecked on {path.name} — "
                 f"{type(exc).__name__}: {exc}"
             )
             no_answer.add(_BUDGET_CHECKS[0])
-            no_answer.update(_FORMAT_CHECKS)
             continue
         base_text = _git_text(project_dir, base_tree, rel)
         kb_now = _effective_kb(path.name, budgets)
@@ -1599,50 +1552,24 @@ def _check_learnings_budget(
             "rel": rel,
             "name": path.name,
             "now": now,
-            "now_text": now_text,
             "base": _git_size(project_dir, base_tree, rel) if base_text is not None else 0,
-            "base_text": base_text,
+            "at_base": base_text is not None,
             "budget": budget_in_force(path.name, budgets, base_budgets),
             "raise_pending": kb_now > kb_base,
         })
 
     legacy_base = _git_text(project_dir, base_tree, learnings_files.LEGACY_REL)
     migration = legacy_base is not None and not any(
-        r["rel"] == core_rel and r["base_text"] is not None for r in rows
+        r["rel"] == core_rel and r["at_base"] for r in rows
     )
-    # The migration session's real base is the legacy file, which is not in the
-    # new format, so it is never "compliant at base": every file it writes holds
-    # MOVED lines, and none of them is graded as written.
-    compliant_at_base = not migration and all(
-        r["base_text"] is None
-        or (
-            r["base"] <= _effective_kb(r["name"], base_budgets) * 1024
-            and not learnings_files.shape_violations(r["base_text"])
-        )
-        for r in rows
-    )
-
-    # The frozen regime's "already held" lines are the WHOLE corpus's at the base,
-    # shared across files and consumed as they are matched: a rule moved from
-    # core.md to an area file is the remedy the over-budget finding names, and
-    # grading it as written in its new file would block the move it prescribes.
-    held: dict[str, int] = {}
-    if not compliant_at_base and not migration:
-        base_texts = learnings_files.corpus_texts_at(project_dir, base_tree)
-        if base_texts is None:
-            base_texts = [r["base_text"] for r in rows if r["base_text"]]
-        for text in base_texts:
-            for line in text.splitlines():
-                held[line] = held.get(line, 0) + 1
 
     for r in rows:
         grew = r["now"] > r["base"]
         over = r["now"] > r["budget"]
         base_label = r["base"]
         if migration and r["rel"] == core_rel:
-            # The migration commit: judged on the corpus total, and its lines
-            # were moved, not written, so the added-line format check does not
-            # read them. Area files are sized as usual below, with no line grading.
+            # The migration commit: judged on the corpus total. Area files are
+            # sized as usual below.
             legacy_now = learnings_files.LEGACY_REL
             legacy_now_size = (project_dir / legacy_now).stat().st_size if (
                 project_dir / legacy_now
@@ -1653,20 +1580,6 @@ def _check_learnings_budget(
             total_now = legacy_now_size + sum(x["now"] for x in rows)
             grew = total_now > total_base
             base_label = total_base
-            violations = []
-        elif migration:
-            violations = []
-        elif compliant_at_base:
-            grew = grew or over
-            violations = learnings_files.shape_violations(r["now_text"])
-        else:
-            violations = []
-            for v in learnings_files.shape_violations(r["now_text"]):
-                if held.get(v.text, 0) > 0:
-                    held[v.text] -= 1
-                    continue
-                violations.append(v)
-        findings.extend(_shape_findings(r["rel"], violations))
         if over and grew:
             if r["name"] == learnings_files.CORE_NAME:
                 remedy = (
@@ -1699,11 +1612,11 @@ def _check_learnings_budget(
 
 
 def corpus_status(project_dir: Path, prawduct_dir: Path, layout=None) -> "dict | None":
-    """Whether the rules corpus meets the format and its budgets, as it stands.
+    """Whether the rules corpus is within its budgets, as it stands.
 
     ``None`` when there is no rules tree. Otherwise ``{compliant, core_bytes,
-    core_cap_bytes, too_long, body, over, unapproved_raise}``: the numbers the
-    session briefing prints. A file that cannot be read makes the corpus
+    core_cap_bytes, over, unapproved_raise}``: the numbers the session
+    briefing prints. A file that cannot be read makes the corpus
     non-compliant, because "could not look" is never "fine".
     """
     if layout is None:
@@ -1717,8 +1630,6 @@ def corpus_status(project_dir: Path, prawduct_dir: Path, layout=None) -> "dict |
         "compliant": True,
         "core_bytes": None,
         "core_cap_bytes": _effective_kb(learnings_files.CORE_NAME, budgets) * 1024,
-        "too_long": 0,
-        "body": 0,
         "over": [],
         "unapproved_raise": bool(
             (budgets.get(learnings_files.CORE_NAME) or {}).get("kb")
@@ -1739,7 +1650,7 @@ def corpus_status(project_dir: Path, prawduct_dir: Path, layout=None) -> "dict |
     }
     for path in layout.files:
         try:
-            text = path.read_text(encoding="utf-8")
+            path.read_text(encoding="utf-8")  # a file no session can load is named, not sized
             size = path.stat().st_size
         except (OSError, UnicodeDecodeError):
             status["compliant"] = False
@@ -1749,9 +1660,7 @@ def corpus_status(project_dir: Path, prawduct_dir: Path, layout=None) -> "dict |
             status["core_bytes"] = size
         if size > _effective_kb(path.name, budgets) * 1024:
             status["over"].append(path.name)
-        for v in learnings_files.shape_violations(text):
-            status["too_long" if v.kind == "too-long" else "body"] += 1
-    if status["over"] or status["too_long"] or status["body"]:
+    if status["over"]:
         status["compliant"] = False
     return status
 

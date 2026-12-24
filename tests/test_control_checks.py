@@ -69,7 +69,7 @@ class TestDeriveCheck:
     def test_the_registry_is_closed_and_canonical(self):
         assert control_checks.KNOWN_CHECKS == (
             "cross-component-contract", "scope-trace", "rule-unenforced", "read-cost",
-            "test-economy",
+            "test-economy", "message-fallback",
         )
         for slug in control_checks.KNOWN_CHECKS:
             assert control_checks.derive_check(f"{slug.upper()}: x") == slug

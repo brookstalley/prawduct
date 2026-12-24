@@ -526,8 +526,7 @@ def rules_dir_is_gitignored(project_dir: str | Path) -> bool:
 def corpus_texts_at(project_dir: str | Path, tree: str) -> "list[str] | None":
     """The text of every rules file in ``tree``: the WHOLE corpus at a revision.
 
-    The one answer to "what did the corpus already hold at the base?", for every
-    check that asks whether a line or rule is new since then. It is the whole
+    The one answer to "what did the corpus already hold at the base?". It is the whole
     corpus and never the same file's base text, because a rule moved verbatim
     between rules files (a compaction's split, or the over-budget remedy's
     "move it to an area file") is an old rule in a new place, not a written
@@ -719,13 +718,11 @@ class ShapeViolation:
     """One line of a rules file that is not a one-line rule.
 
     ``kind`` is ``too-long`` (a rule over :data:`RULE_LINE_MAX`) or ``body`` (a
-    line that is not a rule, below the first rule). ``text`` is the line itself,
-    so a caller can match a violation against the base revision's lines.
+    line that is not a rule, below the first rule).
     """
 
     line: int
     kind: str
-    text: str
 
 
 def shape_violations(text: str) -> "list[ShapeViolation]":
@@ -743,8 +740,7 @@ def shape_violations(text: str) -> "list[ShapeViolation]":
     grammar cannot tell a banner from a rule without parsing prose for intent,
     and a 250-character banner is no hardship.
 
-    Needs no base revision: the format is a property of the text alone, which
-    is what lets the Stop gate apply it in a session that has no base marker.
+    ``learnings-compact`` holds what it writes to this; nothing blocks on it.
     """
     out: list[ShapeViolation] = []
     seen_unit = False
@@ -752,9 +748,9 @@ def shape_violations(text: str) -> "list[ShapeViolation]":
         if kind == "unit":
             seen_unit = True
             if len(raw.rstrip()) > RULE_LINE_MAX:
-                out.append(ShapeViolation(number, "too-long", raw))
+                out.append(ShapeViolation(number, "too-long"))
         elif kind == "other" and seen_unit:
-            out.append(ShapeViolation(number, "body", raw))
+            out.append(ShapeViolation(number, "body"))
     return out
 
 

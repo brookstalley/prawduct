@@ -178,7 +178,7 @@ def _fragment(repo: Path, scope: str) -> None:
 
 
 class TestReleasePending:
-    """A merged child's plan rides along until release (D-BR5, release.md):
+    """A merged child's plan rides along until release (D-BR5):
     its branch is deleted, its plan stays live, and its change record is
     still pending. That is the retention policy working, so it gets its own
     line and does not fail the check. A missing branch with no pending record

@@ -353,7 +353,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -8 on 2026-12-23 (review-gates-native-rating Chunk 02, #1355): SKILL.md no longer restates
     # what consolidation writes, twice; the cut pays for the `--without-native` grants a paired
     # native review's dispatch line names. A READING; ceiling lowered with it.
-    "single-pass-inner": 6186,
+    # +78 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
+    # Critic goal text (see goals-1-3.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~78 tokens
+    # per review, against the same rules loaded into every session and every read of `.prawduct/`.
+    "single-pass-inner": 6264,
     # RAISED +43 (reviewer-prompt-file-list, 2026-09-22), DECLARED: all of it the
     # `review-protocol.md` template change that sends coordinator reviewers to the
     # manifest for their file sets; see the dispatched-reviewer entry for the price.
@@ -558,7 +561,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -8 on 2026-12-23 (review-gates-native-rating Chunk 02, #1355): SKILL.md no longer restates
     # what consolidation writes, twice; the cut pays for the `--without-native` grants a paired
     # native review's dispatch line names. A READING; ceiling lowered with it.
-    "single-pass-full": 10576,
+    # +107 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
+    # Critic goal text (see review-protocol.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~107 tokens
+    # per review, against the same rules loaded into every session and every read of `.prawduct/`.
+    "single-pass-full": 10683,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -748,7 +754,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -13 on 2026-12-15 (review-gates-repeat-rounds, #1355): review-protocol.md's `files_context`
     # rule now covers every cumulative (a carried repeat's carried files are context too), and
     # SKILL.md's pointer to it says the same in fewer words. A READING; ceiling lowered with it.
-    "dispatched-reviewer": 9904,
+    # +107 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
+    # Critic goal text (see review-protocol.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~107 tokens
+    # per review, against the same rules loaded into every session and every read of `.prawduct/`.
+    "dispatched-reviewer": 10011,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -925,7 +934,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -8 on 2026-12-23 (review-gates-native-rating Chunk 02, #1355): SKILL.md no longer restates
     # what consolidation writes, twice; the cut pays for the `--without-native` grants a paired
     # native review's dispatch line names. A READING; ceiling lowered with it.
-    "coordinator-fork": 11293,
+    # +107 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
+    # Critic goal text (see review-protocol.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~107 tokens
+    # per review, against the same rules loaded into every session and every read of `.prawduct/`.
+    "coordinator-fork": 11400,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -1029,7 +1041,10 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -8 on 2026-12-23 (review-gates-native-rating Chunk 02, #1355): SKILL.md no longer restates
     # what consolidation writes, twice; the cut pays for the `--without-native` grants a paired
     # native review's dispatch line names. A READING; ceiling lowered with it.
-    "coordinator-fork-inner": 6903,
+    # +78 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
+    # Critic goal text (see goals-1-3.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~78 tokens
+    # per review, against the same rules loaded into every session and every read of `.prawduct/`.
+    "coordinator-fork-inner": 6981,
     # +23 on 2026-11-11 (bounded-cumulative review round), DECLARED: the reviewer contract's pointer and `Span` field. Priced against the SUM: tens of
     # tokens per review against reviewers dropping, or double-rating, the stale prose a bounded delta leaves behind.
     # +50 on 2026-11-11 (review-round-cost Chunk 01, #961), DECLARED: the same agent-definition edit as `dispatched-reviewer`. Priced against
@@ -1102,16 +1117,19 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # -5 to every route on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing suite
     # evidence is an observation at every stage (the PR gate refuses it), in goals-1-3.md and
     # review-protocol.md, each shorter than the WARNING rule it replaced. Lowered.
-    "dispatched-reviewer-inner": 5514,
+    # +78 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
+    # Critic goal text (see goals-1-3.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~78 tokens
+    # per review, against the same rules loaded into every session and every read of `.prawduct/`.
+    "dispatched-reviewer-inner": 5592,
 }
 
 PAYLOAD_CEILINGS = {
-    "single-pass-inner": 6187,
-    "single-pass-full": 10577,
-    "dispatched-reviewer": 9905,
-    "coordinator-fork": 11294,
-    "coordinator-fork-inner": 6904,
-    "dispatched-reviewer-inner": 5515,
+    "single-pass-inner": 6265,
+    "single-pass-full": 10684,
+    "dispatched-reviewer": 10012,
+    "coordinator-fork": 11401,
+    "coordinator-fork-inner": 6982,
+    "dispatched-reviewer-inner": 5593,
 }
 
 

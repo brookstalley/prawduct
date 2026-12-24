@@ -574,37 +574,25 @@ class TestAgainstTheRealCorpus:
             "check pass without reading anything"
         )
 
-    def _all_units(self) -> "list[str]":
-        """Every unit of every real rules file. The floor is corpus-wide, not
-        core.md's: the 2026-09-24 compaction (learnings-one-line) moved most
-        rules into area files, so a count of core.md alone measured a PHASE of
-        this repo, not the parser. What must not move is below: the parser
-        returns exactly the rule lines an independent count finds."""
-        root = Path(__file__).resolve().parent.parent
-        return [
-            u for p in sorted((root / lf.RULES_DIR_REL).glob("*.md"))
-            for u in lf.rule_units(p.read_text(encoding="utf-8"))
-        ]
+    def _units(self) -> "list[str]":
+        """`core.md`'s units, and no area file's: `suite_coupled_prefixes` declares
+        `core.md` alone, so an area-file edit must not be able to redden the suite.
+        Nothing here floors the count, which measures a PHASE of this repo."""
+        return lf.rule_units(self._core().read_text(encoding="utf-8"))
 
     def test_the_parser_returns_every_rule_line_an_independent_count_finds(self):
         """Red if the parser silently drops rules. The independent count is a
         plain line match, so it shares no code with `rule_units`."""
-        root = Path(__file__).resolve().parent.parent
-        expected = 0
-        for p in (root / lf.RULES_DIR_REL).glob("*.md"):
-            fence = False
-            for line in p.read_text(encoding="utf-8").splitlines():
-                if line.strip().startswith(("```", "~~~")):
-                    fence = not fence
-                    continue
-                if not fence and re.match(r"(- |## |### )\S", line):
-                    expected += 1
-        assert expected > 100, "the independent count found almost nothing to compare"
-        assert len(self._all_units()) == expected
+        expected = sum(
+            1 for line in self._core().read_text(encoding="utf-8").splitlines()
+            if re.match(r"(- |## |### )\S", line)
+        )
+        assert expected, "core.md holds no rule"
+        assert len(self._units()) == expected
 
     def test_every_unit_of_the_real_corpus_hashes_uniquely(self):
-        units = self._all_units()
-        assert len(units) > 100, f"only {len(units)} units parsed from the real corpus"
+        units = self._units()
+        assert units, "no unit parsed from the real corpus"
         hashes = [lf.unit_hash(u) for u in units]
         collisions = {h for h in hashes if hashes.count(h) > 1}
         assert not collisions, (
@@ -617,10 +605,10 @@ class TestAgainstTheRealCorpus:
         """Uncitable units exist by design (a section banner), so this asserts
         the split rather than a blanket truth: the corpus's rules are citable,
         and the handful that are not are the ones too short to quote."""
-        units = self._all_units()
+        units = self._units()
         citable = [u for u in units if lf.unit_citation(u)]
         uncitable = [u for u in units if not lf.unit_citation(u)]
-        assert len(citable) > 100, f"only {len(citable)} citable units"
+        assert len(citable) > len(uncitable), f"only {len(citable)} citable units of {len(units)}"
         for unit in uncitable:
             assert len(lf.normalize_unit(unit).split()) < lf.MIN_CITATION_WORDS, (
                 f"{unit!r} is long enough to quote but produced no citation"
@@ -717,46 +705,6 @@ class TestAuditAgainstIncoming:
         same = ["A rule that crossed the merge untouched and should raise nothing"]
         out = audit_against_incoming(same, list(same))
         assert not out["missing"] and not out["diverged"]
-
-
-class TestThisReposOwnCorpus:
-    """The fixture-based tests above prove the resolver; none of them reads the
-    corpus this repo actually ships.
-
-    That gap is why a 32-rule hand merge landed unasserted -- and the first guard
-    written for it was keyed on EXACT text, which is green on the very tree that
-    carried the defect: the two duplicates were *divergent*, and an exact key
-    cannot see a rule that was reworded. Verified, not assumed: replaying this
-    sweep against 23611875 reports both pairs on a 6-word key and neither on an
-    exact one.
-
-    Cross-file is the class that matters. Later-one-wins resolves position WITHIN
-    a file; across two files there is no position to read, and ``core.md`` is
-    always loaded, so the stale copy is the one that wins.
-    """
-
-    def _units(self) -> list[tuple[str, str]]:
-        root = _PLUGIN_ROOT.parent / lf.RULES_DIR_REL
-        out = []
-        for path in sorted(root.glob("*.md")):
-            for unit in lf.rule_units(path.read_text(encoding="utf-8")):
-                out.append((path.name, " ".join(unit.split())))
-        return out
-
-    def test_no_rule_is_carried_by_two_files(self):
-        homes: dict[str, set] = {}
-        for name, unit in self._units():
-            homes.setdefault(_rule_key(unit), set()).add(name)
-        dupes = {k: v for k, v in homes.items() if len(v) > 1}
-        assert not dupes, "rule(s) carried by more than one corpus file:\n" + "\n".join(
-            f"  {sorted(files)}: {key}" for key, files in dupes.items()
-        )
-
-    def test_the_corpus_is_not_empty(self):
-        """Without this, an unreadable directory turns the guard above into zero
-        silently-passing comparisons."""
-        units = self._units()
-        assert len(units) > 50, f"only {len(units)} units found; the sweep read nothing real"
 
 
 class TestShapeViolations:

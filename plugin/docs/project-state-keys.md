@@ -398,9 +398,8 @@ ONLY THE OWNER raises it: a `core.md` entry counts only with an `owner_approved:
 file defaults to 16 KB and may be raised here with a reason. A raise counts from the next session,
 never the one that writes it, so growth and its excuse cannot land together.
 
-The Stop hook blocks a file over its budget that grew this session, and any line breaking the
-one-line format. A corpus not yet compacted is frozen: no file over its budget may grow, and every
-added line must already be a one-line rule. Pay by merging or retiring a rule, or by moving a
+The Stop hook blocks a file over its budget that grew this session; the one-line form is advice, and
+nothing blocks on it. A corpus not yet compacted is frozen: no file over its budget may grow. Pay by merging or retiring a rule, or by moving a
 path-scoped rule to its area file.
 
 ```yaml

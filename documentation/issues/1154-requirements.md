@@ -5,8 +5,7 @@ rev-20261112T041348Z-76de58b6, finding R-4 (#890) · issue:
 https://github.com/brookstalley/prawduct/issues/1154`
 
 Related: #136 (closed; built `retired-claim-survives` for Direction norms and project-state
-decisions), #641 (deleting a mechanism leaves stale assertions undetected), the learnings rule
-"Recording a scope narrowing is a CASCADE" (`.claude/rules/learnings/authoring.md`). The norm this
+decisions), #641 (deleting a mechanism leaves stale assertions undetected). The norm this
 item extends is `plugin/docs/norms.md` § Anatomy, "Retires", and the plan field it attaches to is
 `plugin/methodology/planning.md` "Goals", "Decisions made mid-build".
 
@@ -15,8 +14,8 @@ item extends is `plugin/docs/norms.md` § Anatomy, "Retires", and the plan field
 A build plan is written before the build and corrected during it. The correction lands as an
 entry under **Decisions made mid-build**. The sections the entry overturns (chunk bodies,
 acceptance criteria, the falsifier, the design document the plan depends on) keep instructing
-against the old fact, and a later chunk or a cold session builds to them. The learnings rule
-names this and relies on the author opening every section. #136 established that an author's
+against the old fact, and a later chunk or a cold session builds to them. A learnings
+rule (deleted 2026-12-24) named this and relied on the author opening every section. #136 established that an author's
 sweep does not hold, and built a check so the literal part is mechanical.
 
 That check does not reach a plan. Read on develop at `6f3d232f`, `retired_claims` takes
@@ -123,8 +122,7 @@ of the existing reader:
 - R16. One home states the plan form: `plugin/docs/norms.md` § Anatomy "Retires" gains it, and
   `planning.md` "Decisions made mid-build", the build-plan template and the check's docstring
   reference that home. The check's docstring "read in two places" becomes three.
-- R17. The learnings rule on scope-narrowing cascades keeps its instruction and points at the
-  field for the literal part, within its one line.
+- R17. Withdrawn 2026-12-24 (`learnings-cut`): it amended a learnings rule that is deleted.
 
 ## Non-functional
 

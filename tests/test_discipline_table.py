@@ -33,10 +33,10 @@ def _strip_ticks(s: str) -> str:
     return s.strip("`")
 
 
-def test_the_table_has_the_eleven_rows():
+def test_the_table_has_every_row():
     rows = _rows()
-    assert [r["n"] for r in rows] == [str(i) for i in range(1, 12)], (
-        "the discipline table must carry exactly the eleven rules, numbered 1-11"
+    assert [r["n"] for r in rows] == [str(i) for i in range(1, 15)], (
+        "the discipline table must carry exactly its fourteen rules, numbered 1-14"
     )
 
 
@@ -70,7 +70,7 @@ def test_critic_goal_rows_agree_across_both_protocol_files():
     # Goals 1-3 have two carriers; Goal 4 has one (only final/cumulative modes
     # run it), so the two-carrier set is the rows naming a Goal 1, 2 or 3.
     carried = [r for r in _rows() if re.search(r"critic goal [123]\b", r["channel"].lower())]
-    assert {r["n"] for r in carried} == {"6", "7"}, (
+    assert {r["n"] for r in carried} == {"6", "7", "12"}, (
         "the rows the table carries through a Critic goal changed — update this "
         "set deliberately, and check both protocol files carry the newcomer"
     )
