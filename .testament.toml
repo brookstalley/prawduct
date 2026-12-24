@@ -22,11 +22,9 @@
 # selects with one `-m <expression>` after `pytest` and passes only output flags beside it,
 # `default_selection` is pyproject's `testpaths`, and `[env]` sets no PYTEST_ADDOPTS.
 # Release tags do reach runners ([git] below), as trees, which is all the tag-reading tests use.
-manifest_version = 2
+manifest_version = 3
 name = "prawduct"
 executor = "container"
-command = ["uv", "run", "--no-sync", "python", "-m", "pytest", "-m", "not requires_history and not requires_local_cache"]
-default_selection = ["tests/"]
 env_inputs = ["pyproject.toml"]
 
 [env]
@@ -49,10 +47,20 @@ failed = 1
 [setup]
 steps = [["uv", "sync", "--extra", "dev", "--quiet"]]
 
+# The one suite. `default` is the name testament gave it while this manifest was version 2, kept so
+# its history and timings carry on. `fly = true` lets the pool run it on machines it rents (Fly,
+# Azure) when its own are full: the checkout goes to that provider, which costs nothing here
+# because the repo is public and the suite reads no secret (owner, 2026-12-24).
+[suites.default]
+adapter = "pytest"
+command = ["uv", "run", "--no-sync", "python", "-m", "pytest", "-m", "not requires_history and not requires_local_cache"]
+default_selection = ["tests/"]
+fly = true
+
 # Areas: what a reader asks about the framework, not where a file sits. A test takes the first
 # area (in this order) whose glob matches its file, so the specific ones come first and `core`
 # takes the rest. `testament areas check` lists anything unassigned or any glob that takes nothing.
-[areas]
+[suites.default.areas]
 preferences = ["tests/preferences/**"]
 scenarios   = ["tests/scenarios/**"]
 backlog     = ["tests/test_backlog_*"]
@@ -76,54 +84,54 @@ core        = ["tests/**"]   # what the areas above leave: shared state, codecs,
 # is a fixture to fix (run git from the temp repo), not a read to decline.
 
 # What the plugin ships is what this checkout tracks under `plugin/` (`git ls-files`).
-[[uncacheable]]
+[[suites.default.uncacheable]]
 site = "tests/test_plugin_packaging.py:_tracked"
 why = "its subject is what this checkout tracks, read with git ls-files"
 
 # References in tracked markdown resolve against this checkout's tracked set, read once per
 # process and shared by every test in the file, so a test that starts no git still depends on it.
-[[uncacheable]]
+[[suites.default.uncacheable]]
 items = "tests/test_path_reference_resolution.py::*"
 why = "resolves references against this checkout's tracked files, read once per process"
 
 # A misplaced test file is judged against what this checkout's git ignores.
-[[uncacheable]]
+[[suites.default.uncacheable]]
 site = "tests/preferences/test_test_location.py:_git_ignored"
 why = "its subject is what this checkout's git ignores"
 
 # Every anchor prawduct ever shipped: this clone's release tags and each tag's tree.
-[[uncacheable]]
+[[suites.default.uncacheable]]
 site = "tests/test_anchor_repair.py:_release_tags"
 why = "reads this checkout's release tags"
 
-[[uncacheable]]
+[[suites.default.uncacheable]]
 site = "tests/test_anchor_repair.py:_shipped_anchor"
 why = "reads a file as each of this checkout's release tags has it"
 
 # The inline-field check must agree with the regex it replaced on every real line that
 # carries the field, the corpus being this checkout's tracked markdown.
-[[uncacheable]]
+[[suites.default.uncacheable]]
 items = "tests/test_retired_claims.py::TestTheInlineFormTestIsLinear::test_it_agrees_on_every_real_line_that_carries_the_field"
 why = "its corpus is this checkout's tracked markdown, listed with git ls-files"
 
 # The chunk-subject pattern is checked against this checkout's own recent commit subjects.
-[[uncacheable]]
+[[suites.default.uncacheable]]
 items = "tests/test_handoff_parser_correctness.py::TestChunkCommitSubjectForms::test_the_pattern_matches_nothing_beyond_a_chunk_id_in_any_case"
 why = "its corpus is this checkout's commit subjects, read with git log"
 
 # The SessionStart tripwire is a shell command the harness runs under sh (and bash); the tests
 # run that command, so the shell, and the python3 it starts, are the subject.
-[[uncacheable]]
+[[suites.default.uncacheable]]
 site = "tests/test_unloaded_tripwire.py:_run_hook"
 why = "its subject is the shell command the SessionStart hook runs, under sh and bash"
 
-[[uncacheable]]
+[[suites.default.uncacheable]]
 items = "tests/test_unloaded_tripwire.py::test_the_shell_picks_the_managed_directory_the_lib_names*"
 why = "its subject is the shell command's choice of managed directory, run under sh"
 
 # Declined on purpose: a recorder genuinely in progress. The status, the gates and the wait
 # read a recording run's liveness from the OS (its pid, its start), so the run is a real process
 # started beside the test, not a stand-in.
-[[uncacheable]]
+[[suites.default.uncacheable]]
 site = "tests/test_test_status_in_progress.py:_popen"
 why = "its subject is a test-evidence recorder running in another process"
