@@ -453,7 +453,14 @@ class TestNativeEdgeToAPullRequest:
         assert result["status"] == "error" and result["error"]["code"] == "validation"
         assert "pull request" not in result["error"]["message"]
 
-    def test_an_end_unreadable_after_the_422_keeps_githubs_words(self, fake, monkeypatch):
+    @pytest.mark.parametrize(
+        "failure",
+        [core.TransportError("unavailable", "GitHub is unreachable"), OSError("reset")],
+        ids=["transport-error", "os-error"],
+    )
+    def test_an_end_unreadable_after_the_422_keeps_githubs_words(
+        self, fake, monkeypatch, failure
+    ):
         issue = _file(fake, title="link: the issue item under test")
         pr = self._pr(fake)
         real_get = fake.get_issue
@@ -462,13 +469,22 @@ class TestNativeEdgeToAPullRequest:
             # Reads that resolve the ends succeed; once GitHub has refused the
             # edge, the explaining read fails.
             if any(call[0] == "add_blocked_by" for call in fake.calls):
-                raise core.TransportError("unavailable", "GitHub is unreachable")
+                raise failure
             return real_get(owner, repo, number)
 
         monkeypatch.setattr(fake, "get_issue", get_issue)
         result = core.link(fake, id_raw=issue, edge="blocked-by", target_raw=pr)
         assert result["status"] == "error" and result["error"]["code"] == "validation"
         assert result["error"]["message"] == "GitHub rejected the request as invalid"
+
+    def test_unlink_refused_on_a_pull_request_keeps_githubs_words(self, fake):
+        # The explanation advises linking something, which fits only `link`.
+        issue = _file(fake, title="link: the issue item under test")
+        pr = self._pr(fake)
+        fake.fail_at_mutation(1, code="validation")
+        result = core.unlink(fake, id_raw=issue, edge="blocked-by", target_raw=pr)
+        assert result["status"] == "error" and result["error"]["code"] == "validation"
+        assert "pull request" not in result["error"]["message"]
 
     def test_related_to_a_pull_request_still_links(self, fake):
         issue = _file(fake, title="link: the issue item under test")

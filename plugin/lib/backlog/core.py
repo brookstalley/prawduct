@@ -1317,19 +1317,22 @@ _NATIVE_EDGES: frozenset[str] = frozenset(("blocks", "blocked-by", "parent", "ch
 
 
 def _pull_request_refusal(transport: Transport, edge: str, ends) -> dict | None:
-    """Explain a native edge GitHub refused because an end is a pull request.
+    """Explain a native edge GitHub refused to CREATE because an end is a pull request.
 
     GitHub's dependency and sub-issue endpoints relate issues only, and answer a
     pull request at either end with a bare 422 that names neither the end nor the
     reason. The ends are read only after that refusal, so a link that succeeds
-    pays nothing. ``None`` when no end is a pull request, or one cannot be read:
-    the caller then keeps GitHub's own refusal rather than guessing at a cause."""
+    pays nothing. ``None`` when no end is a pull request, or one cannot be read
+    for any reason: the caller then keeps GitHub's own refusal rather than
+    guessing at a cause. Only ``link`` calls this; removing an edge to a pull
+    request has not been seen to fail, and advice to link something would not
+    fit an ``unlink``."""
     for end in ends:
         try:
             landed = transport.get_issue(end.owner, end.repo, end.number)
-        except TransportError:
+        except (TransportError, OSError, json.JSONDecodeError):
             return None
-        if "pull_request" in landed:
+        if encode.is_pull_request(landed):
             kind = "dependencies" if edge in ("blocks", "blocked-by") else "sub-issues"
             return error(
                 "validation",
@@ -1438,7 +1441,7 @@ def _mutate_edge(
                 else:  # child
                     _sub(transport, nid, tid, add=add)
             except TransportError as exc:
-                if exc.code != "validation":
+                if not add or exc.code != "validation":
                     raise
                 refused = _pull_request_refusal(transport, edge, (nid, tid))
                 if refused is None:
