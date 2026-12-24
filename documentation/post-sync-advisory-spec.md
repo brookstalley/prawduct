@@ -354,7 +354,7 @@ sequence has converted advice into an outage.
 
 The briefing is on the agent's channel, so an advisory that is never relayed was never delivered.
 The directive (`briefing.ADVISORY_RELAY_TEXT`) instructs the runtime to surface active advisories in
-its first reply of the session, and must carry five rules:
+its first reply of the session, and must carry four rules:
 
 1. **Relay every active advisory**, not a selection.
 2. **State both actions** — what the owner must decide or approve, and what the agent will run —
@@ -363,8 +363,6 @@ its first reply of the session, and must carry five rules:
    decision, an approval, or an input. A relay that tells a person to run `prawduct-hook …` has
    restated the defect this revision exists to remove.
 4. **Preserve the given order**, including any `after →` annotation.
-5. **Run what needs no decision** (2026-12-24). Where the owner's line starts `Nothing to decide`, the
-   agent runs its own line and reports it done. Every other advisory waits for the owner.
 
 Verbosity scales with priority so that relaying everything does not become nagging (§10 Q6):
 `warn`/`urgent` are relayed in full; `info` advisories get one compact line each carrying the owner
@@ -492,7 +490,6 @@ need from me?"*. The recurring shapes:
 | **Approve** | The agent can do all of it; the only missing input is go-ahead | "Say go — this edits a committed file, so you will see a diff to review before anything is staged." |
 | **Decide** | An irreversible, costly, or preference-bearing choice | "Decide whether to migrate now. This writes ~349 real GitHub issues and cannot be undone." |
 | **Supply** | The agent needs facts only the owner has | "Tell me which of these the product actually needs, and for the rest, why they do not apply — a one-line reason is a valid answer." |
-| **Nothing to decide** | One right answer the agent can carry out; the line opens with exactly these words, which is what tells the agent to run it (§5.4) | "Nothing to decide — I will add the entries prawduct needs to .gitignore. It is a committed file, so the diff is yours to review." |
 | **Nothing** | Genuinely no owner action; the advisory reports an accepted state | "Nothing to do — this reports a known interim state. Dismiss it if you would rather not see it again." |
 
 Three rules make the field checkable rather than decorative:

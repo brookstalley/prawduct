@@ -10,19 +10,18 @@ per project and suite, ``<home>/client/cacheability/<project>.<suite>.json``
 ``row``. The project is the ``name`` in this repo's ``.testament.toml``, which testament
 requires.
 
-**A snapshot counts only when its ``tree`` is the tree of a commit on this branch.** The
-file may be any worktree's or clone's last run. Its ``commit`` cannot say which: it is a
-synthetic commit in testament's own store, never one of this repo's. Its ``tree`` is the
-git tree of the content the run shipped, so it equals a commit's tree exactly when the run
-was of that commit with nothing uncommitted. One whose tree is no tree of HEAD's last
-:data:`_HISTORY_TREES` commits is skipped, and the reason names it. In a repo whose git
-filters change file bytes (autocrlf or eol, LFS, ident) no run may ever match, so the
-switch cannot be shown at zero there.
+**A snapshot counts only when its ``tree`` is HEAD's tree**, because turning a gate on asks
+about the tree it will guard, and the file may be any worktree's or clone's last run. Its
+``commit`` cannot say which: it is a synthetic commit in testament's own store, never one of
+this repo's. Its ``tree`` is the git tree of the content the run shipped, so it equals HEAD's
+exactly when the run was of HEAD with nothing uncommitted. In a repo whose git filters change
+file bytes (autocrlf or eol, LFS, ident) no run may ever match, so the switch cannot be shown
+at zero there.
 
 **A suite speaks through its newest usable file.** An envelope is unusable when it is of an
-unknown version, holds no ``row``, is narrowed only, or is not of this branch's history.
-Each file is checked before any is chosen, so a stale backup or a later narrowed or
-off-branch run beside a good snapshot changes nothing.
+unknown version, holds no ``row``, is narrowed only, or is not of HEAD's tree. Each file is
+checked before any is chosen, so a stale backup or a later narrowed or off-branch run beside
+a good snapshot changes nothing.
 
 **Foreign text is checked before it is echoed.** Kinds and scopes must be plain words and
 sites ``path:function`` tokens; a reason echoes a snapshot's version, tree or file name
@@ -51,11 +50,6 @@ _SITE_RE = re.compile(r"^[A-Za-z0-9_./-]{1,200}:[A-Za-z_<][A-Za-z0-9_.<>]{0,120}
 _SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9 _.+-]{1,120}\Z")
 _TREE_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 
-#: How far back a snapshot's tree may be: HEAD's last this-many commits. One git
-#: call lists them; a clean run older than this reports causes too stale to act on,
-#: so it is skipped like an off-branch one.
-_HISTORY_TREES = 500
-
 #: The manifest testament reads at the project root, and so the project's name.
 _MANIFEST = core.TESTAMENT_MANIFEST
 
@@ -71,16 +65,13 @@ def snapshot_dir() -> Path:
     return base / "client" / "cacheability"
 
 
-def _project(root: Path, notes: "list[str]") -> "str | None":
+def _project(root: Path, notes: "list[str]") -> str:
     """The project testament files this repo's snapshots under: ``name`` in its
     manifest. testament has no fallback name: its manifest loader refuses a manifest
-    without one, so no snapshot of this repo can exist under any other. ``None`` when
-    there is no manifest (testament is not used here), and ``""`` when one exists but
-    names no project, with why in ``notes``."""
+    without one, so no snapshot of this repo can exist under any other. ``""`` when it
+    names none, with why in ``notes``."""
     try:
         data = tomllib.loads((root / _MANIFEST).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         notes.append(f"{_MANIFEST} could not be read ({type(exc).__name__})")
         return ""
@@ -107,8 +98,6 @@ def _snapshots(root: Path, notes: "list[str]") -> "list[tuple[Path, dict]] | Non
     if not directory.is_dir():
         return []
     project = _project(root, notes)
-    if project is None:
-        return []
     if not project:
         return None
     try:
@@ -154,21 +143,6 @@ def _shown(path: Path) -> str:
     return str(path) if _SAFE_NAME_RE.match(path.name) else f"a file in {path.parent}"
 
 
-class _NoHistory(Exception):
-    """git could not list this branch's history, so no tree can be checked."""
-
-
-def _history_trees(root: Path) -> "frozenset[str] | None":
-    """The trees of HEAD's last :data:`_HISTORY_TREES` commits, or ``None`` when git
-    could not list them. A snapshot is this branch's when its ``tree`` is one."""
-    rc, out, _err = evidence.run_git(
-        root, "log", f"--max-count={_HISTORY_TREES}", "--format=%T", "HEAD"
-    )
-    if rc != 0:
-        return None
-    return frozenset(out.split())
-
-
 def checked_cause(kind: object, site: object, scope: object) -> bool:
     """Whether a cause's tokens may reach a governance surface: kinds and scopes
     plain words, sites ``path:function``. The one check, shared by the
@@ -183,10 +157,9 @@ def _count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def _problem(path: Path, envelope: dict, suite: "str | None", trees) -> "str | None":
+def _problem(path: Path, envelope: dict, head: str) -> "str | None":
     """Why ``envelope`` cannot speak for its suite, as a note says it, or ``None``.
-    ``trees()`` gives this branch's trees, asked only of an envelope that reaches
-    the tree check, so a directory of narrowed runs costs no git call."""
+    ``head`` is HEAD's tree."""
     version = envelope.get("v")
     if version != _ENVELOPE_V:
         if _count(version):
@@ -194,58 +167,40 @@ def _problem(path: Path, envelope: dict, suite: "str | None", trees) -> "str | N
         return f"{_shown(path)}'s snapshot is of an unknown version"
     if not isinstance(envelope.get("row"), dict):
         return f"{_shown(path)} is not a cacheability snapshot"
-    if suite is None:
-        return f"{_shown(path)}'s suite name is not a plain word"
     if envelope.get("selection") != "full":
         # A narrowed run (`-k`, a path) is not the suite's state, and its absence
         # of causes proves nothing; testament writes one only where the suite has
         # no full run.
-        return f"suite `{suite}` has only a narrowed run's snapshot; run the whole suite once"
+        return "its newest snapshot is of a narrowed run"
     tree = envelope.get("tree")
-    if isinstance(tree, str) and tree in trees():
+    if tree == head:
         return None
-    shown = repr(tree[:12]) if isinstance(tree, str) and _TREE_RE.match(tree) else "an unreadable tree"
+    shown = f"tree {tree[:12]!r}" if isinstance(tree, str) and _TREE_RE.match(tree) else "an unreadable tree"
     return (
-        f"suite `{suite}`'s snapshot is of tree {shown}, which is no commit of this "
-        "branch's recent history (a run with uncommitted work, perhaps another "
-        "worktree's, or another branch's); run the suite here on a clean commit"
+        f"its newest snapshot is of {shown}, not HEAD's (an older commit, uncommitted work, or "
+        "another worktree or branch)"
     )
 
 
-def _speaking(root: Path, notes: "list[str]") -> "list[tuple[str | None, dict | None, str | None]] | None":
+def _speaking(root: Path, head: str, notes: "list[str]") -> "dict[str, tuple[dict | None, str | None]] | None":
     """Per suite, the envelope that speaks for it — its newest usable file — or
-    ``None`` and why the newest file is unusable: ``[(suite, envelope, problem)]``.
+    ``None`` and why the newest file is unusable: ``{suite: (envelope, problem)}``.
+    A snapshot naming no plain-word suite belongs to none and is passed over.
     ``None`` when it could not look at all, with why in ``notes``."""
     found = _snapshots(root, notes)
     if found is None:
         return None
-    groups: dict[object, list[tuple[Path, dict]]] = {}
+    groups: "dict[str, list[tuple[Path, dict]]]" = {}
     for path, envelope in found:
         suite = envelope.get("suite")
-        key = suite if isinstance(suite, str) and _WORD_RE.match(suite) else ("file", path)
-        groups.setdefault(key, []).append((path, envelope))
-
-    history: list = []
-
-    def trees() -> "frozenset[str]":
-        if not history:
-            listed = _history_trees(root)
-            if listed is None:
-                raise _NoHistory
-            history.append(listed)
-        return history[0]
-
-    out: list = []
-    try:
-        for key, files in groups.items():
-            suite = key if isinstance(key, str) else None
-            files.sort(key=lambda item: (_generated(item[1]), str(item[0])), reverse=True)
-            problems = [_problem(path, envelope, suite, trees) for path, envelope in files]
-            chosen = next((env for (_p, env), why in zip(files, problems) if why is None), None)
-            out.append((suite, chosen, None if chosen is not None else problems[0]))
-    except _NoHistory:
-        notes.append("git could not list this branch's history")
-        return None
+        if isinstance(suite, str) and _WORD_RE.match(suite):
+            groups.setdefault(suite, []).append((path, envelope))
+    out: "dict[str, tuple[dict | None, str | None]]" = {}
+    for suite, files in groups.items():
+        files.sort(key=lambda item: (_generated(item[1]), str(item[0])), reverse=True)
+        problems = [_problem(path, envelope, head) for path, envelope in files]
+        chosen = next((env for (_p, env), why in zip(files, problems) if why is None), None)
+        out[suite] = (chosen, None if chosen is not None else problems[0])
     return out
 
 
@@ -267,9 +222,8 @@ def undeclared_by_suite(root: Path) -> "tuple[dict[str, int] | None, str]":
     """Each suite's undeclared uncacheable test count, from a whole-suite run of
     HEAD's tree — the `Test caching` switch's precondition (owner ruling
     2026-12-02: it turns on only at zero). ``(None, why)`` when zero cannot be
-    vouched for: no manifest, a suite the manifest declares with no usable
-    snapshot, or one whose newest usable snapshot is not of HEAD's tree (turning
-    a gate on asks for the tree it will guard). A snapshot naming no suite belongs to none and is passed over.
+    vouched for: no manifest, or a suite the manifest declares with no usable
+    snapshot of HEAD's tree.
     A suite's ``uncacheable`` count excludes what the project declared: testament
     splits ``items`` into ``cacheable``, ``uncacheable`` and ``declared``."""
     if not (root / _MANIFEST).is_file():
@@ -282,22 +236,18 @@ def undeclared_by_suite(root: Path) -> "tuple[dict[str, int] | None, str]":
             # A snapshot under a name the token check refuses belongs to no suite
             # here, so this suite could never be shown at zero.
             return None, f"suite `{name[:60]}` has a name testament's snapshot cannot be matched by (a plain lowercase word)"
-    notes: "list[str]" = []
-    chosen = _speaking(root, notes)
-    if chosen is None:
-        return None, "; ".join(notes) or "testament's cacheability snapshots could not be read"
     rc, head, _ = evidence.run_git(root, "rev-parse", "HEAD^{tree}")
     if rc != 0 or not head.strip():
         return None, "HEAD's tree could not be read"
-    head = head.strip()
-    by_suite = {suite: (envelope, problem) for suite, envelope, problem in chosen if suite}
+    notes: "list[str]" = []
+    by_suite = _speaking(root, head.strip(), notes)
+    if by_suite is None:
+        return None, "; ".join(notes) or "testament's cacheability snapshots could not be read"
     counts: dict[str, int] = {}
     for suite in declared:
         envelope, problem = by_suite.get(suite, (None, "testament has no whole-suite run of it here"))
         if envelope is None:
-            return None, f"suite `{suite}`: {problem}; run it in full at HEAD"
-        if envelope.get("tree") != head:
-            return None, f"suite `{suite}`'s newest run is not of HEAD's tree; run it in full at HEAD"
+            return None, f"suite `{suite}`: {problem}; run it in full at HEAD, with nothing uncommitted"
         n = ((envelope.get("row") or {}).get("counts") or {}).get("uncacheable")
         if not isinstance(n, int) or isinstance(n, bool):
             return None, f"suite `{suite}`'s snapshot carries no uncacheable count"

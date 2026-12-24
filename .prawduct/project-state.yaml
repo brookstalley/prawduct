@@ -548,13 +548,10 @@ norm_registry_ratified: "2026-07-17 — ratified. The norms themselves are the c
 
 # NORM HEALTH SWEEP (janitor theme)
 # =============================================================================
-# `norm_health_last_run` dates the last sweep; nothing mechanical reads it.
 # `norm_health` is the TREND — one entry per sweep, APPENDED, never overwritten,
 # because a single point-in-time distance cannot show the thing the theme exists
 # to catch: many individually-defensible exceptions summing to a dead norm.
 # Keep the last 3 entries; git holds the rest.
-
-norm_health_last_run: 2026-11-16
 
 norm_health:
   - date: 2026-09-16

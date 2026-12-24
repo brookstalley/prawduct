@@ -9,6 +9,7 @@ mirrors the sibling probe tests (autouse ``clear_registry``).
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 import sys
 from datetime import timedelta
@@ -322,6 +323,14 @@ class TestRevisitDueProbe:
         )
         assert np.probe_revisit_due(ProjectState({}), _cb(tmp_path)) == []
 
+    def test_an_item_with_no_status_is_open(self, tmp_path):
+        # A hand-written backlog line may carry no `status:` at all, and its clock still runs.
+        item = _item("EXC-1A2B", extra=f"revisit: {_days_ago(3)}").replace(" · status: open", "")
+        assert "status:" not in item
+        _write_backlog(tmp_path, item)
+        (due,) = np.probe_revisit_due(ProjectState({}), _cb(tmp_path))
+        assert "EXC-1A2B" in due.trigger_summary
+
     def test_no_backlog_file(self, tmp_path):
         assert np.probe_revisit_due(ProjectState({}), _cb(tmp_path)) == []
 
@@ -426,6 +435,12 @@ class TestPostCutoverReadsTheCache:
         assert outage.owner_action.startswith("Nothing to decide")
         assert (np.FEATURE, "revisit-due") in unanswered
 
+    def test_the_sync_command_is_inert_whatever_the_committed_scope_holds(self):
+        """The scope comes verbatim from committed project state, and an agent runs this line."""
+        (outage,) = np._cache_advisory(np._CacheUnanswerable("no cache"), "a/b; echo INERT | cat")
+        assert shlex.split(outage.recommended_action) == [
+            "prawduct-hook", "backlog", "sync", "--repo", "a/b; echo INERT | cat"]
+
 
 class TestTheFirstIndexTableDecides:
     """A file may hold two `Preference`-headed tables; the first one is the index."""
@@ -505,6 +520,41 @@ class TestOneDefinitionOfANormEntry:
         whyless = "## Direction\n\n- **X.**\n  Status: steady-state.\n"
         assert record_lint.direction_norm_count(whyless) == 1
         assert np._has_direction_entry(whyless) is True
+
+
+class TestWhatBoundsAnEntry:
+    """`_group_entries` feeds the count record-lint grades a plan's dispositions against, and
+    `_NORM_FIELDS` is what makes a bullet an entry at all."""
+
+    def test_a_nested_bullet_does_not_split_an_entry(self):
+        # Entries group on bullet INDENT, not on "any bullet": a sub-list between two of a
+        # norm's fields would otherwise count as a second norm.
+        body = _direction_artifact(
+            "- **X.**\n"
+            "  Status: in-transition — export tracked in OBS-4C1K\n"
+            "  - sub-point about the interim rule\n"
+            "    Why: a field under the nested bullet.\n"
+        )
+        assert np._direction_norm_count(body) == 1
+        sibling = body.replace("  - sub-point", "- sub-point")
+        assert np._direction_norm_count(sibling) == 2
+
+    def test_stopgap_is_not_itself_a_norm_entry(self):
+        # A stopgap qualifies an entry a Status:/Why: line already established; admitting it
+        # would let a roadmap bullet with a stopgap certify as a ratified registry.
+        assert not np._has_direction_entry(
+            _direction_artifact("- **X.**\n  Stopgap: recorded 2026-01-01, expires 2026-06-01.\n")
+        )
+
+    def test_a_paragraph_after_a_blank_line_does_not_join_the_field_above_it(self):
+        # `retired_claims` searches for the whole text of a `Retires:` field, so a detached
+        # paragraph folded into one makes its check look for prose that exists nowhere.
+        body = "- **X.**\n  Why: because reasons.\n{gap}  current-state note.\n"
+        detached = np._direction_lines(_direction_artifact(body.format(gap="\n")))
+        assert "  Why: because reasons." in detached
+        assert "  current-state note." in detached
+        wrapped = np._direction_lines(_direction_artifact(body.format(gap="")))
+        assert "  Why: because reasons. current-state note." in wrapped
 
 
 class TestEmphasisAcrossEveryNormField:
@@ -819,7 +869,6 @@ class TestInlineNormFields:
 
 
     def test_the_split_does_not_leak_the_field_into_the_statement(self):
-        """Dead-why reads the Why line; the statement line must not carry its text."""
         lines = [line for line in np._direction_lines(_direction_artifact(self._REPORTED)) if line.strip()]
         assert lines == ["- **Every public command has a JSON form.** Detail here.", "*Why:* agents parse output."]
 

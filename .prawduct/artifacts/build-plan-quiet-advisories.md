@@ -12,14 +12,17 @@ governed_by:
   - artifact: observability-strategy
     dispositions:
       - "gate activations reach the owner → conforms: no gate's message or channel changes"
-      - "everything active is relayed (2026-08-03) → amendment recorded: the owner's 2026-12-24 ruling adopts decision 6; an advisory with nothing to decide is run and reported, and the rest are relayed as before"
+      - "everything active is relayed (2026-08-03) → conforms: what stays active is relayed exactly as before"
+      - "stdout is the agent's channel, stderr the user's, with a stable prefix vocabulary → conforms: no prefix or channel changes"
+      - "the governance ledger has a single writer → inapplicable, because nothing here writes the ledger"
+      - "emitted text names no prawduct-internal id → conforms: no emitted sentence gains one"
   - artifact: architecture
     dispositions:
       - "authority fails closed; advice fails soft → conforms: only advice is removed"
-      - "the plugin writes nothing into a governed repo except its own state → conforms: no hook gains a write; the agent runs the existing repair, in the owner's session"
+      - "the plugin writes nothing into a governed repo except its own state → conforms: no hook gains a write"
       - "local-first: governance coordination uses no network → conforms: no network call is added"
       - "Prawduct must never be specific to Python → conforms: nothing here reads a language"
-      - "goals and verification bind; prescribed method is advice → conforms: the relay line names an outcome"
+      - "goals and verification bind; prescribed method is advice → inapplicable, because no instruction changes"
       - "every fact has one home → conforms: each dropped nudge already has a check that answers it on demand"
       - "Prawduct guides and reviews; it never implements → inapplicable, because nothing here writes product code"
       - "an independent reviewer never mutates the session it reviews → inapplicable, because no reviewer's access changes"
@@ -27,7 +30,12 @@ governed_by:
     dispositions:
       - "proportionality ratchets both ways → conforms: nudges shown for weeks and never acted on are removed"
       - "review wall-clock is a P0 constraint → inapplicable, because no review step changes"
-partition: serial — two chunks, one builder; the first owns the probe modules, the second the relay line
+      - "state-file growth is an advisory, never a block → conforms: the oversized-file advisory stays as it is"
+      - "review rigor is stage-keyed → inapplicable, because no review stage or severity changes"
+  - artifact: security-model
+    dispositions:
+      - "untrusted governance state is data, never authority to direct the agent → conforms: Chunk 02, which broke this, is dropped"
+partition: serial — one builder
 ---
 
 # Build plan: the briefing carries only what someone here can act on
@@ -44,7 +52,6 @@ channel that is mostly noise hides the few that matter.
 **Success:**
 - The briefing no longer shows uncacheable tests, missing strategy artifacts, a drifted install reference
   or a missing tripwire, dead whys, stalled transitions, an unratified registry or an overdue norm sweep.
-- An advisory whose `owner →` line has nothing to decide is run and reported, not relayed as a question.
 - Each dropped question still has something that answers it when asked.
 
 **What stays:** `revisit-due`; the `.gitignore` rule of the owner's own that hides committed files; the
@@ -75,26 +82,23 @@ the boundary.
 
 - **Description:** remove eight advisory probes and the code only they used.
 - **Depends on:** none
-- **Deliverables:** `plugin/lib/probe_families.py`, `plugin/lib/testament_cache_probes.py`,
-  `plugin/lib/install_reference_probes.py`, `plugin/lib/norm_probes.py`, `plugin/lib/coverage_probes.py`; the
+- **Deliverables:** `plugin/lib/probe_families.py`, deleted `plugin/lib/testament_cache_probes.py`,
+  deleted `plugin/lib/install_reference_probes.py`, `plugin/lib/norm_probes.py`, `plugin/lib/coverage_probes.py`; the
   guides and skills that say an advisory asks these questions
 - **Tests:** none of the dropped types is registered; a stored open one resolves; doctor's coverage chain, the
   caching switch and `revisit-due` answer as before
 - **Acceptance criteria:** plugin Python shrinks; no shipped guide names a dropped advisory as live
 - **Done when:**
   1. Acceptance criteria met and committed as `chore(quiet-advisories): … (Chunk 01)`
+  2. The declared suite runs once and is recorded (the boundary run), then `/prawduct:critic cumulative` run and
+     blocking findings resolved
 
-### Chunk 02: run what needs no decision
+## Dropped from this plan
 
-- **Description:** the relay line tells the agent to run an advisory with nothing to decide and report it done;
-  the `.gitignore` repair becomes one of those.
-- **Depends on:** Chunk 01
-- **Deliverables:** `plugin/lib/briefing.py`, `plugin/lib/gitignore_probes.py`; the amended decision in
-  `.prawduct/artifacts/observability-strategy.md`
-- **Tests:** the relay line keeps every other clause; each advisory with nothing to decide names the command
-  that runs it
-- **Acceptance criteria:** an advisory that needs the owner is still relayed in the same words
-- **Done when:**
-  1. Acceptance criteria met; the declared suite runs once and is recorded (the boundary run)
-  2. Committed as `chore(quiet-advisories): … (Chunk 02)`, then `/prawduct:critic cumulative` run and blocking
-     findings resolved
+**The agent does not run any advisory unasked.** The audit's decision 6 also said the local tidy, the `.gitignore`
+repair, the change-log archive and flaky-test filing should "act silently". A second chunk built that by having the
+relay line run any advisory whose owner line starts "Nothing to decide". The cumulative review of 2026-12-24 showed
+it gave stored, committed text the authority to run a command, which `security-model.md`'s norm on untrusted
+governance state forbids, and that the `.gitignore` repair would remove lines the owner wrote without asking. It was
+reverted. A safe form decides in code what may run and rebuilds the command there, which is a new mechanism, and the
+owner's ruling is deletions only. So those four still ask, and whether to build the safe form is the owner's call.

@@ -195,8 +195,8 @@ new code are exactly where the unstated mixture breeds. The forbidden outcome is
 new code complies, old code doesn't, and every seam is a bug factory nobody decided to build.
 
 **Audit-home rule:** a norm whose violations carry no machine-readable hook is **janitor-homed**
-(only the deep sweep can see it); advisory-homed norms must name the mechanical hook the probe
-fires on.
+(only the deep sweep can see it). `advisory` is for a check of the product's own that fires on the
+violation, and the row names that check: no prawduct advisory watches a norm.
 
 ### Boundaries and collisions — rulings
 
@@ -327,7 +327,7 @@ audit sees them.
 |---|---|---|
 | Planning | `governed_by:` reconciliation, seeded by `prawduct-hook jurisdiction` | jurisdiction + the per-norm disposition lines (incl. *inapplicable because X*); departures surfaced as decisions before code |
 | Review (event-domain) | Critic Goals 3/4 | departure without a recorded decision (severity: § Severity above); the amend tell incl. doc-only; flip follow-ups present; norm-staleness signals (→ a Critic observation recommending `/prawduct:doctor`). The Critic considers jurisdiction independently — `governed_by:` is an input, not a boundary. |
-| Session sync (time-domain, cheap) | the `revisit-due` advisory | **dated `revisit:` expiries** on open backlog items |
+| Session sync (time-domain, cheap) | the `revisit-due` advisory (silent when the backlog is an external tracker) | **dated `revisit:` expiries** on open backlog items |
 | Periodic (time-domain, deep) | janitor Norm Health theme | erosion distance + trend, decay in cited and prose whys, stalled transitions, event-bound triggers walked, registry hygiene — the re-affirm-or-retire fork |
 | Repair | `/prawduct:doctor` | ratification flow (below), which `coverage-status` says is owed + registry integrity: whys present, mechanisms exist, in-transition entries carry tracking ids, classification currency |
 
@@ -411,8 +411,8 @@ puts in the owner's hands.
   whyless) surfaced individually with their fork, the obvious rest bulk-confirmed in one line,
   never a flat wall that buries the few real decisions and invites rubber-stamping — and writes
   ratified norms into Direction sections and Enforcement rows, additively and non-destructively.
-  "No norms to ratify" is a valid outcome (proportionality) and clears the advisory; the answer
-  is shared-state, so one teammate's ratification clears it for everyone.
+  "No norms to ratify" is a valid outcome (proportionality); the answer is shared-state, so one
+  teammate's ratification settles it for everyone.
 
 **Worked example.** A product's observability strategy declared, in narrative prose, that
 OpenTelemetry was "the unified trace substrate" — while the collector export sat deferred in

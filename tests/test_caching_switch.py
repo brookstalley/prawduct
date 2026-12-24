@@ -146,7 +146,7 @@ class TestItTurnsOnOnlyAtZero:
         current = caching_switch.status(repo)
 
         assert current.readiness == caching_switch.UNKNOWN
-        assert "not of HEAD's tree" in current.detail
+        assert "not HEAD's" in current.detail
 
     def test_a_snapshot_naming_no_suite_is_passed_over(self, repo):
         _manifest(repo, "unit")

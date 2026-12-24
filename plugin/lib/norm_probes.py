@@ -18,6 +18,7 @@ Registered at the composition root (``lib/probe_families.register_all``).
 from __future__ import annotations
 
 import re
+import shlex
 from datetime import date
 from pathlib import Path
 
@@ -386,7 +387,8 @@ def _cache_advisory(exc: "_CacheUnanswerable", scope: str) -> CouldNotLook:
 
     The scope is interpolated because a fresh clone of any post-cutover product meets
     this at every session start until a sync runs, and a literal ``<placeholder>`` in
-    that position is a command that does not run.
+    that position is a command that does not run. It is quoted because it is read
+    verbatim from the committed project state, and an agent runs this line.
     """
     return CouldNotLook([
         AdvisoryCandidate(
@@ -402,7 +404,7 @@ def _cache_advisory(exc: "_CacheUnanswerable", scope: str) -> CouldNotLook:
                 "Nothing to decide — I will sync the backlog's local copy. Until that is "
                 "done, treat the check's silence as unmeasured rather than clean."
             ),
-            recommended_action=f"prawduct-hook backlog sync --repo {scope}",
+            recommended_action=f"prawduct-hook backlog sync --repo {shlex.quote(scope)}",
             priority="info",
         )
     ])

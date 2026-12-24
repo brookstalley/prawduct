@@ -216,24 +216,6 @@ def test_every_registered_probe_module_is_swept(sites):
 # =============================================================================
 
 
-def test_an_advisory_with_nothing_to_decide_carries_what_the_agent_runs(sites):
-    """The relay tells the agent to run an advisory whose owner line starts
-    "Nothing to decide". One with no runnable line would be dropped in silence: the
-    owner is told there is nothing to answer, and the agent has nothing to run."""
-    from lib import briefing
-
-    lead = "Nothing to decide"
-    assert f"starts `{lead}`" in briefing.ADVISORY_RELAY_TEXT
-    quiet = [s for s in sites if s.kwargs["owner_action"].readable and lead in s.kwargs["owner_action"].text]
-    assert {s.label.split(":")[0] for s in quiet} == {
-        "gitignore_probes.py", "norm_probes.py", "oversized_state_probes.py"
-    }, "a new one is run without asking: confirm the owner really has nothing to weigh, then add it"
-    for site in quiet:
-        assert site.kwargs["owner_action"].text.startswith(lead), f"{site.label}: the lead must open the line"
-        action = site.kwargs["recommended_action"].text
-        assert action.startswith("prawduct-hook "), f"{site.label}: no command the agent can run: {action!r}"
-
-
 def test_every_site_states_an_owner_action(sites):
     missing = [
         s.label

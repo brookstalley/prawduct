@@ -138,13 +138,15 @@ def probe_gitignore_contract_drift(state: ProjectState, codebase: Codebase):
                 "(lib/core.py GITIGNORE_ENTRIES / RETIRED_GITIGNORE_ENTRIES)",
             ),
             trigger_summary=_summary(missing, incorrectly_ignored),
-            # "Nothing to decide" is what makes the agent run it (`briefing.ADVISORY_RELAY_TEXT`):
-            # the entries are prawduct's own and there is one right set. It stays an advisory
-            # because no hook writes a committed file; the agent does, where the diff is seen.
+            # The owner is not asked to run the fixer. `prawduct-hook` is a framework
+            # binary the runtime invokes; put it in front of a person and it reads as
+            # an instruction to open a terminal and type something they have never
+            # heard of. What is genuinely theirs is the approval, because the file is
+            # committed — which is also why this is an advisory and not an auto-fix.
             owner_action=(
-                "Nothing to decide — I will add the entries prawduct needs to .gitignore and "
-                "clear ones that wrongly hide tracked files. It is a committed file, so the "
-                "diff is yours to review."
+                "Say go — this reconciles a committed file, adding the entries prawduct "
+                "needs and clearing ones that wrongly hide tracked files, so you will see "
+                "a diff to review before anything is staged."
             ),
             recommended_action="prawduct-hook update-gitignore",
             alternative_actions=("/prawduct:doctor",),

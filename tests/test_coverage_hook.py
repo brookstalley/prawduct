@@ -137,7 +137,23 @@ class TestCoverageStatus:
         result = _run("coverage-status", tmp_path)
         assert result.returncode == 0
         assert "Layer 0" in result.stdout
-        assert "Active nudge → Layer 0" in result.stdout
+        assert "Owed first → Layer 0" in result.stdout
+
+    def test_human_output_says_why_the_registry_reads_as_unratified(self, tmp_path):
+        # "No section" and "a section whose entries carry no field" are fixed in different
+        # places, and this report is the only surface that tells the owner which one it is.
+        _write_state(tmp_path, _GATE_OPEN)
+        for name in _UNIVERSAL:
+            _write_artifact(tmp_path, name)
+        no_section = _run("coverage-status", tmp_path)
+        assert no_section.returncode == 0
+        assert "- no artifact has a `## Direction` section" in no_section.stdout
+
+        _write_artifact(tmp_path, _UNIVERSAL[0], "# A\n\n## Direction\n\n- **Ship it.** Q3.\n")
+        no_field = _run("coverage-status", tmp_path)
+        assert no_field.returncode == 0
+        assert "no entry in them carries a field" in no_field.stdout
+        assert "no artifact has a `## Direction` section" not in no_field.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -250,7 +266,7 @@ class TestReportAgreesWithTheNudge:
         assert result.returncode == 0
         assert "no product work found yet" in result.stdout
         assert "the coverage chain is satisfied" not in result.stdout
-        assert "Active nudge → Layer" not in result.stdout
+        assert "Owed first → Layer" not in result.stdout
 
     def test_a_broken_staging_check_reports_unknown_rather_than_crashing(self, tmp_path):
         """`cmd_coverage_status` promises a report that degrades, never crashes.
@@ -291,7 +307,7 @@ class TestReportAgreesWithTheNudge:
         result = _run_with_broken_staging(tmp_path)
         assert result.returncode == 0, result.stderr
         assert "Traceback" not in result.stderr
-        assert "Active nudge → Layer 2" in result.stdout
+        assert "Owed first → Layer 2" in result.stdout
         assert "layers 0-1 could not be checked" in result.stdout
         assert "may not be the first thing owed" in result.stdout
 
