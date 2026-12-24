@@ -70,7 +70,7 @@ def test_critic_goal_rows_agree_across_both_protocol_files():
     # Goals 1-3 have two carriers; Goal 4 has one (only final/cumulative modes
     # run it), so the two-carrier set is the rows naming a Goal 1, 2 or 3.
     carried = [r for r in _rows() if re.search(r"critic goal [123]\b", r["channel"].lower())]
-    assert {r["n"] for r in carried} == {"6", "7", "12", "13"}, (
+    assert {r["n"] for r in carried} == {"6", "7", "12"}, (
         "the rows the table carries through a Critic goal changed — update this "
         "set deliberately, and check both protocol files carry the newcomer"
     )

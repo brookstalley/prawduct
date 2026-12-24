@@ -13,8 +13,8 @@ learnings files do not stop the builder from repeating their defect; they help t
   owner-only raise and the reason a raised budget owes. One line per rule is still the advice.
 - **The most-quoted generic rules moved to the reviewer.** The Critic now checks that a message is true in every
   state that prints it and its remedy works, that a fallback never reads "could not tell" as a pass,
-  and that a fix covers its defect's other sites. Goal 4 also reads a stated guarantee ("never
-  raises") against the code. `docs/discipline.md` rows 12 and 13 say where they live.
+  and that the code keeps a guarantee its prose states ("never raises"). It already asked for a
+  defect's whole class. `docs/discipline.md` rows 12 and 13 say where they live.
 - **This repo's rule files** hold facts about this repo only: 254 rules in 59 KB became 48 in 12.5 KB.
   `reviews.md` and `release.md` are deleted, and `authoring.md` no longer loads on every read of
   `.prawduct/`. The pull request lists each deleted rule.
@@ -22,5 +22,4 @@ learnings files do not stop the builder from repeating their defect; they help t
 ## Consumer note
 A learnings rule longer than 250 characters, or with text under it, no longer blocks a session from
 ending or counts against a review. A rules file over its size cap that grew still blocks. Reviews now
-check that messages, remedies and fallbacks hold in every state, and that a fix covers its defect's
-other sites.
+check that messages, remedies and fallbacks hold in every state.

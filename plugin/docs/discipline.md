@@ -23,7 +23,7 @@ its surface, so a sentence that moves or goes has to take its row with it.
 | 10 | Probe real output — launch it, call it, inspect what it emits; mocks are not verification | TangleClaw, hallucinote | methodology | `methodology/building.md` | `mocks are not verification` |
 | 11 | A test's result depends only on what it exercises, and is the same on any machine, any run | discodon, arrt, arrt-player, hearsay, bzzt | methodology at test-writing (`methodology/building.md`) + the review's detector and the Critic's test-quality bullet | `methodology/building.md` | `A test's result depends only on what it exercises and is the same on any machine, any run` |
 | 12 | A message names a remedy that works in every state that prints it, and "could not tell" is never a pass | prawduct | Critic goal 1 | `skills/critic/goals-1-3.md` | `its remedy clears the condition that printed it` |
-| 13 | A finding names an instance; the fix closes the class | prawduct | Critic goal 2 | `skills/critic/goals-1-3.md` | `the reported defect still standing at a sibling site` |
+| 13 | A finding names an instance; the fix closes the class | prawduct | Critic severity rules, and the dispatch line every review reads | `skills/critic/review-protocol.md` | `one that does not name the site you found names a **class**` |
 
 A Goal 1–3 row appears in both `goals-1-3.md` and `review-protocol.md`, which must agree; a Goal 4
 row lives in `review-protocol.md` alone, because only the final and cumulative modes run Goal 4.

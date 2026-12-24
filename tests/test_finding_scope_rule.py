@@ -415,9 +415,14 @@ def _governed_protocol_ceiling() -> int:
 #: (verify-coverage-judged-none, owner ruling 2026-12-03): `goals-1-3.md`'s Symbol coverage
 #: row gains "Exit 0 with `unchecked:` → neither a pass nor a finding.", +14 per inner review,
 #: the same clause and price declared on the route sums in `test_reviewer_payload_budget.py`.
+#: RAISED 2026-12-24 (chunk 2913 -> 2969, verify-resolutions 3963 -> 4018), DECLARED
+#: (learnings-cut, owner ruling 2026-12-24): `goals-1-3.md` gains the messages-and-fallbacks
+#: bullet, +61 per inner review, the same clause and price declared on the route sums in
+#: `test_reviewer_payload_budget.py`. The rule for a defect's class was not added: the
+#: finding-scope directive every mode here already receives carries it.
 CEILINGS = {
-    "chunk": 2913,
-    "verify-resolutions": 3963,
+    "chunk": 2969,
+    "verify-resolutions": 4018,
     "final": _governed_protocol_ceiling(),
     "cumulative": _governed_protocol_ceiling(),
 }

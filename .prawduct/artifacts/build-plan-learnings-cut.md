@@ -11,7 +11,7 @@ depends_on:
 governed_by:
   - artifact: nonfunctional-requirements
     dispositions:
-      - "review wall-clock is a P0 constraint → conforms: two goal bullets and a clause are added to the review's text, a declared raise of about 100 tokens per review"
+      - "review wall-clock is a P0 constraint → conforms: a goal bullet and a clause are added to the review's text, a declared raise of about 60 tokens per review"
       - "review rigor is stage-keyed → inapplicable, because no stage or severity rule changes"
       - "proportionality ratchets both ways → conforms: checks on a rule's shape go; the size every session pays for stays capped"
       - "state-file size threshold is advisory → amendment recorded: the 2026-09-24 exception blocked on size and on the one-line format; the owner's 2026-12-24 ruling removes the format half, and size with its owner-only raise stays"
