@@ -14,8 +14,7 @@ repo that needs an install is the mistake this probe must not make. The firing
 case is asserted against a repo carrying the *full* hook runtime state, which is
 what made the field case invisible.
 
-Registry isolation mirrors ``test_install_reference_probes.py`` (autouse
-``clear_registry``); fixture repos are synthesised under ``tmp_path`` the way the
+Registry isolation is an autouse ``clear_registry``; fixture repos are synthesised under ``tmp_path`` the way the
 sibling probe tests do.
 """
 

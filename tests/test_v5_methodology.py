@@ -1925,7 +1925,8 @@ LAST_MEASURED_TOKENS = {
     # section is their cited home, so nothing here restates another file.
     # +20 on 2026-12-17 (review-loop-gaps Chunk 02, owner ruling 2026-12-17), DECLARED: "Chunk state" states
     # `--chunks none`, the one exception to its own span rule; this section is the rule's cited home.
-    "methodology/planning.md": 5994,
+    # -16 on 2026-12-24 (quiet-advisories): the missing-artifact advisory is gone; doctor's check is named.
+    "methodology/planning.md": 5978,
     # 4529 -> 4644 on 2026-08-19, and this is the new control's FIRST firing:
     # the assertion went red the moment the file changed without its reading,
     # carrying the number to write. Cause — Critic R-7, the unpriceable-ledger
@@ -5882,7 +5883,7 @@ class TestOtherMethodology:
 
     def test_planning_cross_references_coverage(self):
         content = read_file("methodology/planning.md")
-        assert "strategy-artifact-missing" in content  # the ambient detector
+        assert "coverage check names one that was *never created*" in content
         assert "coverage-scaffold" in content
         assert "/prawduct:doctor" in content
 

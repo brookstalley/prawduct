@@ -153,7 +153,7 @@ A Direction entry (or preferences row) carries these parts:
   form below.
 - **Re-affirmed** — the owner's answer to a decay finding (§ Trajectory), one line per answer:
   `Re-affirmed: <date> (owner) — <id>: <why the norm holds without it>`. It answers the
-  `dead-why` advisory for every id written on it, in this entry, on `Why:` lines — spell each id
+  finding for every id written on it, in this entry, on `Why:` lines — spell each id
   as the `Why:` does, and name only ids you answered. An id it does not name, or the same id in
   another entry, is still asked. It never answers an in-transition `Status:` whose tracking item
   finished: that status is stale, so fix it.
@@ -259,8 +259,8 @@ health observable. **A stalled transition is a forcing event, not a license to i
 when the declared substrate cannot serve new work, the choices are (a) accelerate the tracked
 migration or (b) record a **stopgap** — a bounded exception per the standard above, its expiry
 tied to the tracking item — never (c) build a third system silently. Stall detection is
-mechanical: the tracking item's backlog entry unedited (no status, stage, or content change)
-for 30 days raises an advisory.
+the janitor's Norm Health sweep: a tracking item unedited (no status, stage, or content change)
+for 30 days is a stall.
 
 A stopgap is **written into the norm's own entry** as a `Stopgap:` field, one line-starting
 field alongside `Status:`, and it must name its bound in the form `expires YYYY-MM-DD`:
@@ -273,10 +273,9 @@ Stopgap: recorded 2026-09-01, expires 2026-12-01. `[DECISION: … | … | user c
 Both halves are load-bearing. The label is **one word** because the entry parser treats only
 single-word capitalized labels as line starts; a multi-word label soft-wraps into the field
 above, where no matcher sees it and its backlog citations are read as that field's. The
-`expires <date>` bound is **the whole field**. The stall advisory stays quiet for a stopgap
-whose expiry is still ahead and fires once it passes, independently of the stall clock, since
-touching the tracking item resets that clock. A `Stopgap:` with no parseable expiry suppresses
-nothing, and an exception with no clock is not bounded.
+`expires <date>` bound is **the whole field**: an exception with no clock is not bounded. The
+clock that fires is the tracking item's, as for any exception, so put the same date on it as
+`revisit:`.
 
 ### Trajectory — erosion and decay
 
@@ -290,8 +289,8 @@ time, and they are owned by the **time-domain organs**, not the Critic:
   later runs see the **trend**.
 - **Decay** — the norm outlives its why (the planned migration shipped; the scale assumption
   broke), while compliance continues and compounds cost. A why citing a backlog id whose item
-  is shipped/archived is mechanically detectable (advisory); prose whys are the janitor's
-  judgment.
+  is shipped/archived is mechanically detectable; prose whys are judgment. The janitor's sweep
+  looks for both.
 
 Either finding forces the same explicit fork: **re-affirm and schedule cleanup, or retire the
 norm** — and the chosen arm is itself recorded (re-affirm ⇒ a cleanup backlog item, and for a
@@ -328,13 +327,12 @@ audit sees them.
 |---|---|---|
 | Planning | `governed_by:` reconciliation, seeded by `prawduct-hook jurisdiction` | jurisdiction + the per-norm disposition lines (incl. *inapplicable because X*); departures surfaced as decisions before code |
 | Review (event-domain) | Critic Goals 3/4 | departure without a recorded decision (severity: § Severity above); the amend tell incl. doc-only; flip follow-ups present; norm-staleness signals (→ a Critic observation recommending `/prawduct:doctor`). The Critic considers jurisdiction independently — `governed_by:` is an input, not a boundary. |
-| Session sync (time-domain, cheap) | advisory probes | the mechanical hooks, canonically: **dated `revisit:` expiries; backlog-id literals in Status/Why lines whose items are shipped/archived (dead why); in-transition tracking items unedited past the window (stall); structural presence** (strategy artifacts with no Direction *entry* anywhere — a bare heading is not one — or missing Enforcement columns → unratified; Norm Health sweep overdue while norms exist under *either* homing) |
-| Periodic (time-domain, deep) | janitor Norm Health theme | erosion distance + trend, decay in prose whys, event-bound triggers walked, registry hygiene — the re-affirm-or-retire fork |
-| Repair | `/prawduct:doctor` | ratification flow (below) + registry integrity: whys present, mechanisms exist, in-transition entries carry tracking ids, classification currency |
+| Session sync (time-domain, cheap) | the `revisit-due` advisory | **dated `revisit:` expiries** on open backlog items |
+| Periodic (time-domain, deep) | janitor Norm Health theme | erosion distance + trend, decay in cited and prose whys, stalled transitions, event-bound triggers walked, registry hygiene — the re-affirm-or-retire fork |
+| Repair | `/prawduct:doctor` | ratification flow (below), which `coverage-status` says is owed + registry integrity: whys present, mechanisms exist, in-transition entries carry tracking ids, classification currency |
 
-Probes fire **only** on the mechanical hooks named in the Session-sync row — dates, id
-literals, structural presence — never on prose interpretation. Rare and high-signal is a hard
-bar. Anything subtler belongs to the janitor's judgment or the Critic's.
+The session briefing says **only** what a date proves, never a reading of prose. Rare and
+high-signal is a hard bar. The rest is asked for: of the janitor, the doctor or the Critic.
 
 **Correctness never waits on an opt-in command.** `/prawduct:doctor` is a repair path, not a
 workflow step: people run it when something is visibly broken. So a mechanism whose *absence*
@@ -347,25 +345,24 @@ never their force — and a remedy line routing there must say so. Before hoisti
 through doctor (a default, a check, a registry write), ask what is wrong in a repo that never
 runs it; if anything, it belongs on an always-run surface.
 
-**Structural-coverage staging.** The structural-presence hooks form a three-layer chain that
-stages a product from "we don't yet know what this is" to "its norms are ratified", so a fresh
-product never gets three simultaneous nags:
+**Structural-coverage staging.** Structural presence forms a three-layer chain, from "we don't yet
+know what this is" to "its norms are ratified". Only layer 0 is announced at session start;
+`prawduct-hook coverage-status` (the doctor's coverage check) reports all three:
 
-| Layer | Fires when | Nudge |
+| Layer | Active when | Next step |
 |---|---|---|
 | 0 — discovery not captured | product work exists but **no** structural characteristic is recorded | run discovery / reconcile — record what this product *is* |
-| 1 — strategy-artifact-missing | characteristics **recorded**, but an expected strategy-class artifact is absent | author the artifact (a `(not relevant — …)` stub counts) |
-| 2 — norm-registry-unratified | a strategy-class artifact **exists**, but the norm registry is unratified | ratify the direction, or record there is none |
+| 1 — artifacts missing | characteristics **recorded**, but an expected strategy-class artifact is absent | author the artifact (a `(not relevant — …)` stub counts) |
+| 2 — norms unratified | a strategy-class artifact **exists**, but the norm registry is unratified | ratify the direction, or record there is none |
 
 Layers 0 and 1 key off one predicate, whether `classification.structural` records at least one
-characteristic, so they never fire together. Both stay silent on a freshly-onboarded empty repo,
-which `coverage-status` shows as the chain not yet engaged. Layer 2 has its own gate: it fires
-once any strategy-class artifact exists and the registry is unratified. During partial
-authoring, layers 1 and 2 can therefore both speak, as two distinct asks.
+characteristic, so they are never both active. Neither is on a freshly-onboarded empty repo, which
+`coverage-status` shows as the chain not yet engaged. Layer 2 has its own gate, so during partial
+authoring layers 1 and 2 can both be active.
 
 **Honest limitations.** Work landed entirely outside governed sessions (an out-of-band hotfix
-pushed directly) meets no event-domain organ; the probes and the janitor sweep are the
-backstop, and they see only what left a hook or a global footprint. And the event-domain catch
+pushed directly) meets no event-domain organ; the janitor sweep is the backstop, and it sees
+only what left a global footprint. And the event-domain catch
 is per-review: a departure that leaves no artifact (an unrecorded "inapplicable" call that
 never touches a hook) survives a missed review until a human, a later reviewer, or the sweep
 trips over its consequences. The lifecycle narrows these windows; it does not pretend to close
@@ -382,9 +379,9 @@ The nine failure modes this spec was tested against, and which rule catches each
 | Two norms collide on one scenario | Boundaries — precedence ruling on both; whyless norm blocks on backfill |
 | Norm adopted mid-life over existing violations | Birth — retroactivity decision with recorded ref; Migrate ⇒ in-transition |
 | "Temporary" incident bypass persists | Exceptions — clock on a backlog item; follow-up review demands the rail; dated expiries fire |
-| Declared migration stalls; new work improvises a third system | Transitions — interim rule; stall advisory (30 days); stopgap = bounded exception |
-| Norm eroded by many small defensible exceptions | Trajectory — janitor distance + recorded trend; sweep-overdue advisory; fork outcomes recorded |
-| Norm outlives its rationale, compliance continues | Trajectory — decay; id-citing whys fire mechanically, prose whys by sweep |
+| Declared migration stalls; new work improvises a third system | Transitions — interim rule; janitor sweep (30 days); stopgap = bounded exception |
+| Norm eroded by many small defensible exceptions | Trajectory — janitor distance + recorded trend; fork outcomes recorded |
+| Norm outlives its rationale, compliance continues | Trajectory — decay; the sweep checks cited ids and prose whys |
 | Unwritten ambient assumption invalidated (e.g. single→multi-user) | Ambient — flip is a recorded decision; review verifies re-derivation + audit; audit output = requirements |
 
 ## Adoption — existing products
@@ -399,7 +396,7 @@ puts in the owner's hands.
 
 - **Day one, automatically:** reviewers apply the normative/descriptive test to unmarked prose
   (conservatively — ambiguity resolves by ruling or marking, not silently), and the amend tell
-  needs no markers at all. A one-shot `norm-registry-unratified` advisory fires when
+  needs no markers at all. `/prawduct:doctor`'s coverage check reports the registry unratified when
   strategy-class artifacts exist with no Direction **entry** — a heading with nothing normative
   under it does not clear it, since an entry is a bullet carrying one of the anatomy's FIELDS
   (`Why` / `Status` / `Rulings` / `Retroactivity`), which is what separates a norm from a

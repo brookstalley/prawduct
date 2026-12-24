@@ -8992,7 +8992,7 @@ def cmd_coverage_status(project_dir: Path, argv: list[str]) -> int:
     norms_unratified: bool | None
     try:
         proj_state = store.load_project_state(project_dir)
-        norms_unratified = bool(norm_probes.probe_norm_registry_unratified(proj_state, codebase))
+        norms_unratified = bool(norm_probes.registry_unratified(proj_state, codebase))
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- report must not crash; degrade layer 2 to unknown + log
         print(f"NOTE: coverage-status layer-2 (norm ratification) check skipped: {exc}", file=sys.stderr)
         norms_unratified = None

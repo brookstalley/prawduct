@@ -19,8 +19,8 @@ last_validated: null
 
 <!-- OPTIONAL norm home. To record a norm, add a `## Direction` heading with entries (a bold
      **Statement.**, then `Why:`, `Status:`, optional `Retroactivity:` / `Rulings:`) — anatomy
-     and rules: /prawduct:methodology norms. Add the heading only with a real entry: the
-     advisory probes read a bare `## Direction` heading as ratified norms. With no norms, leave
+     and rules: /prawduct:methodology norms. Add the heading only with a real entry: a
+     bare `## Direction` heading claims norms nobody ratified. With no norms, leave
      this comment; "none to ratify" is recorded through /prawduct:doctor, not here. -->
 
 ## Authentication

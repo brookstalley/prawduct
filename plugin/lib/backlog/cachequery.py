@@ -551,7 +551,7 @@ def ready_items(
     return _serve(project_dir, scope=scope, now=now, query=query)
 
 
-# --- consumers 5, 7, 14 and 15: resolution through the alias table -------------
+# --- consumers 5 and 7: resolution through the alias table -------------
 
 
 def resolve(
@@ -563,14 +563,10 @@ def resolve(
     default_owner: str | None = None,
 ) -> dict:
     """Resolve any id spelling — live, aliased, or historical — to the item it
-    names. Consumers 7, 14 and 15, and the release-readiness blocker check.
+    names. Consumer 7 and the release-readiness blocker check.
 
-    Several consumers, one query, because they ask different questions of the
-    same lookup: *does this id resolve at all, and what is its status* (7,
-    ``check-pr-hygiene``'s closes/status disagreement, and the blocker check),
-    *is it dead* (14, the ``dead-why`` probe), and *is it live and how long since
-    it moved* (15, ``stalled-transition``). Splitting them would be several
-    resolutions of one id.
+    They ask one question: *does this id resolve at all, and what is its status*
+    (``check-pr-hygiene``'s closes/status disagreement, and the blocker check).
 
     **This is the defect Cache Spec §4 rule 3 names, not a convenience.** A stored
     reference — an item's ``related: [owner/repo#249, …]`` — parsed at read time

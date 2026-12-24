@@ -57,8 +57,8 @@ this inventory is exhaustive rather than sampled.
 | 11 | Janitor: unstaged items | open items with no `stage` |
 | 12 | Janitor: neglected hygiene | items in the `promoted` state whose owning chunk shipped |
 | 13 | `revisit-due` probe | open items' block `revisit:` field (restored 2026-11-10 — see §2.1) |
-| 14 | `dead-why` probe | **id → is-dead**, alias-resolving |
-| 15 | `stalled-transition` probe | id → **live? + date floor**, from provider `updated_at` |
+| 14 | Janitor: dead whys (a session-start probe until 2026-12-24) | **id → is-dead**, alias-resolving |
+| 15 | Janitor: stalled transitions (a session-start probe until 2026-12-24) | id → **live? + date floor**, from provider `updated_at` |
 
 **The union is small.** Open-item listing with text; grouping and counting by `area`; id
 resolution through aliases including dead items; text search scoped to an area; and two date
@@ -79,7 +79,7 @@ chose `working-branch` over a stored claim timestamp (§3).
   the provider's `updated_at` is always present, free, and cannot be forgotten. Use it. The
   semantics differ slightly — `updated_at` moves on any edit, `reviewed` meant deliberate
   re-confirmation — and for a staleness *nag* the derived signal is the better of the two.
-- **Consumer 15 (stalled-transition) likewise** takes its date floor from `updated_at` rather
+- **Consumer 15 (stalled transitions) likewise** takes its date floor from `updated_at` rather
   than stored metadata dates.
 - **Ruling 2026-11-10 (owner): consumer 13 (`revisit-due`) is restored.** The retirement below
   rested on the Issues backend having no write path for `revisit:`; #564 shipped one
@@ -370,7 +370,7 @@ one, so it is not a warning either.
 **The non-mirroring ops still drift one column, and it is the right trade.** `comment`,
 `reconcile-labels` and a native-edge `link` all move the issue's provider `updated_at` without
 changing anything the store projects, so the cached `updated_at` goes stale by that write. Two
-consumers read it — stale-items (>90d) and `stalled-transition`'s date floor — and both are
+consumers read it — stale-items (>90d) and the stalled-transition date floor — and both are
 staleness *nags* whose whole point is coarse age. Mirroring for a column no other query reads would
 spend the write path's simplicity on making a nag marginally less nagging; the next sync corrects it
 for free. Named here rather than left to be rediscovered as a bug.

@@ -10,13 +10,12 @@ undeclared uncacheable test.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
-from test_testament_cache_probes import git, repo, snapshot  # noqa: F401 — `repo` is a fixture
+from test_testament_snapshots import git, repo, snapshot  # noqa: F401 — `repo` is a fixture
 
 from lib import briefing, core, caching_switch
-from lib import testament_cache_probes as tcp
+from lib import testament_snapshots as ts
 
 
 def _prefs(repo: Path, row: str) -> None:
@@ -35,7 +34,7 @@ def _counts(repo: Path, **suites: int) -> None:
     splits them: cacheable + uncacheable + declared = items."""
     for suite, n in suites.items():
         snapshot(
-            repo, [], name=f"prawduct.{suite}.json", suite=suite,
+            repo, 0, name=f"prawduct.{suite}.json", suite=suite,
             row={"project": "prawduct", "suite": suite,
                  "counts": {"items": 10, "cacheable": 9 - n, "uncacheable": n, "declared": 1},
                  "causes": [], "declared": []},
@@ -116,7 +115,7 @@ class TestItTurnsOnOnlyAtZero:
         """One suite's newest file is from a dirty tree: zero cannot be vouched for."""
         _manifest(repo, "unit", "browser")
         _counts(repo, unit=0)
-        snapshot(repo, [], name="prawduct.browser.json", suite="browser", tree="f" * 40)
+        snapshot(repo, 0, name="prawduct.browser.json", suite="browser", tree="f" * 40)
 
         assert caching_switch.status(repo).readiness == caching_switch.UNKNOWN
 
@@ -131,12 +130,13 @@ class TestItTurnsOnOnlyAtZero:
         assert "suite `browser`" in current.detail
 
     def test_a_manifest_with_no_suites_is_testaments_default_suite(self, repo):
+        _manifest(repo)
         _counts(repo, default=0)
 
         assert caching_switch.status(repo).readiness == caching_switch.READY
 
     def test_a_run_of_an_earlier_commit_cannot_tell(self, repo):
-        """The advisory accepts a recent commit's run; turning a gate on asks for HEAD."""
+        """A recent commit's run is this branch's; turning a gate on asks for HEAD's."""
         _manifest(repo, "unit")
         _counts(repo, unit=0)
         (repo / "b.txt").write_text("b")
@@ -151,7 +151,7 @@ class TestItTurnsOnOnlyAtZero:
     def test_a_snapshot_naming_no_suite_is_passed_over(self, repo):
         _manifest(repo, "unit")
         _counts(repo, unit=0)
-        snapshot(repo, [], name="prawduct.odd.json", suite="Not A Word")
+        snapshot(repo, 0, name="prawduct.odd.json", suite="Not A Word")
 
         assert caching_switch.status(repo).readiness == caching_switch.READY
 
@@ -173,7 +173,7 @@ def test_the_manifest_has_one_home():
     from lib import core as _core
 
     home = _core.TESTAMENT_MANIFEST
-    assert tcp._MANIFEST is home and tep.MANIFEST is home and caching_switch.MANIFEST is home
+    assert ts._MANIFEST is home and tep.MANIFEST is home and caching_switch.MANIFEST is home
 
 
 def test_the_template_row_names_the_label_the_reader_reads():

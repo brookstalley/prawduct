@@ -205,26 +205,13 @@ class TestReportAgreesWithTheNudge:
         assert self._nudged(tmp_path) is False
 
     def test_layer1_does_not_inherit_a_silenced_layer0(self, tmp_path):
-        """The trap the fix had to avoid.
-
-        Layer 1 used to be reached by *falling through* layer 0's condition, so
+        """Layer 1 used to be reached by *falling through* layer 0's condition, so
         gating layer 0 on product work would have handed the fresh repo straight to
-        layer 1 — every universal artifact is missing there — while the layer-1
-        probe stayed silent behind its own staging gate. Same disagreement, one
-        layer down, wearing the fix as a disguise.
-        """
-        from lib import advisory_store, coverage_probes  # noqa: PLC0415
-
+        layer 1, where every universal artifact is missing."""
         _write_state(tmp_path, _ALL_NULL)
         data = json.loads(_run("coverage-status", tmp_path, "--json").stdout)
-        codebase = advisory_store.make_codebase(tmp_path)
-        state = advisory_store.load_project_state(tmp_path)
-        layer1_nudged = bool(
-            coverage_probes.probe_strategy_artifact_missing(state, codebase)
-        )
 
         assert data["missing_artifacts"], "fixture is not exercising the trap"
-        assert (data["active_layer"] == 1) == layer1_nudged
         assert data["active_layer"] is None
 
     def test_a_language_no_list_names_owes_discovery(self, tmp_path):

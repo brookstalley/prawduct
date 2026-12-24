@@ -36,14 +36,6 @@ if str(_PLUGIN_ROOT) not in sys.path:
 
 from lib import plugin_activation as pa  # noqa: E402
 from lib import unloaded_tripwire as tw  # noqa: E402
-from lib import install_reference_probes as irp  # noqa: E402
-from lib.advisory_store import (  # noqa: E402
-    Codebase,
-    ProjectState,
-    clear_registry,
-    make_codebase,
-    run_all_probes,
-)
 from lib.migrate_plugin import INSTALL_REFERENCE, transform_settings  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 
@@ -727,89 +719,5 @@ def test_cli_rejects_unknown_flags(tmp_path):
     assert _cli(tmp_path, "--force").returncode == 2
 
 
-# --- the nudge ---------------------------------------------------------------
 
 
-@pytest.fixture
-def _isolated_registry():
-    clear_registry()
-    yield
-    clear_registry()
-
-
-def test_probe_fires_on_an_onboarded_repo_without_it(tmp_path):
-    _onboarded(tmp_path)
-    out = irp.probe_tripwire_missing(ProjectState({}), Codebase(root=tmp_path))
-    assert [c.type for c in out] == ["tripwire-missing"]
-    assert out[0].recommended_action == "/prawduct:doctor"
-    assert "has no unloaded-plugin tripwire hook" in out[0].trigger_summary
-
-
-def test_probe_fires_on_a_stale_copy(tmp_path):
-    _onboarded(tmp_path, hooks={"SessionStart": [{"hooks": [
-        {"type": "command", "command": ": prawduct-unloaded-tripwire v0\necho old"}
-    ]}]})
-    out = irp.probe_tripwire_missing(ProjectState({}), Codebase(root=tmp_path))
-    assert "older copy" in out[0].trigger_summary
-
-
-def test_probe_is_inert_once_the_doctor_repair_ran(tmp_path):
-    """Following the advisory's route clears it: the repair is the resolution."""
-    _onboarded(tmp_path)
-    assert irp.probe_tripwire_missing(ProjectState({}), Codebase(root=tmp_path))
-    assert _cli(tmp_path, "--apply").returncode == 0
-    assert irp.probe_tripwire_missing(ProjectState({}), Codebase(root=tmp_path)) == []
-
-
-def test_probe_fires_on_a_malformed_hooks_shape_naming_it(tmp_path):
-    _onboarded(tmp_path, hooks={"SessionStart": "oops"})
-    out = irp.probe_tripwire_missing(ProjectState({}), Codebase(root=tmp_path))
-    assert [c.type for c in out] == ["tripwire-missing"]
-    assert "`hooks.SessionStart` is a JSON string" in out[0].evidence[0]
-    assert "`hooks.SessionStart` is a JSON string" in out[0].trigger_summary
-    assert "by hand" in out[0].owner_action
-
-
-def test_dismissing_the_advisory_silences_it(tmp_path, _isolated_registry):
-    """The consumer note's opt-out: dismiss it, and the next sync keeps it
-    dismissed rather than raising it again."""
-    from lib import advisory_store as store
-
-    _onboarded(tmp_path)
-    (tmp_path / ".prawduct").mkdir()
-    irp.register()
-    store.run_sync_advisories(tmp_path)
-    ids = [a["id"] for a in store.read_store(tmp_path)["advisories"]
-           if a.get("type") == "tripwire-missing" and a.get("state") == "active"]
-    assert len(ids) == 1
-    store.dismiss(tmp_path, ids[0], "we do not want the hook")
-    assert store.run_sync_advisories(tmp_path)["active"] == 0
-    states = {a["id"]: a["state"] for a in store.read_store(tmp_path)["advisories"]}
-    assert states[ids[0]] == "dismissed"
-
-
-def test_probe_is_inert_on_a_repo_that_never_onboarded(tmp_path):
-    (tmp_path / ".claude").mkdir()
-    (tmp_path / ".claude" / "settings.json").write_text("{}")
-    assert irp.probe_tripwire_missing(ProjectState({}), Codebase(root=tmp_path)) == []
-    assert irp.probe_tripwire_missing(ProjectState({}), Codebase(root=tmp_path / "x")) == []
-
-
-def test_the_contract_drift_probe_accepts_settings_carrying_the_tripwire(tmp_path):
-    path = _onboarded(tmp_path)
-    data = json.loads(path.read_text())
-    tw.ensure_tripwire(data)
-    path.write_text(json.dumps(data))
-    assert irp.probe_install_reference_drift(ProjectState({}), Codebase(root=tmp_path)) == []
-
-
-def test_probe_is_wired_into_the_composition_root(tmp_path, _isolated_registry):
-    from lib.probe_families import register_all
-
-    _onboarded(tmp_path)
-    register_all()
-    fired = [
-        c for c in run_all_probes(ProjectState({}), make_codebase(tmp_path))
-        if c.feature == irp.FEATURE and c.type == "tripwire-missing"
-    ]
-    assert len(fired) == 1
