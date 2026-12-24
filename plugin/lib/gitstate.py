@@ -596,11 +596,8 @@ def worktree_records(project_dir: Path) -> list[dict] | None:
     reader that can be pointed anywhere — and the only case, since a real repo
     always lists at least its own worktree. ``None`` when it IS one and git
     still failed (a timeout, a broken repo). Nothing is printed here, because
-    only the caller knows what it just lost: the delegate probe and the
-    stranded-work scan each name their own consequence, and
-    ``briefing._detect_worktrees`` drops its orientation line, since the
-    briefing's worktree line already reports the failure. The repo-ness check
-    is paid only on the failure path."""
+    only the caller knows what it just lost and whether that is worth
+    saying. The repo-ness check is paid only on the failure path."""
     rc, out = _run_git_text(project_dir, "worktree", "list", "--porcelain")
     if rc != 0:
         in_repo, _out = _run_git_text(project_dir, "rev-parse", "--git-dir")

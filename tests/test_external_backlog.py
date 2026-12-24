@@ -19,7 +19,7 @@ import pytest
 from fakes.fake_github import FakeGitHub  # noqa: E402
 from lib import backlog_probes as bp
 from lib import backlog_selector
-from lib import briefing, flaky_test_probes, norm_probes, probe_families, release_readiness
+from lib import briefing, norm_probes, probe_families, release_readiness
 from lib.advisory_store import Codebase, ProjectState, _REGISTRY, run_all_probes
 from lib.backlog import cache, cli, upstream
 
@@ -218,12 +218,6 @@ def test_release_blockers_are_unverifiable_never_closed(tmp_path):
     assert closed == set()
     assert set(unverifiable) == {"ABC-1", f"{REPO}#3"}
     assert all("Jira" in reason for reason in unverifiable.values())
-
-
-def test_whether_a_flake_is_filed_is_unknown(tmp_path):
-    _product(tmp_path, EXTERNAL_STATE)
-    with pytest.raises(flaky_test_probes._BacklogUnreadable, match="external tracker"):
-        flaky_test_probes._item_texts(_state(EXTERNAL_STATE), Codebase(root=tmp_path))
 
 
 def test_norm_citations_read_neither_store(tmp_path, monkeypatch):

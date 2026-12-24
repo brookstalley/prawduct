@@ -1667,6 +1667,13 @@ was still owed, answered for this release only. `prawduct-live` moves to `origin
 after the cut, which every governed repo on this machine picks up at its next session.
 The release plan is `.prawduct/artifacts/release-plan-v3.14.0.md`.
 
+**2026-12-24 (prawduct-live follows every merge into develop).** "Please be sure that PRs merged into develop also
+always update prawduct-live". My reading, kept apart from the words: a standing rule for this repo, so it no longer
+needs saying per PR: each merge into `develop` ends by moving `prawduct-live` to the new `origin/develop` and
+checking that it got there. Before this it was asked for merge by merge, and otherwise arrived with a sync that runs
+at session start and every 15 minutes. It lands in the `PR merge` row of `.prawduct/artifacts/project-preferences.md`,
+which `/prawduct:pr` reads before it merges.
+
 **2026-12-24 (this repo's tests may run on rented cloud machines).** "Please add fly = true to these suites in
 .testament.toml: [suites]. It lets the pool run them on rented cloud machines (Fly and Azure) when the queue is
 long. Your code and test data will run on those providers' machines, so leave out any suite where that isn't OK. Each
