@@ -1249,11 +1249,9 @@ def _learnings_limit_lines(project_dir: Path, layout) -> list[str]:
     if status.get("unreadable"):
         out.append(
             "Learnings: could not read " + ", ".join(status["unreadable"])
-            + " — its size and format are unchecked; fix the file (encoding or permissions) first"
+            + " — its size is unchecked; fix the file (encoding or permissions) first"
         )
-    if status["compliant"] or not (
-        status["over"] or status["too_long"] or status["body"] or status["unapproved_raise"]
-    ):
+    if status["compliant"] or not (status["over"] or status["unapproved_raise"]):
         return out
     facts: list[str] = []
     if status["core_bytes"] is not None and status["core_bytes"] > status["core_cap_bytes"]:
@@ -1264,17 +1262,11 @@ def _learnings_limit_lines(project_dir: Path, layout) -> list[str]:
     others = [n for n in status["over"] if n != learnings_files.CORE_NAME]
     if others:
         facts.append("over budget: " + ", ".join(others))
-    if status["too_long"]:
-        facts.append(
-            f"{status['too_long']} rule line(s) over {learnings_files.RULE_LINE_MAX} characters"
-        )
-    if status["body"]:
-        facts.append(f"{status['body']} body line(s)")
     if status["unapproved_raise"]:
         facts.append("its core.md raise has no `owner_approved:` and is ignored")
     return out + [
         "Learnings: OVER LIMIT — " + "; ".join(facts)
-        + " — frozen until compacted: no file over budget may grow, and every added line is a one-line rule",
+        + " — frozen until compacted: no file over budget may grow",
         "agent → run `prawduct-hook learnings-compact --plan` and follow it (drops need the owner's approval); "
         "until then, pay for any new rule by merging or retiring one",
     ]

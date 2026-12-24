@@ -3831,9 +3831,9 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             # is decided from project-state.yaml alone, and the rest measure
             # against HEAD in that case (below) rather than not at all.
             _budget_base = _gates()._read_session_base_tree(prawduct_dir)
-            # No marker: measure against HEAD rather than not at all. The format
-            # needs no base, and "no marker" is how a continuation in a fresh
-            # checkout or a worktree arrives — discodon's core.md grew through
+            # No marker: measure against HEAD rather than not at all. "No
+            # marker" is how a continuation in a fresh checkout or a worktree
+            # arrives — discodon's core.md grew through
             # three such sessions with only a stderr NOTE nobody reads. Work this
             # session already COMMITTED is invisible from HEAD, and the NOTE
             # says so rather than implying a full check.
@@ -3901,14 +3901,6 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                     "LEARNINGS BUDGET (ceiling with no reason): a `learnings_budgets:` entry\n"
                     "  raises a budget without saying what earned the extra room. Nothing here\n"
                     "  is about a file's size — the fix is one `reason:` line:\n"
-                ),
-                "learnings-rule-too-long": (
-                    "LEARNINGS FORMAT (rule too long): a rule is one line — its reason and\n"
-                    "  instance fit as a clause, or it is two rules:\n"
-                ),
-                "learnings-rule-body": (
-                    "LEARNINGS FORMAT (body under a rule): rules carry no body — the story\n"
-                    "  belongs in the commit message:\n"
                 ),
             }
             _by_check: dict[str, list[dict]] = {}

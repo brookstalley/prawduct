@@ -2014,7 +2014,8 @@ LAST_MEASURED_TOKENS = {
     # renumbered. A READING.
     # -318 on 2026-12-24 (cut-session-reflection): the file a session wrote, the episode route, the Stop
     # floor and the session-end synthesis are gone. A CUT.
-    "methodology/reflection.md": 2375,
+    # -8 on 2026-12-24 (learnings-cut): nothing blocks on the one-line form any more. A CUT.
+    "methodology/reflection.md": 2367,
     # First reading, 2026-09-03, taken at birth: the standing block and the
     # forward notes, moved verbatim out of `reflection.md` (D2) so the learning
     # loop's guide is about the learning loop. On-demand class: a reading, no

@@ -2,10 +2,9 @@
 rules under its caps, in one reviewable, revertible commit.
 
 The corpus regrew four times after four sweeps, each time because a control
-could be walked around. This command is the sweep that ends in a corpus the
-Stop gate then holds: every rule one line of at most
-:data:`learnings_files.RULE_LINE_MAX` characters, no bodies, ``core.md``
-under :data:`learnings_files.CORE_CAP_KB`.
+could be walked around. This command is the sweep: every rule one line of at
+most :data:`learnings_files.RULE_LINE_MAX` characters, no bodies, ``core.md``
+under :data:`learnings_files.CORE_CAP_KB`. The Stop gate then holds the size.
 
 Mechanical where it can be and model-filled where judgment is needed, on the
 ``learnings-migrate`` pattern, and it refuses rather than guesses:

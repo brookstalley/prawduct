@@ -1275,14 +1275,11 @@ class TestLearningsLayoutLine:
         render for a compliant corpus (the next test)."""
         self._state(tmp_path)
         rules = self._rules(tmp_path)
-        (rules / "core.md").write_text(
-            "# core\n\n- a rule\nA body line under it.\n- " + "long " * 60 + "\n"
-        )
+        (rules / "core.md").write_text("# core\n\n" + "- a rule\n" * 2000)
         lines = self._learnings_lines(briefing.assemble_session_briefing(tmp_path, []))
         over = [ln for ln in lines if "OVER LIMIT" in ln]
         assert len(over) == 1
-        assert "1 rule line(s) over 250 characters" in over[0]
-        assert "1 body line(s)" in over[0]
+        assert "(cap 12KB)" in over[0]
         assert "frozen until compacted" in over[0]
         assert any(ln.startswith("agent →") and "learnings-compact" in ln for ln in lines)
 

@@ -570,35 +570,28 @@ class TestEveryLearningsCheckAtStop:
             _base_tree(repo)
         return core
 
-    def test_a_long_rule_blocks_under_its_own_headline(self, tmp_path, capsys):
-        # Red if cmd_stop drops the too-long finding or heads it with another check's.
+    def test_a_long_rule_and_a_body_do_not_block(self, tmp_path, capsys):
+        """How a rule is written is advice. The control is the same file grown
+        past its cap, which still blocks. Red if a format check returns."""
         repo = _repo(tmp_path)
         core = self._compliant(repo)
-        core.write_text(core.read_text() + self._LONG + "\n")
+        core.write_text(core.read_text() + self._LONG + "\nThe story of how we learned it.\n")
         rc, err = _stop(repo, capsys)
-        assert rc == 2
-        assert "LEARNINGS FORMAT (rule too long)" in err
-        assert "gate: learnings-rule-too-long" in err
-
-    def test_a_body_blocks_under_its_own_headline(self, tmp_path, capsys):
-        repo = _repo(tmp_path)
-        core = self._compliant(repo)
-        core.write_text(core.read_text() + "The story of how we learned it.\n")
+        assert (rc, "LEARNINGS" in err) == (0, False), err
+        core.write_text(core.read_text() + "- a rule\n" * 2000)
         rc, err = _stop(repo, capsys)
-        assert rc == 2
-        assert "LEARNINGS FORMAT (body under a rule)" in err
-        assert "gate: learnings-rule-body" in err
+        assert rc == 2 and "gate: learnings-over-budget" in err
 
-    def test_no_marker_and_an_added_long_rule_blocks(self, tmp_path, capsys):
+    def test_no_marker_and_a_file_grown_past_its_cap_blocks(self, tmp_path, capsys):
         """The plan's Success 4 case: no base marker (a continuation in a fresh
         checkout). Red if the HEAD fallback is removed."""
         repo = _repo(tmp_path)
         core = self._compliant(repo, marker=False)
         (repo / ".prawduct" / ".session-base-tree").unlink(missing_ok=True)
-        core.write_text(core.read_text() + self._LONG + "\n")
+        core.write_text(core.read_text() + "- a rule\n" * 2000)
         rc, err = _stop(repo, capsys)
         assert rc == 2
-        assert "gate: learnings-rule-too-long" in err
+        assert "gate: learnings-over-budget" in err
         assert "measured against HEAD" in err
 
     def test_an_unapproved_core_raise_is_a_note_not_a_blocker(self, tmp_path, capsys):
@@ -645,7 +638,7 @@ class TestEveryLearningsCheckAtStop:
             c for c in record_lint.CHECKS
             if c.startswith("learnings-") and c != "learnings-area-dead"
         ]
-        assert len(emitted) == 5, emitted
+        assert len(emitted) == 3, emitted
         missing = [c for c in emitted if f'"{c}"' not in gate]
         assert not missing, f"Gate 1c has no outcome for {missing}"
 
