@@ -260,12 +260,19 @@ def pool_selection(manifest: Path) -> str | None:
     selected out", which would stop those tests running anywhere without a word.
     """
     data = tomllib.loads(manifest.read_text())
-    command = data.get("command")
+    suites = data.get("suites")
+    if not isinstance(suites, dict) or len(suites) != 1:
+        raise Refused(
+            f"{manifest.name}: it does not declare exactly one `[suites.<name>]`, and one suite's "
+            "complement says nothing of another's tests"
+        )
+    (suite,) = suites.values()
+    command = suite.get("command")
     if not isinstance(command, list) or "pytest" not in command:
         raise Refused(f"{manifest.name}: `command` does not run pytest, so what it selects out is unknown")
-    if "PYTEST_ADDOPTS" in (data.get("env") or {}):
-        raise Refused(f"{manifest.name}: `[env]` sets PYTEST_ADDOPTS, which can narrow the pool's run unseen")
-    paths = data.get("default_selection")
+    if any("PYTEST_ADDOPTS" in (table.get("env") or {}) for table in (data, suite)):
+        raise Refused(f"{manifest.name}: `env` sets PYTEST_ADDOPTS, which can narrow the pool's run unseen")
+    paths = suite.get("default_selection")
     own = test_paths()
     if paths is not None and [str(p).rstrip("/") for p in paths] != [p.rstrip("/") for p in own]:
         raise Refused(

@@ -1666,3 +1666,13 @@ My reading, kept apart from the words: (1) lifts the 2026-12-17 hold; the one-re
 was still owed, answered for this release only. `prawduct-live` moves to `origin/develop` once develop is reopened
 after the cut, which every governed repo on this machine picks up at its next session.
 The release plan is `.prawduct/artifacts/release-plan-v3.14.0.md`.
+
+**2026-12-24 (this repo's tests may run on rented cloud machines).** "Please add fly = true to these suites in
+.testament.toml: [suites]. It lets the pool run them on rented cloud machines (Fly and Azure) when the queue is
+long. Your code and test data will run on those providers' machines, so leave out any suite where that isn't OK. Each
+suite reruns once without its cache after the change. Skip suites marked exclusive, and any that need Chrome, a Mac
+or host access." My reading, kept apart from the words: consent for the one suite this repo declares, `default`,
+which meets every condition and whose published code is public. A run also sends the checkout's uncommitted and
+untracked files, except ignored ones, so unpublished work can reach those machines; the words cover it ("your code
+and test data"). A suite added later that reads a secret or private data is
+not covered and leaves `fly` out.
