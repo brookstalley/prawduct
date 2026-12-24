@@ -61,8 +61,8 @@ coding without it is the most common governance failure.
   contrary.** Don't add `Co-Authored-By`, `Signed-off-by`, or "Generated with …" lines to
   commits or PRs. To opt in, set `Commit attribution` in `project-preferences.md`.
 - **Merge commits by default.** Every merge is a merge commit — `gh pr merge --merge`,
-  `git merge --no-ff`; never squash or rebase-merge unless `project-preferences.md` sets
-  `PR merge strategy` or the user explicitly asks. If `--merge` fails, surface it — never silently fall back to `--squash`. Where squash
+  `git merge --no-ff`; never squash or rebase-merge unless `project-preferences.md`'s
+  `PR merge strategy` says so or the user explicitly asks. If `--merge` fails, surface it — never silently fall back to `--squash`. Where squash
   or rebase-merge IS configured, branches are single-use: delete after merge.
 - **Delegate when that finishes sooner without collision** — plan chunks, a tangent ready to build —
   unless `project-preferences.md` sets

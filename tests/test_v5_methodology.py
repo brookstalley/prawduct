@@ -2758,10 +2758,10 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # framework 3060 -> 2984, product 2179 -> 2149 on 2026-12-24 (cut-session-reflection): the digest's
     # Enforcement paragraph and handoff bullet, and AGENTS.md's Learning Loop, stop describing
     # the session reflection. A cut.
-    # framework 2984 -> 2981, product 2149 -> 2146 on 2026-12-24 (preference-rows-decide): opening and merging PRs
+    # framework 2984 -> 2982, product 2149 -> 2147 on 2026-12-24 (preference-rows-decide): opening and merging PRs
     # defers to the preference rows, paid by two glosses in the merge-commit rule. A cut.
-    "framework": 2981,
-    "product": 2146,
+    "framework": 2982,
+    "product": 2147,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2948,8 +2948,8 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # with the reading's cut, one over.
     # 3061 -> 2985, 2180 -> 2150 on 2026-12-24 (cut-session-reflection): ratcheted with the reading's cut,
     # one over each.
-    "framework": 2982,
-    "product": 2147,
+    "framework": 2983,
+    "product": 2148,
 }
 
 
