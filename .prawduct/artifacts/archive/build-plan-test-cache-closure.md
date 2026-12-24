@@ -18,7 +18,13 @@ governed_by:
       - "Prawduct guides and reviews; it never implements → inapplicable, because nothing here reaches a governed product"
       - "goals and verification bind; prescribed method is advice → conforms: every listed cause is fixed or declared, and each changed test names what turns it red"
 partition: "chunks 01 and 02 fan out to two worktree-isolated Sonnet delegates by disjoint test files (01: `tests/codex/` and `adapters/codex/`; 02: `tests/test_hook_reads_leave_index.py`, `tests/test_chunk_state_table.py`); the lead owns `tests/_hook_inproc.py` additions both need, chunk 03 (`plugin/lib/__init__.py`, `tests/conftest.py`, the flat-API importers) and chunk 04, and integrates."
+lifecycle: completed
+archived: 2026-12-24
+released_in: v3.14.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: the remaining uncacheable causes, and what puts all of lib in every closure
 

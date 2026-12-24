@@ -15,7 +15,13 @@ governed_by:
       - "additive-first evolution → conforms (`--chunks none` is a new value of an existing flag; no key, flag or exit code is repurposed)"
       - "whole-surface semantic versioning → inapplicable, because no persisted schema changes and no per-subcommand version is introduced"
 partition: serial — three small fixes, and the first two edit the same module
+lifecycle: completed
+archived: 2026-12-24
+released_in: v3.14.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: three gaps v3.13 use found
 

@@ -41,7 +41,13 @@ governed_by:
       - "the fact's new `native` block is a persisted format → conforms: its queries are listed under chunk 02 before its fields"
 dropped: []
 partition: "serial — 02 and 04 edit consolidation in plugin/lib/critic_consolidate.py, 01's brief is 02's input, and 03 calibrates what 02 wires"
+lifecycle: completed
+archived: 2026-12-24
+released_in: v3.14.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: the native review's findings are rated inside every correctness round
 

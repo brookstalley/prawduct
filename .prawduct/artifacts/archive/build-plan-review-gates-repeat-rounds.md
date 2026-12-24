@@ -31,7 +31,13 @@ governed_by:
 dropped:
   - 04: "waits on #1130's final blind comparison, which calibrates the rater and was not recorded on #1130 when chunk 03 closed (2026-12-15); it stays with #1355"
 partition: "serial — every chunk edits the dispatch path in plugin/lib/critic_consolidate.py, and 02 to 04 each build on the record 01 writes"
+lifecycle: completed
+archived: 2026-12-24
+released_in: v3.14.0
+maintained: false
 ---
+
+> **Archived — no longer maintained.** This plan records what was built, not what will be. Do not edit it to reflect later changes; write those where they are true.
 
 # Build plan: repeat rounds read only what was not read
 

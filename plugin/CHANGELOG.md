@@ -10,6 +10,53 @@ The full internal development log (with blast-radius and rationale) lives in the
 Prawduct repo's `.prawduct/change-log.md`; this file is the public digest. The
 release process keeps the two in sync (one headline per shipped release).
 
+## v3.14.0
+
+**A repeat boundary review now reads less: after a branch's first `/prawduct:critic cumulative`, a later one reads new files in full, changed files for BLOCKING findings only, and unchanged files not at all, including after a base merge; `/prawduct:critic cumulative full` still reads everything.** Also in this release: a branch with no build plan is held to `review_round_budget`, `/prawduct:critic --chunks none` reviews part of an unfinished chunk, a fix round is no longer refused because the build plan was edited too, a review no longer counts commits it began from, `backlog link` explains a refused link to a pull request, and development builds rate the paired native review's findings and block on the ones rated BLOCKING.
+
+**`link-pr-endpoint`**: `prawduct-hook backlog link` now explains a refused `blocks`/`blocked-by`/`parent`/`child` link
+whose end is a pull request, and points to `--edge related`. `unlink` is unchanged.
+
+**`review-gates-native-rating`**: Nothing changes on a released build: only development builds pair a native review. On a development
+build:
+
+- Every correctness review starts the host's native review beside the Critic.
+- The round can wait up to five more minutes for the native rated list.
+- A native finding rated BLOCKING blocks the review like a Critic BLOCKING. Clear it the same way:
+  fix it, then `/prawduct:critic verify-resolutions`.
+- To opt a repo out, set `native_review_pairing: false` in `project-state.yaml`.
+
+**`critic-dispatch-false-refusals`**: Nothing to do. A fix round is no longer refused because the build plan was edited too. In a clone where git does not
+yet ignore `.claude/worktrees/`, the first review adds that rule to `.git/info/exclude`.
+`git-tidy` keeps a worktree that has another worktree inside it until the inner one is removed.
+
+**`review-counts-from-its-base`**: In rare histories a chunk shown as `done` may read `open`: its only work was already in the commit its review began
+from, so that review never read it. Review the chunk to certify it.
+
+**`review-loop-gaps`**: A branch with no build plan is now held to `review_round_budget` (6 by default): past it, `critic-begin`
+exits 4 and accepts the open non-blocking findings, as it already did for planned work. Set the key higher, or to
+`null`, if a repo works without plans on purpose. To review part of an unfinished chunk, pass
+`/prawduct:critic --chunks none`; the work is covered and the chunk stays open. The flaky-test advisory now
+shows the exact title to file each test under.
+
+**`review-gates-repeat-rounds`**: After a branch's first boundary review, `/prawduct:critic cumulative` reads less: new files in full,
+changed files for BLOCKING findings only, and unchanged files not at all, including after a base
+merge. `/prawduct:critic cumulative full` still reads everything. Each live branch gets one full read
+after upgrading, because reviews recorded before it carry no record of what they read. A plugin older
+than this one reading a store this one wrote does not count carried files toward coverage, so it asks
+for more review rather than less. `/prawduct:doctor` reports the governance anchor as stale until you
+accept its repair, which replaces the sentence saying the merge-boundary review "runs everything".
+
+**`codex-phase1-spike-1038`**: Adds a Codex SessionStart briefing with core learnings, a reflection-only Stop
+gate, the `methodology building` skill, and observed-only doctor diagnostics.
+The adapter is not part of the installed plugin: it lives in `adapters/codex/` of
+the prawduct repository and is set up from a source checkout, per its README.
+Claude Code sessions are unchanged.
+This is an experimental Phase 1 spike, not supported Codex parity. A canonical
+Prawduct plugin root and explicit host hook setup are required; observed receipts
+do not prove current hook trust. Stop covers reflection only and names every other
+gate as uncovered. No Gemini/Antigravity or Phase 2/3 support is included.
+
 ## v3.13.1
 
 **A session start no longer slows with every merge in a repo's history.** In a repo with many merges, the session-start hook could run for minutes, or until the host stopped it and the session began without its briefing. A slow `git status` that a hook gives up on also no longer leaves a repo locked against commits.
