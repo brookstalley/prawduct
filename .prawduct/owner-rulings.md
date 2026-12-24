@@ -1648,3 +1648,21 @@ only); it does not decide the structural cut (decision 7) or the question of run
 with per-PR gates waived, which I parked to re-ask with its design. #1371 is held, not closed: it closes or
 returns when decision 5 lands or is refused. (2) covers PRs into `develop` in this repo only; under its own
 limit, promoting v3.14.0 to `main` and tagging it is still asked for at the point of promotion.
+
+**2026-12-24 (v3.14.0: the 2026-12-17 hold, and running the release through).** "Yes to all , and make sure
+prawduct-live is also updated", answering two asks put with the hold check's result (29 narrowed `cumulative`
+rounds in five sibling repos, 202 candidates, none confirmed as a blocker missed because the round read less).
+(1) Asked: "Is the 2026-12-17 hold met, so v3.14.0 may be cut?", recommended yes, with the alternatives named as
+keeping the hold until the native-pairing checkpoint on 2027-01-08 (#1372), or first making blocker-only files
+count toward the reviewer count. The ask stated two findings: a file read for BLOCKING only does not count toward
+the roster, so 14 of the 29 rounds ran with one reviewer, and one of those did not raise a real blocker that the
+paired native review caught, which released builds do not run; and one defect of arguable severity that is a miss
+caused by the reduced read if rated BLOCKING. (2) Asked: "If yes, may the release run through to `main` with the
+headline above, or should I stop once `develop` is prepared and ask again?", recommended running through, on the
+stated conditions that `main` is pushed only if the suite is green on the prepared tree and `main` matches
+`develop` exactly, stopping to ask on anything else. The owner's own addition: `prawduct-live` is updated too.
+My reading, kept apart from the words: (1) lifts the 2026-12-17 hold; the one-reviewer finding is carried to
+#1372's checkpoint and changes nothing in this release. (2) is the promotion ask my 2026-12-24 reading above said
+was still owed, answered for this release only. `prawduct-live` moves to `origin/develop` once develop is reopened
+after the cut, which every governed repo on this machine picks up at its next session.
+The release plan is `.prawduct/artifacts/release-plan-v3.14.0.md`.
