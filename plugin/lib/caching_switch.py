@@ -20,7 +20,7 @@ whose runner writes no counts gets nothing from it.
 
 **It turns on only at zero.** :func:`status` answers doctor's question — may the
 owner be offered the switch now? — from testament's own per-suite snapshot
-(``testament_cache_probes.undeclared_by_suite``), so an opted-in product starts
+(``testament_snapshots.undeclared_by_suite``), so an opted-in product starts
 with nothing undeclared, and an undeclared cause the boundary later meets is
 almost always one the work brought in; one the base branch drifted into blocks
 too.
@@ -255,7 +255,7 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
     join the report the same way (one that will not decode, is empty or names no
     test is dropped and counted), are counted once each (``unjudged``) with their
     first ids, and the merge check reports the run as partly unchecked."""
-    from . import testament_cache_probes  # noqa: PLC0415 — lazy, as in status()
+    from . import testament_snapshots  # noqa: PLC0415 — lazy, as in status()
 
     def props(element, name: str) -> "list[str]":
         return [v for n, v in _properties(element) if n == name]
@@ -286,7 +286,7 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
             values_dropped += 1
             continue
         test, kind, site, scope = parts
-        if test not in known or not testament_cache_probes.checked_cause(kind, site, scope):
+        if test not in known or not testament_snapshots.checked_cause(kind, site, scope):
             values_dropped += 1
             continue
         entry = groups.setdefault((kind, site, scope), {"count": 0, "tests": []})
@@ -322,12 +322,11 @@ def cache_verdict(roots: list, case_id) -> "dict | None":
 def status(project_dir: Path) -> Status:
     if not uses_testament(project_dir):
         return Status(switch(project_dir), NOT_USED, "no .testament.toml: testament does not run these tests")
-    # Lazy: the briefing reads this module on every session start, and the probe
-    # module drags in the advisory store.
-    from . import testament_cache_probes  # noqa: PLC0415
+    # Lazy: the briefing reads this module on every session start and needs none of it.
+    from . import testament_snapshots  # noqa: PLC0415
 
     state = switch(project_dir)
-    counts, why = testament_cache_probes.undeclared_by_suite(project_dir)
+    counts, why = testament_snapshots.undeclared_by_suite(project_dir)
     if counts is None:
         return Status(state, UNKNOWN, why)
     detail = ", ".join(f"suite `{suite}`: {n}" for suite, n in sorted(counts.items()))

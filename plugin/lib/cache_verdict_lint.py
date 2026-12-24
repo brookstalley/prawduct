@@ -127,12 +127,12 @@ def check(project_dir: Path, head_tree: str) -> "tuple[list[dict], list[str], se
     body = run["body"]
     findings: list[dict] = []
     malformed = 0
-    from . import testament_cache_probes  # noqa: PLC0415 — the shared token check
+    from . import testament_snapshots  # noqa: PLC0415 — the shared token check
 
     for cause in body.get("uncacheable") or []:
         # Checked again on the way out: a fact recorded before the check was
         # tightened may hold a token it would refuse today.
-        if not (isinstance(cause, dict) and testament_cache_probes.checked_cause(
+        if not (isinstance(cause, dict) and testament_snapshots.checked_cause(
                 cause.get("kind"), cause.get("site"), cause.get("scope"))):
             malformed += 1
             continue

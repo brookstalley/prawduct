@@ -8981,9 +8981,11 @@ def cmd_coverage_status(project_dir: Path, argv: list[str]) -> int:
     # health report must not crash on a malformed state, so degrade to "unknown"
     # and NAME the reason on stderr rather than swallow it.
     norms_unratified: bool | None
+    norm_reasons: list[str] = []
     try:
         proj_state = store.load_project_state(project_dir)
-        norms_unratified = bool(norm_probes.probe_norm_registry_unratified(proj_state, codebase))
+        norm_reasons = norm_probes.registry_unratified(proj_state, codebase)
+        norms_unratified = bool(norm_reasons)
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- report must not crash; degrade layer 2 to unknown + log
         print(f"NOTE: coverage-status layer-2 (norm ratification) check skipped: {exc}", file=sys.stderr)
         norms_unratified = None
@@ -9000,10 +9002,9 @@ def cmd_coverage_status(project_dir: Path, argv: list[str]) -> int:
         risk_status = None
     risk_fix = _RISK_SURFACES_UNPARSEABLE_FIX if risk_status == "unparseable" else None
 
-    # Which single layer currently owns the nudge (the chain stages). Layers 0 and 1
-    # are asked of the probe module, never re-derived here: this report's whole claim
-    # is that it mirrors the ambient nudge, and it earns that only by composing the
-    # same predicates the probes fire on.
+    # Which single layer is owed first (the chain stages). Layers 0 and 1 are asked of
+    # the probe module, never re-derived here, so this report and the discovery advisory
+    # cannot disagree.
     if staging.get("layer0_active"):
         active_layer: int | None = 0
         fix: str | None = "record structural characteristics: /prawduct:methodology discovery"
@@ -9067,30 +9068,32 @@ def cmd_coverage_status(project_dir: Path, argv: list[str]) -> int:
         print("  Layer 2 · norm ratification : unknown (norm check unavailable)")
     elif norms_unratified:
         print("  Layer 2 · norm ratification : norms not yet ratified")
+        for reason in norm_reasons:
+            print(f"       - {reason}")
     else:
         print("  Layer 2 · norm ratification : ratified or not yet applicable")
     if active_layer == 2 and not staging:
         # Layer 2 is real, but it sits DOWNSTREAM of two layers that were never
         # evaluated — naming it "the" fix would claim a chain position nothing
         # checked. Same refusal the mirror case below already makes.
-        print(f"  Active nudge → Layer 2: {fix}")
+        print(f"  Owed first → Layer 2: {fix}")
         print("    (layers 0-1 could not be checked, so this may not be the first thing owed)")
     elif active_layer is not None:
-        print(f"  Active nudge → Layer {active_layer}: {fix}")
+        print(f"  Owed first → Layer {active_layer}: {fix}")
     elif not staging:
-        print("  Active nudge → none actionable: layers 0-1 could not be checked.")
+        print("  Owed first → none actionable: layers 0-1 could not be checked.")
     elif norms_unratified is None:
         # Layers 0-1 satisfied, but layer 2 couldn't be checked — don't claim the
         # whole chain is satisfied (the --json consumer discriminates on the
         # norms_unratified: null field; the human reader gets this explicit line).
-        print("  Active nudge → none actionable: layers 0-1 satisfied; layer 2 (norms) could not be checked.")
+        print("  Owed first → none actionable: layers 0-1 satisfied; layer 2 (norms) could not be checked.")
     elif not expected and not recorded:
         # "Satisfied" would be a false clean bill: nothing has been asked of this
         # repo yet. Name what starts the chain instead.
-        print("  Active nudge → none: no product work found yet — the chain engages "
+        print("  Owed first → none: no product work found yet — the chain engages "
               "once the repo has source code or docs/.")
     else:
-        print("  Active nudge → none: the coverage chain is satisfied.")
+        print("  Owed first → none: the coverage chain is satisfied.")
     if risk_status == "unparseable":
         print("  Risk surfaces (review depth)  : declared in a shape prawduct cannot read, "
               "so every review escalates")

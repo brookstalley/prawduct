@@ -379,7 +379,7 @@ class TestNoRestatedConfiguration:
 class TestSuiteRunsOnEverything:
     def test_no_path_filters_narrow_the_trigger(self):
         # Red if anyone adds `paths:` / `paths-ignore:` to skip doc-only changes.
-        # `tests/test_norm_probes.py` reads the live project-state.yaml, so a
+        # `tests/test_git_hygiene_merge.py` reads the live project-state.yaml, so a
         # `.md`-and-`.prawduct/**` change genuinely can turn the suite red — a
         # filter calling those paths untestable would hide exactly that break.
         triggers = _load(TESTS_WORKFLOW)["on"]

@@ -17,9 +17,8 @@ from pathlib import Path
 import pytest
 
 from fakes.fake_github import FakeGitHub  # noqa: E402
-from lib import backlog_probes as bp
 from lib import backlog_selector
-from lib import briefing, norm_probes, probe_families, release_readiness
+from lib import briefing, probe_families, release_readiness
 from lib.advisory_store import Codebase, ProjectState, _REGISTRY, run_all_probes
 from lib.backlog import cache, cli, upstream
 
@@ -218,18 +217,6 @@ def test_release_blockers_are_unverifiable_never_closed(tmp_path):
     assert closed == set()
     assert set(unverifiable) == {"ABC-1", f"{REPO}#3"}
     assert all("Jira" in reason for reason in unverifiable.values())
-
-
-def test_norm_citations_read_neither_store(tmp_path, monkeypatch):
-    _product(tmp_path, EXTERNAL_STATE)
-    reads = []
-    monkeypatch.setattr(norm_probes, "_backlog_index", lambda codebase: reads.append(1) or {})
-    for probe in (norm_probes.probe_dead_why, norm_probes.probe_stalled_transition):
-        assert probe(_state(EXTERNAL_STATE), Codebase(root=tmp_path)) == []
-    assert reads == []
-    # Control: with the markdown file live, the citation scan reads it.
-    norm_probes.probe_dead_why(ProjectState({}), Codebase(root=tmp_path))
-    assert reads != []
 
 
 # --- the instructions route on the selector's rule ------------------------------

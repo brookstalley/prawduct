@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from test_cache_verdict_record import _ingest
-from test_testament_cache_probes import repo  # noqa: F401 — `repo` is a fixture
+from test_testament_snapshots import repo  # noqa: F401 — `repo` is a fixture
 
 from lib import caching_switch, evidence, suite_ledger
 

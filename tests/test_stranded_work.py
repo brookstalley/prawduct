@@ -803,7 +803,15 @@ class TestSessionStartSweepsNothing:
         prawduct = clone / ".prawduct"
         prawduct.mkdir()
         (prawduct / "project-state.yaml").write_text("product_identity:\n  name: P\n")
-        retired = [("git-hygiene", "tidy-available"), ("flaky-tests", "unfiled-flaky-tests")]
+        retired = [
+            ("git-hygiene", "tidy-available"), ("flaky-tests", "unfiled-flaky-tests"),
+            ("testament-cache", "uncacheable-tests"),
+            ("structural-coverage", "strategy-artifact-missing"),
+            ("install-reference", "contract-drift"), ("install-reference", "tripwire-missing"),
+            ("norm-lifecycle", "dead-why"), ("norm-lifecycle", "stalled-transition"),
+            ("norm-lifecycle", "norm-registry-unratified"),
+            ("norm-lifecycle", "norm-health-sweep-overdue"),
+        ]
         store = prawduct / ".advisories.json"
         store.write_text(json.dumps({"schema_version": 1, "advisories": [
             {"id": f"{feature}-{kind}-v1-abc123", "feature": feature, "type": kind,
@@ -814,7 +822,7 @@ class TestSessionStartSweepsNothing:
         out = self._start(clone, tmp_path_factory)
         assert not [kind for _f, kind in retired if f"old {kind}" in out]
         after = {a["id"]: a["state"] for a in json.loads(store.read_text())["advisories"]}
-        assert [after[f"{f}-{k}-v1-abc123"] for f, k in retired] == ["resolved"] * 2
+        assert [after[f"{f}-{k}-v1-abc123"] for f, k in retired] == ["resolved"] * len(retired)
 
 
 class TestRecordHelpers:

@@ -505,8 +505,9 @@ Three rules make the field checkable rather than decorative:
   field; the trace stays in the adjacent comment.
 
 **Both actions, or state why not.** A probe emitting neither field gives the reader a problem with no
-route out of it — which is the `strategy-artifact-missing` advisory's original failure, where the
-briefing announced seven missing files and said nothing about what to do about any of them.
+route out of it — the original failure of the since-retired `strategy-artifact-missing` advisory,
+which announced seven missing files at every briefing and said nothing about what to do about any of
+them.
 
 ---
 
@@ -563,7 +564,11 @@ writing: retire on `markdown_is_live`, or choose a store with `backlog_selector.
 because `revisit:` records intent (*granted until date X*), which no age-based query can
 reconstruct, so what it waited on was a *write* path for the field. #564 shipped that path, so it
 now reads each open item's `revisit:` from the cached issue body on the far side, and reports an
-unreadable store with the same advisory as its two siblings.
+unreadable store as an advisory of its own.
+
+**Amended 2026-12-24 (deletion program): `dead-why` and `stalled-transition` are removed**, leaving
+`revisit-due` the one probe that chooses a backend. The janitor's Norm Health sweep asks what the
+other two asked. An open advisory whose type no probe registers resolves at the next sync.
 
 **Retirement is not silence (GV8), and the advisory that enforced that has now retired itself.**
 Cutover retires those probes' *premises*, not the checks they stood for, so from 2026-07-19 one

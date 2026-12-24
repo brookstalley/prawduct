@@ -529,25 +529,21 @@ review_round_budget: 6
 api_versioning_decided: "plugin-semver + evidence-schema-version; CLI internal, external-consumer versioning deferred (revisit: first non-prawduct caller of prawduct-hook)"
 
 # =============================================================================
-# NORM REGISTRY RATIFICATION (advisory-probe resolution signal)
+# NORM REGISTRY RATIFICATION
 # =============================================================================
-# Flat top-level scalar the norm-registry-unratified probe reads (column-0
-# scalar). Truthy = the owner ratified the norm registry -> suppress the nudge.
+# Flat top-level scalar `coverage-status` reads (column-0 scalar). Truthy = the
+# owner ratified the norm registry.
 # The ratified norms live in `## Direction` sections across the strategy
 # artifacts, indexed in artifacts/project-preferences.md section Enforcement.
 
 norm_registry_ratified: "2026-07-17 — ratified. The norms themselves are the count: `## Direction` sections across the 7 strategy artifacts, indexed in artifacts/project-preferences.md section Enforcement. No tally is carried here — the 2026-09-16 Norm Health sweep found the previous one (26, as of 2026-07-30) had drifted four short of the live registry, which is this repo's own `every fact has one home` norm broken by its own bookkeeping; a hand-copied count nothing recomputes is wrong from the next norm onward."
 
-# NORM HEALTH SWEEP (janitor theme; resolves norm-health-sweep-overdue)
+# NORM HEALTH SWEEP (janitor theme)
 # =============================================================================
-# `norm_health_last_run` is the flat scalar `probe_norm_health_sweep_overdue`
-# reads (newer of this and `norm_registry_ratified`; SWEEP_WINDOW_DAYS = 60).
 # `norm_health` is the TREND — one entry per sweep, APPENDED, never overwritten,
 # because a single point-in-time distance cannot show the thing the theme exists
 # to catch: many individually-defensible exceptions summing to a dead norm.
 # Keep the last 3 entries; git holds the rest.
-
-norm_health_last_run: 2026-11-16
 
 norm_health:
   - date: 2026-09-16

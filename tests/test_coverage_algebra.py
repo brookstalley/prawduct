@@ -131,8 +131,8 @@ class TestSuiteCoupledState:
     PR #125 changed only `.prawduct/*.md` plus `project-state.yaml`.
     `check-pr-doc-only` took the fast path (no Critic, no PR review, no suite)
     AND `test-status` read current, because both asked the review question of
-    a change only the suite could judge. `test_norm_probes` reads the live
-    `project-state.yaml`, so develop broke silently.
+    a change only the suite could judge. A test in `test_norm_probes`
+    read the live `project-state.yaml`, so develop broke silently; `test_git_hygiene_merge` still reads it.
     """
 
     def test_the_repro_path_is_suite_coupled_but_not_judgeable(self):
