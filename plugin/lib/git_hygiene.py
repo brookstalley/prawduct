@@ -629,6 +629,30 @@ def _checked_out_submodules(worktree: Path) -> "dict[str, Path] | None":
     return found
 
 
+def _nested_hold(cwd: Path, worktree: Path) -> str | None:
+    """Why ``worktree`` must be kept for a checkout inside it, or None.
+
+    The host puts an agent's worktree under the ``.claude/worktrees/`` of the
+    checkout it was started from and has git ignore that folder, so the outer
+    tree reads clean and git removes it with the agent's uncommitted work in it."""
+    records = gitstate.worktree_records(cwd)
+    if records is None:
+        return "could not list worktrees, so whether it holds another is unknown"
+    outer = stranded_work._resolve(worktree)
+    for record in records:
+        inner = stranded_work._resolve(record.get("worktree", ""))
+        if outer in inner.parents and inner.is_dir():
+            return f"it holds another worktree, {inner}; remove that one first"
+    return None
+
+
+def _removal_hold(worktree: Path) -> tuple[str | None, bool]:
+    """``(why a clean, integrated worktree must still be kept, whether it has
+    submodules)``: what removing it would delete that its own status cannot show."""
+    nested = _nested_hold(worktree, worktree)
+    return (nested, False) if nested is not None else _submodule_hold(worktree)
+
+
 def _submodule_hold(worktree: Path) -> tuple[str | None, bool]:
     """``(why the worktree must be kept, whether it has submodules)``.
 
@@ -833,9 +857,9 @@ def _sibling_removal(record, index, rows, local, proven_by, names) -> Action | N
     ref = f"refs/heads/{branch}"
     if ref not in proven_by or local.get(ref) != record.get("HEAD"):
         return None
-    hold, has_submodules = _submodule_hold(Path(path))
+    hold, has_submodules = _removal_hold(Path(path))
     if hold is not None:
-        return None  # its submodules are not proven safe to delete
+        return None  # it holds another worktree, or submodules not proven safe to delete
     days = stranded_work.IDLE_AFTER_SECONDS // 86400
     return Action(
         REMOVE_WORKTREE, path, record["HEAD"],
@@ -889,7 +913,7 @@ def _reprove(project_dir: Path, action: Action, remote: str) -> str | None:
         status = _status(Path(action.target))
         if status is None or status.strip():
             return "it has uncommitted or untracked files now"
-        hold, _has_submodules = _submodule_hold(Path(action.target))
+        hold, _has_submodules = _removal_hold(Path(action.target))
         if hold is not None:
             return hold
     elif action.kind == DELETE_BRANCH:
@@ -1169,7 +1193,7 @@ def reap(project_dir: Path, worktree: str) -> list[Step]:
     if proof is None:
         return [Step(name, KEPT, "its work is not integrated: merge it into this branch first, or abandon "
                                  "it deliberately with `git worktree remove` and say why")]
-    hold, has_submodules = _submodule_hold(Path(path))
+    hold, has_submodules = _removal_hold(Path(path))
     if hold is not None:
         return [Step(name, KEPT, hold)]
     ok, detail = _remove_worktree(project_dir, path, force=has_submodules, sha=sha, proof=proof)
@@ -1212,6 +1236,9 @@ def _finish_removal(project_dir: Path, path: str, record: dict, marker: dict) ->
     if not tree.is_dir():
         return [Step(name, KEPT, "an earlier removal stopped partway and its directory is gone; "
                                  "`git worktree prune` drops what is left of it")]
+    nested = _nested_hold(project_dir, tree)
+    if nested is not None:
+        return [Step(name, KEPT, nested)]
     if not (tree / ".git").exists():
         # git deletes the tree in directory order, and the `.git` file can go
         # early; without it no git command recognises the worktree. Its content

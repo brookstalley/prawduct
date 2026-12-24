@@ -1114,10 +1114,7 @@ def _rule_verify_resolutions_fires(
     if not actionable:
         return False
 
-    prior_files = data.get("files_reviewed")
-    if not isinstance(prior_files, list) or not prior_files:
-        return False
-    prior_set = {f for f in prior_files if isinstance(f, str) and f.strip()}
+    prior_set = {f for f in coverage_algebra.reviewed_surface(data) if f.strip()}
     if not prior_set:
         return False
 
@@ -1223,10 +1220,7 @@ def _rule_postfix_fix_fires(
     # delta, and `_committed_files_since` below would take exactly that diff.
     if not _commit_is_ancestor(project_dir, commit_reviewed):
         return ""
-    prior_files = data.get("files_reviewed")
-    if not isinstance(prior_files, list) or not prior_files:
-        return ""
-    prior_set = {f for f in prior_files if isinstance(f, str) and f.strip()}
+    prior_set = {f for f in coverage_algebra.reviewed_surface(data) if f.strip()}
     if not prior_set:
         return ""
     delta = {
@@ -1778,11 +1772,14 @@ _BOUNDARY_CUMULATIVE_FINAL_WHY = (
 
 
 def chain_naming_fact(chain: list[dict]) -> "dict | None":
-    """The NEWEST fact on ``chain`` that names any chunk, else ``None`` — the
-    fact a chunk-less ``verify-resolutions`` pass inherits its chunks, and how
-    they were named, from."""
+    """The NEWEST fact on ``chain`` that answers which chunks it reviewed, else
+    ``None`` — the fact a chunk-less ``verify-resolutions`` pass inherits its
+    chunks, and how they were named, from. Naming a chunk answers, and so does
+    declaring none: walking past that would hand the pass an earlier review's
+    chunks for work said to complete nothing."""
     for fact in chain:
-        if plan_status.fact_chunks(fact.get("body") or {}):
+        body = fact.get("body") or {}
+        if plan_status.fact_chunks(body) or plan_status.declares_no_chunk(body):
             return fact
     return None
 
@@ -1790,7 +1787,7 @@ def chain_naming_fact(chain: list[dict]) -> "dict | None":
 def chain_named_chunks(chain: list[dict]) -> list[str]:
     """The chunk ids :func:`chain_naming_fact` names, as it spells them — so a
     chunk-less ``verify-resolutions`` pass inherits the chunk review it
-    verifies. ``[]`` when no fact on the chain names a chunk. The one
+    verifies. ``[]`` when that fact declared none, or no fact answers. The one
     inheritance rule, read by :func:`chain_certified_chunks` and by
     ``critic_consolidate``'s ``verify-resolutions`` proposal."""
     fact = chain_naming_fact(chain)
@@ -1800,8 +1797,7 @@ def chain_named_chunks(chain: list[dict]) -> list[str]:
 def chain_certified_chunks(progress: PlanProgress, chain: list[dict]) -> "tuple | None":
     """The chunks ``chain`` reviewed, when its own facts certified every one; else ``None``.
 
-    The reviewed chunks are those the NEWEST fact on the chain that names any
-    names (:func:`plan_status.fact_chunks`, the one reader of the field), so a
+    The reviewed chunks are those :func:`chain_named_chunks` reads, so a
     chunk-less ``verify-resolutions`` pass inherits the chunk review it
     verifies — and an earlier chunk's review further back on the chain does
     not widen the set. They are certified BY THE CHAIN when
@@ -2103,10 +2099,13 @@ def boundary_review_on_chain(chain: list[dict]) -> bool:
     a plan with ``## Status`` boxes, a box awaiting its tick reads the same as
     one still to build. The review's mode can: a ``cumulative`` is the
     end-of-plan or pre-PR review, so no later chunk review is coming to carry
-    anything, and nothing may defer.
+    anything, and nothing may defer. One declared to complete no chunk is the
+    exception: it read work still being built, so it is not the boundary's.
     """
     return any(
-        str((f.get("body") or {}).get("mode", "")).startswith("cumulative") for f in chain
+        str((f.get("body") or {}).get("mode", "")).startswith("cumulative")
+        and not plan_status.declares_no_chunk(f.get("body") or {})
+        for f in chain
     )
 
 
@@ -2222,10 +2221,7 @@ def extension_deferral_owed(
     else:
         if not getattr(plan, "is_legacy", False) or progress.current_id is None:
             return None
-        named = next(
-            (ids for ids in (plan_status.fact_chunks(f.get("body") or {}) for f in chain) if ids),
-            [],
-        )
+        named = chain_named_chunks(chain)
         current = buildplan_refs._normalize_chunk_id(str(progress.current_id))
         if current not in {buildplan_refs._normalize_chunk_id(c) for c in named}:
             return None

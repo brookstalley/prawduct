@@ -309,6 +309,30 @@ class TestWorktrees:
         (wt / "build.log").write_text("noise")
         assert targets(plan(clone), REMOVE_WORKTREE)
 
+    def test_a_sibling_holding_an_agents_worktree_is_kept_until_that_one_goes(self, clone, tmp_path):
+        """Git ignores the host's folder, so the outer tree reads clean while the
+        agent's uncommitted file is inside what a removal deletes."""
+        outer = self._finished_worktree(clone, tmp_path, "outer")
+        (clone / ".git" / "info").mkdir(exist_ok=True)
+        (clone / ".git" / "info" / "exclude").write_text("**/.claude/worktrees/\n")
+        proposed = plan(clone)
+        inner = outer / ".claude" / "worktrees" / "agent-x"
+        git(outer, "worktree", "add", "-q", "--detach", str(inner))
+        (inner / "new.py").write_text("unsaved")
+        assert git(outer, "status", "--porcelain") == "", "precondition: reads clean"
+
+        assert str(outer.resolve()) not in targets(plan(clone), REMOVE_WORKTREE)
+        [removal] = [a for a in proposed.actions if a.kind == REMOVE_WORKTREE]
+        assert "holds another worktree" in gh._reprove(clone, removal, "origin")
+        [step] = gh.reap(clone, str(outer))
+        assert step.result == gh.KEPT and "holds another worktree" in step.detail
+        record = next(r for r in gh.gitstate.worktree_records(clone) if r["worktree"] == str(outer.resolve()))
+        [step] = gh._finish_removal(clone, str(outer.resolve()), record, {"head": record["HEAD"], "proof": "HEAD"})
+        assert step.result == gh.KEPT and (inner / "new.py").exists()
+
+        git(clone, "worktree", "remove", "--force", str(inner))
+        assert gh.reap(clone, str(outer))[0].result == gh.REMOVED
+
     def test_a_locked_sibling_is_kept(self, clone, tmp_path):
         locked = self._finished_worktree(clone, tmp_path, "agent")
         git(clone, "worktree", "lock", "--reason", "claude agent running", str(locked))

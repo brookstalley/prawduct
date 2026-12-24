@@ -516,6 +516,47 @@ def current_branch(project_dir: Path) -> str | None:
         return None
 
 
+#: Where the host keeps its agents' checkouts, as the line it adds to a clone's
+#: ``info/exclude`` for itself.
+AGENT_WORKTREES_RULE = b"**/.claude/worktrees/"
+
+
+def ignore_agent_worktrees(project_dir: Path) -> "str | None":
+    """Have git ignore the host's agent worktrees in this clone; the reason when
+    it could not, else ``None``.
+
+    Each is another checkout, so its coming or going is no change to this one.
+    The host excludes them itself, but not in every clone, and there each one
+    read as uncommitted work (#1364). It is git's own rule and not a filter on
+    one read, because a dozen reads list untracked files and a builder's
+    ``git add -A`` must agree with all of them. ``info/exclude`` is local to
+    the clone, so no product commits a line for it."""
+    # git judges a path that does not exist as a file, so a `.gitignore` that
+    # ignores files and re-includes directories (`*`, `!*/`) reads as ignored
+    # here. Such a file outranks the rule below too: nothing here could help it.
+    probe = ("check-ignore", "-q", ".claude/worktrees/agent")
+    rc, _out = _run_git_text(project_dir, *probe)
+    if rc == 0:
+        return None
+    if rc != 1:
+        return "git could not say whether .claude/worktrees/ is ignored"
+    common = git_common_dir(project_dir)
+    if common is None:
+        return "this clone's git directory could not be found"
+    path = common / "info" / "exclude"
+    try:
+        path.parent.mkdir(exist_ok=True)
+        held = path.read_bytes() if path.exists() else b""
+        if AGENT_WORKTREES_RULE not in held.splitlines():
+            with path.open("ab") as fh:
+                fh.write((b"\n" if held and not held.endswith(b"\n") else b"") + AGENT_WORKTREES_RULE + b"\n")
+    except OSError as exc:
+        return f"{path} could not be written ({exc})"
+    if _run_git_text(project_dir, *probe)[0] != 0:
+        return "a .gitignore in this repo re-includes it, which outranks the clone's own rule"
+    return None
+
+
 def _run_git_text(project_dir: Path, *args: str) -> tuple[int, str]:
     """``(returncode, stdout)`` of one read-only git call; ``(-1, "")`` when git
     could not be run. Never raises. Decodes with ``surrogateescape`` so a path

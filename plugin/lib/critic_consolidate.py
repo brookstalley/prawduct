@@ -69,7 +69,7 @@ staleness" defect class this plan deletes.
 from __future__ import annotations
 
 import fnmatch
-import hashlib
+import itertools
 import json
 import os
 import re
@@ -1437,6 +1437,20 @@ def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
     return line
 
 
+#: The inner BLOCKING set, in the stage-keyed rigor norm's own sentence
+#: (`.prawduct/artifacts/nonfunctional-requirements.md`, "Review rigor is
+#: stage-keyed"). One home in code for every directive that narrows a review
+#: to it — a verify pass, and a boundary repeat's files already read — so the
+#: two cannot come to name two sets. `tests/test_v5_methodology.py` pins it to
+#: the norm and to the prose carriers.
+INNER_BLOCKING_SET = (
+    "a test failure in the evidence; a test deleted or weakened; changed behavior with no"
+    " test at all; a silently dropped requirement; exploitable security in changed code; a"
+    " cross-component contract break; a norm departure without a recorded decision; an"
+    " unlisted dependency"
+)
+
+
 #: Delivered at `verify-resolutions` DISPATCH, before
 #: :data:`RESOLUTION_IS_A_CLAIM_DIRECTIVE` — same reader, same moment, and the
 #: other half of what makes a re-review terminate. That one governs the
@@ -1503,7 +1517,7 @@ def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
 VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     "PRAWDUCT: this pass answers one question — were the prior findings"
     " resolved? A NEW finding here is one of the inner BLOCKING set, or it is"
-    " not a finding: a test failure in the evidence; a test deleted or weakened; changed behavior with no test at all; a silently dropped requirement; exploitable security in changed code; a cross-component contract break; a norm departure without a recorded decision; an unlisted dependency."
+    f" not a finding: {INNER_BLOCKING_SET}."
     " **The test is membership in that set, never the severity a table"
     " prints** — a `→ BLOCKING` outside it (a learnings budget row, an"
     " undocumented decision that departs from no norm) is an observation here,"
@@ -1515,8 +1529,8 @@ VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     " `{name, goal, recommendation, about: {review_id, fid}}`, `about` naming"
     " the prior finding or observation whose fix it judges; one without it is"
     " dropped. A name, tighter prose, another test shape: leave it, because the"
-    " boundary review re-reads this delta at full severity, and your note would"
-    " buy a round to fix it now. An entry you rate"
+    " boundary review reads unread files in full, and your note would buy a"
+    " round to fix it now. An entry you rate"
     " `blocking` is refused there: a BLOCKING item is a finding."
     " The set is the norm's and it is exact — it neither adds a class the norm"
     " does not name nor drops one it does. Five shapes a fix delta actually"
@@ -1631,6 +1645,49 @@ FINDING_SCOPE_DIRECTIVE = (
 )
 
 
+#: The manifest and fact keys of a narrowed repeat ``cumulative``: the subject
+#: files a boundary review on this branch already rated, rated now for BLOCKING
+#: only (:func:`narrowed_subject`), and those of them whose change crossed a
+#: structural signal, so Goals 5-7 are asked of that change too, still for
+#: BLOCKING only.
+FILES_BLOCKING_ONLY_KEY = "files_blocking_only"
+FILES_SHAPE_REOPENED_KEY = "files_shape_reopened"
+#: The fact key counting the findings consolidation recorded as observations
+#: because every file they name is in :data:`FILES_BLOCKING_ONLY_KEY`.
+FINDINGS_NARROWED_KEY = "findings_narrowed"
+
+
+def narrowed_cumulative_directive(blocking_only: "list[str]", reopened: "list[str]") -> str:
+    """The rule a narrowed repeat ``cumulative``'s reviewer reads: which subject
+    files it rates for BLOCKING only, which of them reopen the shape goals, and
+    that everything else in its subject gets the full read. Rendered by
+    :func:`dispatch_directives` when the manifest narrows anything; the inner
+    BLOCKING set is :data:`INNER_BLOCKING_SET`, the sentence the verify
+    directive embeds too. Consolidation enforces the rule
+    (:func:`narrow_blocking_only_findings`), so this is how the reviewer knows
+    it, not what makes it hold."""
+    text = (
+        "PRAWDUCT: a boundary review on this branch already rated each of these files on every"
+        f" goal, and each has changed since: {', '.join(blocking_only)}. Ask of each only"
+        " whether its change ships something broken. From Goals 1-3 a finding on them is one"
+        f" of the inner BLOCKING set — {INNER_BLOCKING_SET}; from Goal 4, the Records Pass and"
+        " the framework checks, whatever they rate BLOCKING. Anything you would rate lower is"
+        " an observation (your report's `### Observations` and your partial's `observations`"
+        " array), never a finding. Goals 5-7 are not asked of them"
+    )
+    if reopened:
+        text += (
+            f", except of the change to {', '.join(reopened)}, which touches a declared risk"
+            " surface or a dependency manifest: ask Goals 5-7 of that change too, and report"
+            " only what is BLOCKING"
+        )
+    return text + (
+        ". Every other file in `files_reviewed` no boundary review on this branch has read:"
+        " rate it on every goal at full severity. Consolidation records a finding below"
+        " BLOCKING whose files are all in the list above as an observation."
+    )
+
+
 def dispatch_directives(
     manifest: dict,
     facts: list[dict],
@@ -1642,8 +1699,8 @@ def dispatch_directives(
     their order. The one renderer: ``critic-begin`` prints this list last in its
     output (the reviewing fork's copy), and :func:`begin_review` writes the same
     list into the manifest as ``dispatch_directives`` when it sets a
-    ``reviewer_model``, because a reviewer the fork hands the review to never
-    sees the fork's tool output.
+    ``reviewer_model`` or a three-reviewer roster, because a reviewer the fork
+    hands the review to never sees the fork's tool output.
 
     Keyed off the manifest's own mode rather than a raw ``--mode`` argument:
     ``begin_review`` canonicalizes the token, and a ``verify-resolutions``
@@ -1666,7 +1723,9 @@ def dispatch_directives(
     :data:`FINDING_SCOPE_DIRECTIVE` is owed to whichever modes read
     ``goals-1-3.md``, which has no room for it, and ``verify-resolutions`` is in
     both sets — so it renders outside the verify-only branch while keeping its
-    place in the order. ``final`` and ``cumulative`` are owed none.
+    place in the order. ``final`` is owed none, and ``cumulative`` only
+    :func:`narrowed_cumulative_directive`, when it narrows anything: a severity
+    narrowing, so it renders where the verify pass's does.
 
     ``counted`` is :func:`gate_counted_blockers`' answer at the manifest's
     ``base_tree``: the roll-call names every blocker the gate still counts
@@ -1680,6 +1739,10 @@ def dispatch_directives(
         directives.append(VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE)
         if manifest.get("narrow_cleared"):
             directives.append(NARROW_CLEARED_DIRECTIVE)
+    if manifest.get(FILES_BLOCKING_ONLY_KEY):
+        directives.append(narrowed_cumulative_directive(
+            manifest[FILES_BLOCKING_ONLY_KEY], manifest.get(FILES_SHAPE_REOPENED_KEY) or []
+        ))
     if verbose_mode in {MODE_TOKEN_TO_VERBOSE[token] for token in GOALS_1_3_MODES}:
         directives.append(FINDING_SCOPE_DIRECTIVE)
     if is_verify:
@@ -1777,11 +1840,12 @@ NEW_CHUNK_KIND = "new-chunk"
 def _new_chunk_refusal(
     project_dir: Path,
     plan: "Path | None",
-    prior_body: dict,
+    prior: dict,
     dispatch_commit: "str | None",
     facts: list[dict],
     committed_head_tree: str,
     *,
+    declared: "list[str] | None",
     delta: "list[str]",
     graded_tree: str,
     committed_differs: bool,
@@ -1806,13 +1870,23 @@ def _new_chunk_refusal(
     which reviews count as full (:data:`FULL_ROUND_MODES`; a review whose mode
     does not read is not one) and words the refusal.
 
+    **After a review declared to complete no chunk, the chunk it read part of is
+    unfinished**, so a commit naming that chunk may be its fix or its rest, and
+    no subject tells them apart. It is a fix when the line of such reviews left
+    something to fix (a finding on the prior, or a blocker still open) and the
+    delta stays inside the files they read; anything else is more of the chunk,
+    and an earlier commit naming it does not make it seen. Nor can such a pass
+    name a chunk: that would complete, at BLOCKING only, what nobody reviewed
+    whole.
+
     When the plan or git cannot answer, the pass dispatches as it would have
     before this check existed, and the note names the unchecked trust: the
     alternative refuses every fix round on a misconfigured base, which costs
     more than the escape it guards. No plan (an unbound checkout) has no chunks
     to carry, so it is no failure and gets no note."""
-    from . import plan_status  # noqa: PLC0415 — lazy, as this module's other lib imports are
+    from . import critic_mode, plan_status  # noqa: PLC0415 — lazy, as this module's other lib imports are
 
+    prior_body = prior.get("body") or {}
     since = evidence.review_anchor(prior_body)
     if plan is None or not gitstate.is_object_id(since) or not gitstate.is_object_id(dispatch_commit):
         return None, None
@@ -1822,11 +1896,31 @@ def _new_chunk_refusal(
         if isinstance(fact, dict) and fact.get("kind") == "review"
         and mode_token_of((fact.get("body") or {}).get("mode")) in FULL_ROUND_MODES
     ]
-    read_before = set(prior_body.get("files_reviewed") or [])
-    answer = plan_status.chunks_first_built_in(
-        plan, project_dir, since=since, head=dispatch_commit, full_reviews=full_reviews,
-        paths=[p for p in delta if p not in read_before], at=graded_tree,
-    )
+    read_before = set(coverage_algebra.reviewed_surface(prior_body))
+    unfinished = plan_status.declares_no_chunk(prior_body)
+    fixes_only = False
+    if unfinished:
+        line = list(itertools.takewhile(
+            lambda f: plan_status.declares_no_chunk(f.get("body") or {}),
+            critic_mode.branch_review_chain(project_dir, facts, prior),
+        ))
+        for fact in line:
+            read_before |= set(coverage_algebra.reviewed_surface(fact.get("body") or {}))
+        resolved = coverage_algebra.resolution_index(facts)
+        fixes_only = not set(coverage_algebra.judgeable_files(delta)) - read_before and (
+            bool(prior_body.get("findings"))
+            or any(coverage_algebra.unresolved_blocking(f, resolved) for f in line)
+        )
+    if unfinished and declared:
+        answer: "list[str] | str" = list(declared)
+    elif fixes_only:
+        answer = []
+    else:
+        answer = plan_status.chunks_first_built_in(
+            plan, project_dir, since=since, head=dispatch_commit, full_reviews=full_reviews,
+            paths=[p for p in delta if unfinished or p not in read_before], at=graded_tree,
+            unfinished=unfinished,
+        )
     if isinstance(answer, str):
         return None, (
             "could not check whether this pass carries new chunk work, so it is "
@@ -1846,7 +1940,9 @@ def _new_chunk_refusal(
             "which no full review has seen. A verify-resolutions pass is trusted to "
             "carry only fixes and rates its delta at BLOCKING only, so new work in it "
             f"would pass every gate unreviewed. Re-dispatch as `{fallback}` with "
-            f"`--chunks {','.join(answer)}`: {why}."
+            f"`--chunks {','.join(answer)}`"
+            + (f", or `--chunks {NO_CHUNKS}` if it is still unfinished" if unfinished else "")
+            + f": {why}."
         ),
     }, None
 
@@ -2379,7 +2475,13 @@ def restore_refusal(prawduct_dir: Path, present: list[str], active: bool) -> str
             "    prawduct-hook critic-end"
         )
     state, missing = pending_state(prawduct_dir)
-    if state == "complete":
+    native_wait = native_wait_reading(prawduct_dir) if state == "complete" else None
+    if native_wait:
+        remedy = (
+            f"  On disk: {native_wait}\n"
+            "  Restore once it has consolidated."
+        )
+    elif state == "complete":
         remedy = (
             "  On disk: every reviewer has reported. That review is FINISHED and needs\n"
             "  only consolidation — record it first, then restore:\n"
@@ -2698,6 +2800,9 @@ def signals_line(manifest: dict) -> str:
         line += f" · Span: bounded from {manifest.get('bounded_from')}"
     elif span == SPAN_FULL:
         line += " · Span: full"
+        carried = manifest.get(coverage_algebra.FILES_CARRIED_KEY)
+        if carried:
+            line += f", {len(carried)} file(s) carried as `files_context`"
     elif span == SPAN_RELEASE:
         line += f" · Span: release from {str(manifest.get('base_commit') or '?')[:12]}"
         since = manifest.get("files_since_anchor")
@@ -3134,9 +3239,9 @@ def _round_budget_verdict(
     cadence step (:func:`_cadence_round_ids`), ``incoming_is_cadence`` is true
     and the verdict is never ``exhausted``.
 
-    **The unit is the SCOPE, not the branch, and the two are not the same
-    question.** The declared ceiling bounds one body of work, and a branch is
-    only sometimes that: it may carry two scopes, in which case one charges the
+    **The unit is the SCOPE where the dispatch has one, not the branch, and the
+    two are not the same question.** The declared ceiling bounds one body of
+    work, and a branch is only sometimes that: it may carry two scopes, in which case one charges the
     other, and on a trunk-based repo (which ``base_branch:`` supports) the
     ``merge_base..HEAD`` span is zeroed by every push, so a default-ON stopping
     rule could never fire — silently, which is the worst way for a control to be
@@ -3162,12 +3267,14 @@ def _round_budget_verdict(
     bought a round yet still answers by lineage and nothing about the ordinary
     branch shape moves.
 
-    **An unresolved scope is UNAVAILABLE, never a fallback to the branch.**
-    Without a scope there is no body of work to bound, and answering a different
-    question than the one declared is how a control becomes a thing nobody can
-    predict. It also keeps sweep and census over one set — the refusal renders
-    the scope's census, so a scope that does not resolve has nothing to render
-    and must not be sweeping either.
+    **With no scope the unit is the branch's UNPLANNED rounds** (owner ruling
+    2026-12-17): the members of that same set whose review resolved no scope
+    either and was recorded on this branch's name. Uncounted, a branch no plan
+    claims had no stopping rule at all. Both narrowings keep one body of work
+    from paying for another: a round a plan's scope owns is that scope's to
+    charge, and a round bought on a branch since merged in was that branch's.
+    Sweep and census stay over this one set. A detached HEAD names no branch,
+    so there the count is unavailable.
 
     **Unavailable never refuses.** A stopping rule whose count cannot be derived
     must fail toward selling the round: the cost of a round that need not have
@@ -3181,27 +3288,31 @@ def _round_budget_verdict(
     budget = core.review_round_budget(prawduct_dir)
     if budget is None:
         return {"status": "disabled"}
-    if not scope:
+    on_branch = None if scope else gitstate.current_branch(project_dir)
+    if not scope and not on_branch:
         return {
             "status": "unavailable",
-            "reason": "this dispatch resolved no build-plan scope, and the "
-            "budget bounds one body of work rather than one branch",
+            "reason": "this dispatch resolved no build-plan scope, and HEAD is on "
+            "no branch whose rounds could be counted instead",
         }
 
     store = evidence.read_facts(project_dir)
     if store["status"] == "error":
         return {"status": "unavailable", "reason": store["reason"]}
     facts = store.get("facts") or []
-    branch = coverage.branch_review_ids(project_dir, facts, scope=scope)
+    branch = coverage.branch_review_ids(project_dir, facts, scope=scope or None)
     if branch["status"] != "ok":
         return {"status": "unavailable", "reason": branch["reason"]}
 
-    body_of = {
-        f.get("id"): (f.get("body") or {})
-        for f in facts
-        if f.get("kind") == "review"
-    }
+    reviews = {f.get("id"): f for f in facts if f.get("kind") == "review"}
+    body_of = {rid: (f.get("body") or {}) for rid, f in reviews.items()}
     in_scope = branch["review_ids"]
+    if not scope:
+        in_scope = [
+            rid for rid in in_scope
+            if not body_of[rid].get("scope")
+            and (reviews[rid].get("actor") or {}).get("branch") == on_branch
+        ]
     cadence = _cadence_round_ids(in_scope, body_of)
     # The dispatch being asked about, walked after every recorded round. The
     # ceiling caps the rounds past the plan's cadence, so a dispatch that is
@@ -3269,7 +3380,9 @@ def _cadence_round_ids(review_ids: "list[str]", body_of: dict) -> "set[str]":
     it is the release's own step, run on the integration branch, not a round
     on any scope's body of work, and refusing it would hold a ``per_release``
     release with ``--force`` its only route. It takes no scope's boundary slot
-    either, so the scope's own first boundary review stays free.
+    either, so the scope's own first boundary review stays free. Nor does a
+    ``cumulative`` declared to complete no chunk: it reads work still being
+    built, and it is charged.
     """
     from . import buildplan_refs, plan_status  # noqa: PLC0415 — lazy, as this module's other lib imports are
 
@@ -3288,7 +3401,8 @@ def _cadence_round_ids(review_ids: "list[str]", body_of: dict) -> "set[str]":
             buildplan_refs._normalize_chunk_id(c)
             for c in plan_status.fact_chunks(body)
         }
-        if stage_of(mode) == STAGE_BOUNDARY and not boundary_seen:
+        unfinished = plan_status.declares_no_chunk(body)
+        if stage_of(mode) == STAGE_BOUNDARY and not boundary_seen and not unfinished:
             cadence.add(rid)
             boundary_seen = True
         elif named - reviewed:
@@ -3343,10 +3457,11 @@ def _refuse_over_budget(
         f"round budget exhausted — this work bought {budget['spent']} full "
         f"review round(s) {counted} against a budget of {budget['budget']}"
         + (
-            f", not counting the {cadence} its plan's cadence bought (each "
+            f", not counting the {cadence} owed whatever the loops spent (each "
             "chunk's first review, and the first boundary review)"
             if cadence else ""
         )
+        + ("" if scope else "; this dispatch resolved no build-plan scope, so the branch's rounds that resolved none are the count")
     )
     swept = dispositions.auto_accept(project_dir, budget["review_ids"], reason=reason)
     # Each sweep ACCEPT travels to other clones like any other answer, attached
@@ -3715,9 +3830,15 @@ CHUNKS_UNNAMED_KIND = "chunks-unnamed"
 
 #: The `--chunks` value accepting the proposal as it stands: nothing is declared,
 #: the review names what it would have named, and only the question is skipped.
-#: It promises nothing about what stays open, because no flag controls that: a
-#: range's subjects certify by span whatever is named (#1082).
+#: It promises nothing about what stays open: a range's subjects certify by span
+#: whatever is named (#1082), unless :data:`NO_CHUNKS` is declared.
 PROPOSED_CHUNKS = "proposed"
+
+#: The `--chunks` value declaring that the review completes no chunk: the work it
+#: covers is part of one still being built. Recorded as a declared empty set
+#: (:func:`plan_status.declares_no_chunk`), which also refuses the span credit a
+#: commit subject naming the chunk would give (owner ruling 2026-12-17).
+NO_CHUNKS = "none"
 
 #: A `cumulative` dispatch on a branch whose added lines `check-pr-hygiene` would
 #: refuse for a credential shape: the waiver or removal belongs before the PR's
@@ -3735,7 +3856,7 @@ def _declared_chunks(
 
     ``declared`` is ``None`` when nothing was declared (the proposal stands in
     later), :data:`PROPOSED_CHUNKS` alone included, ``[]`` when no plan is bound
-    (nothing can be named), else the ids
+    (nothing can be named) or :data:`NO_CHUNKS` was given, else the ids
     as the plan prints them, deduplicated, in plan order. ``refusal`` is the
     ``unknown-chunk`` error result when an id is not one the plan declares —
     read from :func:`plan_status.chunk_states` over no facts, so the roster
@@ -3747,7 +3868,7 @@ def _declared_chunks(
     wanted = [str(c).strip() for c in chunks if str(c).strip()]
     if wanted == [PROPOSED_CHUNKS]:
         return None, None
-    if plan_path is None:
+    if plan_path is None or wanted == [NO_CHUNKS]:
         return [], None
     from . import buildplan_refs, plan_status, work_unit  # noqa: PLC0415 — lazy; pulls the plan readers
 
@@ -3885,7 +4006,11 @@ def _dispatch_proposal(
                 k: dict(evidence_by_norm[buildplan_refs._normalize_chunk_id(k)])
                 for k in chunks if buildplan_refs._normalize_chunk_id(k) in evidence_by_norm
             },
-            declared=inherited_declared,
+            # An empty set is "declared none" only when that review declared it;
+            # one emptied by a retraction declares nothing.
+            declared=(
+                inherited_declared if chunks or plan_status.declares_no_chunk(naming) else None
+            ),
         )
     return plan_status.chunk_proposal(
         Path(plan_path), store, list(files_changed), mode_token, repo_dir=Path(project_dir),
@@ -3893,6 +4018,13 @@ def _dispatch_proposal(
         head_tree=head_tree,  # chunk_proposal guards it: a malformed id names fewer
         head=head_commit,  # the commit this dispatch captured, never a HEAD that moved since
     )
+
+
+#: The answer both exit-8 refusals offer a builder whose chunk is half built.
+_NO_CHUNKS_LINE = (
+    f"`--chunks {NO_CHUNKS}` if this is part of a chunk still being built: "
+    "the work is reviewed and every chunk stays open"
+)
 
 
 def _chunks_unnamed_reason(proposal, mode_token: str, scope: "str | None") -> str:
@@ -3912,6 +4044,7 @@ def _chunks_unnamed_reason(proposal, mode_token: str, scope: "str | None") -> st
     ]
     kept = f"chunk(s) {', '.join(proposal.chunks)}" if proposal.chunks else "no chunk"
     lines.append(f"    `--chunks {PROPOSED_CHUNKS}` to name {kept} and leave the others open")
+    lines.append(f"    {_NO_CHUNKS_LINE}")
     if mode_token == "cumulative":
         # A `final` reviews work not committed yet, so no subject can name it.
         form = plan_status.CHUNK_SUBJECT_FORM.replace("<scope>", scope or "<scope>")
@@ -3943,17 +4076,19 @@ def _chunks_ambiguous_reason(proposal) -> str:
     lines.append(
         f"  with `--chunks {','.join(proposal.chunks)}` if this review is all of their work"
     )
+    lines.append(f"  with {_NO_CHUNKS_LINE}")
     return "\n".join(lines)
 
 
 # --- The paired native review (#1130) ------------------------------------------
 #
-# On a development build, every boundary review — and a sample of the inner
-# `chunk` and `verify-resolutions` reviews — also runs the host's native
-# `/code-review` over the same interval, so the two can be compared before any
-# Critic goal is ceded to it. The Critic itself is unchanged: the native review
-# is a second instrument its dispatch starts beside the reviewers, it rates and
-# blocks nothing, and consolidation never waits for it. What the host does, as
+# On a development build, every boundary review and every inner `chunk` and
+# `verify-resolutions` review also runs the host's native `/code-review` over
+# the same interval (#1130, #1355). The native review is a second instrument the
+# dispatch starts beside the reviewers. Its wrapper rates its findings against
+# the Critic's (#1355), and consolidation waits for that rated list, up to a
+# limit, so the round's record holds both; an item rated BLOCKING gates like a
+# Critic BLOCKING finding (`merge_native`). What the host does, as
 # measured rather than documented, is in
 # `.prawduct/research/native-review-paired/host-facts-2026-11-12.md` of the
 # prawduct repo.
@@ -3969,34 +4104,21 @@ NATIVE_REVIEW_LEVEL = "high"
 #: a level the host reserves for an explicit request — ``max``, and ``ultra``,
 #: the cloud review. The validator refuses a manifest carrying one.
 NATIVE_REVIEW_FORBIDDEN = ("--fix", "--comment", "--post", "max", "ultra")
-#: The inner reviews that pair, one in this many of them. Inner reviews are
-#: where most of the Critic's correctness reviewing happens, and pairing every
-#: one would roughly triple the experiment's spend; one in six collects an
-#: inner sample about the size of #1130's sixty boundary pairs within its four
-#: weeks at the measured rate. Inner pairs do not count toward #1130's stop.
+#: The inner reviews that pair. Every one does, on a development build: once a
+#: native BLOCKING gates, a round that skipped the native review would gate on
+#: less than its neighbours, and the owner ruled the every-round pairing a trial
+#: whose cost per round is recorded so it can be weighed (2026-12-23). It
+#: replaced a one-in-six sample by review id (#1166).
 NATIVE_REVIEW_INNER_MODES = ("chunk", "verify-resolutions")
-NATIVE_REVIEW_INNER_SAMPLE = 6
-
-
-def native_review_sampled(review_id: "str | None") -> bool:
-    """Whether an inner review falls in the sample — decided by its id, so the
-    same review always gets the same answer and no clock or random state picks
-    what is measured."""
-    if not isinstance(review_id, str) or not review_id:
-        return False
-    digest = hashlib.sha256(review_id.encode("utf-8", "surrogateescape")).hexdigest()
-    return int(digest, 16) % NATIVE_REVIEW_INNER_SAMPLE == 0
 
 
 def native_review_pairing(
     prawduct_dir: Path, mode_token: str, *, version: "str | None" = None,
-    review_id: "str | None" = None,
 ) -> "tuple[bool, str]":
     """Whether this dispatch pairs a native review, and why not when it does
-    not. Pairs every ``cumulative`` review, and a ``chunk`` or
-    ``verify-resolutions`` review whose id falls in the sample, on a development
-    build (``version``, default the running plugin's), in a repo that has not
-    set ``native_review_pairing: false``.
+    not. Pairs every ``cumulative``, ``chunk`` and ``verify-resolutions``
+    review on a development build (``version``, default the running plugin's),
+    in a repo that has not set ``native_review_pairing: false``.
 
     Only an explicit ``false`` opts out: pairing is the development build's
     default, so a misspelt value keeps the measurement running rather than
@@ -4004,13 +4126,9 @@ def native_review_pairing(
     """
     from . import core  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
-    if mode_token in NATIVE_REVIEW_INNER_MODES:
-        if not native_review_sampled(review_id):
-            return False, f"not in the one-in-{NATIVE_REVIEW_INNER_SAMPLE} sample of {mode_token} reviews"
-    elif mode_token != "cumulative":
+    if mode_token not in (*NATIVE_REVIEW_INNER_MODES, "cumulative"):
         return False, (
-            "only a cumulative review and a sample of chunk and verify-resolutions "
-            f"reviews pair, and this is {mode_token}"
+            f"only cumulative, chunk and verify-resolutions reviews pair, and this is {mode_token}"
         )
     if not core.is_dev_version(core.PRAWDUCT_VERSION if version is None else version):
         return False, "a released build never pairs"
@@ -4036,7 +4154,9 @@ def native_review_prompt(review_id: str, worktree: str, args: str) -> str:
     tree, at the path ``prepare`` prints, because the harness refuses an
     isolated agent's Write to the session's files; ``record`` copies it across.
     The session-side path is deliberately not named here, so it cannot be
-    written to."""
+    written to. The rated list follows the same road (#1355): ``brief`` says
+    what to rate and where to write it, and ``submit`` copies it across and
+    consolidates the round, which waits for it."""
     from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
     return (
@@ -4056,8 +4176,16 @@ def native_review_prompt(review_id: str, worktree: str, args: str) -> str:
         "worktree's root and never in the session's checkout (the harness refuses that Write "
         "from your worktree), and run "
         f"`{native_review_record_command(review_id, worktree)}`: it copies the text into the "
-        "session's checkout and records it. Edit nothing else and fix nothing. Report one "
-        "line: that command's output."
+        "session's checkout and records it. Then rate the review's findings: run "
+        f"`{native_review.brief_command(review_id, worktree)}`. Exit {native_review.BRIEF_EXIT_WAITING} "
+        "means a Critic reviewer has not reported yet: run it again. Exit "
+        f"{native_review.BRIEF_EXIT_CLOSED} means the round closed without the list: stop. Exit 0 prints each native finding, the Critic's items, the rule to rate by, the "
+        "JSON shape and the path in your own worktree to write it to: write it there with the "
+        f"Write tool, then run `{native_review.submit_command(review_id, worktree)}`. If it exits "
+        "1, correct the file as its message says and run it again; if it exits "
+        f"{native_review.SUBMIT_EXIT_ROUND_REFUSED}, your list is in "
+        "and the round itself refused: stop. Edit nothing else and fix nothing. Report one line: "
+        "the last command's output."
     )
 
 
@@ -4165,9 +4293,29 @@ def native_review_line(manifest: dict) -> "str | None":
         "single-pass, before you start reviewing), dispatch ONE general-purpose Agent, "
         'in the background, with `isolation: "worktree"` (it must never run in this '
         f"checkout), with {model} and the manifest's `native_review.prompt` "
-        "verbatim. Do not wait for it, read its result or mention it in your review: "
-        "consolidation never waits for it, and it records itself."
+        "verbatim. Do not read its result or mention it in your review. Once every reviewer "
+        "has reported, the round waits for its rated list, for at most "
+        f"{native_review_wait_minutes()} minutes, and its `submit` consolidates the round. "
+        "If `critic-consolidate` says the round is waiting, wait for this agent's completion "
+        "notice, then run `critic-consolidate` once more and relay what it says: the round's "
+        "NEXT-ACTION, a refusal, or, when the agent's `submit` already closed the round, that "
+        "nothing is pending, in which case relay the `next_action` in "
+        "`.prawduct/.critic-findings.json`. If it still says the round is waiting, the agent ended "
+        f"without its list: run `critic-consolidate {WITHOUT_NATIVE_FLAG}`, which closes the round "
+        "now and records the native list as not read."
     )
+
+
+#: The ``critic-consolidate`` flag that closes a paired round without waiting
+#: for its native rated list.
+WITHOUT_NATIVE_FLAG = "--without-native"
+
+
+def native_review_wait_minutes() -> int:
+    """The native wait in whole minutes, for the dispatch line."""
+    from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
+
+    return max(1, round(native_review.NATIVE_WAIT_SECONDS / 60))
 
 
 def _validate_native_review(block) -> "tuple[bool, str]":
@@ -4189,6 +4337,122 @@ def _validate_native_review(block) -> "tuple[bool, str]":
     if forbidden:
         return False, f"'native_review.args' carries a forbidden argument: {', '.join(forbidden)}"
     return True, ""
+
+
+def _read_sort_for_dispatch(
+    project_dir: Path, head_tree: str, read: dict
+) -> "tuple[dict | None, str | None]":
+    """A repeat cumulative's :func:`gates.read_sort`, and the note the dispatch prints.
+
+    ``(sort, note)``: the three class lists to record and a line naming their
+    counts; ``(None, None)`` on a first review, which has nothing to sort
+    against; ``(None, note)`` when the sort could not be derived, so the
+    dispatch says it has none.
+    """
+    answer = gates.read_sort(project_dir, head_tree, read=read)
+    if answer["status"] == gates.READ_SORT_FIRST:
+        return None, None
+    if answer["status"] != gates.READ_SORT_OK:
+        return None, f"no read sort for this cumulative: {answer['reason']}"
+    sort = answer["sort"]
+    return sort, (
+        f"read sort (recorded as `{gates.READ_SORT_KEY}`): of the bundle's judgeable subject files, "
+        f"{len(sort[gates.READ_NEVER])} "
+        f"never read by this branch's boundary reviews, {len(sort[gates.READ_CHANGED])} "
+        f"changed since rated, {len(sort[gates.READ_UNCHANGED])} unchanged since rated"
+    )
+
+
+def unread_outside_delta(
+    project_dir: Path, frontier_tree: str, head_tree: str, sort: dict
+) -> "list[str]":
+    """The bundle files a bounded repeat's delta (``frontier_tree`` →
+    ``head_tree``) leaves out that the sort says are still owed a read, in
+    bundle order: never read (no boundary review on this branch rated the file
+    on every goal: in practice, what was read before the read record existed),
+    or changed since every rating that vouches for it (in practice, bytes back
+    at ones a review failed with a BLOCKING finding, after a reverted fix).
+    Outside the delta, nothing else would read them. A delta git cannot diff
+    leaves every such file out, so the caller reads the whole bundle."""
+    owed = [f for f in sort[gates.READ_NEVER] + sort[gates.READ_CHANGED]]
+    delta = evidence.tree_diff(project_dir, frontier_tree, head_tree)
+    if delta is None:
+        return owed
+    inside = set(delta)
+    return [f for f in owed if f not in inside]
+
+
+def carries_anything(sort: "dict | None") -> bool:
+    """Whether a base-moved repeat with this sort would read anything differently
+    if it carried (:func:`gates.carry_verdict`): some file to carry or to read
+    for BLOCKING only, and some judgeable file left to rate. With no sort the
+    carry is still asked, so its decline names the missing sort. With every
+    judgeable file unchanged the subject would rate nothing, and answering that
+    is the refusal a cumulative never gives; the whole bundle is read instead,
+    as for a HEAD already reviewed."""
+    if sort is None:
+        return True
+    narrowed = sort[gates.READ_CHANGED] or sort[gates.READ_UNCHANGED]
+    rated = sort[gates.READ_NEVER] or sort[gates.READ_CHANGED]
+    return bool(narrowed and rated)
+
+
+def narrowed_subject(
+    prawduct_dir: Path, subject: "list[str]", sort: dict
+) -> "tuple[list[str], list[str]]":
+    """A bounded repeat's ``(files_blocking_only, files_shape_reopened)``.
+
+    BLOCKING-only is every judgeable subject file :func:`gates.read_sort` does
+    not name as never read: one a boundary review on this branch rated on every
+    goal and that has changed since; one the delta brought back to bytes a
+    review rated; and one the bundle no longer holds (deleted, or back at the
+    base), where what a change can still break is a test or a requirement it
+    took with it. A never-read file, and a subject file that is not judgeable,
+    keep the full read.
+
+    Reopened is the BLOCKING-only files that are themselves a structural
+    signal: on a declared risk surface, or a dependency manifest
+    (:func:`compliance.is_dependency_file`). A risk declaration that does not
+    parse reopens every one: a signal nobody can read is not known not to fire.
+    """
+    from . import compliance, risk  # noqa: PLC0415 — lazy; keeps the import graph flat
+
+    never = set(sort[gates.READ_NEVER])
+    blocking_only = [f for f in coverage_algebra.judgeable_files(subject) if f not in never]
+    if not blocking_only:
+        return [], []
+    surfaces, source = risk.resolve_surfaces(prawduct_dir)
+    if source == risk.SOURCE_UNPARSEABLE:
+        on_surface = set(blocking_only)
+    else:
+        on_surface = {path for path, _surface in risk.surface_matches(blocking_only, surfaces)}
+    reopened = [f for f in blocking_only if f in on_surface or compliance.is_dependency_file(f)]
+    return blocking_only, reopened
+
+
+def narrowed_dispatch_line(
+    subject: "list[str]", blocking_only: "list[str]", reopened: "list[str]", context: "list[str]"
+) -> str:
+    """What a narrowed repeat, bounded or carried, reads, in the builder's words:
+    the files read in full, those read for BLOCKING only (and which of them
+    reopen the shape goals), how many are not rated, and how to buy the whole
+    re-read."""
+    full = [f for f in subject if f not in set(blocking_only)]
+
+    def _names(paths: "list[str]") -> str:
+        return ", ".join(paths) if paths else "none"
+
+    line = (
+        f"this cumulative reads {len(full)} file(s) in full, never read by a boundary review "
+        f"on this branch or not judgeable ({_names(full)}); {len(blocking_only)} for BLOCKING "
+        f"only, read before and changed since ({_names(blocking_only)})"
+    )
+    if reopened:
+        line += f", the shape goals reopened for BLOCKING only on {_names(reopened)}"
+    return line + (
+        f"; and rates none of the other {len(context)} bundle file(s), already read. "
+        "`/prawduct:critic cumulative full` re-reads everything"
+    )
 
 
 def begin_review(
@@ -4251,7 +4515,7 @@ def begin_review(
     ``{"status": "budget-exhausted", ...}`` — the CLI exits 4 — when this
     BODY OF WORK has already bought its declared full-round budget, past the
     rounds its plan's cadence buys (:func:`_cadence_round_ids`). The unit is
-    the build-plan scope, which a branch is only sometimes: see
+    the build-plan scope, else the branch's own unplanned rounds: see
     :func:`_round_budget_verdict` for what bounds the count when lineage cannot. The
     outstanding non-blocking findings are auto-accepted and a census is rendered
     with the refusal; BLOCKING is untouched and still blocks, and
@@ -4305,7 +4569,11 @@ def begin_review(
       bounded review rates the delta and reads the rest of the bundle as
       oracle; record-lint and the chunk proposal grade the whole bundle either
       way. ``--chosen-by`` equal to ``critic_mode.FULL_SPAN_RATIONALE`` (the
-      ``full`` token) asks for the whole bundle.
+      ``full`` token) asks for the whole bundle. A repeat whose base moved stays
+      ``full`` and, when :func:`gates.carry_verdict` allows it, is carried
+      (``span_reason`` :data:`gates.SPAN_FULL_CARRIED`): the files
+      :func:`gates.read_sort` calls unchanged leave ``files_reviewed`` for
+      ``files_carried`` and ride as ``files_context``.
     - ``cumulative`` with ``span_request == "release"`` (``critic-begin --span
       release``, the release batch review, #1232; a ``cumulative`` asked with no
       span derives it where ``boundary_coverage.integration_base_tip`` holds and
@@ -4427,6 +4695,11 @@ def begin_review(
             "reason": active_dispatch_refusal(prawduct_dir, age_s, active),
         }
 
+    # Before anything below lists what is uncommitted, the evidence check
+    # included: a paired native review runs in an agent worktree inside this
+    # checkout, on disk until after consolidation.
+    unignored = gitstate.ignore_agent_worktrees(project_dir)
+
     # STALE-EVIDENCE PRECONDITION (#724) — verify-resolutions only, and BEFORE
     # anything is derived: no scope, no tree capture, no anchor read, no
     # manifest, no marker. That mode rates new findings from the inner BLOCKING
@@ -4536,8 +4809,8 @@ def begin_review(
             if sentence:
                 notes_scope.append(
                     "this review resolved no build-plan scope, so it records none and "
-                    "controls keyed on scope (the round budget among them) cannot see "
-                    f"it: {sentence}"
+                    "no plan's chunk can be certified by it (the round budget counts "
+                    f"it as this branch's unplanned work): {sentence}"
                 )
 
     # The chunks this review names: validated against the graded plan BEFORE
@@ -4547,7 +4820,7 @@ def begin_review(
     declared_chunks, chunk_refusal = _declared_chunks(project_dir, graded_plan, chunks)
     if chunk_refusal is not None:
         return chunk_refusal
-    if graded_plan is None and chunks:
+    if graded_plan is None and chunks and chunks != [NO_CHUNKS]:
         notes_scope.append(
             f"no build plan resolves for this review, so the declared chunk(s) {', '.join(map(str, chunks))} "
             "name nothing and the review records `chunks: []`"
@@ -4555,6 +4828,11 @@ def begin_review(
     # The first chunk named, for the readers keyed on one: record-lint, the
     # review budget, and the `guard-refusal` bodies below.
     chunk = declared_chunks[0] if declared_chunks else None
+
+    if unignored is not None:
+        notes_scope.append(
+            f"an agent worktree under .claude/worktrees/ may read as a change to this tree: {unignored}"
+        )
 
     capture = evidence.capture_tree(project_dir)
     if capture.get("status") != "ok":
@@ -4637,6 +4915,10 @@ def begin_review(
     span_reason: "str | None" = None
     bundle_base_commit: "str | None" = None
     bundle_base_tree: "str | None" = None
+    # A repeat cumulative's bundle files sorted by what this branch's boundary
+    # reviews rated (`gates.read_sort`). On a bounded span it decides the rigor
+    # per subject file (`narrowed_subject`); on a full one it is recorded only.
+    sorted_reads: "dict | None" = None
     # Where a `chunk`/`final` interval started, read at the empty-interval check
     # below: an empty interval whose start is HEAD_COVERED is "the last review
     # already covers HEAD", which is not the same answer as "committed work sits
@@ -4779,6 +5061,7 @@ def begin_review(
 
         bundle_base_commit, bundle_base_tree = base_commit, base_tree
         span = SPAN_FULL
+        sorted_reads, sort_note = _read_sort_for_dispatch(project_dir, head_tree, read_store())
         if (chosen_by or "").strip() == critic_mode.FULL_SPAN_RATIONALE:
             span_reason = gates.SPAN_FULL_OVERRIDE
             notes.append(
@@ -4787,6 +5070,24 @@ def begin_review(
             )
         else:
             frontier = gates.boundary_frontier(project_dir, read=read_store())
+            if frontier["status"] == "bounded" and sorted_reads is not None:
+                # A bounded subject is the delta, so a file still owed a read
+                # outside it would stay unread. The whole bundle reads it, with its
+                # whole change in view; the next repeat is bounded again.
+                unread = unread_outside_delta(
+                    project_dir, frontier["head_tree"], head_tree, sorted_reads
+                )
+                if unread:
+                    shown = ", ".join(unread[:5]) + (f" (+{len(unread) - 5} more)" if len(unread) > 5 else "")
+                    frontier = {
+                        "status": "full", "code": gates.SPAN_FULL_NEVER_READ,
+                        "reason": (
+                            f"{len(unread)} bundle file(s) outside the delta since boundary "
+                            f"review {frontier['fact_id']} were never read by a boundary review "
+                            "on this branch that recorded what it read, or are back at bytes one "
+                            f"failed ({shown}), so this review reads them, with the whole bundle"
+                        ),
+                    }
             if frontier["status"] == "bounded":
                 span, bounded_from = SPAN_BOUNDED, frontier["fact_id"]
                 base_commit, base_tree = frontier["head_commit"], frontier["head_tree"]
@@ -4799,10 +5100,38 @@ def begin_review(
                 )
             else:
                 span_reason = frontier["code"]
-                notes.append(
-                    f"this cumulative reviews the whole bundle (merge-base → HEAD): "
-                    f"{frontier['reason']}"
-                )
+                decline = ""
+                if span_reason == gates.SPAN_FULL_BASE_MOVED and carries_anything(sorted_reads):
+                    carry = gates.carry_verdict(
+                        project_dir, frontier, head_tree, sorted_reads, read=read_store()
+                    )
+                    if carry["status"] == "carried":
+                        span_reason = gates.SPAN_FULL_CARRIED
+                    else:
+                        decline = "; it carries nothing it read before, because " + "; and ".join(
+                            carry["reasons"]
+                        )
+                if span_reason == gates.SPAN_FULL_CARRIED:
+                    unchanged = len(sorted_reads[gates.READ_UNCHANGED])
+                    notes.append(
+                        "this cumulative spans the whole bundle (merge-base → HEAD), because "
+                        "the base has moved since this branch's last boundary review, and "
+                        + (
+                            f"carries the {unchanged} file(s) this branch's boundary reviews "
+                            "rated whose change is the one they read: they ride as context "
+                            "and are not rated again"
+                            if unchanged else
+                            "carries no file, since every file its boundary reviews rated has "
+                            "changed since, but reads those for BLOCKING only"
+                        )
+                    )
+                else:
+                    notes.append(
+                        f"this cumulative reviews the whole bundle (merge-base → HEAD): "
+                        f"{frontier['reason']}{decline}"
+                    )
+        if sort_note:
+            notes.append(sort_note)
     else:  # verify-resolutions
         prior, reason = _prior_review_fact(project_dir, prawduct_dir, read_store())
         if prior is not None and reason:
@@ -4934,10 +5263,8 @@ def begin_review(
                 f"cannot diff prior reviewed tree {base_tree[:12]} against "
                 "the current tree (rewritten history?) — anchor unreliable",
             )
-        prior_files = [
-            f for f in (prior_body.get("files_reviewed") or []) if isinstance(f, str)
-        ]
         from . import coverage_algebra as _ca  # noqa: PLC0415 — lazy; import graph
+        prior_files = _ca.reviewed_surface(prior_body)
         # `judgeable_files` directly, NOT through `split_subject_oracle`: that
         # function's all-prose FLOOR returns the whole list, which exists only so
         # `validate_manifest`'s non-empty `files_reviewed` is satisfiable. Counting
@@ -4947,7 +5274,8 @@ def begin_review(
         # identical bound the same way; two implementations of one threshold have
         # to agree on the edge case or the bound is not one threshold.
         # BOTH sides re-narrowed here, and `prior_files` is NOT already narrow
-        # enough to skip: it is the fact's subject set, which since the
+        # enough to skip: it is what the fact vouched for (its subject set and any
+        # carried files), which since the
         # eligibility classifier admits deliverables and behaviour-governing
         # prose that this cost-based threshold must not count. Dropping either
         # call inflates `prior_priced` and LOOSENS the widening bound, which
@@ -4982,9 +5310,9 @@ def begin_review(
                 ),
             }
         refusal, unchecked = _new_chunk_refusal(
-            project_dir, graded_plan, prior_body, dispatch_commit,
+            project_dir, graded_plan, prior, dispatch_commit,
             read_store().get("facts") or [], capture["head_tree"],
-            delta=delta, graded_tree=head_tree, committed_differs=committed_differs,
+            declared=declared_chunks, delta=delta, graded_tree=head_tree, committed_differs=committed_differs,
         )
         if refusal is not None:
             refusal["notes"] = notes + ([dirty_note] if dirty_note else [])
@@ -5320,12 +5648,51 @@ def begin_review(
         files_context = [
             f for f in files_changed if f not in files_reviewed and f not in files_oracle
         ]
+    # A carried repeat's span is the whole bundle, and the files a boundary
+    # review on this branch rated, unchanged since, leave the subject: they ride
+    # as context, and the fact names them so its edge still covers them
+    # (`coverage_algebra.review_edges`).
+    files_carried: "list[str]" = []
+    if span_reason == gates.SPAN_FULL_CARRIED and sorted_reads is not None:
+        unchanged = set(sorted_reads[gates.READ_UNCHANGED])
+        files_carried = [f for f in files_reviewed if f in unchanged]
+        files_reviewed = [f for f in files_reviewed if f not in unchanged]
+        files_context = list(files_carried)
+
+    # A bounded or carried repeat rates a subject file a boundary review already
+    # read for BLOCKING only (decision 5 of documentation/issues/1355-design.md).
+    # Any other full span narrows nothing: it is a first review, an override, a
+    # HEAD already reviewed, or a path only a review spanning the bundle may
+    # clear. An underivable sort narrows nothing either, so the review reads as
+    # it would have without one.
+    files_blocking_only: "list[str]" = []
+    files_shape_reopened: "list[str]" = []
+    if (span == SPAN_BOUNDED or span_reason == gates.SPAN_FULL_CARRIED) and sorted_reads is not None:
+        files_blocking_only, files_shape_reopened = narrowed_subject(
+            prawduct_dir, files_reviewed, sorted_reads
+        )
+        notes.append(narrowed_dispatch_line(
+            files_reviewed, files_blocking_only, files_shape_reopened, files_context
+        ))
 
     # `judged`: a release subject file owed only against the anchor is rated, so it
     # counts toward the roster (a risk surface among them buys the coordinator).
+    # A carried file is not rated at all, so it leaves `judged` too. A file read
+    # for BLOCKING only escalates nothing: the depth the roster buys is for a
+    # first read, and a reopened file's shape goals go to whichever reviewer
+    # holds them, for BLOCKING only.
+    if files_carried:
+        judged = [f for f in judged if f not in set(files_carried)]
     roster, roster_chosen_by = _derive_roster(
-        mode_token, judged, prawduct_dir, project_dir=project_dir, head_tree=head_tree
+        mode_token, [f for f in judged if f not in set(files_blocking_only)], prawduct_dir,
+        project_dir=project_dir, head_tree=head_tree,
     )
+    if files_blocking_only:
+        roster_chosen_by += (
+            f"; {len(files_blocking_only)} file(s) read for BLOCKING only, not counted"
+        )
+    if files_carried:
+        roster_chosen_by += f"; {len(files_carried)} file(s) carried, not counted"
     review_id = mint_review_id()
 
     # ST8: the code-derived proposal from THIS interval, then the declared set
@@ -5348,7 +5715,12 @@ def begin_review(
     # `--chunks` is the builder's words. Without it, a derived proposal is the
     # code's naming, and a verify pass's is the verified review's, whose own
     # answer it carries (`ChunkProposal.declared`).
-    chunks_declared = True if declared_chunks is not None else proposal.declared
+    # Ids given with no plan to read them against name nothing and are not a
+    # declared none, so they record no answer.
+    ids_dropped = graded_plan is None and chunks != [NO_CHUNKS]
+    chunks_declared = (
+        proposal.declared if declared_chunks is None else None if ids_dropped else True
+    )
     accepts_proposal = chunks is not None and [str(c).strip() for c in chunks] == [PROPOSED_CHUNKS]
     # Refused before the manifest, the marker or the archive of leftovers is
     # written, so a refusal leaves nothing behind. Narrowing to the earliest
@@ -5431,6 +5803,7 @@ def begin_review(
             incoming={
                 "mode": MODE_TOKEN_TO_VERBOSE[mode_token],
                 "chunks": list(declared_chunks),
+                "chunks_declared": chunks_declared,
                 "span": span,
             },
         )
@@ -5458,6 +5831,7 @@ def begin_review(
         project_dir, prawduct_dir, relay_files, relay_base_tree, head_tree, chunk, scope,
         chunk_ids=list(declared_chunks),
         no_chunks=accepts_proposal and not declared_chunks,
+        declared_none=chunks_declared is True and not declared_chunks,
     )
 
     # Answers already given about findings in these files, so a fresh review can
@@ -5558,6 +5932,25 @@ def begin_review(
         manifest["bounded_from"] = bounded_from
         manifest["span_reason"] = span_reason
         manifest["files_context"] = files_context
+    if span in (SPAN_FULL, SPAN_BOUNDED):
+        # What this boundary review rates, the record a later repeat's sort reads
+        # (`gates.read_sort`): every judgeable subject file, on every goal unless
+        # this review reads it for BLOCKING only. A release batch review writes
+        # neither, because it rates the base's merges, not a branch.
+        manifest[gates.READ_FULL_KEY] = [
+            f for f in coverage_algebra.judgeable_files(files_reviewed)
+            if f not in set(files_blocking_only)
+        ]
+        manifest[gates.READ_BLOCKING_KEY] = list(files_blocking_only)
+    if files_blocking_only:
+        # Read by the reviewer's directive (`narrowed_cumulative_directive`) and
+        # by consolidation, which holds a finding on these files to BLOCKING.
+        manifest[FILES_BLOCKING_ONLY_KEY] = list(files_blocking_only)
+        manifest[FILES_SHAPE_REOPENED_KEY] = list(files_shape_reopened)
+    if sorted_reads is not None:
+        manifest[gates.READ_SORT_KEY] = sorted_reads
+    if files_carried:
+        manifest[coverage_algebra.FILES_CARRIED_KEY] = list(files_carried)
     if since_anchor:
         # Rated against the release anchor, not the interval's base; the signals
         # line every reviewer is handed says so (`signals_line`).
@@ -5603,7 +5996,15 @@ def begin_review(
     # on code's answer and not on a skill remembering to. A development build's
     # boundary review that does not pair says why, since a silent skip reads as a
     # native review that never landed; a released build says nothing new.
-    paired, pairing_reason = native_review_pairing(prawduct_dir, mode_token, review_id=review_id)
+    paired, pairing_reason = native_review_pairing(prawduct_dir, mode_token)
+    if paired and files_carried:
+        # The native review takes a commit range, and a carried repeat's only
+        # range is the whole bundle, wider than its subject. The fact's
+        # `span_reason` records why this review has no native pair.
+        paired, pairing_reason = False, (
+            "a carried repeat's only commit range is the whole bundle, wider than "
+            "the files it rates"
+        )
     if paired:
         named = native_review_range(
             project_dir, base_commit, manifest.get("base_tree"), head_commit,
@@ -5623,13 +6024,15 @@ def begin_review(
             notes.append(f"native review not paired: {pairing_reason}")
     # Rendered once: the CLI prints this list to the fork, and a reviewer the
     # fork hands the review to reads the same list here, since it never sees
-    # the fork's tool output. Absent when no reviewer model is set, because then
-    # the fork reviews inline and its copy is the printed one.
+    # the fork's tool output — one dispatched on a reviewer model, and each of a
+    # three-reviewer roster, which a narrowed repeat cumulative can carry. Absent
+    # otherwise, because then the fork reviews inline and its copy is the
+    # printed one.
     directives = dispatch_directives(
         manifest, read_store().get("facts") or [], counted_blockers,
         anchor_id=verify_prior_id,
     )
-    if manifest["reviewer_model"] is not None:
+    if manifest["reviewer_model"] is not None or roster != list(SINGLE_PASS_ROSTER):
         manifest["dispatch_directives"] = directives
     if not _nonempty_str(session_model):
         notes.append(model_tier.session_model_missing_note("critic-begin"))
@@ -6052,6 +6455,326 @@ def validate_partial(data) -> tuple[bool, str]:
     return True, ""
 
 
+#: The pseudo-role of the paired native review's rated list (#1355 decision 2).
+#: No roster names it: the wrapper writes it in its own worktree and
+#: ``native_review.submit`` copies it to :func:`partial_path` under this role.
+NATIVE_ROLE = "native"
+
+#: The goals a native item is filed under. The native review reads for
+#: correctness only, and its items are rated by the inner BLOCKING set, which
+#: Goals 1-3 own.
+NATIVE_GOALS = ("Nothing Is Broken", "Nothing Is Missing", "Nothing Is Unintended")
+
+
+def critic_item_refs(partials: "list[dict]") -> "dict[str, dict]":
+    """Every item of the Critic's partials by the reference a native rating
+    names it with: ``<role>#F<k>`` for a role's k-th finding and ``<role>#O<k>``
+    for its k-th observation, counted from 1 in the partial's order.
+
+    By partial position because the merged ids (``R-n``) do not exist until
+    consolidation assigns them, and the native rating is written before it."""
+    refs: "dict[str, dict]" = {}
+    for partial in partials:
+        role = partial.get("role")
+        if not _nonempty_str(role):
+            continue
+        for kind, key in (("F", "findings"), ("O", "observations")):
+            for k, item in enumerate(partial.get(key) or [], start=1):
+                if isinstance(item, dict):
+                    refs[f"{role}#{kind}{k}"] = item
+    return refs
+
+
+def validate_native_partial(data, native_count: int, critic_refs) -> tuple[bool, str]:
+    """Validate the native review's rated list: a reviewer partial
+    (:func:`validate_partial`) under role :data:`NATIVE_ROLE` in which each of
+    the native text's ``native_count`` findings is answered exactly once.
+
+    An item rated BLOCKING is a ``findings`` entry with ``severity:
+    blocking``; anything else is an ``observations`` entry. Each carries
+    ``native_index`` (1-based, the brief's ``native #k``) and may carry
+    ``duplicate_of``, a reference in ``critic_refs`` (:func:`critic_item_refs`)
+    to the Critic item it repeats. It keeps its own rating either way: where
+    the two instruments rate one defect differently, the higher rating stands,
+    as it does across the Critic's own duplicate partials.
+
+    Strict, because the wrapper reads this refusal and rewrites the file
+    before it submits: an unanswered native finding would read as rated and
+    harmless, and a doubled one as two."""
+    ok, why = validate_partial(data)
+    if not ok:
+        return False, why
+    if data["role"] != NATIVE_ROLE:
+        return False, f"role {data['role']!r} is not the native review's ({NATIVE_ROLE!r})"
+    if data.get("resolutions"):
+        return False, "a native partial carries no 'resolutions': it rates its own findings, never prior ones"
+    seen: "dict[int, str]" = {}
+    for key in ("findings", "observations"):
+        for idx, item in enumerate(data.get(key) or []):
+            where = f"{key[:-1]}[{idx}]"
+            if key == "findings" and item.get("severity") != "blocking":
+                return False, (
+                    f"{where} is rated {item.get('severity')!r}: a native item is rated blocking "
+                    "(a finding) or not (an observation), nothing between"
+                )
+            if item.get("goal") not in NATIVE_GOALS:
+                return False, f"{where} goal {item.get('goal')!r} is not one of {list(NATIVE_GOALS)}"
+            index = item.get("native_index")
+            if not isinstance(index, int) or isinstance(index, bool):
+                return False, f"{where} 'native_index' {index!r} is not a whole number"
+            if not 1 <= index <= native_count:
+                return False, (
+                    f"{where} names native #{index}, which does not exist: the text holds "
+                    f"{native_count} finding(s), numbered from 1"
+                )
+            if index in seen:
+                return False, f"native #{index} is answered twice, in {seen[index]} and {where}"
+            seen[index] = where
+            dup = item.get("duplicate_of")
+            if dup is not None and not isinstance(dup, str):
+                return False, f"{where} 'duplicate_of' must be one reference string, not {type(dup).__name__}"
+            pinned = item.get(DUPLICATE_KEY)
+            if pinned is not None and _pinned_key(pinned) is None:
+                return False, f"{where} '{DUPLICATE_KEY}' is not [goal, name, [files]]"
+            # A pinned reference names its item by identity (`submit` pinned
+            # it), so a reviewer who rewrote its partial since cannot make it
+            # name another item; an unpinned one is checked by position.
+            if dup is not None and pinned is None and dup not in critic_refs:
+                return False, f"{where} 'duplicate_of' {dup!r} names no item of the Critic's partials"
+    missing = [f"#{n}" for n in range(1, native_count + 1) if n not in seen]
+    if missing:
+        return False, f"native {', '.join(missing)} not answered: rate every native finding once"
+    return True, ""
+
+
+#: The key ``submit`` writes beside a native item's ``duplicate_of``: the
+#: merge key (:func:`_item_key`) of the Critic item the reference named when
+#: the list was checked, as ``[goal, name, [files]]``.
+DUPLICATE_KEY = "duplicate_key"
+
+
+def _pinned_key(raw) -> "tuple | None":
+    """A ``duplicate_key`` as the merge-key tuple, or ``None`` when malformed."""
+    if (isinstance(raw, list) and len(raw) == 3 and all(isinstance(x, str) for x in raw[:2])
+            and isinstance(raw[2], list) and all(isinstance(x, str) for x in raw[2])):
+        return (raw[0], raw[1], tuple(raw[2]))
+    return None
+
+
+def pin_native_references(data: dict, partials: "list[dict]") -> dict:
+    """``data`` with each ``duplicate_of`` pinned to the identity of the item
+    it names now (:data:`DUPLICATE_KEY`). A reference is a position in a
+    reviewer's partial, and consolidation reads the partials again later: a
+    reviewer that rewrote its partial in between would shift every position
+    after the change, and a reference could come to name another item — a
+    native BLOCKING absorbed into an unrelated Critic blocker as an annotation,
+    its own defect gating nothing. :func:`merge_native` merges by the pin."""
+    refs = critic_item_refs(partials)
+    pinned = dict(data)
+    for key in ("findings", "observations"):
+        items = []
+        for item in data.get(key) or []:
+            target = refs.get(item.get("duplicate_of")) if isinstance(item, dict) else None
+            if target is not None:
+                goal, name, files = _item_key(target)
+                item = {**item, DUPLICATE_KEY: [goal, name, list(files)]}
+            items.append(item)
+        pinned[key] = items
+    return pinned
+
+
+def _item_key(item: dict) -> tuple:
+    """The merge key :func:`merge_findings` and :func:`merge_observations` give
+    a partial item, so a native reference finds the merged entry it became
+    whatever consolidation did to it in between (a note demoted, a warning
+    promoted)."""
+    files = [x for x in (item.get("files") or []) if isinstance(x, str) and x.strip()]
+    return (item.get("goal"), item.get("name"), tuple(files))
+
+
+def _load_native_partial(prawduct_dir: Path, manifest: dict,
+                         partials: "list[dict]") -> "tuple[dict | None, str | None]":
+    """``(list, None)``: the round's ``native`` partial when it is there and
+    still a rated list this round can take (``native_review.check_rated_list``);
+    ``(None, reason)`` when one is there and is not; ``(None, None)`` when
+    none is. Never a refusal: a bad list costs its rating, not the Critic's
+    round. The reason goes on the fact (``unrated_reason``), which a reader
+    opens, as well as to stderr, which a hook-run consolidation loses."""
+    from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
+
+    path = partial_path(prawduct_dir, NATIVE_ROLE, manifest["id"])
+    if not path.is_file():
+        return None, None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        why = f"it was not read ({exc})"
+    else:
+        ok, why = native_review.check_rated_list(prawduct_dir, manifest, data, partials)
+        if ok:
+            return data, None
+    print(f"critic-consolidate: the native rated list was not merged — {why}", file=sys.stderr)
+    return None, why
+
+
+#: Which way a native item was rated, as the fact records it.
+NATIVE_RATINGS = ("blocking", "observation")
+
+
+def merge_native(findings: "list[dict]", observations: "list[dict]", partial: dict,
+                 keys: "dict[str, tuple]", *, verify: bool = False) -> "tuple[int, int]":
+    """Merge a rated native list into the fact's merged ``findings`` and
+    ``observations``, in place (#1355 decision 2).
+
+    An item rated BLOCKING gates like a Critic BLOCKING finding (owner ruling
+    2026-12-23, after the calibration in
+    ``.prawduct/research/native-review-rating/``): it joins ``findings`` under
+    the next ``R-n`` with ``source: native``, so the coverage gate holds the
+    round and a verify pass resolves it by that id. One that names a Critic
+    item already BLOCKING adds nothing to gate, so it only annotates that
+    entry, which gains a ``native`` list of ``{index, rating}``. One that names
+    a Critic item rated lower is its own BLOCKING finding, its
+    ``duplicate_of`` naming the Critic item's id, so the Critic's rating stays
+    as the Critic wrote it.
+
+    An item rated observation that names a Critic item annotates it the same
+    way; any other joins ``observations`` with ``source: native``, its
+    ``native_index`` and its ``rating``, under the next ``O-n`` — except on a
+    ``verify`` pass, where an observation must judge a named fix
+    (:func:`scope_verify_observations`) and a native one judges none, so it is
+    dropped. A reference resolves by its pin (:data:`DUPLICATE_KEY`) when it
+    has one, else by ``keys``, each Critic reference's merge key
+    (:func:`_item_key`) as the partials stand. Returns how many items named a
+    Critic item the record still holds — an item naming one that consolidation
+    dropped stands alone, and is not counted — and how many observations a
+    verify pass dropped."""
+    merged = dropped = 0
+    by_key = {}
+    for entry in (*findings, *observations):
+        by_key.setdefault((entry.get("goal"), entry.get("title"), tuple(entry.get("files") or [])), entry)
+    for rating, items in (("blocking", partial.get("findings")), ("observation", partial.get("observations"))):
+        for item in items or []:
+            pinned = _pinned_key(item.get(DUPLICATE_KEY))
+            target = by_key.get(pinned if pinned is not None else keys.get(item.get("duplicate_of")))
+            if target is not None:
+                merged += 1
+                if rating == "observation" or target.get("severity") == "blocking":
+                    target.setdefault("native", []).append({"index": item["native_index"], "rating": rating})
+                    continue
+            entry = {
+                "goal": item["goal"],
+                "title": item["name"],
+                "recommendation": item["recommendation"],
+                "source": NATIVE_ROLE,
+                "native_index": item["native_index"],
+                "rating": rating,
+            }
+            files = [x for x in (item.get("files") or []) if isinstance(x, str) and x.strip()]
+            if files:
+                entry["files"] = files
+            if rating == "blocking":
+                if target is not None:
+                    entry["duplicate_of"] = target.get("fid") or target.get("oid")
+                findings.append({"fid": f"R-{len(findings) + 1}", "severity": "blocking", **entry})
+            elif verify:
+                dropped += 1
+            else:
+                entry["oid"] = f"O-{len(observations) + 1}"
+                observations.append(entry)
+    return merged, dropped
+
+
+def _validate_read_record(data: dict) -> tuple[bool, str]:
+    """The read record's keys on a manifest: ``read_full`` and ``read_blocking``
+    (what this review rates, each a list of paths, no path in both, written only
+    at the boundary stage, because only a boundary review's ratings are sorted
+    by), ``files_blocking_only`` (exactly ``read_blocking``'s files) with
+    ``files_shape_reopened`` (a subset of it), ``read_sort`` (an object
+    holding exactly the three class lists, pairwise disjoint), and
+    ``files_carried`` (:func:`_validate_carried`)."""
+    full, blocking = data.get(gates.READ_FULL_KEY), data.get(gates.READ_BLOCKING_KEY)
+    for key, value in ((gates.READ_FULL_KEY, full), (gates.READ_BLOCKING_KEY, blocking)):
+        if value is not None and not _str_list(value):
+            return False, f"'{key}' must be a list of non-empty strings or null"
+    if full is not None or blocking is not None:
+        if stage_of_manifest(data) != STAGE_BOUNDARY:
+            return False, (
+                f"'{gates.READ_FULL_KEY}'/'{gates.READ_BLOCKING_KEY}' record what a boundary "
+                f"review rated, and this manifest is not at the boundary stage"
+            )
+        both = set(full or []) & set(blocking or [])
+        if both:
+            return False, (
+                f"{sorted(both)} rated both on every goal and BLOCKING-only: "
+                f"'{gates.READ_FULL_KEY}' and '{gates.READ_BLOCKING_KEY}' must be disjoint"
+            )
+    blocking_only = data.get(FILES_BLOCKING_ONLY_KEY)
+    reopened = data.get(FILES_SHAPE_REOPENED_KEY)
+    for key, value in ((FILES_BLOCKING_ONLY_KEY, blocking_only), (FILES_SHAPE_REOPENED_KEY, reopened)):
+        if value is not None and not _str_list(value):
+            return False, f"'{key}' must be a list of non-empty strings or null"
+    if blocking_only is not None:
+        # Consolidation holds a finding on these files to BLOCKING, so a file
+        # here that this review does not record as read BLOCKING-only would be
+        # narrowed with nothing on the record to say so.
+        if sorted(blocking_only) != sorted(blocking or []):
+            return False, (
+                f"'{FILES_BLOCKING_ONLY_KEY}' must name exactly the files "
+                f"'{gates.READ_BLOCKING_KEY}' records"
+            )
+    if reopened is not None and not set(reopened) <= set(blocking_only or []):
+        return False, (
+            f"'{FILES_SHAPE_REOPENED_KEY}' names {sorted(set(reopened) - set(blocking_only or []))}, "
+            f"which '{FILES_BLOCKING_ONLY_KEY}' does not: only a file read for BLOCKING only reopens"
+        )
+    sort = data.get(gates.READ_SORT_KEY)
+    if sort is not None:
+        if not (
+            isinstance(sort, dict) and sorted(sort) == sorted(gates.READ_CLASSES)
+            and all(_str_list(v) for v in sort.values())
+        ):
+            return False, (
+                f"'{gates.READ_SORT_KEY}' must map exactly {list(gates.READ_CLASSES)} "
+                "to lists of non-empty strings, or be null"
+            )
+        seen: "set[str]" = set()
+        for paths in sort.values():
+            if seen & set(paths):
+                return False, f"'{gates.READ_SORT_KEY}' puts {sorted(seen & set(paths))} in two classes"
+            seen |= set(paths)
+    return _validate_carried(data, sort)
+
+
+def _validate_carried(data: dict, sort: "dict | None") -> tuple[bool, str]:
+    """``files_carried``: a list of paths, only on a carried repeat
+    (``span_reason`` :data:`gates.SPAN_FULL_CARRIED`), each a changed file of the
+    interval that the review does not rate and that its read sort calls
+    unchanged. An edge counts these files as covered, so a carried file the
+    sort did not vouch for would be covered by nothing."""
+    key = coverage_algebra.FILES_CARRIED_KEY
+    carried = data.get(key)
+    if carried is None:
+        return True, ""
+    if not _str_list(carried):
+        return False, f"'{key}' must be a list of non-empty strings or null"
+    if data.get("span_reason") != gates.SPAN_FULL_CARRIED:
+        return False, (
+            f"'{key}' is written only by a carried repeat "
+            f"(span_reason '{gates.SPAN_FULL_CARRIED}'), and this manifest's is "
+            f"{data.get('span_reason')!r}"
+        )
+    problems = (
+        (set(carried) & set(data.get("files_reviewed") or []), "are also rated"),
+        (set(carried) - set(data.get("files_changed") or []), "are not changed files of the interval"),
+        (set(carried) - set((sort or {}).get(gates.READ_UNCHANGED) or []),
+         "are not unchanged in the read sort"),
+    )
+    for paths, why in problems:
+        if paths:
+            return False, f"'{key}' names {sorted(paths)}, which {why}"
+    return True, ""
+
+
 def validate_manifest(data) -> tuple[bool, str]:
     """Validate the dispatch manifest (v3 shape — written by ``begin_review``
     only).
@@ -6074,7 +6797,9 @@ def validate_manifest(data) -> tuple[bool, str]:
     ``chunk_type`` and ``signals`` (the code-rendered reviewer line), absent
     only on a manifest written before they existed; ``slow_tests`` and
     ``slow_tests_left_out`` (the test-economy evidence ``signals`` renders),
-    absent when the ledger timed no changed test as slow.
+    absent when the ledger timed no changed test as slow; ``read_full``,
+    ``read_blocking``, ``read_sort`` and ``files_carried``
+    (:func:`_validate_read_record`).
 
     The v2 (model-written) manifest shape carries none of the v3 interval
     fields, so it fails here loudly — a stale cached skill hand-authoring a
@@ -6219,6 +6944,12 @@ def validate_manifest(data) -> tuple[bool, str]:
     stage = data.get("stage")
     if stage is not None and stage not in STAGE_VALUES:
         return False, f"'stage' must be one of {sorted(STAGE_VALUES)} or null, got {stage!r}"
+    # What a boundary review rates, and a repeat's sort. Optional, as a manifest
+    # from before the keys still consolidates (its fact then records nothing as
+    # read); typed and disjoint, because a later repeat sorts files by them.
+    ok, reason = _validate_read_record(data)
+    if not ok:
+        return False, reason
     judgeable = data.get("judgeable_files")
     if judgeable is not None and (
         not isinstance(judgeable, int) or isinstance(judgeable, bool) or judgeable < 0
@@ -6494,6 +7225,21 @@ def pending_state(prawduct_dir: Path) -> tuple[str, list[str]]:
     return "complete", []
 
 
+def native_wait_reading(prawduct_dir: Path) -> "str | None":
+    """What to say of a complete roster still waiting for its paired native
+    review's rated list (``native_review.wait_sentence``), or ``None`` when it
+    is not waiting. Beside :func:`pending_state` rather than inside it, for the
+    reason its docstring gives: "complete" still answers whether the Critic's
+    reviewers are in, and only what a surface SAYS changes while the round waits."""
+    from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
+
+    condition, _detail, manifest = manifest_condition(prawduct_dir)
+    if condition != MANIFEST_VALID or not manifest.get("native_review"):
+        return None
+    deadline = native_review.native_wait(prawduct_dir, manifest)
+    return None if deadline is None else native_review.wait_sentence(deadline)
+
+
 def pending_roster_reading(prawduct_dir: Path) -> tuple[str, str]:
     """What a pending roster MEANS — the one home, for every surface that advises on one.
 
@@ -6564,7 +7310,10 @@ def pending_roster_reading(prawduct_dir: Path) -> tuple[str, str]:
     disk's.
     """
     state, missing = pending_state(prawduct_dir)
-    if state == "complete":
+    native_wait = native_wait_reading(prawduct_dir) if state == "complete" else None
+    if native_wait:
+        reading = f"  On disk: {native_wait}\n"
+    elif state == "complete":
         reading = (
             "  On disk: every reviewer has reported. That review is FINISHED and needs\n"
             "  only consolidation.\n"
@@ -6652,7 +7401,13 @@ def active_dispatch_refusal(
     # (:func:`pending_roster_reading` says why); only the remedy below is local
     # to refusing a dispatch.
     state, situation = pending_roster_reading(prawduct_dir)
-    if state == "complete":
+    if state == "complete" and native_wait_reading(prawduct_dir):
+        situation += (
+            "  Dispatching now would discard it. Wait for the native list, or close the round now\n"
+            "  without it:\n"
+            f"    prawduct-hook critic-consolidate {WITHOUT_NATIVE_FLAG}\n"
+        )
+    elif state == "complete":
         situation += (
             "  Dispatching now would discard it:\n"
             "    prawduct-hook critic-consolidate\n"
@@ -6987,9 +7742,15 @@ def demote_note_findings(partials: list[dict]) -> "tuple[list[dict], int]":
     return out, moved
 
 
-def promote_rated_observations(partials: list[dict]) -> "tuple[list[dict], int]":
+def promote_rated_observations(
+    partials: list[dict], narrowed: "frozenset[str] | set[str]" = frozenset()
+) -> "tuple[list[dict], int]":
     """``partials`` with every observation rated ``warning`` moved into its
-    partial's ``findings`` at that severity, and how many moved.
+    partial's ``findings`` at that severity, and how many moved. One naming only
+    files in ``narrowed`` (a narrowed repeat's ``files_blocking_only``) stays an
+    observation: there a WARNING is not a finding, and lifting it only for
+    :func:`narrow_blocking_only_findings` to demote it again would count a
+    demotion consolidation never had to make.
 
     For a BOUNDARY dispatch only, where a WARNING is a finding. The validator
     tolerates a lesser ``severity`` on an observation and the merge drops it, so
@@ -7003,7 +7764,7 @@ def promote_rated_observations(partials: list[dict]) -> "tuple[list[dict], int]"
         keep, lift = [], []
         for o in partial.get("observations") or []:
             sev = o.get("severity")
-            if isinstance(sev, str) and sev.strip().lower() == "warning":
+            if isinstance(sev, str) and sev.strip().lower() == "warning" and not names_only(o, narrowed):
                 lift.append({**o, "severity": "warning"})
             else:
                 keep.append(o)
@@ -7013,6 +7774,64 @@ def promote_rated_observations(partials: list[dict]) -> "tuple[list[dict], int]"
                 **partial,
                 "findings": list(partial.get("findings") or []) + lift,
                 "observations": keep,
+            }
+        out.append(partial)
+    return out, moved
+
+
+#: A path with a reviewer's line reference on it (``src/x.py:42``,
+#: ``src/x.py:42-50``), which names the same file for
+#: :func:`narrow_blocking_only_findings`.
+_LINE_SUFFIX = re.compile(r":\d+(?:-\d+)?$")
+
+
+def named_files(entry: dict) -> "set[str]":
+    """The files ``entry`` (a finding or an observation) names, a line reference
+    stripped."""
+    return {
+        _LINE_SUFFIX.sub("", x.strip())
+        for x in ((entry.get("files") or []) if isinstance(entry, dict) else [])
+        if isinstance(x, str) and x.strip()
+    }
+
+
+def names_only(entry: dict, files: "set[str]") -> bool:
+    """True when ``entry`` (a finding or an observation) names at least one file
+    and every file it names is in ``files``, a line reference stripped."""
+    named = named_files(entry)
+    return bool(named) and named <= files
+
+
+def narrow_blocking_only_findings(
+    partials: list[dict], blocking_only: "list[str]"
+) -> "tuple[list[dict], int]":
+    """``partials`` with every finding rated below BLOCKING whose files are all
+    in ``blocking_only`` moved into its partial's ``observations`` (the same
+    entry minus ``severity``), and how many moved.
+
+    A narrowed repeat ``cumulative`` asks of a file a boundary review already
+    read only whether its change ships something broken
+    (:func:`narrowed_cumulative_directive`). The directive alone is the weakest
+    form of that rule, so it is enforced here. A BLOCKING finding stands on any
+    file; a finding naming a file outside the list, or no file at all, stands
+    at its rating, because nothing says it is about the narrowed files alone.
+    """
+    narrowed = set(blocking_only)
+    out: list[dict] = []
+    moved = 0
+    for partial in partials:
+        keep, drop = [], []
+        for f in partial.get("findings") or []:
+            if isinstance(f, dict) and f.get("severity") != "blocking" and names_only(f, narrowed):
+                drop.append({k: v for k, v in f.items() if k != "severity"})
+            else:
+                keep.append(f)
+        if drop:
+            moved += len(drop)
+            partial = {
+                **partial,
+                "findings": keep,
+                "observations": list(partial.get("observations") or []) + drop,
             }
         out.append(partial)
     return out, moved
@@ -7040,9 +7859,10 @@ def scope_verify_observations(partials: list[dict], store: dict) -> "tuple[list[
     shape) is what the builder then fixes, which moves the tree and buys the
     next verify round: measured on sibling repos on 3.7.x, about a third of the
     verify rounds with nothing open to verify followed another verify pass.
-    The boundary review re-reads the delta at full severity, so nothing is lost
-    for good. Dropping, not refusing, because an observation is advice: a
-    malformed one must never cost the round that carried it.
+    The boundary review still reads in full a file no boundary review on the
+    branch has read, and asks BLOCKING of one it has. Dropping, not refusing,
+    because an observation is advice: a malformed one must never cost the
+    round that carried it.
 
     Kept: an observation whose ``about`` names a finding or an observation the
     store records.
@@ -7442,9 +8262,16 @@ def build_fact_body(
     *,
     dispatched_at: "str | None" = None,
     store: "dict | None" = None,
+    native: "dict | None" = None,
 ) -> dict:
     """Assemble the review fact body (design D4) from the manifest interval
-    and the merged partials. The derived cache is rendered FROM this body
+    and the merged partials.
+
+    ``native`` is a paired round's native rated list as :func:`_consolidate`
+    read it (``partial``, its references' merge ``keys``, and the ``block``
+    ``native_review.native_block`` built): its items merge in
+    (:func:`merge_native`) and the block rides as ``native``. ``None`` on an
+    unpaired round, which carries no ``native`` key at all. The derived cache is rendered FROM this body
     (:func:`fact_to_cache_record`), so it carries everything the cache needs.
 
     ``dispatched_at`` is this review's dispatch-clock stamp, when the mark
@@ -7459,6 +8286,13 @@ def build_fact_body(
     # result already answered on the record is not re-raised.
     rated = partials + [record_lint_partial(manifest, store)]
     findings = merge_findings(rated)
+    observations = merge_observations(rated)
+    native_merged = native_dropped = None
+    if native is not None and native.get("partial") is not None:
+        native_merged, native_dropped = merge_native(
+            findings, observations, native["partial"], native["keys"],
+            verify=mode_token_of(manifest.get("mode")) == "verify-resolutions",
+        )
     blocking, warning, note = _severity_counts(findings)
     # Parallel reviewers → wall-clock is the slowest, not the sum. None when no
     # reviewer reported a duration.
@@ -7500,7 +8334,7 @@ def build_fact_body(
         # ``coverage_algebra`` walks ``findings`` alone. What it buys is an id a
         # later verify pass can name, and a demotion rate that is a query over
         # the store rather than a number the reviewer asserts about its own output.
-        "observations": merge_observations(rated),
+        "observations": observations,
         "duration_seconds": max(durations) if durations else None,
         "scope": manifest.get("scope"),
         # How the scope was decided, carried so attribution is auditable rather
@@ -7539,12 +8373,36 @@ def build_fact_body(
         "bounded_from": manifest.get("bounded_from"),
         "span_reason": manifest.get("span_reason"),
     }
+    # What a boundary review rated and, on a repeat, how the bundle sorted
+    # (`gates.read_sort`). Written only when the manifest carries them: an
+    # absent key is "rated nothing", which a null or an empty list would not say.
+    # Which of the BLOCKING-only files reopened the shape goals rides too, so a
+    # reopen's yield is a store query; the BLOCKING-only set is `read_blocking`.
+    # A carried repeat's carried files ride because its edge counts them
+    # (`coverage_algebra.review_edges`): without them the fact covers nothing.
+    for key in (gates.READ_FULL_KEY, gates.READ_BLOCKING_KEY, gates.READ_SORT_KEY,
+                FILES_SHAPE_REOPENED_KEY, coverage_algebra.FILES_CARRIED_KEY):
+        if manifest.get(key) is not None:
+            body[key] = manifest[key]
     # The review a verify pass anchored to (``coverage_algebra.prior_review``
     # follows it). Absent on every other mode and on a fact from a manifest
     # written before the field, which the readers link by tree instead.
     verifies = manifest.get(coverage_algebra.VERIFIES_KEY)
     if verifies is not None:
         body[coverage_algebra.VERIFIES_KEY] = verifies
+    # What became of a paired round's native list (#1355): read, unrated,
+    # unread at the limit or refused, how it was rated, and how long the round
+    # waited for it. The calibration and the cost trial read it from the store.
+    if native is not None:
+        # `duplicates` counts what the record merged, not what the list claimed;
+        # a verify pass's dropped native observations are counted apart from
+        # the Critic's `observations_dropped`.
+        body["native"] = (
+            native["block"] if native_merged is None else {
+                **native["block"], "duplicates": native_merged,
+                **({"observations_dropped": native_dropped} if native_dropped else {}),
+            }
+        )
     # The dispatch clock, on the one record every worktree of the clone can
     # read. `duration_seconds` above is the reviewers' own estimate; this is
     # the stamp code read before they were spawned, and the interval ends at
@@ -7668,7 +8526,8 @@ def _uncertified_open_chunks(
     project_dir: Path, prawduct_dir: Path, store: dict, fact: dict
 ) -> "tuple[str, list[str]] | None":
     """``(mode, open chunk ids)`` when ``fact`` is a whole-plan review that
-    named no chunk while its plan still has open ones, else ``None``.
+    named no chunk while its plan still has open ones, else ``None`` — one
+    declared to complete none included, whose builder already answered.
 
     Read after the fact is appended, so it asks the same store every gate does.
     The plan is the one the dispatch graded, resolved as ``begin_review``
@@ -7679,7 +8538,10 @@ def _uncertified_open_chunks(
 
     body = fact.get("body") or {}
     mode = mode_token_of(body.get("mode"))
-    if mode not in plan_status._WHOLE_PLAN_MODES or body.get("chunks"):
+    if (
+        mode not in plan_status._WHOLE_PLAN_MODES or body.get("chunks")
+        or plan_status.declares_no_chunk(body)
+    ):
         return None
     try:
         plan = buildplan_refs.resolve_reviewed_plan(
@@ -7899,12 +8761,25 @@ def derive_branch_cache(
     return {"status": "derived", "review": review, "reason": None}
 
 
-def _native_clause(prawduct_dir: "Path | None", review_id) -> str:
+def _native_clause(prawduct_dir: "Path | None", fact: dict) -> str:
+    """The paired native review's sentence for this record's NEXT-ACTION. A
+    fact that read its rated list into itself (``native`` block state
+    ``rated``) speaks from the fact (``native_review.rated_clause``); any other
+    speaks from the sidecar, which knows whether the run landed since, led at
+    either stage by the fact's word that the list was not rated in, and why."""
     if prawduct_dir is None:
         return ""
     from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
-    return native_review.next_action_clause(prawduct_dir, review_id)
+    body = fact.get("body") or {}
+    native = body.get("native")
+    rated, lead = None, ""
+    if isinstance(native, dict) and native.get("state") != "rated":
+        lead = native_review.unrated_lead(native)
+    elif isinstance(native, dict):
+        blocking = [f.get("fid") for f in body.get("findings") or [] if f.get("source") == NATIVE_ROLE]
+        rated = native_review.rated_clause(fact.get("id"), native, body.get("stage"), blocking)
+    return native_review.next_action_clause(prawduct_dir, fact.get("id"), rated, lead)
 
 
 def fact_to_cache_record(
@@ -7972,6 +8847,14 @@ def fact_to_cache_record(
         for key in ("scope", "closure", "members"):
             if f.get(key):
                 entry[key] = f[key]
+        # Additive (#1355): a native BLOCKING names its instrument, its rating
+        # and the Critic item it rates higher; a Critic finding the paired
+        # native review also rated says so.
+        for key in ("source", "native_index", "rating", "duplicate_of"):
+            if f.get(key) is not None:
+                entry[key] = f[key]
+        if f.get("native"):
+            entry["native"] = [dict(n) for n in f["native"]]
         # Additive key; the schema validator checks required fields only and
         # `--json` readers tolerate unknown ones (api-contract § Direction).
         entry["fix_cost"] = finding_fix_cost(f.get("files"))
@@ -8006,6 +8889,13 @@ def fact_to_cache_record(
             entry["files"] = list(o["files"])
         if o.get("check"):
             entry["check"] = o["check"]
+        # Additive (#1355): a native item names its instrument and its rating,
+        # and a Critic observation the native review also rated says so.
+        for key in ("source", "native_index", "rating"):
+            if o.get(key) is not None:
+                entry[key] = o[key]
+        if o.get("native"):
+            entry["native"] = [dict(n) for n in o["native"]]
         observations.append(entry)
     counts = body.get("counts") or {}
     blocking = counts.get("blocking", 0)
@@ -8030,10 +8920,16 @@ def fact_to_cache_record(
         "span": body.get("span"),
         "bounded_from": body.get("bounded_from"),
         "span_reason": body.get("span_reason"),
+        # A repeat cumulative's read sort, for the same reader: `review-stats`
+        # counts its classes from the ledger's copy of this record.
+        gates.READ_SORT_KEY: body.get(gates.READ_SORT_KEY),
         "model": models[0] if models else None,
         "commit_reviewed": body.get("dispatch_commit"),
         "base_reviewed": body.get("base_reviewed"),
         "files_reviewed": list(body.get("files_reviewed") or []),
+        # Beside it, for `critic_mode`'s post-fix rules, which price a fix against
+        # what the prior review vouched for (`coverage_algebra.reviewed_surface`).
+        coverage_algebra.FILES_CARRIED_KEY: list(body.get(coverage_algebra.FILES_CARRIED_KEY) or []),
         "findings": findings,
         "observations": observations,
         "summary": (
@@ -8059,7 +8955,7 @@ def fact_to_cache_record(
                 kept for kept in ([fid for fid in g if fid not in waived] for g in groups)
                 if len(kept) > 1
             ],
-        ) + _native_clause(prawduct_dir, fact.get("id")),
+        ) + _native_clause(prawduct_dir, fact),
         # Additive key: `--json` readers tolerate unknown fields.
         "likely_duplicate_groups": groups,
     }
@@ -9080,13 +9976,15 @@ def withheld_members_clause(withheld: "list[dict]") -> str:
 
 
 def consolidate(
-    project_dir: Path, *, trigger: str, tree_changed_by_builder: "str | None" = None
+    project_dir: Path, *, trigger: str, tree_changed_by_builder: "str | None" = None,
+    wait_for_native: bool = True,
 ) -> int:
     """Consolidate the pending review (:func:`_consolidate`), reporting a HEAD
     that left the review's branch (#1177) on EVERY exit.
 
     The one owner of that report, because every path that consolidates — the
-    explicit command, the SubagentStop hook, the Stop backstop — comes through
+    explicit command, the SubagentStop hook, the Stop backstop, a paired native
+    review's ``submit`` — comes through
     here, and the manifest the branch is read from is deleted on success. HEAD
     is compared with the manifest's ``branch`` ONCE, at entry, and the answer
     rides whatever is emitted:
@@ -9116,7 +10014,7 @@ def consolidate(
     if moved is None:
         return _consolidate(
             project_dir, trigger=trigger, tree_changed_by_builder=tree_changed_by_builder,
-            moved=None,
+            moved=None, wait_for_native=wait_for_native,
         )
     import contextlib  # noqa: PLC0415 — only a moved HEAD pays for it
     import io  # noqa: PLC0415
@@ -9128,6 +10026,7 @@ def consolidate(
             rc = _consolidate(
                 project_dir, trigger=trigger,
                 tree_changed_by_builder=tree_changed_by_builder, moved=moved,
+                wait_for_native=wait_for_native,
             )
     finally:
         # rc 0 is an exit whose carrier already says it (the record or the
@@ -9141,7 +10040,7 @@ def consolidate(
 
 def _consolidate(
     project_dir: Path, *, trigger: str, tree_changed_by_builder: "str | None",
-    moved: "str | None",
+    moved: "str | None", wait_for_native: bool = True,
 ) -> int:
     """Merge complete reviewer partials into evidence facts + the derived
     cache. Idempotent. Reached only through :func:`consolidate`; ``moved`` is
@@ -9153,8 +10052,14 @@ def _consolidate(
     the caller knows which one it is. An unknown value raises ``ValueError``
     before anything is read or written — it is a caller bug, not a review state.
 
+    ``wait_for_native`` False closes a paired round without waiting for its
+    native rated list, for a caller that knows the list will not come (the
+    session is ending with nothing in flight, or the builder saw the native
+    agent end without submitting it).
+
     Exit codes:
-      - ``0`` + ``no-op:`` — nothing to do (no manifest, or roster incomplete —
+      - ``0`` + ``no-op:`` — nothing to do (no manifest, a paired round still
+        inside its wait for the native rated list, or roster incomplete —
         the message names the missing roles). The common in-flight case as
         reviewers finish one by one; the incomplete message also states the
         dispatch age and whether silence is still normal (wait) or past the
@@ -9229,6 +10134,29 @@ def _consolidate(
         ))
         return 0
 
+    # A paired native review's rated list (#1355). The round waits for it past
+    # the Critic's roster, up to its limit (`native_review.native_wait`), unless
+    # the caller knows it will never come (`wait_for_native=False`). Read
+    # against the partials as their reviewers wrote them, which is what its
+    # references name; an unreadable list is recorded as unrated and never
+    # fails the Critic's round.
+    native = None
+    if manifest.get("native_review"):
+        from . import native_review  # noqa: PLC0415 — lazy, matching this module's other lib imports
+
+        if wait_for_native:
+            deadline = native_review.native_wait(prawduct_dir, manifest, start=True)
+            if deadline is not None:
+                print(_lead_with_moved_head(moved, "no-op: " + native_review.wait_sentence(deadline)))
+                return 0
+        native_partial, unrated_reason = _load_native_partial(prawduct_dir, manifest, partials)
+        native = {
+            "partial": native_partial,
+            "keys": {ref: _item_key(item) for ref, item in critic_item_refs(partials).items()},
+            "block": native_review.native_block(prawduct_dir, manifest, native_partial,
+                                                waited_for=wait_for_native, unrated_reason=unrated_reason),
+        }
+
     # Observations arrive from every stage, and a finding a reviewer still
     # rates `note` joins them here rather than being refused.
     partials, demoted = demote_note_findings(partials)
@@ -9244,8 +10172,23 @@ def _consolidate(
     # into `findings` (`promote_rated_observations`). An entry that carries no
     # rating at all is taken as the reviewer's observation; nothing here can
     # tell a WARNING the reviewer chose not to rate from a true observation.
+    # A narrowed repeat's findings below BLOCKING on files it read for BLOCKING
+    # only are observations; the promotion below leaves those files' rated
+    # observations where they are, so the count is what consolidation demoted.
+    narrowed_count: "int | None" = None
+    narrowed_files = frozenset(manifest.get(FILES_BLOCKING_ONLY_KEY) or [])
+    if narrowed_files:
+        partials, narrowed_count = narrow_blocking_only_findings(partials, sorted(narrowed_files))
+        if narrowed_count:
+            print(
+                f"critic-consolidate: recorded {narrowed_count} finding(s) below BLOCKING "
+                "as observations — each names only files this review read for BLOCKING "
+                f"only (`{FILES_BLOCKING_ONLY_KEY}`), which a boundary review on this "
+                "branch already rated on every goal.",
+                file=sys.stderr,
+            )
     if stage_of_manifest(manifest) == STAGE_BOUNDARY:
-        partials, promoted = promote_rated_observations(partials)
+        partials, promoted = promote_rated_observations(partials, narrowed_files)
         if promoted:
             print(
                 f"critic-consolidate: promoted {promoted} observation(s) rated "
@@ -9346,12 +10289,17 @@ def _consolidate(
         dispatched_at, _clock_reason = review_dispatch.peek(
             prawduct_dir, "review.critic", review_dispatch.head_sha(project_dir)
         )
-        body = build_fact_body(manifest, partials, dispatched_at=dispatched_at, store=store)
+        body = build_fact_body(manifest, partials, dispatched_at=dispatched_at, store=store,
+                               native=native)
         if dropped:
             # On the fact, not only stderr: without it a verify pass that noticed
             # nothing and one whose every observation was dropped read alike, and
             # the narrowing's own yield could not be measured.
             body["observations_dropped"] = dropped
+        if narrowed_count is not None:
+            # Zero included, for the same reason: a narrowed review that demoted
+            # nothing must read apart from one that was never narrowed.
+            body[FINDINGS_NARROWED_KEY] = narrowed_count
         tree_state, tree_detail = tree_changed_since_dispatch(project_dir, manifest)
         if (
             tree_state == "changed"

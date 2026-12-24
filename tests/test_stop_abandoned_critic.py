@@ -30,6 +30,7 @@ from pathlib import Path
 import pytest
 
 from _hook_inproc import run_hook, write_mock_git
+from lib import core
 from conftest import (
     SHAPED_REFLECTION,
     V2_MANIFEST,
@@ -366,6 +367,44 @@ class TestChunk05ConsolidateOrBlock:
         assert [ev["trigger"] for ev in events if ev["event"] == "review.critic"] == [
             "session-end-backstop"
         ]
+
+    def _paired_waiting(self, tmp_path, monkeypatch):
+        """A committed session's cumulative review, paired with a native run that started
+        (`prepare` recorded its tree), whose reviewer has reported and whose round has begun
+        waiting for the native rated list (#1355)."""
+        # A released build never pairs, and this tree's own version is a release at every cut.
+        monkeypatch.setattr(core, "PRAWDUCT_VERSION", "3.14.0-dev")
+        repo, prawduct, env = _dispatched_real_repo(tmp_path, commit_edit=True)
+        manifest = json.loads((prawduct / ".critic-partials" / "manifest.json").read_text())
+        assert manifest.get("native_review"), "a cumulative review on a dev build pairs"
+        sidecar = prawduct / ".native-reviews" / f"{manifest['id']}.json"
+        record = json.loads(sidecar.read_text())
+        record["review_tree"] = {"path": str(tmp_path / "wrapper-tree")}
+        sidecar.write_text(json.dumps(record))
+        _write_partial(prawduct, "reviewer", commit=manifest["commit_reviewed"])
+        waiting = run_hook("critic-consolidate", env=env, cwd=repo)
+        assert waiting.returncode == 0 and "rated list until" in waiting.stdout, waiting.stdout
+        return repo, prawduct, env
+
+    def test_a_round_waiting_on_native_work_in_flight_is_left_waiting(self, tmp_path, monkeypatch):
+        """The native agent is still running, so its list may yet land: the backstop defers
+        rather than close the round under it."""
+        repo, prawduct, env = self._paired_waiting(tmp_path, monkeypatch)
+        stdin = json.dumps({"background_tasks": [{"type": "task", "agent_type": "general-purpose"}]})
+        result = run_hook("stop", env=env, cwd=repo, input=stdin)
+        assert "DEFERRED" in result.stderr and "gate: critic-review" in result.stderr, result.stderr
+        assert (prawduct / ".critic-active").is_file()
+        assert (prawduct / ".critic-partials" / "manifest.json").is_file()
+
+    def test_a_round_waiting_with_nothing_in_flight_closes_without_the_list(self, tmp_path, monkeypatch):
+        """Nothing is running, so the rated list is not coming: the backstop closes the round
+        and records the list as not read, rather than block on a wait no one can end."""
+        repo, prawduct, env = self._paired_waiting(tmp_path, monkeypatch)
+        result = run_hook("stop", env=env, cwd=repo)
+        assert "self-healed" in result.stderr, result.stderr
+        assert not (prawduct / ".critic-active").is_file()
+        cache = json.loads((prawduct / ".critic-findings.json").read_text())
+        assert "was not rated into this round" in cache["next_action"]
 
     def test_committed_session_still_self_heals(self, tmp_path):
         """The backstop fires on the session work span the composition gate

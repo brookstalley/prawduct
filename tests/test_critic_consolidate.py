@@ -2717,12 +2717,18 @@ class TestVerifyRatesBlockingOnlyDirective:
         811 -> 807: "record-lint entries included" went, because no reviewer
         rates a record-lint result any more — consolidation records each. The
         ceiling came down by the same amount.
+
+        807 -> 806 on 2026-12-15 (review-gates-repeat-rounds, #1355): "the
+        boundary review re-reads this delta at full severity" became false when
+        a boundary repeat started asking only BLOCKING of a file it had read,
+        and its replacement says the boundary reads unread files in full. The
+        set now renders from `cc.INNER_BLOCKING_SET`, word for word.
         """
         tokens = int(len(cc.VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE.split()) * 1.3)
 
-        assert tokens == 807, (
+        assert tokens == 806, (
             f"VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE is ~{tokens} tokens; this pin "
-            f"says 807. Update it to {tokens} and say in the docstring what paid "
+            f"says 806. Update it to {tokens} and say in the docstring what paid "
             f"for the change — the ceiling below is not a budget to spend."
         )
         assert tokens < 861, (
@@ -10161,7 +10167,8 @@ LOOP_ROUND_VERBOSE = CHUNK_VERBOSE
 def _budget_repo(tmp_path: Path, rounds: int, *, mode: str = LOOP_ROUND_VERBOSE,
                  budget: "str | None" = None, findings=None,
                  branch_commit=("src/app.py", "x = 2\n", "work"),
-                 boundary_spent: bool = False) -> "tuple[Path, str]":
+                 boundary_spent: bool = False,
+                 scope: "str | None" = "budgeted") -> "tuple[Path, str]":
     """A feature branch off `main` carrying ``rounds`` recorded review facts.
 
     The facts are seeded rather than produced by real dispatches because what
@@ -10185,14 +10192,14 @@ def _budget_repo(tmp_path: Path, rounds: int, *, mode: str = LOOP_ROUND_VERBOSE,
         evidence.append_fact(
             repo, "review", "rev-boundary",
             {"base_tree": "a" * 40, "head_tree": "b" * 40, "mode": CUMULATIVE_VERBOSE,
-             "head_commit": head, "scope": "budgeted", "findings": []},
+             "head_commit": head, "scope": scope, "findings": []},
         )
     for i in range(rounds):
         evidence.append_fact(
             repo, "review", f"rev-round-{i}",
             {
                 "base_tree": "a" * 40, "head_tree": "b" * 40, "mode": mode,
-                "head_commit": head, "scope": "budgeted",
+                "head_commit": head, "scope": scope,
                 "findings": list(findings or []),
             },
         )
@@ -10282,15 +10289,34 @@ class TestRoundBudgetCounting:
         assert verdict["spent"] == 6
         assert [i for i in verdict["review_ids"] if i.startswith("rev-round-")] == []
 
-    def test_an_unresolved_scope_is_unavailable_rather_than_branch_counted(self, tmp_path):
-        """No scope means no body of work to bound. Falling back to the branch
-        would answer a different question than the one declared — and would
-        sweep findings the refusal could then not render, because the census is
-        selected from the same set."""
-        repo, _ = _budget_repo(tmp_path, 50, budget="1")
+    def test_a_branch_no_plan_claims_is_refused_at_the_ceiling(self, tmp_path):
+        """Through the dispatch: no scope resolves, and the branch's own rounds
+        are the count. Uncounted, such a branch had no stopping rule at all."""
+        repo, _ = _budget_repo(tmp_path, 2, budget="2", boundary_spent=True, scope=None)
+        refused = _run_begin(repo, "--mode", "cumulative")
+        assert refused.returncode == 4, (refused.stdout, refused.stderr)
+        assert "resolved no build-plan scope" in refused.stdout
+
+    def test_an_unplanned_branch_is_not_charged_for_anyone_elses_rounds(self, tmp_path, monkeypatch):
+        """A plan's scope owns its rounds, and so does another branch: an
+        integration branch holds every merged-in branch's reviews on its lineage."""
+        repo, head = _budget_repo(tmp_path, 3, budget="3")  # a plan's scope, on this branch
+        monkeypatch.setattr(evidence.gitstate, "current_branch", lambda *_a, **_k: "delegate")
+        for i in range(3):
+            _seed_round(repo, f"rev-theirs-{i}", head, None)
+        monkeypatch.undo()
+        _seed_round(repo, "rev-mine", head, None)
         verdict = cc._round_budget_verdict(repo, repo / ".prawduct", None)
-        assert verdict["status"] == "unavailable"
-        assert "scope" in verdict["reason"]
+        assert (verdict["status"], verdict["review_ids"]) == ("within", ["rev-mine"])
+        assert len(coverage.branch_review_ids(repo, evidence.read_facts(repo)["facts"])["review_ids"]) == 7
+
+    def test_an_unplanned_detached_head_is_unavailable(self, tmp_path):
+        """It names no branch whose rounds could be counted, and an underivable
+        count never refuses."""
+        repo, _ = _budget_repo(tmp_path, 50, budget="1", scope=None)
+        _git(repo, "checkout", "--quiet", "--detach")
+        verdict = cc._round_budget_verdict(repo, repo / ".prawduct", None)
+        assert verdict["status"] == "unavailable" and "no branch" in verdict["reason"]
 
 
 def _trunk_repo(tmp_path: Path, *, budget: "str | None" = None) -> "tuple[Path, str]":
@@ -10634,7 +10660,20 @@ class TestRoundBudgetCadence:
         _seed_chunk_review(looped, "rev-again-6", lhead, ["01"])
         refused = _run_begin(looped, "--mode", "cumulative", "--scope", "budgeted")
         assert refused.returncode == 4, (refused.stdout, refused.stderr)
-        assert "not counting the 2 its plan's cadence bought" in refused.stdout, refused.stdout
+        assert "not counting the 2 owed whatever the loops spent" in refused.stdout, refused.stdout
+
+    def test_a_cumulative_declared_to_complete_nothing_is_not_dispatched_free(self, tmp_path):
+        """With the boundary slot still open and the budget spent, the plan's own
+        boundary review goes out (above) and a mid-build one is refused: the
+        dispatch has to carry what `--chunks` declared into the count."""
+        repo, head = _budget_repo(tmp_path, 0)
+        for n in range(7):
+            _seed_chunk_review(repo, f"rev-again-{n}", head, ["01"])
+        refused = _run_begin(
+            repo, "--mode", "cumulative", "--scope", "budgeted", "--chunks", "none")
+        assert refused.returncode == 4, (refused.stdout, refused.stderr)
+        allowed = _run_begin(repo, "--mode", "cumulative", "--scope", "budgeted")
+        assert allowed.returncode == 0, (allowed.stdout, allowed.stderr)
 
     def test_a_chunks_second_review_is_charged(self, tmp_path):
         repo, head = _budget_repo(tmp_path, 0)

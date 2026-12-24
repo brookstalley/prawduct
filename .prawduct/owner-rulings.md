@@ -27,6 +27,31 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-17 (the review-loop-gaps PR; the review of PR #1118 posted).** "1. yes 2. yes, and please
+apologize (on my behalf) for being so slow getting to it, I didn't notice the PR", answering two asks:
+(1) Push `fix/review-loop-gaps` and open its PR into `develop`, merging once its gates pass. Ruled yes.
+(2) Post the review of PR #1118 (the Codex adapter) as a request for changes: the four that block a merge
+(the pinned `building.md` hash, Stop blocking in repos that do not use prawduct, the hand-written
+uncovered-gates list, the unguarded `_host()` in the error floor) and the two smaller ones
+(`session_start.py`'s missing top-level handler, `doctor.py` always answering `not-verified`). Ruled yes,
+with an apology from the owner to the contributor for the slow review, because the owner had not noticed
+the PR. This answers the 2026-12-17 ask (3) below: the reading recorded there was that a review and a
+recommendation were owed, not a decision to want the adapter, and the owner accepted the recommendation to
+merge after those changes.
+
+**2026-12-17 (release readiness: #1355's merge, three fixes for v3.14.0, PR #1118).** "yes to all recs",
+answering three asks:
+(1) Open the #1355 PR (`feat/1355-repeat-rounds`) into `develop`, merge it once its gates pass, and move
+`prawduct-live` to it, knowing every governed repo on this machine picks it up at its next session.
+Ruled yes. The recommendation it accepted also holds the v3.14.0 cut until repeat boundary reviews in at
+least two sibling repos show no missed blocker.
+(2) Fix for v3.14.0: the review round budget being off on a branch with no bound plan (count rounds per
+branch there), the Critic gate demanding a review of a half-built chunk that dispatch refuses, and #1354.
+Ruled yes.
+(3) Whether prawduct wants the Codex adapter (PR #1118) at all. The recommendation was only to decide this
+week, so this is not a decision on the adapter. Reading: review it and bring a recommendation; post
+nothing on the PR until the owner answers.
+
 **2026-12-15, after chunk 03 (#1355: the product governance anchor).** "yes fix governance
 language", answering: the product governance anchor (`STATIC_ANCHOR` in
 `plugin/lib/migrate_plugin.py`) still says the merge-boundary review "runs everything", which the
@@ -1507,3 +1532,137 @@ whose state it would change are measured. (3) Delete a leftover `index.lock` in 
 after checking nothing held it. On the "other issues": #1360 (a killed `git status` leaves that lock) joins the
 patch, agent's pick. Left out: #1363 and #1364 need the native review pairing, which only development builds
 run; #1362 has a workaround and changes a certifying rule.
+
+**2026-12-21 (after v3.13.1: triage, state-file comments, leftover locks).** "Yes to all", answering three asks:
+(1) triage #1362, #1363 and #1364 onto the backlog; (2) shrink `.prawduct/project-state.yaml` by removing only the
+explanatory comments copied from the template, keeping every recorded decision; (3) delete three empty `index.lock`
+files in one consuming repo's agent worktrees, after checking nothing used them. My reading: it is also the "go" for
+measuring the already approved change, a review that stops counting commits from before it began.
+
+**2026-12-21 (the review-commit change's PR, and the pointer history).** "Yes to all", answering two asks: (1) open
+and merge the PR for `fix/review-counts-from-its-base` into `develop` once its review is clean; (2) cut the dated
+notes above `active_build_plan` in `.prawduct/project-state.yaml`, which git keeps.
+
+**2026-12-22 (today's merges, the live checkout, cleanup, next work).** "yes confirmed, yes to 1363", answering three
+asks: (1) confirm three decisions taken earlier on 2026-12-22 and not recorded that day: landing PR #1118 (the
+experimental Codex adapter) into `develop`, merging PR #1367 (#1362, #1364) into `develop`, and moving
+`prawduct-live` to `9654fe26`; (2) remove the finished worktrees `prawduct-wt-loop-gaps` and `prawduct-wt-merge-walk`,
+both clean and at commits `develop` reaches; (3) take up #1363 (an inner pass's native findings go unsurfaced once
+no boundary review follows), starting at its `design` stage. My reading: "yes confirmed" answers (1) and (2).
+
+**2026-12-22 (#1363 folded into #1355; #1130's final comparison next).** "Yes to all recommendations", answering one
+ask: (a) #1363 (an inner pass's native list goes unseen once no boundary review follows) is not built on its own:
+#1355's accepted design, decision 2, rates the native review's findings inside the correctness loop in every round,
+fix deltas included, which leaves no unread list. #1363 is noted as covered by it. The next work is #1130's final
+blind comparison, which calibrates #1355's adjudicator and closes #1130's decision. Rejected: (b) a stopgap that
+shows a post-boundary inner list in `NEXT-ACTION` and notes it at the PR gate.
+
+**2026-12-22 (#1130's final comparison: how much to verify).** "Yes a", answering one ask: verify a stratified
+sample of about 1,000 of the 6,524 new blind items (by stage, item type and source), plus the 915 carried from
+2026-11-18, with about 11 Opus verifiers in parallel; the totals are weighted back to the whole sheet. Rejected: (b)
+all 6,524 with about 70 verifiers; (c) about 600 with about 7.
+
+**2026-12-23 (#1130's decision: what the Critic cedes to the native review).** "Agree cede no goal", answering one
+ask after the final blind comparison (658 comparable paired reviews, 5.7 weeks; 1,906 verified items weighted to the
+sheet's 7,439): the Critic cedes no goal outright. On "Nothing Is Broken" the native review raised 84% of the non-minor
+verified-real findings, but the Critic's 87 real blocking findings there were raised by the native review only 19
+times, so no goal meets step 6's rule on blocking yield. The native review becomes a correctness instrument beside
+the Critic, as #1355's accepted design (decision 2) already says; pairing stays on development builds until that
+lands, so the reviewed trees stay pinned. My reading: the ruling also lets me post the table and the decision on
+#1130, which step 7 of its design asks for.
+
+**2026-12-23 (#1130's branch, next work, verifier worktrees).** "Yes to all", answering three asks: (1) open the PR
+for `research/1130-final-comparison` into `develop` and merge it once its gates pass, which closes #1130; (2) take up
+#1355 (staged review gates) next, which closes #1363 and unblocks the held v3.14.0; (3) remove the leftover verifier
+worktrees under `.claude/worktrees/` after checking each is clean.
+
+**2026-12-23 (#1355 decision 2: how the native review's findings are rated).** Answering three asks:
+(1) "Yes waiting seems faster overall": consolidation waits for the paired native review, with a limit (about 5
+minutes was proposed); a native run still out at the limit closes the round without it, and the round's result
+says its list was not read. Rejected: rating on arrival, which can turn a passed round blocking minutes later.
+(2) "Yes": a native finding the adjudicator rates BLOCKING gates like a Critic BLOCKING finding, on development
+builds (the only ones that pair), switched on only after the adjudicator is calibrated against #1130's verified
+sample. (3) "Let's try it and see how heavy it is": every correctness round pairs a native review on development
+builds, in place of the one-in-six inner sample, with its cost recorded per round so it can be weighed later. My
+reading of (3): a trial, open to reversal on the measured cost.
+
+**2026-12-23 (#1355 design open question 1, for native findings).** "Yes to that rec", answering one ask from
+the plan review of `build-plan-review-gates-native-rating.md`: with every correctness round paired, an inner
+round (`chunk`, `verify-resolutions`) shows the builder only the native items rated BLOCKING; the rest are
+recorded on the fact and not printed. A boundary round shows the full rated native list. My reading: this
+answers open question 1 for native items only; the Critic's own observations in narrowed passes stay as they
+are.
+
+**2026-12-23 (#1355 chunk 03: may native BLOCKING gate?).** "Yes to both recs", answering two asks after the
+calibration (`.prawduct/research/native-review-rating/README.md`): (1) a native item the wrapper rates BLOCKING
+gates like a Critic BLOCKING finding, at both stages (inner `chunk`/`verify-resolutions` and boundary), on
+development builds. The ask's numbers: rated-BLOCKING precision 81% [69–89] (inner 78% [62–88], boundary 88%
+[66–97]) against the Critic's reviewer-raised BLOCKING 65% [41–83] on the same verdicts. Rejected: gating
+boundary rounds only. (2) Check whether today's record-lint still raises the false `chunk-ref-missing`
+BLOCKING findings the verdicts found (0 of 20 record-lint BLOCKING real), and fix it on its own branch if so.
+
+**2026-12-23 (#1355 chunk 04 review R-2: what a native item may block on at the inner stage).** "Yes to the
+rec", answering one ask: at inner rounds (`chunk`, `verify-resolutions`) a native item the wrapper rates
+BLOCKING keeps the calibrated rule, a concrete failure the change ships on an input the rater can name (a
+wrong result, a crash, lost or corrupted data, a broken contract), or one of the inner BLOCKING set; it is not
+narrowed to the norm's exact inner set. Recorded as a ruling beneath the stage-keyed-rigor norm in
+`nonfunctional-requirements.md`, whose statement keeps its words. The ask's evidence: that rule's inner
+rated-BLOCKING precision was 78% [62–88] in the calibration. Rejected: restricting native inner ratings to the
+exact set, which was not measured. My reading: it stands with the every-round pairing trial and is weighed at
+that trial's checkpoint (#1372).
+
+**2026-12-23 (testament cacheability: sweep every cause in one pass).** Asked: "Testament can't cache some
+tests in the `default` suite. Should I sweep all 20 causes in one pass, or will you decide cause by cause
+whether to fix each or mark it expected? The top cause, tests that start a subprocess, would free 14 tests on
+its own. I recommend the sweep: it measures before and after, and it starts only when you say yes." The
+owner: "Yes to sweep". No earlier complaint about test cost was made in that session. My reading, kept apart
+from the words: one branch (`chore/test-efficiency`) fixes or declines every cause `testament cacheability`
+lists for `default`, with a before/after measurement of one run each, without weakening any test; a test whose
+subject is a real process boundary keeps one real child and is declined with a reason rather than faked. I
+read "sweep" as also covering what keeps cacheable tests from being reused (closure breadth), since the same
+measurement reports it; proportionality fixes to prawduct's own gates are written up as findings, not built.
+Landed in the plan and change record of scope `test-cache-closure` (branch `chore/test-efficiency`).
+
+**2026-12-23 (test-cache-closure follow-ups, after PR #1376's report).** Four asks, answered "1. Yes 2. yes
+3. yes 4. please merge it". (1) Asked: confirm removing the 51 names `plugin/lib/__init__.py` re-exported, and
+the new import-free `lib/collector_endpoint.py` the root conftest's live-collector guard reads. The owner: yes.
+(2) Asked: close #1318 once #1376 merges, by hand, since `develop` is not the default branch. The owner: yes.
+(3) Asked: should the marker-selected local test command list the files that hold the markers (56 s to seconds),
+accepting that a marked test added in a new file is skipped by the local record until listed, while CI's
+`pytest-local` still runs it; landing after #1325, which owns the suite configuration. The owner: yes. (4) The
+owner: "please merge it" (PR #1376). My reading of (3): this settles #1378's design fork in favour of an explicit
+file list, sequenced after #1325; a derived list remains open as a later improvement, not this ruling.
+
+**2026-12-24 (after the 2026-12-23 audit: next program, standing PR authorisation, branch tidy).** Three asks,
+answered "Yes to all". (1) Asked: "Is the next program 'release v3.14.0 as it stands, then the audit's deletions
+1–6, with #1371 dropped from the queue'?", recommended yes, with the alternatives named as deletions first with
+the release after, or the old order (#1371, then release) with the audit shelved. The ask said dropping #1371
+departs from the 2026-12-23 ruling to fix it on its own branch, because the audit's decision 5 removes those
+findings from review. (2) Asked: "Do you give a standing authorisation for this repo: I open PRs into `develop`
+and merge them when gates and CI are green, without asking each time?", with the stated limit that releases,
+anything touching `main`, spend and other repos would still ask. (3) Asked: "May I remove the merged local branch
+`worktree-agent-a49a6b5f281c796d5`?", which points at the v3.13.1 release commit that `origin/main` carries.
+My reading, kept apart from the words: (1) sets the order and adopts the audit's deletions 1–6
+(`.prawduct/.audit-2026-12-23/AUDIT.md`, "Do now") as the program after the release, run as #181 (deletions
+only); it does not decide the structural cut (decision 7) or the question of running it on one long-lived branch
+with per-PR gates waived, which I parked to re-ask with its design. #1371 is held, not closed: it closes or
+returns when decision 5 lands or is refused. (2) covers PRs into `develop` in this repo only; under its own
+limit, promoting v3.14.0 to `main` and tagging it is still asked for at the point of promotion.
+
+**2026-12-24 (v3.14.0: the 2026-12-17 hold, and running the release through).** "Yes to all , and make sure
+prawduct-live is also updated", answering two asks put with the hold check's result (29 narrowed `cumulative`
+rounds in five sibling repos, 202 candidates, none confirmed as a blocker missed because the round read less).
+(1) Asked: "Is the 2026-12-17 hold met, so v3.14.0 may be cut?", recommended yes, with the alternatives named as
+keeping the hold until the native-pairing checkpoint on 2027-01-08 (#1372), or first making blocker-only files
+count toward the reviewer count. The ask stated two findings: a file read for BLOCKING only does not count toward
+the roster, so 14 of the 29 rounds ran with one reviewer, and one of those did not raise a real blocker that the
+paired native review caught, which released builds do not run; and one defect of arguable severity that is a miss
+caused by the reduced read if rated BLOCKING. (2) Asked: "If yes, may the release run through to `main` with the
+headline above, or should I stop once `develop` is prepared and ask again?", recommended running through, on the
+stated conditions that `main` is pushed only if the suite is green on the prepared tree and `main` matches
+`develop` exactly, stopping to ask on anything else. The owner's own addition: `prawduct-live` is updated too.
+My reading, kept apart from the words: (1) lifts the 2026-12-17 hold; the one-reviewer finding is carried to
+#1372's checkpoint and changes nothing in this release. (2) is the promotion ask my 2026-12-24 reading above said
+was still owed, answered for this release only. `prawduct-live` moves to `origin/develop` once develop is reopened
+after the cut, which every governed repo on this machine picks up at its next session.
+The release plan is `.prawduct/artifacts/release-plan-v3.14.0.md`.

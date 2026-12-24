@@ -529,7 +529,6 @@ def inner_pair(paired_repo, monkeypatch):
     import test_native_review_pairing as pairing  # noqa: PLC0415
 
     repo, boundary_id = paired_repo
-    monkeypatch.setattr(pairing.cc, "native_review_sampled", lambda _id: True)
     (repo / "src/app.py").write_text("x = 3\n")
     result = pairing._begin(repo, "chunk", monkeypatch, pairing.DEV)
     manifest = result["manifest"]
@@ -626,7 +625,6 @@ class TestCriticPriorsEndToEnd:
         repo, boundary_id = paired_repo
         fid = json.loads((repo / ".prawduct" / ".critic-findings.json").read_text())["findings"][0]["fid"]
         assert dispositions.record(repo, boundary_id, fid, "accept", reason="fine")["status"] == "recorded"
-        monkeypatch.setattr(pairing.cc, "native_review_sampled", lambda _id: True)
         (repo / "src/app.py").write_text("x = 3\n")
         result = pairing._begin(repo, "chunk", monkeypatch, pairing.DEV)
         manifest = result["manifest"]

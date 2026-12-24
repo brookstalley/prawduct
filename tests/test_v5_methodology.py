@@ -634,7 +634,9 @@ LAST_MEASURED_TOKENS = {
     # path-conditional suite has no declaration yet. Paid in part in place by dropping two mechanism
     # glosses (why a commit doesn't stale evidence, what the store holds) whose instructions stand
     # without them; the rest is the rule, which no other file a builder reads at Verify states.
-    "methodology/building.md": 5878,
+    # -4 on 2026-12-17 (review-loop-gaps Chunk 02): the Critic-review paragraph names `--chunks none`, paid
+    # by its own glosses on mode inference and overrides. Ceiling lowered with it.
+    "methodology/building.md": 5874,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -875,7 +877,9 @@ LAST_MEASURED_TOKENS = {
     # signposts to the next heading.
     # -5 on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing evidence is an
     # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
-    "skills/critic/review-protocol.md": 4344,
+    # -13 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355): the `files_context` rule
+    # covers every cumulative, a carried repeat's carried files included, in fewer words.
+    "skills/critic/review-protocol.md": 4331,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -1311,7 +1315,30 @@ LAST_MEASURED_TOKENS = {
     # -43 on 2026-12-08 (cumulative-critic-gaps, #1305): the demotion table gains the new-chunk row
     # (+~70), paid by cutting the anchoring paragraph's restatement of the derivation
     # `critic_consolidate.begin_review` carries (the paragraph said so itself). Ceiling lowered with it.
-    "skills/critic/review-cycle.md": 8195,
+    # +169 on 2026-12-15 (review-gates-repeat-rounds Chunk 02, #1355), DECLARED: "A bounded repeat
+    # reads a file once", the maintainer's one home for what a narrowed repeat cumulative reads (the
+    # BLOCKING-only and reopened sets, the enforcement, the roster, the never-read full span), and the
+    # manifest key list naming the two new keys; compressed in place first, and the verify section's
+    # "the boundary review re-reads that delta" corrected in fewer words. No reviewer route loads this
+    # file, so it is priced against maintainer reads only, against a repeat round whose warnings on
+    # files already read restarted the loop (`documentation/issues/1355-design.md`).
+    # +125 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355), DECLARED: "A moved base
+    # carries what was read", the maintainer's one home for the carried repeat (its three conditions,
+    # "unchanged at both ends", `files_carried` and the edge that counts it, the unpaired native
+    # review), compressed in place first. No reviewer route loads this file; priced against maintainer reads only, against the
+    # whole-bundle re-read every base sync bought (the design's decision 6).
+    # +7 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355), DECLARED: "the tables stand as
+    # written" at the boundary now says once per file, and the verify section's "only
+    # `verify-resolutions` reviews a delta the framework asked for" no longer says a repeat
+    # cumulative rates its whole span. Both were false after the narrowing; the amendment's date (the
+    # norm owns it) paid a word. Then the boundary review's fix round: what sends a bounded repeat to
+    # the full span is a file still owed a read, not only a never-read one. Priced against
+    # maintainer reads only.
+    # -5 on 2026-12-23 (review-gates-native-rating Chunk 04, #1355): the manifest's `native_review`
+    # line no longer says the wrapper is sampled at the inner stage and never awaited (both false
+    # now) and says its BLOCKING items are `source: native` findings; paid by cutting the PR-gate
+    # sentence's restatement of the gate the section's first lines already describe.
+    "skills/critic/review-cycle.md": 8491,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -1549,7 +1576,17 @@ LAST_MEASURED_TOKENS = {
     # -4 on 2026-12-08 (cumulative-critic-gaps, #1305): exit 2's row also names a chunk no full
     # review saw and its `--chunks`, paid by cutting that row's `verify-resolutions` qualifier (the
     # demotion property states it) and exit 4's `--force` clause (step 4 states the rule). Lowered.
-    "skills/critic/SKILL.md": 3437,
+    # -4 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355): step 5's pointer to the
+    # `files_context` rule names every cumulative, in fewer words.
+    # +4 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355), under the ceiling: the per-mode
+    # scope's `cumulative` says a directive holds files already read to BLOCKING only, which it
+    # omitted; "against the committed bundle" became "over the bundle" and the `Span:` pointer went
+    # (step 4 says `critic-begin` derives every interval).
+    # -8 on 2026-12-23 (review-gates-native-rating Chunk 02, #1355): the four `critic-consolidate
+    # --without-native` grants are paid by cutting two restatements of what the data-plane paragraph
+    # says (what consolidation writes; that the fork writes no findings file or ledger line) and
+    # step 7's "waits on none", now false: a paired native review's dispatch line says what to wait for. Lowered.
+    "skills/critic/SKILL.md": 3429,
     # -8 on 2026-09-28 (opus-55-w3), C-24: the dangling S1/S2/S6 ids cut per the Opus 5.5
     # prompt audit's slice C; the ceiling lowered with it.
     "skills/critic/framework-checks.md": 1108,
@@ -1884,7 +1921,9 @@ LAST_MEASURED_TOKENS = {
     # +45 on 2026-11-30 (chunks-named-at-boundary, #1261 and #1268), DECLARED: "Chunk state" gains the
     # whole-plan refusal, `--chunks proposed` and the bracketed list, and mode inference its built boundary. This
     # section is their cited home, so nothing here restates another file.
-    "methodology/planning.md": 5974,
+    # +20 on 2026-12-17 (review-loop-gaps Chunk 02, owner ruling 2026-12-17), DECLARED: "Chunk state" states
+    # `--chunks none`, the one exception to its own span rule; this section is the rule's cited home.
+    "methodology/planning.md": 5994,
     # 4529 -> 4644 on 2026-08-19, and this is the new control's FIRST firing:
     # the assertion went red the moment the file changed without its reading,
     # carrying the number to write. Cause — Critic R-7, the unpriceable-ledger
@@ -2702,8 +2741,11 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # ruling "principles roster"): the roster drops Living Documentation and Automatic
     # Reflection, retired into Coherent Artifacts and Close the Learning Loop. A cut; it repays
     # the declared +4 above and more.
+    # product 2181 -> 2179 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355, owner ruling
+    # "yes fix governance language"): the anchor's boundary clause says the merge-boundary review
+    # runs everything once per file, in fewer words than "runs everything and is never skipped".
     "framework": 3060,
-    "product": 2181,
+    "product": 2179,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2886,8 +2928,10 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # raise in the reading above, one over each.
     # 3069 -> 3061, 2190 -> 2182 on 2026-12-03 (principles-roster, #1306): ratcheted with the
     # reading's cut, one over each.
+    # product 2182 -> 2180 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355): ratcheted
+    # with the reading's cut, one over.
     "framework": 3061,
-    "product": 2182,
+    "product": 2180,
 }
 
 
@@ -4378,7 +4422,8 @@ class TestBuildingMethodology:
         # LOWERED 5821 -> 5818 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
         # RAISED 5818 -> 5866 (ci-retry, 2026-12-07) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 5866 -> 5879 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 5879, f"building.md is ~{tokens} tokens, should be <5879"
+        # LOWERED 5879 -> 5875 (review-loop-gaps, 2026-12-17) with the reading — see LAST_MEASURED_TOKENS.
+        assert tokens < 5875, f"building.md is ~{tokens} tokens, should be <5875"
 
 
 # =============================================================================
@@ -6856,7 +6901,8 @@ class TestCriticSkillRoutesByMode:
         # RAISED 3374 -> 3408 (fork-project-dir Critic round, R-1) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 3408 -> 3442 (chunks-named-at-boundary, #1261) — see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 3442 -> 3438 (cumulative-critic-gaps, #1305) with the reading — see LAST_MEASURED_TOKENS.
-        assert tokens < 3438, f"SKILL.md is ~{tokens} tokens, should be <3438"
+        # LOWERED 3438 -> 3430 (review-gates-native-rating Chunk 02, #1355) with the reading — see LAST_MEASURED_TOKENS.
+        assert tokens < 3430, f"SKILL.md is ~{tokens} tokens, should be <3430"
 
     def test_step_2_names_both_payloads(self):
         line = next(ln for ln in self.content.split("\n") if ln.startswith("2. "))
@@ -7212,7 +7258,11 @@ class TestReviewCycle:
         # LOWERED 8258 -> 8241 (parallelize-cheap-work, 2026-12-03) — see LAST_MEASURED_TOKENS.
         # LOWERED 8241 -> 8239 (principles-roster, 2026-12-03) — see LAST_MEASURED_TOKENS.
         # LOWERED 8239 -> 8196 (cumulative-critic-gaps, #1305, 2026-12-08) — see LAST_MEASURED_TOKENS.
-        assert tokens < 8196, f"review-cycle.md is ~{tokens} tokens, should be <8196"
+        # RAISED 8196 -> 8365 (review-gates-repeat-rounds Chunk 02, #1355) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 8365 -> 8490 (review-gates-repeat-rounds Chunk 03, #1355) — see LAST_MEASURED_TOKENS. Declared.
+        # RAISED 8490 -> 8497 (review-gates-repeat-rounds Chunk 05, #1355) — see LAST_MEASURED_TOKENS. Declared.
+        # LOWERED 8497 -> 8492 (review-gates-native-rating Chunk 04): the trim landed under it.
+        assert tokens < 8492, f"review-cycle.md is ~{tokens} tokens, should be <8492"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to
@@ -7810,17 +7860,22 @@ class TestInnerBlockingSetIsOneSentence:
             f"{rel} states the set more than once — one statement per surface"
         )
 
-    def test_the_verify_dispatch_directive_carries_the_same_sentence(self):
-        """The fourth carrier is CODE: `VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE`
-        is printed at every verify-resolutions dispatch, and it used to rate
-        against "everything the protocol rates BLOCKING" — a second bar this
-        chunk's own review caught. Pinned here, beside the prose carriers, so
-        a re-worded set in either kind of home fails the same module."""
+    def test_the_dispatch_directives_carry_the_same_sentence(self):
+        """The fourth carrier is CODE: `INNER_BLOCKING_SET`, which both
+        narrowing directives embed — the verify pass's, printed at every
+        verify-resolutions dispatch, which used to rate against "everything the
+        protocol rates BLOCKING" (a second bar its chunk's own review caught),
+        and a narrowed repeat cumulative's. Pinned here, beside the prose
+        carriers, so a re-worded set in either kind of home fails the same
+        module."""
         import sys
         sys.path.insert(0, str(ROOT))
         from lib import critic_consolidate as cc
+        assert " ".join(cc.INNER_BLOCKING_SET.split()) == self.SET
         directive = " ".join(cc.VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE.split())
         assert directive.count(self.SET) == 1
+        narrowed = " ".join(cc.narrowed_cumulative_directive(["a.py"], ["a.py"]).split())
+        assert narrowed.count(self.SET) == 1
         for stale in ("no list to check", "never membership in any list", "whatever they are rated elsewhere"):
             assert stale not in directive, f"the directive still carries the pre-norm clause {stale!r}"
 

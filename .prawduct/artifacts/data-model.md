@@ -67,6 +67,7 @@ out where reality still lags.
   Rulings: none live. **[[regen-views-is-advice]] retired 2026-08-08 — subject removed, recorded here rather than deleted (GD4).** It extended this norm from who may **read** a view to what posture a view *writer* holds, for the one writer that existed. `regen-views` and the three views it wrote are gone; the build-plan `## Status` block that was the contested one is no longer state of any kind (Ruled 2026-10-24, below): chunk state is computed from facts, and `prawduct-hook plan status` is its view, which no gate reads. **This norm is strengthened rather than weakened by the retirement** — it now has no subsystem in which a governance-relevant derived view exists to be trusted. Its live subject is `.critic-findings.json` and kin, and the read-side rule below is unchanged. The writer-posture question returns only if a view writer does, and the sentence that answers it now sits on `architecture.md`'s side of the old collision.
   Ruled 2026-10-24 (owner, ruling D1 — `documentation/issues/1050-design.md` "Rulings recorded"; `documentation/issues/1050-requirements.md` DV3): **the `## Status` block is no longer hand-authored authoritative state; the governance event's review fact is the carrier.** A chunk is done when a `review` fact names it with no unresolved blocking finding and its anchor commit is in the branch's history, computed by `plan_status.chunk_states`; a chunk the plan will not build is declared in its frontmatter `dropped:` with a reason. DV3's why is preserved verbatim, and it is why the carrier is a governance event and not a commit: *"a chunk's last commit lands before its Critic pass and its reflection."* A commit marks the end of coding, not governance, so nothing here reads a commit as completion. What changes is only that a hand edit is no longer the carrier — the tick's roles (arming the gate, picking the current chunk, feeding advisory readers) were never a verdict. A live plan's ticked boxes are carried as `chunk-imported` facts (in memory until `doctor`'s import writes them), so no plan is reinterpreted. Extended 2026-10-27 by the owner's ruling on #1082 (https://github.com/brookstalley/prawduct/issues/1082#issuecomment-6456663316): a chunk is also done when a clean review fact that is a coverage edge has, in its own interval and on the branch's first-parent history, a commit whose subject carries the plan's scope and the chunk (`<type>(<scope>): … (Chunk N)`), though the fact does not name it. Touching a Deliverables path gives no such credit; a chunk whose commit does not name it still needs a review that names it. `methodology/planning.md` "Chunk state" states the rule.
   Departure, 2026-11-18 (#1199, builder-drafted; **confirmed by the owner the same day**, `.prawduct/owner-rulings.md`; the ruled wording above is left as ruled): `[DECISION: a merge in a clean edge review's interval also offers, for span credit, the first-parent commits of its merged-in side, unless that side's tip is on the plan base's first-parent history | a delegate's `(Chunk N)` commit merged `--no-ff` into the plan branch is that branch's own work, but sits on the merge's second parent, so the first-parent letter left the chunk open after a clean review (#1199). The ruling's reason — base merges and Deliverables paths certified work that was not the commit's — still holds: a base merge carries nothing (row C15) and credit is still subject-scoped to this plan's scope and chunk | user can veto/override]` Code: `plan_status._Spans`. Also from this change (#1191, inside the ruled letter): a verify-resolutions fact with no base commit takes its base from the review chain it extends, and every review on that line must itself be a clean edge.
+  Narrowed, 2026-12-21 (owner ruling, `.prawduct/owner-rulings.md`): a merged-in side offers no commit the review's own `base_commit` already reaches, because the review began from that commit and read none of it. A side that forked earlier but was merged inside the interval still counts.
 - **A governance document reaches a terminal state; it is never deleted. Archival records what became of it and moves it out of the live directory — and a live document always outranks an archived namesake.** Three rules, one norm, because they are only correct together: (1) a build plan ends in one of exactly two terminal states — *completed* (shipped) or *superseded* (stopped, descoped, absorbed elsewhere) — stamped into its own frontmatter AND moved under `archive/`; (2) every reader that scans `artifacts/` treats `archive/` as history, never as a live assertion, and prunes it at directory level rather than walking and filtering; (3) a reader resolving a document by *name or scope* searches live first, then archive, and a live file wins.
   Why: the framework had assigned these documents the wrong lifetime, and both halves of the mistake cost real work. Deleting a completed plan stranded the requirements, hazards and findings that lived only in it — every reference into it dangled *by design*, and an authoring discipline (the ephemeral-ref firewall) existed solely to cope. Keeping every plan forever in the live directory is the mirror failure: `artifacts/` stops answering "what is in flight" and becomes a pile that has to be read to be sorted, and the scan that walks it runs at every session start and every session end. Two terminal states rather than one is load-bearing: a plan whose work stopped can never be finished, so a lifecycle with only *completed* leaves exactly those plans sitting live and reading as active — which is the confusion the norm exists to remove, and it is the common case, not a corner.
   Scope: documents under `.prawduct/artifacts/`. It does NOT reach the append-only evidence store, which is governed by the immutability norm above — archival moves a *document*, it never rewrites a fact.
@@ -141,8 +142,9 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   proposed (#1198); ST8 of #1050), `chunks_proposed[]` (that proposal, recorded beside the
   declaration so an edit to it is visible on the record, never silent), `chunks_declared` (bool:
   whether `--chunks` was passed) and `chunks_evidence` (per proposed chunk `{paths[≤3], paths_more,
-  commits[≤3]}`: what named it) — both optional, added 2026-11-23 (#1141), read only for the route a
-  `done` row prints and by the bug-report intake, never for state; `chunk` (on facts written
+  commits[≤3]}`: what named it) — both optional, added 2026-11-23 (#1141), read for the route a
+  `done` row prints and by the bug-report intake. `chunks_declared` also decides state when `chunks` is empty:
+  `true` there is `--chunks none`, and the fact certifies nothing (`plan_status.declares_no_chunk`, 2026-12-17); `chunk` (on facts written
   by v3.8.1 and earlier only — `chunks[0]` or null, or alone on a fact from before `chunks`; new facts
   omit it, and `plan_status.fact_chunks` is the reader rule for both), `findings[]` (each with a
   stable `fid`, `goal`, `severity`, `title`, `recommendation`, and — on a test-failure finding —
@@ -162,7 +164,15 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   `recommendation` and no severity. A `verify-resolutions` pass keeps only observations whose
   `about: {review_id, fid}` names the finding or observation whose fix they judge; it counts the rest
   in `observations_dropped` (absent when none), so "noticed nothing" and "everything dropped" stay
-  distinguishable. An observation is carried on `record_lint`'s terms: data
+  distinguishable. **A paired round (#1355)** carries a `native` block — `state` (`rated`,
+  `unrated`, `unread`, `refused`), `closed_by` (`list`, `list-refused` with `unrated_reason`,
+  `no-run`, `timed-out`, `closed-early`, `no-wait`), `rated_blocking`, `rated_observation`,
+  `duplicates`, `waited_seconds`, and on a verify pass `observations_dropped` for the native
+  observations it dropped. A native item rated BLOCKING is a `findings` entry with `source:
+  native`, its `native_index`, `rating` and, when it rates a lower Critic item higher, that item's
+  id as `duplicate_of`; it gates and resolves like any other. A native observation is an
+  `observations` entry with the same keys. A Critic entry the native review rated too carries a
+  `native` list of `{index, rating}`. An observation is carried on `record_lint`'s terms: data
   *about* the review, not a finding *in* it. It never reaches `counts`, composition walks
   `findings` alone, and so no gate can read one. What it buys is an id the builder can answer
   against, so declining an observation stops costing the reasoning — before it had one, the only
@@ -554,13 +564,15 @@ release-pending entries into fragments.
   `critic-begin`: the tree interval, the roster a review will attest, `rendezvous`, the resolved
   per-role write paths, the review `stage` with the code-rendered `signals` line every reviewer
   is handed, and `reviewer_model`, the model a reviewer is dispatched on or null for the session's
-  own — dispatch guidance no verdict reads; on a development build's `cumulative`, `native_review`,
-  the paired native review's arguments, model, text path and wrapper prompt, also guidance no
-  verdict reads) and one partial per reviewer at those paths (model-written, schema-validated
+  own — dispatch guidance no verdict reads; on a development build's `cumulative`, `chunk` and
+  `verify-resolutions`, `native_review`, the paired native review's arguments, model, text path and
+  wrapper prompt) and one partial per reviewer at those paths (model-written, schema-validated
   before consolidation, each declaring the `dispatch_id` that binds it to its review). Partial paths
   are keyed by review id, so two reviews in one worktree never share a name; the shape lives in
-  `critic_consolidate.partial_path` and nothing else spells it. The whole directory is removed on
-  successful consolidation.
+  `critic_consolidate.partial_path` and nothing else spells it. A paired round's `native` partial,
+  the wrapper's rated list, sits beside them (`native-review submit` writes it, each `duplicate_of`
+  pinned to its item as `duplicate_key`), and consolidation waits for it up to five minutes once
+  the roster is in (#1355). The whole directory is removed on successful consolidation.
 - **Review archive** — `.prawduct/.critic-partials-archive/<review-id>/` (gitignored) — where a
   review's manifest + partials go instead of being deleted, whenever a dispatch sweeps leftovers or
   `critic-discard` clears a stranded roster. **Not debris**: it is the last trace an unconsolidated

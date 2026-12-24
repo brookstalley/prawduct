@@ -97,7 +97,6 @@ def _agent_tree(repo: Path, wid: str = "a1b2c3d4e5f60718") -> Path:
 def _paired(repo: Path, monkeypatch, mode: str = "cumulative") -> dict:
     monkeypatch.setattr(core, "PRAWDUCT_VERSION", DEV)
     if mode != "cumulative":
-        monkeypatch.setattr(cc, "native_review_sampled", lambda _id: True)
         (repo / "src/app.py").write_text("x = 3\n")
     result = cc.begin_review(repo, mode, force=True, session_model="claude-opus-5-5")
     assert result["status"] == "ok", result

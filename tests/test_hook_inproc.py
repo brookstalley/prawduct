@@ -434,6 +434,49 @@ class TestPythonChildren:
         assert (list(sys.argv), os.getcwd(), list(sys.path)) == before, "all restored"
         assert "TWIN_PROBE" not in os.environ, "the given environment was the call's only"
 
+    def test_a_childs_memo_is_saved_at_its_end_from_its_own_state(self, monkeypatch, tmp_path):
+        """A child's exit ran the tree-key memo's save on the memos the child made, its NOTE on
+        the child's stderr. The twin runs it at the script's end, before this process's memo
+        state comes back."""
+        from lib import tree_key_memo  # noqa: PLC0415
+
+        saved = []
+
+        def flush_all():
+            saved.append(dict(tree_key_memo._MEMOS))
+            print("NOTE: saved", file=sys.stderr)
+
+        monkeypatch.setattr(tree_key_memo, "flush_all", flush_all)
+        script = tmp_path / "memo_user.py"
+        script.write_text("from lib import tree_key_memo\ntree_key_memo._MEMOS['repo'] = 'child'\n")
+        proc = self._run(script, capture_output=True, text=True)
+        assert (proc.returncode, saved) == (0, [{"repo": "child"}])
+        assert proc.stderr == "NOTE: saved\n"
+        assert "repo" not in tree_key_memo._MEMOS, "this process's memo state came back"
+
+    def test_a_memo_module_the_child_loaded_leaves_no_exit_handler(self, monkeypatch, tmp_path):
+        """A child that loads the memo module registers its save at exit; the twin forgets the
+        module after the script, so it unregisters that handler, or it would fire at this
+        process's exit. Control: the module did load fresh, and did register."""
+        import atexit  # noqa: PLC0415
+
+        import lib  # noqa: PLC0415
+        from lib import tree_key_memo  # noqa: PLC0415, F401 — loaded, so there is one to hide
+
+        monkeypatch.delitem(sys.modules, "lib.tree_key_memo")
+        monkeypatch.delattr(lib, "tree_key_memo")
+        script = tmp_path / "memo_loader.py"
+        script.write_text(
+            "import atexit, importlib, sys\n"
+            "before = atexit._ncallbacks()\n"
+            "importlib.import_module('lib.tree_key_memo')\n"
+            "print(atexit._ncallbacks() - before)\n"
+        )
+        handlers = atexit._ncallbacks()
+        proc = self._run(script, capture_output=True, text=True)
+        assert (proc.returncode, proc.stdout, proc.stderr) == (0, "1\n", "")
+        assert atexit._ncallbacks() == handlers
+
     def test_c_code_runs_here_too(self):
         proc = self._run("-c", "import os, sys; print(os.getpid(), sys.argv[1:])", "x",
                          capture_output=True, text=True)

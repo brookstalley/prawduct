@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+import _hook_inproc
+
 PLUGIN = Path(__file__).resolve().parent.parent / "plugin"
 
 
@@ -63,16 +65,22 @@ def test_control_a_plain_status_rewrites_this_index(stale_index):
     assert (stale_index / ".git" / "index").read_bytes() != before
 
 
-@pytest.mark.parametrize("hook", sorted(HOOKS))
-def test_a_hook_leaves_the_index_as_it_found_it(stale_index, hook):
-    before = (stale_index / ".git" / "index").read_bytes()
+def _run_registered(hook: str, repo: Path) -> "subprocess.CompletedProcess":
+    """What ``python3 <registered script> <args>`` gives, run in this process: the hook's own
+    git children stay real, and they are what writes (or leaves) the index."""
     script, *args = HOOKS[hook]
-    env = {k: v for k, v in os.environ.items() if k != "GIT_OPTIONAL_LOCKS"}
-    env |= {"CLAUDE_PROJECT_DIR": str(stale_index), "CLAUDE_PLUGIN_ROOT": str(stale_index)}
-    proc = subprocess.run(
-        [sys.executable, str(PLUGIN / script), *args], cwd=stale_index, env=env,
-        input="{}", capture_output=True, text=True, timeout=60,
-    )
+    env = {"CLAUDE_PROJECT_DIR": str(repo), "CLAUDE_PLUGIN_ROOT": str(repo)}
+    if script == "bin/prawduct-hook":
+        return _hook_inproc.run_hook(*args, cwd=repo, env=env, input="{}")
+    assert not args, f"{script} takes no arguments here"
+    return _hook_inproc.run_script(PLUGIN / script, cwd=repo, env=env)
+
+
+@pytest.mark.parametrize("hook", sorted(HOOKS))
+def test_a_hook_leaves_the_index_as_it_found_it(stale_index, hook, monkeypatch):
+    before = (stale_index / ".git" / "index").read_bytes()
+    monkeypatch.delenv("GIT_OPTIONAL_LOCKS", raising=False)
+    proc = _run_registered(hook, stale_index)
     assert "Traceback" not in proc.stderr
     if hook == "banner.py":
         assert "main@" in proc.stdout  # it did ask git about this checkout
@@ -80,7 +88,7 @@ def test_a_hook_leaves_the_index_as_it_found_it(stale_index, hook):
 
 
 @pytest.mark.parametrize("caller", [None, "1"])
-def test_a_products_own_tests_run_in_the_callers_environment(stale_index, caller):
+def test_a_products_own_tests_run_in_the_callers_environment(stale_index, caller, monkeypatch):
     """A suite recorded through the hook must see what it sees run by hand."""
     seen = stale_index / "seen.txt"
     (stale_index / "suite.py").write_text(
@@ -90,11 +98,8 @@ def test_a_products_own_tests_run_in_the_callers_environment(stale_index, caller
     (stale_index / ".prawduct" / "project-state.yaml").write_text(
         f"project: x\ntest_command: {shlex.quote(sys.executable)} suite.py {{junit_xml}}\n"
     )
-    env = {k: v for k, v in os.environ.items() if k != "GIT_OPTIONAL_LOCKS"}
-    env |= {"GIT_OPTIONAL_LOCKS": caller} if caller else {}
-    proc = subprocess.run(
-        [sys.executable, str(PLUGIN / "bin" / "prawduct-hook"), "test-evidence", "record"],
-        cwd=stale_index, env=env, capture_output=True, text=True, timeout=60,
-    )
+    monkeypatch.delenv("GIT_OPTIONAL_LOCKS", raising=False)
+    overlay = {"GIT_OPTIONAL_LOCKS": caller} if caller else {}
+    proc = _hook_inproc.run_hook("test-evidence", "record", cwd=stale_index, env=overlay)
     assert seen.exists(), proc.stdout + proc.stderr
     assert seen.read_text() == repr(caller)

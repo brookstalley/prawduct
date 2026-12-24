@@ -835,6 +835,125 @@ class _GateMessage(str):
         return obj
 
 
+def _waiver_key_notes(waivers: dict) -> list[str]:
+    """Notes naming each ``.gates-waived`` key that waives nothing: a retired
+    gate's, and an unknown one, which is usually a typo nobody would otherwise
+    hear about."""
+    known = set(_WAIVER_KEY_BY_GATE.values())
+    notes = []
+    retired = sorted(k for k in waivers if k in _RETIRED_WAIVER_KEYS)
+    if retired:
+        notes.append(
+            "NOTE: .gates-waived has retired keys (no effect): "
+            + "; ".join(f"{k} — {_RETIRED_WAIVER_KEYS[k]}" for k in retired)
+            + "."
+        )
+    unknown = sorted(k for k in waivers if k not in known and k not in _RETIRED_WAIVER_KEYS)
+    if unknown:
+        notes.append(
+            f"NOTE: .gates-waived has unknown keys (no effect): {', '.join(unknown)}. "
+            f"Valid keys: {', '.join(sorted(known))}."
+        )
+    return notes
+
+
+def _waivers_in_force(waiver_notes: list[str]) -> str:
+    """The advisory naming each gate a waiver silenced this Stop."""
+    return "GATE WAIVERS (this session, .gates-waived):\n" + "\n".join(
+        f"  {note}" for note in waiver_notes
+    )
+
+
+def _reflection_gate(
+    prawduct_dir: Path, span: dict, waivers: dict, _attributed, rule_destination: str
+) -> "tuple[_GateMessage | None, str | None]":
+    """The reflection gate's verdict on ``span`` (``gates.session_work_span``):
+    ``(blocker, waiver note)``, at most one of them set. Every host's Stop asks
+    this one function; whether the blocker defers is the caller's.
+
+    ``_attributed`` renders a blocker under its gate's attribution line;
+    ``rule_destination`` says where a durable rule goes in this repo."""
+    reflected_file = prawduct_dir / ".session-reflected"
+    text = ""
+    if reflected_file.is_file():
+        try:
+            text = reflected_file.read_text().strip()
+        except Exception:  # prawduct:allow prawduct/broad-except -- gate check must not crash session end
+            # An unreadable reflection is an absent one, which blocks — the same
+            # direction the old floor failed in, and the one authority owes.
+            text = ""
+    shape_ok, missing = _gates().reflection_shape(text)
+    if shape_ok or not span["judgeable"]:
+        return None, None
+    if _WAIVER_KEY_BY_GATE["reflection"] in waivers:
+        return None, f"reflection: waived ({waivers[_WAIVER_KEY_BY_GATE['reflection']]})"
+    return _attributed("reflection",
+        "REFLECTION: This session changed judgeable code and .prawduct/.session-reflected\n"
+        "  does not yet carry a reflection's two lines. Missing:\n"
+        + "".join(f"    - {m}\n" for m in missing)
+        + (
+            "  (Read from uncommitted changes only: there is no .prawduct/.session-base-tree\n"
+            "  marker this session, so work already committed is not seen.)\n"
+            if span["source"] == "porcelain"
+            else ""
+        )
+        + "  Append them — a couple of sentences is enough. The narrative around them is\n"
+        "  yours: what changed, what surprised you, what the methodology helped or hindered.\n"
+        "  Reflect at work boundaries (after a Critic pass, a bug fix, an error recovery) and\n"
+        "  this gate never fires at /clear.\n"
+        "\n"
+        "  If this session produced a durable lesson (a rule future sessions should follow),\n"
+        f"  also add it to {rule_destination} as ONE line — the rules gate\n"
+        "  names any line over the limit. Learnings are one-line standing rules; the\n"
+        "  session reflection is the story behind them.\n"
+    ), None
+
+
+def _deferral_note(
+    deferred: list[str], *, tasks: "list[str] | None" = None, verdict: "str | None" = None
+) -> list[str]:
+    """The lines saying which gates this Stop deferred, and why: tracked
+    background ``tasks`` in flight, else the turn's own ``verdict``."""
+    if tasks:
+        lines = [
+            f"GATES DEFERRED — {len(tasks)} background task(s) in flight; "
+            "the diff isn't final and the session can't end yet, so the gate(s) "
+            "below are deferred to the next Stop (NOT skipped — they fire once the "
+            "work lands):",
+            *(f"  · {task}" for task in tasks),
+        ]
+    else:
+        lines = [
+            f"GATES DEFERRED — this turn says RUNNING and closed on {verdict}, "
+            "so it is still working, not a session end; the session-end gate(s) "
+            "below are deferred to the next Stop (NOT skipped — they fire on the "
+            "first turn that does not):"
+        ]
+    # First line of each blocker names the gate — enough to show what's pending.
+    return [*lines, *(f"  deferred: {b.splitlines()[0]}" for b in deferred)]
+
+
+def _stop_block_reason(
+    blockers: list[str], waivers: dict, advisory_lines: list[str],
+    canary_findings: "list[str] | tuple" = (), *, review_pending: bool = False,
+) -> str:
+    """A blocking Stop's whole reason, for every host: the opening, the
+    blockers, how to waive them, then what does not block (``advisory_lines``,
+    from :func:`_stop_advisories_in_block`)."""
+    reason = _stop_block_opening()
+    reason.extend(blockers)
+    footer = _waiver_footer([getattr(b, "gate", None) for b in blockers], review_pending, waivers)
+    if footer:
+        reason.append(footer)
+    reason.extend(advisory_lines)
+    # Include canary findings so the model sees them alongside blockers
+    if canary_findings:
+        reason.append("COMPLIANCE CANARY (address if possible):")
+        reason.extend(f"  {f}" for f in canary_findings)
+        reason.append("")
+    return "".join(f"{line}\n" for line in reason)
+
+
 def _clear_observations(project_dir: Path, work_in_flight: bool) -> dict:
     """What a clear check could see when it fired, for the reader that tells a
     catch from a slip (``stats``). ``work_live`` also DECIDES one verdict: the
@@ -2366,7 +2485,8 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
     `guard-refusal` fact appended — or a `final`/`cumulative` with `--chunks`
     omitted whose proposal leaves an open chunk unnamed, refused at the same
     point with a `--chunks` line per answer (`--chunks proposed`
-    accepts the proposal as it stands), which `--force` does not pass;
+    accepts the proposal as it stands, `--chunks none` completes no chunk),
+    which `--force` does not pass;
     exit 9 = a `cumulative` dispatch on a branch that adds a line
     `check-pr-hygiene` would refuse the PR for as credential-shaped — refused
     before anything is derived, the lines (file, line, shape; never the text) on
@@ -2432,6 +2552,13 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
     if "proposed" in chunks and len(chunks) > 1:
         print(
             "critic-begin: --chunks proposed accepts the proposal as it stands, "
+            "so it cannot stand beside an id",
+            file=sys.stderr,
+        )
+        return 1
+    if "none" in chunks and len(chunks) > 1:
+        print(
+            "critic-begin: --chunks none says this review completes no chunk, "
             "so it cannot stand beside an id",
             file=sys.stderr,
         )
@@ -2515,7 +2642,7 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
         print(
             "  To buy another round anyway: `/prawduct:critic <mode> --force`. "
             "Prefer raising or clearing `review_round_budget` in "
-            ".prawduct/project-state.yaml if this scope genuinely needs more — "
+            ".prawduct/project-state.yaml if this work genuinely needs more — "
             "a budget forced past every time is a budget set wrong."
         )
         for note in result.get("notes") or []:
@@ -3019,7 +3146,11 @@ def cmd_critic_consolidate(project_dir: Path, args: list[str] | None = None) -> 
     One optional argument: ``--tree-changed-by-builder "<reason>"``, the
     builder's attestation that the working tree changed after dispatch because
     of their own edits. Only the main session passes it; the hook and the
-    backstop never do, so a changed tree leaves the review for it to decide."""
+    backstop never do, so a changed tree leaves the review for it to decide.
+
+    ``--without-native`` closes a paired round still waiting for its native
+    rated list (#1355), for a caller who saw the native agent end without
+    submitting one; the record says the list was not read."""
     lib_root = _plugin_root()
     if lib_root not in sys.path:
         sys.path.insert(0, lib_root)
@@ -3035,13 +3166,16 @@ def cmd_critic_consolidate(project_dir: Path, args: list[str] | None = None) -> 
             print(f'critic-consolidate: {flag} needs a non-empty "<reason>"', file=sys.stderr)
             return 2
         del rest[at:at + 2]
+    without_native = critic_consolidate.WITHOUT_NATIVE_FLAG in rest
+    rest = [a for a in rest if a != critic_consolidate.WITHOUT_NATIVE_FLAG]
     rejected = _reject_unknown_args("critic-consolidate", rest, {flag})
     if rejected is not None:
         return rejected
     # A HEAD that left the review's branch (#1177) is reported by
     # `consolidate` itself, for this path and the hook paths alike.
     return critic_consolidate.consolidate(
-        project_dir, trigger="explicit", tree_changed_by_builder=reason
+        project_dir, trigger="explicit", tree_changed_by_builder=reason,
+        wait_for_native=not without_native,
     )
 
 
@@ -3061,13 +3195,21 @@ def cmd_native_review(project_dir: Path, argv: list[str]) -> int:
     sidecar names, or from ``--text-file`` (an absolute path) — and appends one
     ``native.review`` ledger event (exit 0, also when already recorded) or says
     why there is nothing to record (exit 1). ``show`` prints a native review's
-    text, the newest by default (exit 0), or why it cannot (exit 1). Exit 2 on a
-    usage error."""
+    text, the newest by default (exit 0), or why it cannot (exit 1). ``brief``
+    prints what the wrapper rates its findings from (exit 0), or exits 75 when
+    the Critic's partials are not all in after ``--wait`` seconds (run it
+    again), 3 when the round is gone (stop), 1 when the text is not recorded.
+    ``submit`` copies the wrapper's rated list into the session as the
+    ``native`` partial once it validates and consolidates the round (exit 0),
+    or refuses with nothing written (exit 1; exit 3 when the round is gone);
+    exit 4 when the list landed and the round itself refused to consolidate. Exit 2 on a usage
+    error."""
     from lib import gitstate, native_review  # noqa: PLC0415 — lazy; the dispatcher seeded sys.path
 
     usage = (
         "usage: prawduct-hook native-review prepare <review id> <session checkout> | "
-        "record <review id> [--text-file <absolute path>] | show [<review id>]"
+        "record <review id> [--text-file <absolute path>] | show [<review id>] | "
+        "brief <review id> [--wait <seconds>] | submit <review id> [--partial-file <absolute path>]"
     )
     op = argv[0] if argv else None
     rest = argv[1:]
@@ -3080,6 +3222,21 @@ def cmd_native_review(project_dir: Path, argv: list[str]) -> int:
         rc, message = native_review.record(project_dir, prawduct_dir, rest[0], text_file=Path(rest[2]))
     elif op == "show" and len(rest) <= 1:
         rc, message = native_review.show(prawduct_dir, rest[0] if rest else None)
+    elif op == "brief" and len(rest) in (1, 3) and (len(rest) == 1 or rest[1] == "--wait"):
+        try:
+            wait = float(rest[2]) if len(rest) == 3 else native_review.BRIEF_WAIT_SECONDS
+        except ValueError:
+            wait = None
+        import math  # noqa: PLC0415 — only this branch reads it
+
+        if wait is None or not math.isfinite(wait) or wait < 0:
+            print(f"native-review: --wait takes a number of seconds, not {rest[2]!r} — {usage}", file=sys.stderr)
+            return 2
+        rc, message = native_review.brief(prawduct_dir, rest[0], wait_seconds=wait)
+    elif op == "submit" and len(rest) == 1:
+        rc, message = native_review.submit(project_dir, prawduct_dir, rest[0])
+    elif op == "submit" and len(rest) == 3 and rest[1] == "--partial-file" and rest[2]:
+        rc, message = native_review.submit(project_dir, prawduct_dir, rest[0], partial_file=Path(rest[2]))
     else:
         shown = " ".join(argv) or "(no arguments)"
         print(f"native-review: cannot read {shown!r} — {usage}", file=sys.stderr)
@@ -3344,6 +3501,8 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
         _record_stop_block(project_dir, [blocker])
         return exit_code
     event = host.read_event("stop", stop_input or {})
+    if host.host_name() == "codex":
+        return _cmd_stop_codex(project_dir, prawduct_dir, event)
 
     # STH-3R8K: make STH-4K7N's silent worktree redirect observable. When the
     # session moved into a git worktree, get_project_dir() resolved .prawduct/ to
@@ -3475,24 +3634,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # are noise — they make every session look like it bypassed governance.
     waivers = _gates()._read_gates_waived(prawduct_dir)
     waiver_notes: list[str] = []
-    KNOWN_WAIVER_KEYS = set(_WAIVER_KEY_BY_GATE.values())
-    retired_waiver_keys = sorted(k for k in waivers if k in _RETIRED_WAIVER_KEYS)
-    if retired_waiver_keys:
-        stop_advisories.append(
-            "NOTE: .gates-waived has retired keys (no effect): "
-            + "; ".join(f"{k} — {_RETIRED_WAIVER_KEYS[k]}" for k in retired_waiver_keys)
-            + "."
-        )
-    unknown_waiver_keys = sorted(
-        k for k in waivers if k not in KNOWN_WAIVER_KEYS and k not in _RETIRED_WAIVER_KEYS
-    )
-    if unknown_waiver_keys:
-        # An advisory, so a typo is heard about: unknown keys have no effect on
-        # any gate, which is exactly why a typo would otherwise go unnoticed.
-        stop_advisories.append(
-            f"NOTE: .gates-waived has unknown keys (no effect): {', '.join(unknown_waiver_keys)}. "
-            f"Valid keys: {', '.join(sorted(KNOWN_WAIVER_KEYS))}."
-        )
+    stop_advisories.extend(_waiver_key_notes(waivers))
 
     # The learnings layout, read ONCE and in its OWN guarded step — three
     # things below need it (the reflection blocker's "where does a rule go"
@@ -3618,43 +3760,13 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # its trigger is `changed` and its doc-only carveout is `not judgeable`.
     critic_has_work = bool(reflection_span["changed"])
     critic_doc_only = not reflection_span["judgeable"]
-    reflected_file = prawduct_dir / ".session-reflected"
-    _reflection_text = ""
-    if reflected_file.is_file():
-        try:
-            _reflection_text = reflected_file.read_text().strip()
-        except Exception:  # prawduct:allow prawduct/broad-except -- gate check must not crash session end
-            # An unreadable reflection is an absent one, which blocks — the same
-            # direction the old floor failed in, and the one authority owes.
-            _reflection_text = ""
-    reflection_shape_ok, reflection_missing = _gates().reflection_shape(_reflection_text)
-
-    reflection_would_block = reflection_span["judgeable"] and not reflection_shape_ok
-    if reflection_would_block:
-        if _WAIVER_KEY_BY_GATE["reflection"] in waivers:
-            waiver_notes.append(f"reflection: waived ({waivers[_WAIVER_KEY_BY_GATE['reflection']]})")
-        else:
-            _missing_lines = "".join(f"    - {m}\n" for m in reflection_missing)
-            blockers.append(_attributed("reflection",
-                "REFLECTION: This session changed judgeable code and .prawduct/.session-reflected\n"
-                "  does not yet carry a reflection's two lines. Missing:\n"
-                + _missing_lines
-                + (
-                    "  (Read from uncommitted changes only: there is no .prawduct/.session-base-tree\n"
-                    "  marker this session, so work already committed is not seen.)\n"
-                    if reflection_span["source"] == "porcelain"
-                    else ""
-                )
-                + "  Append them — a couple of sentences is enough. The narrative around them is\n"
-                "  yours: what changed, what surprised you, what the methodology helped or hindered.\n"
-                "  Reflect at work boundaries (after a Critic pass, a bug fix, an error recovery) and\n"
-                "  this gate never fires at /clear.\n"
-                "\n"
-                "  If this session produced a durable lesson (a rule future sessions should follow),\n"
-                f"  also add it to {_rule_destination} as ONE line — the rules gate\n"
-                "  names any line over the limit. Learnings are one-line standing rules; the\n"
-                "  session reflection is the story behind them.\n"
-            ))
+    reflection_blocker, reflection_waived = _reflection_gate(
+        prawduct_dir, reflection_span, waivers, _attributed, _rule_destination
+    )
+    if reflection_waived:
+        waiver_notes.append(reflection_waived)
+    if reflection_blocker:
+        blockers.append(reflection_blocker)
 
     # Advisory 1a: the forward note — the reflection gate's resumability twin.
     # The handoff note is advice, and advice fails soft, so this never blocks
@@ -4126,9 +4238,11 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                 # Self-heal: consolidate deterministically. Success clears the marker
                 # and appends the fact the composition gate then judges; failure
                 # (a malformed partial, a store write error) leaves the marker → block.
+                # Nothing is in flight here, so a paired native review's rated list
+                # is not coming: close the round without it (#1355).
                 try:
                     rc = _critic_consolidate().consolidate(
-                        project_dir, trigger="session-end-backstop"
+                        project_dir, trigger="session-end-backstop", wait_for_native=False,
                     )
                 except Exception:  # prawduct:allow prawduct/broad-except -- gate check must not crash session end
                     rc = 1
@@ -4453,6 +4567,8 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                     + last_chunk_note +
                     "  If you have completed a chunk, run `/prawduct:critic` now. It runs as an\n"
                     "  independent agent and records a review fact the gates compose over.\n"
+                    "  If the chunk is not finished, add `--chunks none`: the work is covered and\n"
+                    "  the chunk stays open.\n"
                     "  If a review already ran and you edited files afterward (fixes, or a\n"
                     "  SELECTIVE commit of only part of the reviewed state), the current tree was\n"
                     "  never reviewed — run /prawduct:critic verify-resolutions to review the\n"
@@ -4496,10 +4612,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # never carry into a new session — but they DO outlive a resume/compact/fork,
     # which is correct: the waiver is session-scoped and that session continues.
     if waiver_notes:
-        stop_advisories.append(
-            "GATE WAIVERS (this session, .gates-waived):\n"
-            + "\n".join(f"  {note}" for note in waiver_notes)
-        )
+        stop_advisories.append(_waivers_in_force(waiver_notes))
 
     # STH-3W7F deferral: harness-tracked background work is still producing the
     # diff, so the gate(s) below would fire on work that isn't finished and a
@@ -4509,19 +4622,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # reflection still fire when the work actually lands. This is the in-flight
     # classification, not a demotion to an ignorable warning.
     if blockers and defer_active:
-        print("", file=sys.stderr)
-        print(
-            f"GATES DEFERRED — {len(in_flight_tasks)} background task(s) in flight; "
-            "the diff isn't final and the session can't end yet, so the gate(s) "
-            "below are deferred to the next Stop (NOT skipped — they fire once the "
-            "work lands):",
-            file=sys.stderr,
-        )
-        for task in in_flight_tasks:
-            print(f"  · {task}", file=sys.stderr)
-        for blocker in blockers:
-            # First line of each blocker names the gate — enough to show what's pending.
-            print(f"  deferred: {blocker.splitlines()[0]}", file=sys.stderr)
+        print("\n".join(["", *_deferral_note(blockers, tasks=in_flight_tasks)]), file=sys.stderr)
         _deliver_stop_advisories(stop_advisories, turn=(project_dir, event))
         return 0
 
@@ -4538,16 +4639,10 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             blockers = [
                 b for b in blockers if getattr(b, "gate", None) not in _deferrable
             ]
-            print("", file=sys.stderr)
             print(
-                f"GATES DEFERRED — this turn says RUNNING and closed on {turn_verdict}, "
-                "so it is still working, not a session end; the session-end gate(s) "
-                "below are deferred to the next Stop (NOT skipped — they fire on the "
-                "first turn that does not):",
+                "\n".join(["", *_deferral_note(verdict_deferred, verdict=turn_verdict)]),
                 file=sys.stderr,
             )
-            for blocker in verdict_deferred:
-                print(f"  deferred: {blocker.splitlines()[0]}", file=sys.stderr)
             if not blockers:
                 _deliver_stop_advisories(stop_advisories, turn=(project_dir, event))
                 return 0
@@ -4556,20 +4651,10 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # handed to the host seam, which writes it and picks the blocking exit;
     # the notes printed above it are still written here (see `lib/host.py`).
     if blockers:
-        reason = _stop_block_opening()
-        reason.extend(blockers)
-        _footer = _waiver_footer(
-            [getattr(b, "gate", None) for b in blockers], abandoned_critic, waivers
-        )
-        if _footer:
-            reason.append(_footer)
-        reason.extend(_stop_advisories_in_block(stop_advisories))
-        # Include canary findings so the model sees them alongside blockers
-        if canary_findings:
-            reason.append("COMPLIANCE CANARY (address if possible):")
-            reason.extend(f"  {f}" for f in canary_findings)
-            reason.append("")
-        exit_code = _host().block("".join(f"{line}\n" for line in reason))
+        exit_code = _host().block(_stop_block_reason(
+            blockers, waivers, _stop_advisories_in_block(stop_advisories), canary_findings,
+            review_pending=abandoned_critic,
+        ))
         _record_stop_block(project_dir, blockers)
         return exit_code
 
@@ -4582,6 +4667,49 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
 
     _deliver_stop_advisories(stop_advisories, turn=(project_dir, event))
     return 0
+
+
+def _cmd_stop_codex(project_dir: Path, prawduct_dir: Path, event) -> int:
+    """Run only the reflection gate in the experimental Codex Stop adapter.
+
+    A move into another worktree is not announced: the adapter's project hint is
+    the session's current directory, so there is no launch directory to compare."""
+    host = _host()
+    gates = _gates()
+    advisories = host.codex_stop_coverage()
+    waivers = gates._read_gates_waived(prawduct_dir)
+    advisories.extend(_waiver_key_notes(waivers))
+
+    registry, version = _load_gate_registry(), _plugin_manifest_version()
+
+    def _attributed(gate_id: str, body: str) -> _GateMessage:
+        return _GateMessage(f"{_gate_attribution(gate_id, registry, version)}\n{body}", gate_id)
+
+    # No transcript_path: the seam reads Claude's transcript format only, so
+    # another session's commits cannot be told apart here. The block says so.
+    blocker, waived = _reflection_gate(
+        prawduct_dir, gates.session_work_span(project_dir), waivers, _attributed,
+        "this repo's learnings rules files",
+    )
+    if waived:
+        advisories.append(_waivers_in_force([waived]))
+    if blocker:
+        in_flight, tasks = gates.background_tasks_in_flight(event)
+        declared, verdict = gates.turn_declares_in_flight(event)
+        if in_flight or declared:
+            advisories.extend(_deferral_note([blocker], tasks=tasks, verdict=verdict))
+            blocker = None
+    if not blocker:
+        host.emit_stop_advisory("\n".join(advisories))
+        return 0
+    advisories.append(
+        "NOTE: under Codex, commits another session made in this checkout count as this "
+        "session's. If this session changed nothing, say so in the reflection or waive the gate."
+    )
+    exit_code = host.block(
+        _stop_block_reason([blocker], waivers, _stop_advisories_in_block(advisories)))
+    _record_stop_block(project_dir, [blocker])
+    return exit_code
 
 
 # =============================================================================
@@ -8835,7 +8963,7 @@ def cmd_infer_critic_mode(project_dir: Path, args: str | None) -> int:
     if lib_root not in sys.path:
         sys.path.insert(0, lib_root)
     try:
-        from lib import infer_mode  # noqa: PLC0415 — lazy keeps top-level cheap
+        from lib.critic_mode import infer_mode  # noqa: PLC0415 — lazy keeps top-level cheap
     except ImportError:
         print(
             "infer-critic-mode unavailable (could not import the plugin lib/ from "
@@ -12107,7 +12235,7 @@ _USAGE = (
     "Usage: prawduct-hook "
     "{clear [--session-start|--force|--brief-only]|critic-begin --mode <m> [--chosen-by <rationale>] [--tier <t>] [--session-model <id>] [--scope <s>] [--chunks <id>[,<id>...]] [--span release] [--force]|critic-end|critic-discard|"
     "critic-restore <review-id>|critic-consolidate|validate-partial <path>|"
-    "native-review prepare <review-id> <session-checkout>|native-review record <review-id> [--text-file <path>]|native-review show [<review-id>]|"
+    "native-review prepare <review-id> <session-checkout>|native-review record <review-id> [--text-file <path>]|native-review show [<review-id>]|native-review brief <review-id> [--wait <seconds>]|native-review submit <review-id> [--partial-file <path>]|"
     "subagent-stop|"
     "stop|"
     "jurisdiction [--file <path>|<text...>] [--artifacts-only]|"
@@ -12676,7 +12804,8 @@ _EPHEMERAL_READ_ONLY_OPS = {
     # writes nothing under this tree's `.prawduct/` (only the session checkout's
     # sidecar, by its own path) and moves only this tree's HEAD — it exists to
     # run in a disposable tree and refuses everywhere else (#1177).
-    "native-review": frozenset({"show", "prepare"}),
+    # `brief` only reads the session's partials and prints.
+    "native-review": frozenset({"show", "prepare", "brief"}),
     # The one `evidence` read set the skew guard also reads. Its writes are
     # refused here on a narrower ground than this guard's usual one: none of
     # them can strand — the store, the notes ref and `.git/config` belong to
@@ -13152,6 +13281,16 @@ def main() -> int:
         return _dispatch()
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- the boundary's floor: every unhandled error is attributed, never a traceback (error-model norm)
         command = sys.argv[1] if len(sys.argv) > 1 else "(no command)"
+        if command == "stop":
+            try:
+                host = _host()
+                if host.host_name() == "codex":
+                    return host.block(
+                        f"Prawduct experimental Codex Stop core error: {type(exc).__name__}: {exc}\n"
+                        + "\n".join(host.codex_stop_coverage()) + "\n"
+                    )
+            except Exception:  # prawduct:allow prawduct/broad-except -- the seam may be what failed; the attributed line below still prints, and the Codex adapter blocks on its exit 1
+                pass
         print(f"error: {command}: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
 

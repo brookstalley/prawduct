@@ -19,7 +19,7 @@ So an edit to any one of those paths invalidates nearly the whole suite's cache,
 touches plugin code gets almost no reuse however cacheable its tests are. Cacheable share (95.2%)
 and served share (90.0% on an unchanged tree) are only worth what survives the first edit.
 
-## The issue's stated cause does not hold on today's tree
+## The issue's stated cause does not hold on today's tree (as read 2026-12-14; superseded by Findings below)
 
 The issue (and the sweep's finding it was filed from) says the cause is that `plugin/lib/__init__.py`
 imports its submodules eagerly. It does not:
@@ -58,6 +58,43 @@ issue has not named. Candidates, none yet confirmed:
 
 Which of these dominates decides the change, so this item's first deliverable is the attribution,
 not a fix.
+
+## Findings (2026-12-23, `chore/test-efficiency`, plan `test-cache-closure`)
+
+The issue's stated cause holds in testament's terms, though not in `sys.modules` terms, and the
+section above measured the wrong thing. testament's closure is static: it counts every import
+statement in a file a test reaches, at any depth (function-level imports included), and charges a
+module loaded through `importlib.import_module` to the file that called it (`testament guide
+optimize`, "Narrow what each test imports": a package `__init__` that loads names lazily puts each
+lazily loaded module in every importer's closure). `sys.modules` after an import shows what ran,
+not what testament keys.
+
+- R1/R3, the paths. On `develop` at `24c52cf3`, 106 non-test paths sit in at least 90% of
+  closures, all at 100%: `.prawduct/`, `plugin/VERSION` and 104 `plugin/lib/` modules
+  (`testament cacheability --project prawduct --branch develop --since 1d --limit 400 --json` →
+  `result.tier2.suites[0].top_files`, `results` at least 0.9 of the largest).
+- R3, the owners. Two edges, either of which alone puts most of `lib/` in every closure. (1) `plugin/lib/__init__.py`'s lazy map: its
+  named modules (`core`, `advisory_store`, `advisory_cmd`, `critic_mode`,
+  `operator_verification`, `change_log`, `plan_index`, `waivers`) reach 104 lib modules, and every
+  test imports some `lib.<x>`, so every test runs `__init__`. (2) `tests/conftest.py`'s autouse
+  live-collector guard imported `lib.contribution`, which reaches 78 (through `evidence` and
+  `stats`). A static model of the rule above, weighted by each file's test count, reproduces 105
+  with both edges and 78 with only the conftest edge. The model is a scratch script, not committed.
+- R7, measured after cutting both edges (one no-cache run each, 2026-12-23, each the only run in its
+  window; `testament cacheability --project prawduct --since <the run's start> --limit 400 --json`
+  → `top_files` against the keyed count): paths in every closure fell from 106 to 4 (`.prawduct/`,
+  `lib/__init__.py`, `lib/clock.py`, `tests/conftest.py`); paths in at least 90% fell from 106 to
+  70. The 66 others sit at 92-94%. Inferred, not attributed per test: they match the modules
+  `bin/prawduct-hook` imports inside its commands, which the runner counts for every test that
+  runs or loads the hook. The static model put that share at 82-87%, so the runner reaches the
+  hook from more tests than the model sees. That remainder is candidate 4, the hook script, and
+  narrowing it is #1352's split.
+- R2, process history: not needed to explain the drop; the static rule accounts for it.
+- R8: the general shape is a package `__init__` with a module `__getattr__` that calls
+  `importlib.import_module`. `determinism_lint.INIT_CHECK` catches only an `__init__` importing every
+  submodule, and its message offers lazy loading as the remedy; the change to it, P2's text and
+  the reviewer bullets is listed in the change record for #1371, which owns that file. This repo's own guard is
+  `tests/test_lib_lazy_imports.py::TestThePackageCarriesNoEdges`.
 
 ## Who is affected
 

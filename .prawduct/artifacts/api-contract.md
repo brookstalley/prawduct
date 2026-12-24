@@ -177,7 +177,9 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   before anything is written (exit 8, `chunks-ambiguous`, § Error Model), and so is a `final`/`cumulative`
   whose proposal leaves an open chunk unnamed (exit 8, `chunks-unnamed`;
   `plan_status.ChunkProposal.left_out` owns which, `--force` does not pass it, a release span is not asked);
-  `--chunks proposed` accepts the proposal as it stands and declares nothing; the manifest and fact record
+  `--chunks proposed` accepts the proposal as it stands and declares nothing; `--chunks none` (added
+  2026-12-17) declares that the review completes no chunk, recorded as `chunks: []` with
+  `chunks_declared: true`, and such a fact certifies nothing by name or by span; the manifest and fact record
   `chunks_declared` (whether `--chunks` was passed) and `chunks_evidence` (what named each proposed
   chunk); an id the plan
   does not declare is refused before the tree capture as `unknown-chunk` (exit 1); an empty id is a
@@ -185,8 +187,8 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   `--session-model <id>` is the model the dispatcher runs as, from which code answers the
   manifest's `reviewer_model` and prints it as a `reviewer model:` line — absent, the reviewer
   ceiling is assumed and a note says so; `--tier` never moves it; on a development build's
-  `cumulative`, a `native review paired` line tells the fork to dispatch the manifest's
-  `native_review` wrapper, and a dev cumulative that does not pair says why in a note;
+  `cumulative`, `chunk` or `verify-resolutions`, a `native review paired` line tells the fork to
+  dispatch the manifest's `native_review` wrapper, and one that does not pair says why in a note;
   `--span release`, with `--mode cumulative` only (added 2026-11-26, #1232), is the release batch
   review: run on the integration base's own checkout at its tip with a clean tree, its interval is
   the release anchor → HEAD (from the oldest owed entry's first parent instead when one sits at or
@@ -204,9 +206,38 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   its tip derives `--span release` itself when the release check's policy is `boundary_review:
   per_release` (added 2026-11-26, #1232, `boundary_coverage.integration_base_tip`,
   `review_lane.release_policy`; under `per_pr` it stays the plain `cumulative` it was) and says so in a note; a derived span that refuses reads `the release batch review refused
-  (<code>)`. Any other `--span` value, or `--span` with another mode, is exit 1),
-  `critic-consolidate`
-  (merge partials → evidence fact, mutating; reads the Critic's dispatch mark WITHOUT consuming it
+  (<code>)`. Any other `--span` value, or `--span` with another mode, is exit 1; a `cumulative`
+  other than a release batch review records `read_full` and `read_blocking` on the manifest and
+  fact (added 2026-12-15, #1355): the judgeable subject files it rates on every goal and at
+  BLOCKING-only rigor. A fact without them records nothing as read. On a repeat, where a boundary
+  review on the branch's history already exists, it also records `read_sort`
+  (`{never_read, changed, unchanged}`, `gates.read_sort`) and prints the three counts in a note; a
+  sort that cannot be derived is a note and no key, and the dispatch is otherwise unchanged. A
+  bounded repeat with a sort is narrowed (added 2026-12-15, #1355): its subject files a review
+  already rated go on the manifest as `files_blocking_only` (exactly its `read_blocking`) with
+  `files_shape_reopened` (those on a declared risk surface or a dependency manifest), the dispatch
+  directives name them, and the fact records `files_shape_reopened` and `findings_narrowed` (the
+  findings below BLOCKING consolidation recorded as observations because they name only those
+  files; 0 when it narrowed and demoted none). A file outside the delta still owed a read (never
+  read, or changed since every rating that vouches for it; a rating never vouches for bytes its own
+  review's BLOCKING finding named) makes the span `full` with `span_reason: never-read`. The sort
+  covers judgeable review subjects only, the population `read_full` is written from. A repeat whose base moved is carried when the last
+  boundary review on the branch has a clean path, a suite run met HEAD's tree and the sort was
+  derived (added 2026-12-15, #1355, `gates.carry_verdict`): the span stays `full` with
+  `span_reason: carried`, the files the sort calls unchanged leave `files_reviewed` for
+  `files_carried` (manifest, fact and findings cache; `files_context` too; a later fix is priced
+  against both, `coverage_algebra.reviewed_surface`), changed files are narrowed as on a
+  bounded repeat, no native review is paired, and the fact is a coverage edge when every
+  judgeable changed file is in `files_reviewed` or `files_carried`, so a plugin without the key
+  reads it as no edge. A failed condition keeps `span_reason: base-moved` and the note names it.
+  `dispatch_directives` is on the manifest when a reviewer
+  model is set or the roster has three reviewers),
+  `critic-consolidate [--tree-changed-by-builder "<reason>"] [--without-native]`
+  (merge partials → evidence fact, mutating; `--tree-changed-by-builder` is the builder's
+  attestation that the tree changed after dispatch by their own edits, which only the main
+  session passes; a paired round whose roster is in waits up to five
+  minutes for the native rated list, printing `no-op:` and the deadline, exit 0, and
+  `--without-native` closes it without the list (#1355); reads the Critic's dispatch mark WITHOUT consuming it
   and writes the optional `dispatched_at` review-fact body key when the mark is this review's —
   the ledger append after it still consumes the mark; when a partial fails its check it names the
   role, the partials that passed and are kept, and the one-reviewer re-dispatch remedy, exit 1),
@@ -228,7 +259,15 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   when already recorded — exit 1 with the reason when there is no sidecar or no text, the
   `--text-file` is not an absolute path to a file, or the id could leave
   `.prawduct/.native-reviews/`, exit 2 on a usage error), `native-review show [<review-id>]` (read-only; prints a native review's text,
-  the newest by default, exit 0, or exit 1 with why), `critic-end`, `critic-discard` (archive-then-remove a
+  the newest by default, exit 0, or exit 1 with why), `native-review brief <review-id>
+  [--wait <seconds>]` (read-only; the wrapper runs it after `record`: prints the rating brief once
+  every Critic partial consolidation would take is in, exit 0 — exit 75 when one is not in after
+  its wait (run it again), exit 3 when the round is no longer open (stop), exit 1 with the reason
+  when the text is not recorded), `native-review submit <review-id>
+  [--partial-file <absolute path>]` (mutating; checks the wrapper's rated list, writes it into the
+  round as the `native` partial with its references pinned, then consolidates, exit 0 — exit 1 with
+  what to fix and nothing written, exit 4 when the list is in and the round refused to consolidate,
+  exit 3 when the round is gone), `critic-end`, `critic-discard` (archive-then-remove a
   stranded review's partials, mutating), `critic-restore <review-id>` (copy an archived review's
   manifest + partials back so it consolidates under its own id, mutating — `critic-discard`'s
   inverse), `evidence status|list` (`list [--kind <k>] [--id <fact-id>] [-n <count>] [--json]`:
@@ -819,9 +858,11 @@ files to touch previews first. That framing is descriptive — the binding rule 
   clear verdict and disposition;
   `subagent-stop` reads `cwd`/`agent_type`). Every payload key, host environment variable,
   structured hook response and the Stop's blocking exit is read or written in one module,
-  `plugin/lib/host.py`, chosen by `PRAWDUCT_HOST` (unset means `claude`, the only host
-  implemented). Plain text the hooks print in place (the briefing, the banner, the Stop's notes
-  ahead of its block) is not yet routed there. An unknown value blocks
+  `plugin/lib/host.py`, chosen by `PRAWDUCT_HOST`: `claude` (the default when unset), or
+  `codex`, which is experimental and whose `stop` runs the reflection gate only, naming every gate it
+  leaves out. Plain text the hooks print in place (the briefing, the banner, the Stop's notes ahead of
+  its block) is not routed there: Claude reads it where it is printed, and the Codex adapter
+  (`adapters/codex/`) captures it. An unknown value blocks
   `stop` (exit 2, naming the variable) and makes the SessionStart and SubagentStop hooks note it
   on stderr and do nothing.
 - **Human-readable output:** most subcommands print prefixed text (see Error Model). Skills consume
@@ -1155,8 +1196,9 @@ Fail-direction is deliberate and per-purpose:
   BELOW the free-interval refusal, so an interval that needs no review still answers 3: "the loop
   is over" and "there was nothing to review" stay distinct, which is why they are two codes.
   Rounds are counted per build-plan **scope** (intersected with this branch's lineage, since the
-  store is clone-wide); a dispatch that resolves no scope is not budgeted, because there is no
-  body of work to bound and the census the refusal renders is selected from the same set.
+  store is clone-wide). A dispatch that resolves no scope is budgeted by its branch's unplanned rounds
+  (added 2026-12-17): the same set, narrowed to reviews that resolved no scope and were recorded on this
+  branch's name; on a detached HEAD the count is unavailable and never refuses.
   **Where the lineage span holds no commits the bound is this `actor.worktree` instead.** An
   intersection with an empty set is empty, so wherever that span is empty the ceiling was
   unreachable — declared, on by default and silently inert. A trunk-based repo is the case that

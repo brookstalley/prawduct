@@ -78,7 +78,11 @@ from .timewindow import in_window, is_usable_bound
 #: Bumped to 15 when `by_span` gained `release`: a release batch review
 #: (`critic-begin --span release`, #1232), which read as `full` and filed its
 #: anchor sentence among the full spans' decline codes.
-REPORT_SCHEMA_VERSION = 15
+#: Bumped to 16 when `read_sort` joined: how a repeat cumulative's bundle files
+#: sorted by what this branch's boundary reviews had rated (#1355), summed.
+#: Bumped to 17 when `native` joined `consolidated_by`'s fixed key set: a round
+#: its paired native review's `submit` consolidated (#1355).
+REPORT_SCHEMA_VERSION = 17
 
 #: The two review stages a `review.critic` record can carry (`stage`, written
 #: by `critic-begin` onto the manifest and carried through the fact and the
@@ -362,6 +366,7 @@ def _extract_row(event: dict) -> dict:
         "stage": stage if stage in _STAGES else None,
         "span": event["review"].get("span"),
         "span_reason": event["review"].get("span_reason"),
+        "read_sort": _read_sort_counts(event["review"].get("read_sort")),
         # Read, never inferred — an event written before the key existed says
         # nothing about which path consolidated it.
         "trigger": trigger if trigger in CONSOLIDATION_TRIGGERS else None,
@@ -768,6 +773,31 @@ def _above_reviewer_ceiling(rows: list[dict]) -> dict:
     }
 
 
+def _read_sort_counts(value) -> "dict | None":
+    """A recorded read sort's size per class, or None when the event carries
+    no well-formed one: a first review, a sort that could not be derived, or
+    an event written before the key. None is "not sorted", never zero files."""
+    from . import gates  # noqa: PLC0415 — lazy: only review-stats reads it
+
+    if not (isinstance(value, dict) and all(isinstance(value.get(c), list) for c in gates.READ_CLASSES)):
+        return None
+    return {c: len(value[c]) for c in gates.READ_CLASSES}
+
+
+def _read_sort_block(rows: list[dict]) -> dict:
+    """How repeat cumulatives' bundles sorted, summed over the cumulatives that
+    recorded a sort; `unsorted` counts the cumulatives that recorded none."""
+    from . import gates  # noqa: PLC0415 — lazy: only review-stats reads it
+
+    cumulative = [r for r in rows if r["mode"] == "cumulative"]
+    sorted_rows = [r["read_sort"] for r in cumulative if r["read_sort"] is not None]
+    return {
+        "reviews": len(sorted_rows),
+        "unsorted": len(cumulative) - len(sorted_rows),
+        **{c: sum(s[c] for s in sorted_rows) for c in gates.READ_CLASSES},
+    }
+
+
 def aggregate_review_stats(
     events: list[dict],
     skipped: dict,
@@ -845,6 +875,9 @@ def aggregate_review_stats(
              **({"reasons": _span_reasons(by_span[span])} if span == "full" else {})}
             for span in _SPANS
         ],
+        # A repeat cumulative's bundle files by what this branch's boundary
+        # reviews had rated: the population each narrowing would act on.
+        "read_sort": _read_sort_block(rows),
         # Which path consolidated each Critic review. The three leave identical
         # state, so the only symptom of a dead path is its count here sitting at
         # zero while the others carry the load. Every known path is listed even
@@ -1046,6 +1079,11 @@ def _render_human(report: dict, ledger_rel: str) -> str:
         reasons = entry.get("reasons")
         why = (" — " + ", ".join(f"{code} {n}" for code, n in reasons.items())) if reasons else ""
         lines.append(f"  {entry['span']}: {_fmt_stats(entry)}{why}")
+    sort = report["read_sort"]
+    lines.append(
+        f"  read sort: {sort['reviews']} sorted cumulative(s) — {sort['never_read']} never read, "
+        f"{sort['changed']} changed, {sort['unchanged']} unchanged; {sort['unsorted']} with no sort"
+    )
     lines += ["", "critic reviews consolidated by: " + ", ".join(
         f"{trigger} {count}" for trigger, count in report["consolidated_by"].items()
     )]

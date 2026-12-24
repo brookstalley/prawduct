@@ -1,11 +1,11 @@
 # Native review paired with the Critic — the experiment (#1130)
 
-On a development build of the plugin (a `-dev` version), every `cumulative` Critic review, and one
-in six `chunk` and `verify-resolutions` reviews (#1166), also starts the host's native `/code-review`
-at `high` over the same interval, unless the repo sets `native_review_pairing: false`. Each native
-run is recorded as a `native.review` ledger event, and its text is kept per clone in
-`.prawduct/.native-reviews/`. A boundary run's findings are put to the builder; an inner run's are
-not. The build plans and their decisions are `.prawduct/artifacts/build-plan-native-review-paired.md`
+On a development build of the plugin (a `-dev` version), every `cumulative`, `chunk` and
+`verify-resolutions` Critic review (one in six inner reviews until #1355; #1166) also starts the
+host's native `/code-review` at `high` over the same interval, unless the repo sets
+`native_review_pairing: false`. Each native run is recorded as a `native.review` ledger event, and
+its text is kept per clone in `.prawduct/.native-reviews/`. Since #1355 the wrapper rates its
+findings and the ones it rates BLOCKING gate (`../native-review-rating/`). The build plans and their decisions are `.prawduct/artifacts/build-plan-native-review-paired.md`
 and `build-plan-native-review-inner.md`. The host facts the design rests on are in
 `host-facts-2026-11-12.md`, which `fork_costs.py` re-derives. The native review runs in a worktree
 of its own (#1177): the host's review checks out the commit it reads, in whatever directory it was
@@ -55,10 +55,26 @@ forked in, and forked in the session's checkout it detached the session's HEAD.
    the sheet is shuffled; its key entry's `first_source` says whether the Critic's or the native
    finding came first.
 
+### A sheet too large to verify whole: `sample.py`
+
+The final check's sheet held 7,439 items, and the owner ruled (2026-12-22) that a stratified
+sample is verified instead: about 1,000 new items, plus every item an earlier check already
+answered. Between steps 1 and 2:
+
+    python3 -I .prawduct/research/native-review-paired/sample.py --dir <dir> \
+        --repo <repo> [--repo <repo> ...] --carry-from <earlier check's dir> [--split N] [--seed S]
+
+It writes `answers-carried.json` (earlier verdicts, under this sheet's ids), `weights.json` (each
+stratum's population and the ids drawn from it) and `verify-1.json` … `verify-N.json`, which
+replace step 2's whole sheet: hand each verifier one. It refuses when a sheet review is in none
+of the given repos, because an unstaged item would be taken whole. Then join with `--weights
+<dir>/weights.json` and pass `answers-carried.json` among the answers: every count becomes an
+estimate for the whole sheet, and each goal's shares carry a 95% bootstrap interval.
+
 ### Joining the answers: `join.py` (#1197)
 
     python3 -I .prawduct/research/native-review-paired/join.py --key <dir>/blind-key.json \
-        --answers <dir>/answers-*.json --repo <repo> [--repo <repo> ...]
+        --answers <dir>/answers-*.json --repo <repo> [--repo <repo> ...] [--weights <dir>/weights.json]
 
 **Inputs** are all arguments (no scratch directory is assumed): the `blind-key.json` that
 `compare.py --out` wrote beside the sheet; each verifier's answers file (a JSON array of answers

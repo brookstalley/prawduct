@@ -26,7 +26,9 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.requires_history
+# Each case runs two sides' whole hook sequences: up to about 28 s on an idle machine, so the
+# suite's 30 s limit fails them whenever anything else is running.
+pytestmark = [pytest.mark.requires_history, pytest.mark.timeout(180)]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOOL = REPO_ROOT / "tools" / "host-seam-parity.py"

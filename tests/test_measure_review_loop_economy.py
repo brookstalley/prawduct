@@ -105,9 +105,7 @@ class TestTheBudgetParametersComeFromThePlugin:
 
 
 class TestAScopelessRowIsNeverAScope:
-    """The budget returns `unavailable` for a row with no scope, and never refuses.
-
-    Pooling those rows under one key per repo would invent a single enormous
+    """Pooling rows that record no scope under one key per repo would invent a single enormous
     scope, push it past the ceiling, and overstate the reach — the exact error
     that makes the headline number wrong in the direction nobody checks.
     """

@@ -1564,14 +1564,14 @@ def branch_review_ids(
     - **``scope`` given** (the round budget): the scope's facts. The budget's
       declared unit is the scope, which may span several pushes on trunk, so
       its rounds are counted whatever tree they stood at.
-    - **no scope** (the census, the handoff): the reviews linked to HEAD's tree
+    - **no scope** (the census, the handoff, and the round budget of a dispatch
+      that resolved none, which narrows the answer further): the reviews linked to HEAD's tree
       (``coverage_algebra.reviews_linked_from`` — the review-link rule read
       forward). With an empty span HEAD's tree IS the merge-base tree, the
       tree every review of the work now in flight started from; a review of
       earlier, already-integrated work stands on a chain that never reaches it.
 
-    On the lineage bound ``scope`` narrows the same way, so the budget's
-    ``review_ids`` are exactly this function's answer under either bound.
+    On the lineage bound ``scope`` narrows the same way.
 
     ``resolved`` (:func:`resolve_merge_base_tree`'s answer) and ``tally``
     (:func:`count_branch_rounds`' over the same ``facts``) are the caller's

@@ -49,7 +49,8 @@ while every review on that line certifies too (:func:`_extended_reviews`,
 the coverage algebra accepts as an edge may span, so chunk state never credits
 an interval the coverage gate rejects — though an edge may certify no chunk. A
 Deliverables path gives no span credit: a chunk whose commits do not name it
-needs a review that does. Naming answers first, in store order, and a span only
+needs a review that does. A review the builder declared to complete no chunk
+(``--chunks none``, :func:`declares_no_chunk`) does neither. Naming answers first, in store order, and a span only
 for a chunk naming left open. Both answers refuse a fact for the same reasons
 (``cannot_certify`` in :func:`chunk_states`). Mode labels do not matter. A
 ``chunk-imported`` fact (``{scope, chunk, source: "status-box", imported_at}``,
@@ -377,6 +378,13 @@ def fact_chunks(body: dict) -> list[str]:
     return []
 
 
+def declares_no_chunk(body: dict) -> bool:
+    """Whether a review fact says it completes no chunk (``--chunks none``): an
+    empty set the builder declared. An empty set the code proposed says only
+    that nothing named a chunk, and a span may still credit one."""
+    return body.get("chunks") == [] and body.get("chunks_declared") is True
+
+
 def retractions(store: dict, scope: "str | None") -> dict[tuple[str, str], str]:
     """``(fact id, normalized chunk id) → reason`` for this scope's
     ``chunk-retracted`` facts. An entry missing its fact id, chunk or reason
@@ -672,42 +680,20 @@ def on_first_parent(repo_dir: Path, anchor: str, base: str) -> bool:
 class _IntervalGraph:
     """The commits ``floor..tops`` in memory, answering what git would about
     ancestry inside them — for a caller with a question per merge, which is too
-    many to spawn git for each.
+    many to spawn git for each. A commit missing here is one ``floor`` reaches."""
 
-    Bounded by the interval, so a commit missing here is one ``floor`` reaches.
-    Where that leaves an answer unsettled, :meth:`first_parent_range` says so
-    rather than guessing. With no ``floor`` it holds all of ``tops``' history,
-    and nothing is unsettled."""
-
-    def __init__(self, floor: "str | None", commits: "list[_Commit]"):
-        self._floor = floor
+    def __init__(self, commits: "list[_Commit]"):
         self._commits = {c.sha: c for c in reversed(commits)}  # parents first
         self._depth: dict[str, int] = {}  # greater than every loaded ancestor's
-        self._above = {floor} if floor else set()  # what has the floor among its ancestors
         for commit in self._commits.values():
             self._depth[commit.sha] = 1 + max(
                 (self._depth.get(p, 0) for p in commit.parents), default=0
             )
-            if any(p in self._above for p in commit.parents):
-                self._above.add(commit.sha)
 
-    def holds(self, shas: "Iterable[str]") -> bool:
-        return all(s in self._commits for s in shas)
-
-    def oldest(self, shas: "set[str]") -> "list[str]":
-        """``shas`` less any that descends from another: a common ancestor of
-        these is one of them all, and git pays for each it is handed."""
-        below: set[str] = set()  # what has one of ``shas`` among its ancestors
-        for sha, commit in self._commits.items():
-            if any(p in below or p in shas for p in commit.parents):
-                below.add(sha)
-        return sorted(shas - below)
-
-    def first_parent_range(self, exclude: str, tip: str) -> "list[_Commit] | None":
-        """``git log --first-parent exclude..tip``: ``tip``'s first-parent line
-        down to the first commit ``exclude`` reaches by any parent. ``None``
-        when the line leaves the interval first and ``exclude`` does not
-        descend from the floor: which older commits it reaches is not here.
+    def first_parent_range(self, exclude: str, tip: str) -> "list[_Commit]":
+        """``git log --first-parent tip ^exclude ^floor``: ``tip``'s
+        first-parent line down to the first commit that ``exclude`` or the
+        floor reaches by any parent.
 
         ``exclude``'s ancestors are visited deepest first and only down to the
         depth of the commit being asked about, so a side costs the commits
@@ -716,10 +702,8 @@ class _IntervalGraph:
         reached = {exclude}
         frontier = [(-self._depth[exclude], exclude)] if exclude in self._commits else []
         sha: "str | None" = tip
-        while sha is not None and sha not in reached:
-            commit = self._commits.get(sha)
-            if commit is None:
-                return out if self._floor is None or exclude in self._above else None
+        while sha in self._commits and sha not in reached:
+            commit = self._commits[sha]
             while frontier and -frontier[0][0] > self._depth[sha]:
                 for parent in self._commits[heapq.heappop(frontier)[1]].parents:
                     if parent not in reached:
@@ -740,12 +724,6 @@ class _IntervalGraph:
 #: answered stays answered, so one process never gives two answers.
 _INTERVAL_READS: "dict[Path, dict[tuple[str, ...], object]]" = {}
 _READ_FAILED = ("failed",)
-
-#: How many times :meth:`_Spans._with_merged` steps its read further back before
-#: it reads all the history there is. Each step settles one more level of sides
-#: merged inside older sides, for one ``merge-base`` and one read. Never a call
-#: per merge, at any count: that is what the reads replace.
-_DEEPER_READS = 16
 
 
 class _Spans:
@@ -786,7 +764,9 @@ class _Spans:
     base at all), and not after (it reached the base through a merge). So a
     merged-in parent the base does not hold on its first parents adds that
     side's own first-parent commits (``first..tip``, expanded the same way); a
-    base merge adds nothing, as before. The base is the plan's
+    base merge adds nothing, as before. A commit ``base_commit`` already
+    reaches is never added, however it is reached: the review began from it, so
+    it reviewed none of it (owner ruling 2026-12-21). The base is the plan's
     (:func:`_resolve_base`); when it resolves to no ref, or git cannot answer,
     the side carries nothing — naming fewer keeps the chunk open.
 
@@ -795,9 +775,7 @@ class _Spans:
     of the interval (:meth:`_read_interval`), kept for the process; its merges
     then cost no git call each, because a repo that works by merging has
     thousands in an interval and a call for each held a session start past the
-    host's hook limit. A side that forked before the interval began moves the
-    read back to where it forked; only :data:`_DEEPER_READS` steps, or histories
-    with no common commit, read back to the start.
+    host's hook limit.
     """
 
     def __init__(self, repo_dir: Path, plan: _Plan, content: str):
@@ -828,83 +806,41 @@ class _Spans:
         return self._base[0]
 
     def _read_interval(
-        self, floor: "str | None", merges: "list[str]", base: str
+        self, floor: str, merges: "list[str]", base: str
     ) -> "tuple[_IntervalGraph, frozenset[str]] | None":
         """``floor..merges`` as a graph, and the base's first-parent line above
-        ``floor`` (all of both with no ``floor``); ``None`` when git cannot list
-        either, now or earlier in this process."""
-        # A read of everything takes every ref, so one serves every interval.
-        key = ("read", floor, base, *merges) if floor else ("read all", base)
-        held = self._reads.get(key)
-        if held is None or not (floor or held[0].holds(merges)):  # type: ignore[index]
+        ``floor``; ``None`` when git cannot list either, now or earlier in this
+        process."""
+        key = (floor, base, *merges)
+        if key not in self._reads:
             if _READ_FAILED in self._reads:
                 return None
             commits = _log_commits(
-                self._repo_dir, "--topo-order", "--no-show-signature", *(() if floor else ("--all",)),
-                files=False,
-                stdin="".join(f"{r}\n" for r in [*merges, *([f"^{floor}"] if floor else [])]),
+                self._repo_dir, "--topo-order", "--no-show-signature", files=False,
+                stdin="".join(f"{r}\n" for r in [*merges, f"^{floor}"]),
             )
             rc, line, _err = (1, "", "") if isinstance(commits, str) else evidence.run_git(
-                self._repo_dir, "rev-list", "--first-parent", f"{floor}..{base}" if floor else base
+                self._repo_dir, "rev-list", "--first-parent", f"{floor}..{base}"
             )
             if isinstance(commits, str) or rc != 0:
                 self._reads[_READ_FAILED] = None
                 return None
-            self._reads[key] = (_IntervalGraph(floor, commits), frozenset(line.split()))
+            self._reads[key] = (_IntervalGraph(commits), frozenset(line.split()))
         return self._reads[key]  # type: ignore[return-value]
 
     def _with_merged(self, commits: "list[_Commit]", floor: str) -> "list[_Commit]":
         """``commits``, an interval starting at ``floor``, and for each merge
         among them (and among what they add) the branch's own commits its other
-        parents brought in. What cannot be read is left out, since whose work
-        a merge brought in then cannot be told: ``commits`` alone when the base
-        cannot, the sides already settled when a read further back cannot."""
+        parents brought in; ``commits`` alone when the base or the interval
+        cannot be read, since whose work a merge brought in cannot then be
+        told."""
         merges = [c.sha for c in commits if len(c.parents) > 1]
         base = self._plan_base() if merges else None
-        if base is None:
+        read = self._read_interval(floor, merges, base) if base else None
+        if read is None:
             return commits
-        key = ("expanded", floor, base, *(c.sha for c in commits))
-        if key not in self._reads:
-            self._reads[key] = self._expand_from(commits, merges, floor, base)
-        return self._reads[key]  # type: ignore[return-value]
-
-    def _expand_from(
-        self, commits: "list[_Commit]", merges: "list[str]", floor: str, base: str
-    ) -> "list[_Commit]":
-        """:meth:`_with_merged`'s answer: read from ``floor``, stepping back
-        while a side forked earlier leaves something unsettled."""
-        out: list[_Commit] = commits
-        start: "str | None" = floor
-        for step in range(_DEEPER_READS + 2):
-            read = self._read_interval(start, merges, base)
-            if read is None:
-                break
-            out, unsettled = self._expand(commits, *read)
-            if not unsettled:
-                break
-            # A side forked before the read's start. Every unsettled first
-            # parent descends from this older commit, so a read from it
-            # settles them; with none, or out of steps, read everything.
-            older = None
-            if step < _DEEPER_READS:
-                rc, sha, err = evidence.run_git(
-                    self._repo_dir, "merge-base", "--octopus", str(start), *read[0].oldest(unsettled)
-                )
-                if rc == 0 and gitstate.is_object_id(sha):
-                    older = sha
-                elif rc != 1 or err.strip():  # git failed; a quiet 1 is "no common commit"
-                    self._reads[_READ_FAILED] = None
-                    break
-            start = older
-        return out
-
-    def _expand(
-        self, commits: "list[_Commit]", graph: _IntervalGraph, base_line: "frozenset[str]"
-    ) -> "tuple[list[_Commit], set[str]]":
-        """``commits`` and the sides their merges brought in, with the first
-        parents ``graph`` could not settle, whose sides are left out."""
+        graph, base_line = read
         out: list[_Commit] = []
-        unsettled: set[str] = set()
         seen: set[str] = set()
         queue = deque(commits)
         while queue:
@@ -914,14 +850,9 @@ class _Spans:
             seen.add(commit.sha)
             out.append(commit)
             for tip in commit.parents[1:]:
-                if tip in base_line:
-                    continue
-                side = graph.first_parent_range(commit.parents[0], tip)
-                if side is None:
-                    unsettled.add(commit.parents[0])
-                else:
-                    queue.extend(side)
-        return out, unsettled
+                if tip not in base_line:
+                    queue.extend(graph.first_parent_range(commit.parents[0], tip))
+        return out
 
     def carried(
         self, body: dict, holder: "str | None", base: "str | None" = None
@@ -1130,7 +1061,7 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
             ]
             if named:
                 candidates.append((fact, body, named))
-            if coverage_algebra.review_edges([fact]):
+            if not declares_no_chunk(body) and coverage_algebra.review_edges([fact]):
                 spanning.append((fact, body))
         if not any(still_open(n) for n in by_norm):
             spanning = []
@@ -1191,6 +1122,8 @@ def chunk_states(plan_path: Path, facts: object, *, repo_dir: Path) -> dict[str,
                 pid = prior.get("id")
                 if not isinstance(pid, str) or not coverage_algebra.review_edges([prior]):
                     return f"the review it extends, {pid}, is no edge the coverage algebra composes"
+                if declares_no_chunk(prior.get("body") or {}):
+                    return f"the review it extends, {pid}, was declared to complete no chunk"
                 prior_why = cannot_certify(prior, prior.get("body") or {})
                 if prior_why is not None:
                     return f"the review it extends, {pid}, certifies nothing: {prior_why}"
@@ -1277,7 +1210,7 @@ def done_chunks_touched(
     if not done:
         return []
     hit = _deliverable_chunks(
-        content, done, _read_plan(content).chunks, paths, _read_worktree(Path(repo_dir)),
+        content, _own_path(plan_path, repo_dir), done, _read_plan(content).chunks, paths, _read_worktree(Path(repo_dir)),
         certifying=False,
     ).chunks
     return [(k, states[k].fact_id) for k in done if _norm(k) in hit]
@@ -1770,7 +1703,8 @@ def chunk_proposal(
                     "another plan's; pass --chunks if they are this plan's work"
                 )
     by_path = _deliverable_chunks(
-        content, open_ids, _read_plan(content).chunks, (str(p) for p in diff_paths), read,
+        content, _own_path(plan_path, repo_dir), open_ids, _read_plan(content).chunks,
+        (str(p) for p in diff_paths), read,
         kept_by_words=by_words,
     )
     proposed = by_words | {c for c in open_ids if _norm(c) in by_path.chunks}
@@ -2015,8 +1949,19 @@ class _PathAnswer:
     paths: "dict[str, list[str]]" = field(default_factory=dict)
 
 
+def _own_path(plan_path: Path, repo_dir: "Path | None") -> "str | None":
+    """The plan's own repo-relative path; ``None`` for one outside the repo."""
+    if repo_dir is None:
+        return None
+    try:
+        return Path(plan_path).resolve().relative_to(Path(repo_dir).resolve()).as_posix()
+    except ValueError:
+        return None
+
+
 def _deliverable_chunks(
     content: str,
+    plan_rel: "str | None",
     chunk_ids: "Iterable[str]",
     plan_chunks: "Iterable[str]",
     paths: "Iterable[str]",
@@ -2028,7 +1973,9 @@ def _deliverable_chunks(
     """The chunks of ``chunk_ids`` that touched ``paths`` attribute work to —
     the path half of the chunk-to-commit rule, the one home every reader of it
     asks. A change fragment still the ``plan new`` stub as ``read`` reads it
-    touches nothing (:func:`_work_paths`).
+    touches nothing (:func:`_work_paths`), and nor does the plan itself at
+    ``plan_rel``: every chunk's work edits the plan, so an edit to it says
+    nothing of whose work it was, whatever a Deliverables list covers (#1362).
 
     A path is attributed by who OWNS it among all ``plan_chunks``: every chunk
     whose Deliverables cover it (the path itself, or a directory above it). The
@@ -2047,7 +1994,7 @@ def _deliverable_chunks(
       written early says what a commit changed, never that the chunk was
       built. Words still name a chunk out of order, which is how a delegated
       chunk landing first is credited."""
-    changed = _work_paths(set(paths), read)
+    changed = _work_paths(set(paths) - {plan_rel}, read)
     deliverables = {c: deliverable_paths(content, c) for c in plan_chunks}
     ordered = list(chunk_ids)
     wanted = {_norm(c) for c in ordered}
@@ -2193,7 +2140,7 @@ def built_report(plan_path: Path, repo_dir: Path, *, head: "str | None" = None) 
     if isinstance(walk, str):
         return BuiltReport(set(), walk)
     built = walk.named | _deliverable_chunks(
-        walk.content, walk.plan.chunks, walk.plan.chunks, walk.changed,
+        walk.content, _own_path(plan_path, repo_dir), walk.plan.chunks, walk.plan.chunks, walk.changed,
         _read_at(Path(repo_dir), walk.head), certifying=False,
     ).chunks
     return BuiltReport({c for c in walk.plan.chunks if _norm(c) in built})
@@ -2217,6 +2164,7 @@ def chunks_first_built_in(
     full_reviews: "Iterable[dict]" = (),
     paths: "Iterable[str]" = (),
     at: "str | None" = None,
+    unfinished: bool = False,
 ) -> "list[str] | str":
     """The chunks whose work first appears in the interval after ``since``, as
     the plan prints them, in plan order; a cause string when the plan or git
@@ -2246,6 +2194,11 @@ def chunks_first_built_in(
     chunks share credits neither. A plan with no ``scope:`` counts only
     reviews anchored on this branch's commits as seeing a chunk: unscoped ids
     (01, 02, ...) repeat across plans in the clone-shared store.
+
+    ``unfinished`` says the review at ``since`` was declared to complete no
+    chunk (:func:`declares_no_chunk`). A commit it read then shows only that
+    part of the chunk was seen, so it makes no chunk seen; a review naming the
+    chunk still does.
 
     ``since`` is a full commit id. ``full_reviews`` are review fact bodies; the
     caller decides which reviews are full, and this module parses no modes.
@@ -2286,14 +2239,16 @@ def chunks_first_built_in(
     for commit in branch:
         for n in _subject_chunks([commit.subject], scope, plan.chunks):
             if commit.sha not in in_interval or commit.tree in trees:
-                seen.add(n)
+                if not unfinished:
+                    seen.add(n)
             else:
                 first_in.add(n)
     changed = [p for p in paths if isinstance(p, str)]
     if changed:
         unseen = [c for c in plan.chunks if _norm(c) not in seen]
         by_path = _deliverable_chunks(
-            content, unseen, plan.chunks, changed, _read_at(repo_dir, at or head),
+            content, _own_path(plan_path, repo_dir), unseen, plan.chunks, changed,
+            _read_at(repo_dir, at or head),
             kept_by_words=first_in,
         )
         first_in |= by_path.chunks

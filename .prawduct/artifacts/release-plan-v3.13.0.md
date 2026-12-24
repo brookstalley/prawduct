@@ -1,7 +1,8 @@
 # Release Plan — v3.13.0
 
-**Status:** in progress, opened 2026-12-15 on the owner's ask that day to merge `develop` to `main`
-and update prawduct-live. Re-derive rather than reading this as a measurement:
+**Status:** COMPLETE as measured 2026-12-15: `main` promoted at `8e0405f9`, tag and Release
+`v3.13.0` published in one call, `check-released v3.13.0` verified 3 of 3, develop reopened on
+`3.13.1-dev`. Opened the same day on the owner's ask to merge `develop` to `main`. Re-derive rather than reading this as a measurement:
 `prawduct-hook check-released v3.13.0`.
 
 **Version:** v3.13.0, a **minor**. Conservative versioning (`operational-spec.md` `## Direction`)

@@ -941,11 +941,22 @@ class TestEveryChainConsumerPassesTheBranchBound:
             cc._plan_owes_a_later_review(tmp_path, tmp_path / ".prawduct", [self.FACT], self.FACT)
         self._assert_bounded(asked, tmp_path)
 
+    def test_the_new_chunk_guard_after_a_declared_none(self, asked, tmp_path):
+        prior = {**self.FACT, "body": {
+            "chunks": [], "chunks_declared": True, "head_commit": "a" * 40,
+        }}
+        with pytest.raises(_ChainAsked):
+            cc._new_chunk_refusal(
+                tmp_path, tmp_path / "build-plan.md", prior, "b" * 40, [prior], "c" * 40,
+                declared=None, delta=[], graded_tree="c" * 40, committed_differs=True,
+            )
+        self._assert_bounded(asked, tmp_path)
+
     def test_production_code_walks_a_chain_only_through_branch_review_chain(self):
         """`branch_review_chain` owns the pairing of the walk with its bound,
         so a new caller cannot pair them wrongly: no function in the plugin
-        but it calls `review_chain`. The callers named are the four the
-        tests above drive, so a fifth that appears gets its own."""
+        but it calls `review_chain`. The callers named are the ones the
+        tests above drive, so one that appears gets its own."""
         import ast
 
         direct: set = set()
@@ -972,6 +983,7 @@ class TestEveryChainConsumerPassesTheBranchBound:
             "extension_deferral_owed",
             "_dispatch_proposal",
             "_plan_owes_a_later_review",
+            "_new_chunk_refusal",
         }
 
 

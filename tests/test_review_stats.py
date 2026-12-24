@@ -320,7 +320,7 @@ class TestConsolidatedBy:
         report = json.loads(_run(repo, "--json").stdout)
         assert report["consolidated_by"] == {
             "subagent-stop": 0, "explicit": 2,
-            "session-end-backstop": 1, "unrecorded": 0,
+            "session-end-backstop": 1, "native": 0, "unrecorded": 0,
         }
 
     def test_untriggered_and_unknown_values_are_unrecorded_and_pr_is_excluded(self, tmp_path):
@@ -334,7 +334,7 @@ class TestConsolidatedBy:
         report = json.loads(_run(repo, "--json").stdout)
         assert report["consolidated_by"] == {
             "subagent-stop": 1, "explicit": 0,
-            "session-end-backstop": 0, "unrecorded": 2,
+            "session-end-backstop": 0, "native": 0, "unrecorded": 2,
         }
 
     def test_the_human_report_names_every_path(self, tmp_path):
@@ -342,7 +342,7 @@ class TestConsolidatedBy:
         _write_ledger(repo, [_event(trigger="explicit")])
         out = _run(repo).stdout
         assert ("critic reviews consolidated by: subagent-stop 0, explicit 1, "
-                "session-end-backstop 0, unrecorded 0") in out
+                "session-end-backstop 0, native 0, unrecorded 0") in out
 
 
 class TestAboveReviewerCeiling:
@@ -583,6 +583,48 @@ class TestSkipCounting:
         assert "1 corrupt line(s)" in result.stdout
 
 
+class TestReadSortRollup:
+    """A repeat cumulative records how its bundle sorted by what this branch's
+    boundary reviews had rated (`gates.read_sort`). The report sums the class
+    sizes over the cumulatives that recorded one, and counts the rest apart:
+    a first review, an underivable sort and an event from before the key all
+    record none, and none of them is a sort of zero files."""
+
+    def _sorted(self, never: int, changed: int, unchanged: int) -> dict:
+        event = _event(mode=CUMULATIVE_MODE, stage="boundary")
+        event["review"]["read_sort"] = {
+            "never_read": [f"n{i}.py" for i in range(never)],
+            "changed": [f"c{i}.py" for i in range(changed)],
+            "unchanged": [f"u{i}.py" for i in range(unchanged)],
+        }
+        return event
+
+    def test_the_classes_are_summed_and_the_unsorted_counted_apart(self, tmp_path):
+        repo = tmp_path / "repo"
+        unsorted = _event(mode=CUMULATIVE_MODE, stage="boundary")
+        unsorted["review"]["read_sort"] = None  # a first review's cache carries null
+        _write_ledger(repo, [
+            self._sorted(1, 2, 3), self._sorted(0, 1, 4),
+            unsorted,
+            _event(mode=CUMULATIVE_MODE),  # before the key
+            _event(mode=CHUNK_MODE, stage="inner"),  # not a cumulative: not counted
+        ])
+        report = json.loads(_run(repo, "--json").stdout)
+        assert report["read_sort"] == {
+            "reviews": 2, "unsorted": 2, "never_read": 1, "changed": 3, "unchanged": 7,
+        }
+        human = _run(repo).stdout
+        assert "read sort: 2 sorted cumulative(s) — 1 never read, 3 changed, 7 unchanged; 2 with no sort" in human
+
+    def test_a_malformed_sort_is_unsorted_not_zero(self, tmp_path):
+        repo = tmp_path / "repo"
+        bad = _event(mode=CUMULATIVE_MODE, stage="boundary")
+        bad["review"]["read_sort"] = {"never_read": ["a.py"]}  # classes missing
+        _write_ledger(repo, [bad])
+        report = json.loads(_run(repo, "--json").stdout)
+        assert (report["read_sort"]["reviews"], report["read_sort"]["unsorted"]) == (0, 1)
+
+
 class TestJsonSchemaStability:
     """The --json shape is TEL-7A4X's contract — key changes must bump
     REPORT_SCHEMA_VERSION (and these pins) deliberately, never drift."""
@@ -594,7 +636,7 @@ class TestJsonSchemaStability:
         assert list(report) == [
             "schema_version", "project", "generated_at", "window", "dispositions", "events_total",
             "native_review", "skipped", "overall", "by_role_model_mode", "by_scope", "by_stage", "by_span",
-            "consolidated_by", "above_reviewer_ceiling", "top_files",
+            "read_sort", "consolidated_by", "above_reviewer_ceiling", "top_files",
             "files_attributed_total", "learning",
         ]
         # 1 -> 2 when the `learning` block arrived. A key change, so the
@@ -634,7 +676,13 @@ class TestJsonSchemaStability:
         # 14 -> 15 (boundary-review-per-release Chunk 06): `by_span` gained a
         # `release` entry, the release batch review, which had read as `full`
         # and filed its anchor sentence among full's decline codes. Added.
-        assert report["schema_version"] == 15
+        # 15 -> 16 (#1355 Chunk 01): `read_sort`, how repeat cumulatives'
+        # bundle files sorted by what this branch's boundary reviews had rated.
+        # Added.
+        assert report["schema_version"] == 17
+        assert list(report["read_sort"]) == [
+            "reviews", "unsorted", "never_read", "changed", "unchanged",
+        ]
         assert list(report["native_review"]) == [
             "runs", "duration_measured", "countable_runs", "findings", "by_stage",
         ]
@@ -911,7 +959,7 @@ class TestDurationProvenanceSplit:
             _event(duration=300),
         ])
         report = json.loads(_run(repo, "--json").stdout)
-        assert report["schema_version"] == 15
+        assert report["schema_version"] == 17
         assert report["overall"]["duration_total_seconds"] == 900
         assert report["overall"]["duration_median_seconds"] == 450
 
