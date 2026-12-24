@@ -409,6 +409,90 @@ class TestLinkValidation:
         assert result["status"] == "error" and result["error"]["code"] == "validation"
 
 
+class TestNativeEdgeToAPullRequest:
+    """GitHub's dependency and sub-issue edges relate issues only, and refuse a
+    pull request at either end with a bare 422. The refusal names the pull
+    request and the edge that does take one (`related`); a 422 with no pull
+    request involved keeps GitHub's own words."""
+
+    def _pr(self, fake):
+        (number,) = fake.seed_pull_requests(OWNER, REPO, 1, state="open")
+        return f"{OWNER}/{REPO}#{number}"
+
+    @pytest.mark.parametrize(
+        ("edge", "pr_end", "kind"),
+        [
+            ("blocked-by", "target", "dependencies"),
+            ("blocks", "target", "dependencies"),
+            ("blocked-by", "item", "dependencies"),
+            ("parent", "target", "sub-issues"),
+            ("child", "target", "sub-issues"),
+        ],
+    )
+    def test_a_pull_request_end_is_named_with_the_edge_that_takes_it(
+        self, fake, edge, pr_end, kind
+    ):
+        issue = _file(fake, title="link: the issue item under test")
+        pr = self._pr(fake)
+        item, target = (issue, pr) if pr_end == "target" else (pr, issue)
+        result = core.link(fake, id_raw=item, edge=edge, target_raw=target)
+        assert result["status"] == "error", result
+        assert result["error"]["code"] == "validation"
+        message = result["error"]["message"]
+        assert f"{pr} is a pull request" in message
+        assert f"GitHub's {kind} relate issues only" in message
+        assert "--edge related" in message
+        assert fake._repo(OWNER, REPO).blocked_by == {}
+        assert fake._repo(OWNER, REPO).sub_issues == {}
+
+    def test_a_422_between_two_issues_keeps_githubs_words(self, fake):
+        a = _file(fake, title="link: the a item under test")
+        b = _file(fake, title="link: the b item under test")
+        fake.fail_at_mutation(1, code="validation")
+        result = core.link(fake, id_raw=a, edge="blocked-by", target_raw=b)
+        assert result["status"] == "error" and result["error"]["code"] == "validation"
+        assert "pull request" not in result["error"]["message"]
+
+    @pytest.mark.parametrize(
+        "failure",
+        [core.TransportError("unavailable", "GitHub is unreachable"), OSError("reset")],
+        ids=["transport-error", "os-error"],
+    )
+    def test_an_end_unreadable_after_the_422_keeps_githubs_words(
+        self, fake, monkeypatch, failure
+    ):
+        issue = _file(fake, title="link: the issue item under test")
+        pr = self._pr(fake)
+        real_get = fake.get_issue
+
+        def get_issue(owner, repo, number):
+            # Reads that resolve the ends succeed; once GitHub has refused the
+            # edge, the explaining read fails.
+            if any(call[0] == "add_blocked_by" for call in fake.calls):
+                raise failure
+            return real_get(owner, repo, number)
+
+        monkeypatch.setattr(fake, "get_issue", get_issue)
+        result = core.link(fake, id_raw=issue, edge="blocked-by", target_raw=pr)
+        assert result["status"] == "error" and result["error"]["code"] == "validation"
+        assert result["error"]["message"] == "GitHub rejected the request as invalid"
+
+    def test_unlink_refused_on_a_pull_request_keeps_githubs_words(self, fake):
+        # The explanation advises linking something, which fits only `link`.
+        issue = _file(fake, title="link: the issue item under test")
+        pr = self._pr(fake)
+        fake.fail_at_mutation(1, code="validation")
+        result = core.unlink(fake, id_raw=issue, edge="blocked-by", target_raw=pr)
+        assert result["status"] == "error" and result["error"]["code"] == "validation"
+        assert "pull request" not in result["error"]["message"]
+
+    def test_related_to_a_pull_request_still_links(self, fake):
+        issue = _file(fake, title="link: the issue item under test")
+        pr = self._pr(fake)
+        result = core.link(fake, id_raw=issue, edge="related", target_raw=pr)
+        assert result["status"] == "ok", result
+
+
 class TestLinkCli:
     def test_link_and_unlink_through_cli(self, fake, capsys, tmp_path):
         import json

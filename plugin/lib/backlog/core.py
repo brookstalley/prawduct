@@ -1313,6 +1313,33 @@ def comment_item(
 # it lives in the block as a `related: [ids]` list (block-authoritative, Data
 # Model §2 — parallel to `id_aliases`).
 _EDGE_TYPES: tuple[str, ...] = ("blocks", "blocked-by", "parent", "child", "related")
+_NATIVE_EDGES: frozenset[str] = frozenset(("blocks", "blocked-by", "parent", "child"))
+
+
+def _pull_request_refusal(transport: Transport, edge: str, ends) -> dict | None:
+    """Explain a native edge GitHub refused to CREATE because an end is a pull request.
+
+    GitHub's dependency and sub-issue endpoints relate issues only, and answer a
+    pull request at either end with a bare 422 that names neither the end nor the
+    reason. The ends are read only after that refusal, so a link that succeeds
+    pays nothing. ``None`` when no end is a pull request, or one cannot be read
+    for any reason: the caller then keeps GitHub's own refusal rather than
+    guessing at a cause. Only ``link`` calls this; removing an edge to a pull
+    request has not been seen to fail, and advice to link something would not
+    fit an ``unlink``."""
+    for end in ends:
+        try:
+            landed = transport.get_issue(end.owner, end.repo, end.number)
+        except (TransportError, OSError, json.JSONDecodeError):
+            return None
+        if encode.is_pull_request(landed):
+            kind = "dependencies" if edge in ("blocks", "blocked-by") else "sub-issues"
+            return error(
+                "validation",
+                f"{end.canonical} is a pull request, and GitHub's {kind} relate issues "
+                f"only — use `--edge related`, or link the issue the pull request resolves",
+            )
+    return None
 
 
 def link(
@@ -1401,16 +1428,25 @@ def _mutate_edge(
                 if refused is not None:
                     return refused
 
-        if edge == "blocked-by":
-            _dep(transport, nid, tid, add=add)
-        elif edge == "blocks":
-            # A blocks B ⇔ B is blocked-by A.
-            _dep(transport, tid, nid, add=add)
-        elif edge == "parent":
-            # target is the parent ⇒ this item is target's sub-issue.
-            _sub(transport, tid, nid, add=add)
-        elif edge == "child":
-            _sub(transport, nid, tid, add=add)
+        if edge in _NATIVE_EDGES:
+            try:
+                if edge == "blocked-by":
+                    _dep(transport, nid, tid, add=add)
+                elif edge == "blocks":
+                    # A blocks B ⇔ B is blocked-by A.
+                    _dep(transport, tid, nid, add=add)
+                elif edge == "parent":
+                    # target is the parent ⇒ this item is target's sub-issue.
+                    _sub(transport, tid, nid, add=add)
+                else:  # child
+                    _sub(transport, nid, tid, add=add)
+            except TransportError as exc:
+                if not add or exc.code != "validation":
+                    raise
+                refused = _pull_request_refusal(transport, edge, (nid, tid))
+                if refused is None:
+                    raise
+                return refused
         else:  # related — block-list machinery
             # The ONLY edge the cache holds anything for. `blocks`/`blocked-by`
             # and `parent`/`child` are native GitHub edges with no column and no

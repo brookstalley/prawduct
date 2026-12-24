@@ -699,7 +699,9 @@ class FakeGitHub(Transport):
         self._check_fault()
         self.calls.append(("add_blocked_by", owner, repo, number, blocker_number))
         state = self._repo(owner, repo)
-        self._require(state, owner, repo, number, "dependencies/blocked_by")
+        blocked = self._require(state, owner, repo, number, "dependencies/blocked_by")
+        blocker = self._repo(blocker_owner, blocker_repo).issues.get(blocker_number) or {}
+        self._refuse_pull_request(blocked, blocker)
         state.blocked_by.setdefault(number, set()).add(
             (blocker_owner, blocker_repo, blocker_number)
         )
@@ -723,7 +725,9 @@ class FakeGitHub(Transport):
         self._check_fault()
         self.calls.append(("add_sub_issue", owner, repo, number, child_number))
         state = self._repo(owner, repo)
-        self._require(state, owner, repo, number, "sub_issues")
+        parent = self._require(state, owner, repo, number, "sub_issues")
+        child = self._repo(child_owner, child_repo).issues.get(child_number) or {}
+        self._refuse_pull_request(parent, child)
         state.sub_issues.setdefault(number, set()).add(
             (child_owner, child_repo, child_number)
         )
@@ -739,6 +743,15 @@ class FakeGitHub(Transport):
         state.sub_issues.get(number, set()).discard(
             (child_owner, child_repo, child_number)
         )
+
+    @staticmethod
+    def _refuse_pull_request(*ends: dict) -> None:
+        """GitHub's dependency and sub-issue endpoints relate issues only: a pull
+        request at either end is a bare 422, which the transport maps to
+        ``validation`` with no word of why (observed on a blocked-by whose
+        blocker was a PR)."""
+        if any("pull_request" in end for end in ends):
+            raise TransportError("validation", "GitHub rejected the request as invalid")
 
     def _require(
         self, state: _RepoState, owner: str, repo: str, number: int, op: str
