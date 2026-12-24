@@ -82,7 +82,7 @@ decision, and prawduct's job is to be worthy of it. The posture we hold:
   `gh pr list`, `gh pr view` and `gh pr edit --base` against its own repo (the last retargets
   a pull request stacked on a merged branch, a write on the host). It carries none of the
   product's content and runs only when a person or the agent invokes the command (never from a
-  hook; its session-start probe runs offline). Its `gh pr list` (`merged_pr_for`) has a second
+  hook). Its `gh pr list` (`merged_pr_for`) has a second
   caller (2026-10-25): `plan status --probe-pr` through `lib/plan_lifecycle.py`, reached only
   behind that explicit flag, never from the briefing or a hook; and `lib/evidence_sync.py`,
   behind `prawduct-hook evidence sync` (2026-10-25): `git fetch` and `git push` of

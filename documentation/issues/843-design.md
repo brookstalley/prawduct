@@ -5,8 +5,8 @@ backlog session · issue: https://github.com/brookstalley/prawduct/issues/843`
 
 > **Pushed arm built, 2026-11-18 (backlog ROI batch, Chunk 08), with two departures.** (1) The
 > session-start probe (`branch-landing:finished-branch-unlanded`, in `stranded_branch_probes`) is
-> OFFLINE: probes must not touch the network (`backlog-service-requirements.md`, GV8 constraints;
-> `git_hygiene_probes` follows the same rule), which Decision 4's gated-at-sync call would have
+> OFFLINE: probes must not touch the network (`backlog-service-requirements.md`, GV8 constraints),
+> which Decision 4's gated-at-sync call would have
 > broken. It names a finished, pushed, unmerged branch idle a day or more and recommends
 > `prawduct-hook worktrees --prs`, which asks `gh pr list --state all` per branch, at most 8.
 > (2) There was no `cmd_stop` call to extract: the Stop hook's `gh pr list` left with the PR
@@ -18,8 +18,8 @@ backlog session · issue: https://github.com/brookstalley/prawduct/issues/843`
 > one of them changed. **Shipped:** Decision 4's parser move — `gitstate.worktree_records`, now read
 > by `adhoc_delegate_probes`, `briefing._detect_worktrees` and `stranded_work`, with one departure:
 > on a git failure it returns `None` silently; the delegate probe and the stranded-work scan each
-> name what THEY lost, since a shared parser cannot know, and the briefing's orientation line drops
-> out because its worktree line already reports the failure — and Decision 5's surface, the advisory roster. **Shipped differently:** the
+> name what THEY lost, since a shared parser cannot know, and so does the briefing's orientation
+> line — and Decision 5's surface, the advisory roster. **Shipped differently:** the
 > candidate test. `branch-landing:stranded-branch` fires for a local branch checked out in no
 > live worktree whose tip no remote-tracking ref reaches, with no plan required and no age floor.
 > It is the LOCAL arm: it caught the case that motivated building it (#898/#818, reviewed, no

@@ -1666,3 +1666,10 @@ My reading, kept apart from the words: (1) lifts the 2026-12-17 hold; the one-re
 was still owed, answered for this release only. `prawduct-live` moves to `origin/develop` once develop is reopened
 after the cut, which every governed repo on this machine picks up at its next session.
 The release plan is `.prawduct/artifacts/release-plan-v3.14.0.md`.
+
+**2026-12-24 (prawduct-live follows every merge into develop).** "Please be sure that PRs merged into develop also
+always update prawduct-live". My reading, kept apart from the words: a standing rule for this repo, so it no longer
+needs saying per PR: each merge into `develop` ends by moving `prawduct-live` to the new `origin/develop` and
+checking that it got there. Before this it was asked for merge by merge, and otherwise arrived with a sync that runs
+at session start and every 15 minutes. It lands in the `PR merge` row of `.prawduct/artifacts/project-preferences.md`,
+which `/prawduct:pr` reads before it merges.

@@ -493,9 +493,9 @@ def _get_work_in_progress(project_dir: Path, wip: dict[str, str] | None = None) 
     return "none active"
 
 
-def _detect_worktrees(project_dir: Path) -> list[dict[str, str]]:
-    """Return a list of git worktrees attached to this repo, or [] if not in a repo,
-    git could not list them, or only one worktree exists.
+def _detect_worktrees(project_dir: Path) -> list[dict[str, str]] | None:
+    """Return a list of git worktrees attached to this repo, [] if not in a repo or
+    only one worktree exists, or None when git could not list them.
 
     Each entry: {"path": str, "branch": str, "is_active": "true"/"false"}, with
     ``branch`` "(detached)" for a detached HEAD and absent for a bare entry.
@@ -503,7 +503,9 @@ def _detect_worktrees(project_dir: Path) -> list[dict[str, str]]:
     :func:`gitstate.worktree_records`, the one parser every worktree-aware
     surface shares.
     """
-    records = gitstate.worktree_records(project_dir) or []
+    records = gitstate.worktree_records(project_dir)
+    if records is None:
+        return None
     worktrees: list[dict[str, str]] = []
     for record in records:
         if "worktree" not in record:
@@ -888,7 +890,13 @@ def assemble_session_briefing(
     # agents into another worktree (which may hold another live session's WIP);
     # siblings stay discoverable on demand via `git worktree list`.
     worktrees = _detect_worktrees(project_dir)
-    if worktrees:
+    if worktrees is None:
+        lines.append(
+            f"Worktree: operating at {project_dir} — git could not list this repo's worktrees, "
+            f"so there may be others. Work and gates are scoped to THIS one only; do not read or "
+            f"modify another unless the user or an advisory asks you to."
+        )
+    elif worktrees:
         active = next((w for w in worktrees if w.get("is_active") == "true"), None)
         active_branch = active.get("branch", "?") if active else "?"
         active_path = active.get("path", str(project_dir)) if active else str(project_dir)

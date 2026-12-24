@@ -323,6 +323,24 @@ class TestIssuesBackendCloseIsDeferred:
         )
 
 
+class TestEveryRerunRunsTheFlakyTestsBullet:
+    """Create Step 1d owns what a flake earns: an item, or word to the user when
+    its item is already closed. Every later point where the suite may have run
+    again runs that bullet by name. Points that restated it instead each lost a
+    part of it: the Update Flow filed flakes and told nobody of a closed item."""
+
+    def test_the_bullet_tells_the_user_about_a_closed_item(self):
+        bullets = [p for p in PR_SKILL.read_text().splitlines() if p.startswith("- **Flaky tests:**")]
+        assert len(bullets) == 1
+        assert "If that item is closed, tell the user" in bullets[0]
+
+    def test_each_rerun_point_names_the_bullet(self):
+        reruns = [p for p in PR_SKILL.read_text().splitlines() if "If the suite ran" in p]
+        assert len(reruns) == 2, "Create Step 4 and the Update Flow"
+        for line in reruns:
+            assert "Step 1d's **Flaky tests** bullet on it" in line, line[:120]
+
+
 class TestStepOneNamesTheRecorder:
     """Step 1 tells the caller to run the suite; it must also name the command
     that RECORDS one, because the two are the same command and only one of them

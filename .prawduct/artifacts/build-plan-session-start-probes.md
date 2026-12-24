@@ -11,14 +11,26 @@ depends_on:
 governed_by:
   - artifact: observability-strategy
     dispositions:
+      - "terminal signals use a stable severity-prefix vocabulary and a channel split → conforms: the lines removed were briefing stdout; the one added is too"
+      - "the governance ledger has a single writer → inapplicable, because no ledger write changes"
+      - "text emitted into a governed product names no internal identifier → conforms: the one new line names none"
       - "everything active is relayed (amended 2026-08-03) → conforms: the probes are deleted at the source; no active advisory is hidden from the relay"
   - artifact: nonfunctional-requirements
     dispositions:
+      - "review wall-clock is a P0 constraint → inapplicable, because no review changes"
+      - "review rigor is stage-keyed → inapplicable, because no review changes"
       - "proportionality ratchets both ways → conforms: this removes controls whose cost is paid at every session start"
       - "state-file size threshold is advisory → inapplicable, because no size check changes"
   - artifact: architecture
     dispositions:
       - "authority fails closed; advice fails soft → conforms: every item removed is advice; no gate changes"
+      - "an independent reviewer never mutates the session it reviews → inapplicable, because no reviewer changes"
+      - "local-first: governance coordination uses no network → conforms: no network call is added"
+      - "the plugin writes nothing into a governed repo except its own state → conforms: no write is added"
+      - "Prawduct must never be specific to Python → inapplicable, because no check reads product code"
+      - "Prawduct guides and reviews; it never implements → inapplicable, because nothing here writes product code"
+      - "goals and verification bind; prescribed method is advice → conforms: the kept advisories follow the goal, not the first draft's list"
+      - "every fact has one home → conforms: each removed report still has one command that answers it"
 partition: serial — one chunk; the sibling deletion (session reflection) runs beside it on its own branch, built by one delegate
 ---
 
@@ -41,25 +53,27 @@ reports it on demand.
 
 | Removed from session start | Still covered by |
 |---|---|
-| The staleness scan's two build-plan checks, which derive chunk state for every plan that claims a branch | `prawduct-hook plan status`; `/prawduct:pr` archives a merged plan |
+| The staleness scan's two build-plan checks, which derive chunk state for every plan that claims a branch | `prawduct-hook plan status`; `plan check-claims` for a plan whose branch does not exist; `/prawduct:pr` archives a merged plan |
 | The tidy advisory (`tidy-available`) | `/prawduct:pr` cleans up the branch it merged; `/prawduct:janitor` runs `git-tidy` over the rest |
 | The flaky-test advisory (`unfiled-flaky-tests`) | `/prawduct:pr` files each flake the branch did not touch; the handoff lists the saved run's flakes |
 | The sibling-worktree count line | `prawduct-hook worktrees` |
 
 **Stays, on purpose:**
 - **The `stranded-branch` advisory.** The owner asked for it (#843: "a visible, dismissible signal"), it
-  costs 0.1–0.2 s, and it names work that exists on one machine only. Inferred: the audit's phrase
-  "stranded-work probes" means the worktree scan its evidence timed, not this advisory.
+  costs 0.1–0.2 s, and it names work that exists on one machine only. The audit's evidence lists it among
+  the ones to keep; its phrase "stranded-work probes" means the worktree scan it timed.
 - **The `finished-branch-unlanded` advisory.** The owner's #843 again, the audit's evidence names it
   among the ones to keep, and it cost 0.02–0.32 s on the repos measured. It reads chunk state only for a
-  plan claiming a pushed branch that still exists here and has sat a day. (The first draft removed it.)
+  plan claiming a pushed, unmerged branch that still exists here and has sat a day. (The first draft removed it.)
 - **Chunk state for the one plan bound to the checkout** (the briefing's `Resume:` line, the handoff's
-  table). 0.1–0.6 s a read, and it does not grow with the number of plans. Inferred on the same ground.
+  table). 0.1–0.6 s a read, and it does not grow with the number of plans. The
+  audit's evidence limits this cut to deriving state for every live plan.
 
 **Constraints:** deletions only, no new backlog items (#181). The owner's 2026-12-07 ruling stands: a
 flaky test no branch touched gets one backlog item.
 
-**Tradeoff accepted:** a flake seen on a run that never reaches a pull request or a handoff is not filed.
+**Tradeoff accepted:** a flake seen on a run that never reaches a pull request or a handoff is not filed,
+and one whose test file is unknown stays the branch's to explain, as the flake policy already says.
 Merged branches nobody merged through `/prawduct:pr` wait for a janitor run.
 
 **Level:** High.

@@ -167,8 +167,7 @@ Known so far, from the requirements' table: prawduct's 2.4-minute median should 
 clock; testament's 26-minute median should fire, but that figure may be summed test time, in which case
 these defaults would miss it and the test-time arm has to come down.
 
-**Cost to a session.** The probe reads the evidence facts, as the flaky-test probe does at session start
-already, and opens one results file per command only when conditions 1 to 4 hold.
+**Cost to a session.** The probe reads the evidence facts and opens one results file per command only when conditions 1 to 4 hold.
 
 ### D6. The cost signal (R11)
 

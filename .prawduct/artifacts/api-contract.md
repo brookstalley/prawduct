@@ -958,8 +958,8 @@ files to touch previews first. That framing is descriptive — the binding rule 
     `last_commit`, `plans[]`, `pr_check` — `unchecked` / `none` / `found` / `failed`, where `failed`
     is "could not ask", never "none" — and `pull_request`, `{number, state}` when found, else null),
     `worktrees_checked` (false when git could not list worktrees: every count is then "not
-    checked", never "none"), `has_remotes`, `problems[]`. The briefing and the advisories read the
-    report in-process, not this payload.
+    checked", never "none"), `has_remotes`, `problems[]`. `git-tidy` reads the report
+    in-process, not this payload; the advisories call its two branch checks directly.
     Named as unconsumed on purpose, like `cost-of-commit`; the key set is pinned by a test.
   - `git-tidy --json` → **no skill consumer today**: top-level `schema_version`, `fingerprint`,
     `fully_checked` (false when any part went unchecked, so an empty `actions[]` with it false means

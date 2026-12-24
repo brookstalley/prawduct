@@ -16,13 +16,13 @@ read-only, for four readers:
 * The ``finished-branch-unlanded`` advisory (same module) — one per finished,
   pushed, unmerged branch (:func:`unlanded_branches`), offline.
 
-Session start scans no worktree: the walk's cost grows with the clone. Nothing
-shown there names a sibling worktree either. A list of sibling worktrees
-reads to an agent as a menu of work to pick up, and agents have followed it
-into a directory where another live session was working (owner ruling on #410,
-reaffirmed 2026-09-28). A stranded branch is different: it is checked out
-nowhere, so it is nobody's live work, and an advisory naming it points at
-nothing another session holds.
+Session start does not run the worktree scan: its cost grows with the clone.
+Nor does the briefing list sibling worktrees: such a list reads to an agent as a
+menu of work to pick up, and agents have followed it into a directory where
+another live session was working (owner ruling on #410, reaffirmed 2026-09-28).
+A stranded branch is different: it is checked out nowhere, so it is nobody's
+live work, and an advisory naming it points at nothing another session holds.
+A delegate's finished worktree is named too, by ``adhoc_delegate_probes``.
 
 **Liveness is the newest of several signals, and the report names which one
 won.** No single signal is trustworthy on its own:
@@ -338,7 +338,7 @@ def stranded_branches(
     "Checked out" is ``gitstate.held_branches``, which git hygiene shares.
 
     ``count_commits`` adds one ``rev-list --count`` per stranded branch — the
-    table wants it, the advisory and the briefing do not."""
+    table wants it, the advisory does not."""
     if records is None:
         records = gitstate.worktree_records(project_dir)
         if records is None:
@@ -467,12 +467,14 @@ def unlanded_branches(
         if facts is None:
             facts = evidence.read_facts(project_dir)
         plans = claims[name]
-        if not all(plan_status.is_finished(p, facts, repo_dir=project_dir) for p in plans):
-            continue
+        # First, because it is cheap and settles the common case: a branch that merged
+        # and was kept, whose plan waits for the release. Chunk state is not cheap.
         if not all(
             plan_lifecycle.observe(p, repo_dir=project_dir, facts=facts).state == plan_lifecycle.IN_PROGRESS
             for p in plans
         ):
+            continue
+        if not all(plan_status.is_finished(p, facts, repo_dir=project_dir) for p in plans):
             continue
         rows.append(UnlandedRow(
             name=name, last_commit=last, plans=[plan_index.display_path(p, artifacts) for p in plans]

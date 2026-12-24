@@ -2918,7 +2918,7 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
         )
 
     siblings = [
-        w for w in _briefing()._detect_worktrees(project_dir)
+        w for w in _briefing()._detect_worktrees(project_dir) or []
         if w.get("is_active") != "true"
     ]
     if siblings:

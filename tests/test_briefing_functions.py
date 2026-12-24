@@ -506,9 +506,9 @@ class TestDetectWorktrees:
         monkeypatch.setattr(briefing.gitstate, "worktree_records", lambda d: [])
         assert briefing._detect_worktrees(tmp_path) == []
 
-    def test_a_failed_listing_returns_empty(self, tmp_path, monkeypatch):
+    def test_a_failed_listing_is_not_a_repo_with_one_worktree(self, tmp_path, monkeypatch):
         monkeypatch.setattr(briefing.gitstate, "worktree_records", lambda d: None)
-        assert briefing._detect_worktrees(tmp_path) == []
+        assert briefing._detect_worktrees(tmp_path) is None
 
     def test_single_worktree_returns_empty(self, tmp_path, monkeypatch):
         records = [{"worktree": str(tmp_path), "HEAD": "abc", "branch": "refs/heads/main"}]
@@ -1018,6 +1018,17 @@ class TestAssembleSessionBriefingSections:
         # "side", which collides with "conSIDEr" elsewhere in the briefing vocabulary.
         assert "- side @ /b" not in out
         assert "/b" not in out
+
+    def test_a_failed_worktree_listing_still_scopes_the_session(self, tmp_path, monkeypatch):
+        """Silence would read as a repo with one worktree, the case where there is no
+        wrong tree to work in. Control: that repo gets no line."""
+        self._state(tmp_path, "")
+        monkeypatch.setattr(briefing.gitstate, "worktree_records", lambda d: None)
+        out = briefing.assemble_session_briefing(tmp_path, [])
+        (line,) = [ln for ln in out.splitlines() if ln.startswith("Worktree")]
+        assert str(tmp_path) in line and "could not list" in line and "THIS one only" in line
+        monkeypatch.setattr(briefing.gitstate, "worktree_records", lambda d: [])
+        assert "Worktree" not in briefing.assemble_session_briefing(tmp_path, [])
 
     def test_staleness_lines_rendered(self, tmp_path):
         self._state(tmp_path, "")

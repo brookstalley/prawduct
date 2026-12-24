@@ -741,9 +741,9 @@ class TestUnlandedBranches:
 
 
 class TestSessionStartSweepsNothing:
-    """Session start's cost must not grow with the clone's plans, branches or
-    worktrees (issue #181), so the assertions are on the work itself, through the
-    real ``clear``."""
+    """Session start derives no chunk state for a merged plan and walks no worktree,
+    the two costs that grew with the clone (issue #181). The assertions are on the
+    work itself, through the real ``clear``."""
 
     @staticmethod
     def _start(clone, tmp_path_factory):
@@ -755,13 +755,17 @@ class TestSessionStartSweepsNothing:
         assert "== SESSION BRIEFING ==" in res.stdout, res.stdout
         return res.stdout
 
-    def test_a_live_plan_whose_branch_is_gone_has_no_chunk_state_derived(
+    def test_a_merged_plan_waiting_for_its_release_has_no_chunk_state_derived(
         self, clone, tmp_path_factory, monkeypatch
     ):
         """The plans that pile up are merged ones waiting for a release, their branches
-        deleted. The bound plan is read (the control), and so would be one claiming a
-        finished branch still here, which is what `finished-branch-unlanded` asks."""
+        deleted or not. Controls: the bound plan is read, and so is the one whose
+        finished branch never merged, which is what `finished-branch-unlanded` asks."""
         from lib import plan_status
+        _finished(clone, "fix/merged-and-kept")
+        git(clone, "merge", "-q", "--no-ff", "-m", "merge", "fix/merged-and-kept")
+        git(clone, "push", "-q", "origin", "main")
+        _finished(clone, "fix/unmerged")
         _claim(clone, "fix/merged-and-gone")
         _claim(clone, "fix/never-created", ticked=False)
         _claim(clone, "fix/here", ticked=False)
@@ -775,7 +779,7 @@ class TestSessionStartSweepsNothing:
             return real(plan_path, *a, **k)
         monkeypatch.setattr(plan_status, "chunk_states", recording)
         self._start(clone, tmp_path_factory)
-        assert set(derived) == {"build-plan-fix-here.md"}, "the bound plan's, and no other's"
+        assert set(derived) == {"build-plan-fix-here.md", "build-plan-fix-unmerged.md"}
 
     def test_no_worktree_is_walked(self, clone, tmp_path, tmp_path_factory, monkeypatch):
         _claim(clone, "fix/x")
