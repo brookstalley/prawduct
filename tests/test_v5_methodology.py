@@ -881,7 +881,10 @@ LAST_MEASURED_TOKENS = {
     # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
     # -13 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355): the `files_context` rule
     # covers every cumulative, a carried repeat's carried files included, in fewer words.
-    "skills/critic/review-protocol.md": 4331,
+    # +115 on 2026-12-24 (learnings-cut), DECLARED: Goal 1's messages-and-fallbacks bullet, Goal 2's
+    # fix-closes-its-class bullet and Goal 4's stated guarantee: the generic learnings rules reviewers
+    # quoted most, moved here so the rule files every session loads can drop them.
+    "skills/critic/review-protocol.md": 4446,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -1032,7 +1035,9 @@ LAST_MEASURED_TOKENS = {
     # test against the SUM.
     # -5 on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing evidence is an
     # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
-    "skills/critic/goals-1-3.md": 2757,
+    # +96 on 2026-12-24 (learnings-cut), DECLARED: the same Goal 1 and Goal 2 bullets as
+    # review-protocol.md, which this file must agree with.
+    "skills/critic/goals-1-3.md": 2853,
     # +9 on 2026-08-13: the PR-gate section gained the base-advance transfer —
     # a computed pass the gate can now print, which a reader who only knows
     # "uncovered means run a cumulative" will otherwise re-review straight
@@ -6321,7 +6326,8 @@ class TestCriticSkill:
         # RAISED 4229 -> 4322 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 4322 -> 4336 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 4336 -> 4350 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 4345, f"review-protocol.md is ~{tokens} tokens, should be <4345"
+        # RAISED 4345 -> 4447 (learnings-cut, 2026-12-24) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 4447, f"review-protocol.md is ~{tokens} tokens, should be <4447"
 
 
 # =============================================================================
@@ -6639,7 +6645,8 @@ class TestCriticGoals13:
         # RAISED 2650 -> 2656 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 2656 -> 2749 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 2749 -> 2763 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 2758, f"goals-1-3.md is ~{tokens} tokens, should be <2758"
+        # RAISED 2758 -> 2854 (learnings-cut, 2026-12-24) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 2854, f"goals-1-3.md is ~{tokens} tokens, should be <2854"
 
     def test_is_self_contained(self):
         """No follow-the-pointer reads at review time — the acceptance criterion

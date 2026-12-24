@@ -25,6 +25,9 @@ A fast-forward pull that lengthens two body lines in an over-cap `core.md` there
 `learnings-over-budget` (the file grew) and `learnings-rule-body` (two body lines not in `held`),
 both blocking, though the session never touched the file.
 
+**2026-12-24 (`learnings-cut`):** the format half is gone, `held` and `learnings-rule-body` with it. The
+size half above still holds.
+
 **Correction to the issue's inferred root cause.** The issue infers that the `_rules_changed`
 trigger "shares the same unfiltered base". It does not: `_rules_changed` reads
 `reflection_span["changed"]`, which is `gates.session_work_span`, which already filters by
