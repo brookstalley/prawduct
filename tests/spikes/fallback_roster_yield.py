@@ -22,7 +22,7 @@ reviews that ONLY that fallback sent to the coordinator — reviews touching no
 risk surface, below the 12-judgeable volume threshold, in a repo with no
 declaration? Those are the findings a single reviewer would have had to find
 alone; how many it would actually have missed is an upper bound on the loss,
-because a single reviewer still runs all seven goals.
+because a single reviewer still runs every goal.
 
 **What a fact records, and what is reconstructed.** A review fact carries the
 roster that ran (``roster``) and the files (``files_changed``, falling back to

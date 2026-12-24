@@ -24,7 +24,7 @@ class TestDeriveCheck:
     @pytest.mark.parametrize("title, slug", [
         # The issue's three acceptance titles: capitalisation, a leading
         # filename, and a dropped colon are each a miss for a naive startswith.
-        ("Scope-Trace: x", "scope-trace"),
+        ("Read-Cost: x", "read-cost"),
         ("foo.py: cross-component-contract — y", "cross-component-contract"),
         ("rule-unenforced x", "rule-unenforced"),
         ("read-cost: a per-request read walks the whole store", "read-cost"),
@@ -50,10 +50,6 @@ class TestDeriveCheck:
         # title's lead, after an optional file prefix, and nowhere else.
         "The cross-component-contract stopping rule's denominator is not "
         "derivable from the store its numerator lives in",
-        "The scope-trace: retire rule's numerator is already polluted",
-        "change-log states the scope-trace: retire denominator as `cumulative` only",
-        "Framework Check 8: the PR scope-trace bullet does not disambiguate which "
-        "`summary` to open",
         "the `rule-unenforced:` token is instructed into a field a Critic finding "
         "does not have",
     ])
@@ -61,14 +57,14 @@ class TestDeriveCheck:
         assert control_checks.derive_check(title) is None
 
     def test_a_longer_hyphenated_word_is_not_the_slug(self):
-        # A word boundary that admits a hyphen would read `scope-trace-ish` as
-        # `scope-trace`.
-        assert control_checks.derive_check("scope-trace-ish: x") is None
+        # A word boundary that admits a hyphen would read `rule-unenforced-ish`
+        # as `rule-unenforced`.
+        assert control_checks.derive_check("rule-unenforced-ish: x") is None
         assert control_checks.derive_check("read-costs: x") is None
 
     def test_the_registry_is_closed_and_canonical(self):
         assert control_checks.KNOWN_CHECKS == (
-            "cross-component-contract", "scope-trace", "rule-unenforced", "read-cost",
+            "cross-component-contract", "rule-unenforced", "read-cost",
             "test-economy", "message-fallback",
         )
         for slug in control_checks.KNOWN_CHECKS:

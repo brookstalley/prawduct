@@ -19,7 +19,7 @@ reviews the rule would have sent single-pass.
 **Reading the two risk numbers.** "blockers demoted" scores every rule the same
 way — blocking findings in reviews the rule sends single-pass — which is what
 makes the rows comparable, and it is an upper bound on loss (a single reviewer
-still covers all 7 goals). "TRUE demotions" is the narrower, more honest figure:
+still covers every goal). "TRUE demotions" is the narrower, more honest figure:
 reviews that *actually ran* the coordinator and would now run single-pass.
 
 **Scope caveat, which is the whole reason this file exists.** These figures

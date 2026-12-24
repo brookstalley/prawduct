@@ -123,6 +123,9 @@ def _manifest_dict(head: str = "abc123", *, roster=None, **overrides) -> dict:
         "id": FAKE_REVIEW_ID,
         "mode": FINAL_MODE,
         "mode_chosen_by": "rule-3 final",
+        # Not the roster this version dispatches: consolidation reads the
+        # manifest's own, so a review an older plugin dispatched to three
+        # reviewers still completes on this one.
         "roster": roster if roster is not None else ["correctness", "design", "sustainability"],
         "roster_chosen_by": "mode=final, 1 files changed < 5 — single-pass",
         "commit_reviewed": head,
@@ -5600,7 +5603,7 @@ class TestCriticBeginCLI:
         result = _run_begin(repo, "--mode", "final", "--tier", "escalate")
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         manifest = json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
-        assert manifest["roster"] == ["correctness", "design", "sustainability"]
+        assert manifest["roster"] == ["correctness", "design"]
         assert str(cc.COORDINATOR_JUDGEABLE_THRESHOLD) in manifest["roster_chosen_by"]
         assert manifest["tier"] == "escalate"
 
@@ -5881,7 +5884,7 @@ class TestRosterKeyedToRiskSurface:
         single-pass.
         """
         roster, why = self._roster(tmp_path, ["plugin/lib/gates.py"], declare=False)
-        assert roster == ["correctness", "design", "sustainability"], why
+        assert roster == ["correctness", "design"], why
         assert "risk surface" in why
 
     def test_record_heavy_diff_is_not_demoted_when_it_touches_the_kernel(self, tmp_path):
@@ -5895,7 +5898,7 @@ class TestRosterKeyedToRiskSurface:
             ".prawduct/artifacts/build-plan-x.md",
         ]
         roster, why = self._roster(tmp_path, files, declare=False)
-        assert roster == ["correctness", "design", "sustainability"], why
+        assert roster == ["correctness", "design"], why
 
     def test_no_risk_surface_below_threshold_is_single_pass(self, tmp_path):
         """The one band the replay clears: 5-11 judgeable files touching no
@@ -5911,7 +5914,7 @@ class TestRosterKeyedToRiskSurface:
         below, why_below = self._roster(tmp_path, [f"src/m{i}.py" for i in range(n - 1)])
         at, why_at = self._roster(tmp_path, [f"src/m{i}.py" for i in range(n)])
         assert below == ["reviewer"], why_below
-        assert at == ["correctness", "design", "sustainability"], why_at
+        assert at == ["correctness", "design"], why_at
 
     def test_records_do_not_count_toward_the_volume_escalator(self, tmp_path):
         """Judgeability is the right question for the SIZE half — a diff of 30
@@ -5951,7 +5954,7 @@ class TestRosterKeyedToRiskSurface:
         roster, why = self._roster(
             tmp_path, [f"src/m{i}.py" for i in range(n)], declare=False
         )
-        assert roster == ["correctness", "design", "sustainability"], why
+        assert roster == ["correctness", "design"], why
         assert "judgeable" in why
 
     def test_a_declared_surface_touched_escalates_at_one_file(self, tmp_path):
@@ -5965,7 +5968,7 @@ class TestRosterKeyedToRiskSurface:
         roster, why = cc._derive_roster(
             "final", ["src/payments/ledger.py"], prawduct_dir
         )
-        assert roster == ["correctness", "design", "sustainability"], why
+        assert roster == ["correctness", "design"], why
         assert "risk surface" in why
 
     def test_declared_empty_is_an_opt_out_for_matching_only(self, tmp_path):
@@ -5995,7 +5998,7 @@ class TestRosterKeyedToRiskSurface:
         assert opted_out == ["reviewer"], why_out
         (prawduct_dir / "project-state.yaml").unlink()
         absent, why_absent = cc._derive_roster("final", kernel, prawduct_dir)
-        assert absent == ["correctness", "design", "sustainability"], why_absent
+        assert absent == ["correctness", "design"], why_absent
 
         # Volume is not a surface, so the opt-out cannot switch it off.
         (prawduct_dir / "project-state.yaml").write_text("risk_surfaces: []\n")
@@ -6003,7 +6006,7 @@ class TestRosterKeyedToRiskSurface:
         big, why_big = cc._derive_roster(
             "final", [f"src/m{i}.py" for i in range(n)], prawduct_dir
         )
-        assert big == ["correctness", "design", "sustainability"], why_big
+        assert big == ["correctness", "design"], why_big
 
     def test_a_documented_contract_surface_escalates_at_any_size(self, tmp_path):
         """`boundary-patterns.md` paths feed ``resolve_surfaces`` while the key
@@ -6018,7 +6021,7 @@ class TestRosterKeyedToRiskSurface:
         hot, why_hot = cc._derive_roster(
             "final", ["src/api/contract.py"], prawduct_dir
         )
-        assert hot == ["correctness", "design", "sustainability"], why_hot
+        assert hot == ["correctness", "design"], why_hot
         cold, why_cold = cc._derive_roster(
             "final", [f"src/m{i}.py" for i in range(6)], prawduct_dir
         )
@@ -6057,7 +6060,7 @@ class TestRosterKeyedToRiskSurface:
             "risk_surfaces:\n  - src/payments/\n"
         )
         hot, why_hot = cc._derive_roster("final", ["src/payments/charge.py"], prawduct_dir)
-        assert hot == ["correctness", "design", "sustainability"], why_hot
+        assert hot == ["correctness", "design"], why_hot
         # …and the framework defaults stop applying entirely when declared.
         cold, why_cold = cc._derive_roster("final", ["plugin/lib/gates.py"], prawduct_dir)
         assert cold == ["reviewer"], why_cold
@@ -11439,7 +11442,7 @@ class TestControlCheckIsPersisted:
     """
 
     TITLES = {
-        "Scope-Trace: x": "scope-trace",
+        "Read-Cost: x": "read-cost",
         "foo.py: cross-component-contract — y": "cross-component-contract",
         "rule-unenforced x": "rule-unenforced",
         "Off-by-one in the span walk": None,

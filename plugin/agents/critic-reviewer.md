@@ -1,6 +1,6 @@
 ---
 name: critic-reviewer
-description: One independent Critic review subagent covering an assigned subset of the review goals. Dispatched by the /prawduct:critic coordinator — one of a three-reviewer roster, or a whole single-pass review; reviews ONLY its assigned goals through code analysis and writes ONLY its liveness marker and its own partial findings file. Not for direct use — the coordinator dispatches it.
+description: One independent Critic review subagent covering an assigned subset of the review goals. Dispatched by the /prawduct:critic coordinator — one of a two-reviewer roster, or a whole single-pass review; reviews ONLY its assigned goals through code analysis and writes ONLY its liveness marker and its own partial findings file. Not for direct use — the coordinator dispatches it.
 tools: Read, Glob, Grep, Bash(git diff *), Bash(git -C * diff *), Bash(git log *), Bash(git -C * log *), Bash(git status *), Bash(git -C * status *), Bash(git show *), Bash(git -C * show *), Bash(git ls-files *), Bash(git -C * ls-files *), Bash(git rev-parse *), Bash(git -C * rev-parse *), Bash(git merge-base *), Bash(git -C * merge-base *), Bash(prawduct-hook test-status*), Bash(python3 plugin/bin/prawduct-hook test-status*), Bash(prawduct-hook verify-coverage), Bash(prawduct-hook verify-coverage --project-dir *), Bash(python3 plugin/bin/prawduct-hook verify-coverage), Bash(python3 plugin/bin/prawduct-hook verify-coverage --project-dir *), Bash(prawduct-hook validate-partial*), Bash(python3 plugin/bin/prawduct-hook validate-partial*), Write
 model: inherit
 ---
@@ -22,7 +22,7 @@ anything else that changed.
 
 ## What the coordinator gives you
 
-Your dispatch prompt carries: your **role** (`correctness` | `design` | `sustainability` | `reviewer`),
+Your dispatch prompt carries: your **role** (`correctness` | `design` | `reviewer`),
 your **assigned goals**, the **project directory**, the **manifest path** — the subject and oracle
 file sets are read from the manifest, never from your prompt (the split is explained below), a
 **`Signals:` line**, the **commit under review** (a
@@ -34,7 +34,7 @@ you rate outside the inner BLOCKING set goes in your partial's `observations` ar
 stage so does whatever you rate below WARNING.
 
 **Read the manifest's `dispatch_directives` before you assess anything, in their order.** They are
-there when your dispatch carries a reviewer model or three reviewers, empty when owed none: the rules
+there when your dispatch carries a reviewer model or two reviewers, empty when owed none: the rules
 `critic-begin` hands whoever reviews this mode — how to rate, how to scope a finding, which prior
 findings must come back with a verdict, and what a resolution must rest on. They bind as written.
 
@@ -57,24 +57,18 @@ The role → goal mapping
 (definitions in the protocol file your prompt names, read from your skill/critic directory):
 
 - **correctness** — Goals 1 (Nothing Is Broken), 2 (Nothing Is Missing), 3 (Nothing Is Unintended);
-  ALSO run the Governing-Artifact Reconciliation (`cross-checks.md`): whether each recorded
-  `governed_by:` disposition is true of the diff.
-- **design** — Goals 4 (Everything Is Coherent), 7 (The Design Is Sound); ALSO run the
+  ALSO run the Governing-Artifact Reconciliation (`cross-checks.md`): the work against the
+  owner's goals and rulings, and whether each recorded `governed_by:` disposition is true of the diff.
+- **design** — Goals 4 (Everything Is Coherent), 5 (The Design Is Sound); ALSO run the
   Framework-Specific Checks (`review-protocol.md`) when the diff touches framework
   instruction files or templates.
-- **sustainability** — Goals 5 (Decisions Were Deliberate), 6 (The System Can Be Understood);
-  ALSO run the **Records Pass** (`cross-checks.md` "Final-Mode Cross-Checks") and emit its
-  results in your partial at whichever of its bars applies.
 - **reviewer** — the whole single-pass review. On `chunk` or `verify-resolutions`: Goals 1-3 from
-  `goals-1-3.md`, and no other protocol file. On `final` or `cumulative`: all seven goals from
+  `goals-1-3.md`, and no other protocol file. On `final` or `cumulative`: all five goals from
   `review-protocol.md`, with `cross-checks.md` and `framework-checks.md` beside it. What either
   file tells "the fork" to do after its partial is not addressed to you.
 
 **Every role: when a written rule has no enforcer, the finding is the rule — once.** This
-binds all roles, because the classes it targets —
-stale counts, stale citations, any recurring record defect — are filed under correctness and design
-far more often than under sustainability, and your partials are independent, so the role holding the
-rule cannot substitute for yours. Two conditions, and **check the second rather than assuming it**:
+binds all roles, because your partials are independent. Two conditions, and **check the second rather than assuming it**:
 the rule is already written down (a `.claude/rules/learnings/` rule, a methodology guide, a `## Direction` norm), and no
 deterministic check owns it (`record_lint`'s `CHECKS`, a hook, a gate — `suite-total-claim`, for
 instance, already owns pinned suite totals, so only the figures it deliberately excludes qualify).

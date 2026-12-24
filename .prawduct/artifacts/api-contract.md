@@ -231,7 +231,7 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   judgeable changed file is in `files_reviewed` or `files_carried`, so a plugin without the key
   reads it as no edge. A failed condition keeps `span_reason: base-moved` and the note names it.
   `dispatch_directives` is on the manifest when a reviewer
-  model is set or the roster has three reviewers),
+  model is set or the roster has two reviewers),
   `critic-consolidate [--tree-changed-by-builder "<reason>"] [--without-native]`
   (merge partials → evidence fact, mutating; `--tree-changed-by-builder` is the builder's
   attestation that the tree changed after dispatch by their own edits, which only the main

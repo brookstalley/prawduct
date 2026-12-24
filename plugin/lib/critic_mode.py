@@ -88,7 +88,7 @@ boundary would have (``--chunks``); the boundary review moves to the release
 check. An explicit ``chunk``/``final`` on a clean tree, which would be
 redirected to ``cumulative``, is not redirected there: it keeps its token over
 the same interval, because the token is the operator's and turning a ``final``
-(all seven goals) into a ``chunk`` would silently downgrade it. Rule 2b's
+(every goal) into a ``chunk`` would silently downgrade it. Rule 2b's
 deferral then names that review (:data:`LAST_CHUNK_RELEASE_STEP`). A
 ``chunk`` that could not reach the unreviewed commits keeps the ``cumulative``.
 Wherever the lane was in play under ``per_release`` and a ``cumulative`` is

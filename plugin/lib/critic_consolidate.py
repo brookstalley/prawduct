@@ -244,7 +244,7 @@ FULL_ROUND_MODES = tuple(t for t in MODE_TOKEN_TO_VERBOSE if t != "verify-resolu
 # with ZERO blocking findings, so it demotes; 12+ escalates on volume alone
 # (declared static content not counted: `_derive_roster`).
 SINGLE_PASS_ROSTER = ("reviewer",)
-COORDINATOR_ROSTER = ("correctness", "design", "sustainability")
+COORDINATOR_ROSTER = ("correctness", "design")
 
 # **Scope of that replay.** Every figure above came from THIS repo's evidence
 # store, where the declared risk surfaces match 77% of reviews. An onboarded
@@ -1648,7 +1648,7 @@ FINDING_SCOPE_DIRECTIVE = (
 #: The manifest and fact keys of a narrowed repeat ``cumulative``: the subject
 #: files a boundary review on this branch already rated, rated now for BLOCKING
 #: only (:func:`narrowed_subject`), and those of them whose change crossed a
-#: structural signal, so Goals 5-7 are asked of that change too, still for
+#: structural signal, so Goal 5 is asked of that change too, still for
 #: BLOCKING only.
 FILES_BLOCKING_ONLY_KEY = "files_blocking_only"
 FILES_SHAPE_REOPENED_KEY = "files_shape_reopened"
@@ -1670,15 +1670,15 @@ def narrowed_cumulative_directive(blocking_only: "list[str]", reopened: "list[st
         "PRAWDUCT: a boundary review on this branch already rated each of these files on every"
         f" goal, and each has changed since: {', '.join(blocking_only)}. Ask of each only"
         " whether its change ships something broken. From Goals 1-3 a finding on them is one"
-        f" of the inner BLOCKING set — {INNER_BLOCKING_SET}; from Goal 4, the Records Pass and"
+        f" of the inner BLOCKING set — {INNER_BLOCKING_SET}; from Goal 4 and"
         " the framework checks, whatever they rate BLOCKING. Anything you would rate lower is"
         " an observation (your report's `### Observations` and your partial's `observations`"
-        " array), never a finding. Goals 5-7 are not asked of them"
+        " array), never a finding. Goal 5 is not asked of them"
     )
     if reopened:
         text += (
             f", except of the change to {', '.join(reopened)}, which touches a declared risk"
-            " surface or a dependency manifest: ask Goals 5-7 of that change too, and report"
+            " surface or a dependency manifest: ask Goal 5 of that change too, and report"
             " only what is BLOCKING"
         )
     return text + (
@@ -1699,7 +1699,7 @@ def dispatch_directives(
     their order. The one renderer: ``critic-begin`` prints this list last in its
     output (the reviewing fork's copy), and :func:`begin_review` writes the same
     list into the manifest as ``dispatch_directives`` when it sets a
-    ``reviewer_model`` or a three-reviewer roster, because a reviewer the fork
+    ``reviewer_model`` or a two-reviewer roster, because a reviewer the fork
     hands the review to never sees the fork's tool output.
 
     Keyed off the manifest's own mode rather than a raw ``--mode`` argument:
@@ -5626,10 +5626,10 @@ def begin_review(
             files_oracle.append(f)
     # A bounded cumulative's reviewer reads the rest of the bundle without
     # rating it: the earlier boundary review rated those files. They ride as
-    # `files_context`, NOT `files_oracle`, because the Records Pass rates the
-    # oracle at the boundary stage; handed over as oracle, the bundle's records
-    # would be re-rated and its code put through a records-only pass, which is
-    # the whole-bundle review this span exists to stop buying.
+    # `files_context`, NOT `files_oracle`, because a record that ships is rated
+    # from the oracle at the boundary stage; handed over as oracle, the bundle's
+    # records would be re-rated, which is the whole-bundle review this span
+    # exists to stop buying.
     bundle_files: "list[str] | None" = None
     files_context: list[str] = []
     if span == SPAN_BOUNDED:
@@ -5874,8 +5874,8 @@ def begin_review(
         "files_changed": files_changed,
         "files_reviewed": files_reviewed,
         # Delivered to the reviewer to READ; never findings-eligible per round.
-        # The Records Pass at `final`/`cumulative` is what rates this set, and
-        # it can only do so because the set is named here rather than silently
+        # At `final`/`cumulative` a record that ships is rated from this set,
+        # which works only because the set is named here rather than silently
         # subtracted.
         "files_oracle": files_oracle,
         # Telemetry only: the reviewer's model follows the session's model and
@@ -6025,7 +6025,7 @@ def begin_review(
     # Rendered once: the CLI prints this list to the fork, and a reviewer the
     # fork hands the review to reads the same list here, since it never sees
     # the fork's tool output — one dispatched on a reviewer model, and each of a
-    # three-reviewer roster, which a narrowed repeat cumulative can carry. Absent
+    # two-reviewer roster, which a narrowed repeat cumulative can carry. Absent
     # otherwise, because then the fork reviews inline and its copy is the
     # printed one.
     directives = dispatch_directives(
@@ -8184,7 +8184,7 @@ def duplicate_groups_clause(groups: "list[list[str]] | None") -> str:
 
     ``next_action`` is the one carrier that reaches the builder however the
     review ran: a reviewing fork relays it, and a hook-run consolidation (the
-    three-reviewer roster, whose stdout nobody reads) leaves it in
+    two-reviewer roster, whose stdout nobody reads) leaves it in
     ``.critic-findings.json``. The stdout rendering of the groups reaches only
     the inline path, so without this the grouping was invisible exactly where
     cross-reviewer duplicates arise."""

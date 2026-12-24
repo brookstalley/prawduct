@@ -38,7 +38,7 @@ coding without it is the most common governance failure.
   lead the code — departing from one is a decision to record (amend / ruling / bounded
   exception), never doc-drift to sync; amending a norm to match your own code is the tell.
 - **Invoke the Critic (`/prawduct:critic`) after medium+ work.** Never write Critic findings
-  yourself — independence is its value. After a review run by subagents (three reviewers, or
+  yourself — independence is its value. After a review run by subagents (two reviewers, or
   above the reviewer ceiling), run `prawduct-hook critic-consolidate` before reading findings
   (safe to re-run).
 - **Rigor is stage-keyed:** inner-loop reviews block only on ships-broken; boundary reviews run

@@ -291,7 +291,7 @@ class TestTheStopHookSynthesisFollowsTheAnchor:
     _BOTH_REPAIRS = (
         "If that review was recorded in another clone, run `prawduct-hook evidence "
         "sync` to ingest it and this NOTE re-judges; otherwise run /prawduct:critic "
-        "final for end-of-cycle synthesis (Coherence, Design, the Records Pass) "
+        "final for end-of-cycle synthesis (Coherence, Design) "
         "before pushing."
     )
 

@@ -111,7 +111,7 @@ merge-base → HEAD, as today. The manifest and the fact record `span: bounded |
 - **Context:** every other file the bundle (merge-base → HEAD) changed, as `files_context`. The
   reviewer reads these and does not rate them on their own merits. A description there that the
   delta made false is a finding about the delta file. As built, this is not `files_oracle`,
-  because the Records Pass rates the oracle at the boundary stage.
+  because the boundary stage rates a record that ships from the oracle.
 - **Protocol:** `review-protocol.md`, all seven goals, boundary severities. That is unchanged.
 - **No sweep.** The interaction sweep below was Decision 2's addition; the 2026-11-11 re-ruling
   dropped it, and the section stays as the record of what was measured and why.

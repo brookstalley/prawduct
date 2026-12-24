@@ -51,9 +51,9 @@ Authoring heuristic (what inference picks per plan shape, when an explicit decla
 |---|---|---|---|---|
 | **Protocol read** (SKILL step 2; `final`/`cumulative` also load `cross-checks.md` and `framework-checks.md`) | `goals-1-3.md` | `review-protocol.md` | `review-protocol.md` | `goals-1-3.md` |
 | **Stage** (derived by `critic-begin` from the mode's interval, recorded in the manifest as `stage`) | `inner` | `inner` | `boundary` | `inner` |
-| **Goals run** | 1, 2, 3 | All 7 goals | All 7 goals | 1, 2, 3 |
-| **Goals skipped** | 4-7; Records Pass; Framework-Specific Checks (7-10); README/top-level docs scan | None | None | Same as `chunk` |
-| **New findings rated** | The inner BLOCKING set only — every other rated item is an OBSERVATION (see "Severity is stage-keyed") | Same as `chunk`, Goals 4–7 included | BLOCKING and WARNING; anything lesser is an OBSERVATION | **BLOCKING only**, and only from the inner set — anything lesser is an OBSERVATION in the reviewer's report, never a `findings` entry (see "A re-review does not manufacture work") |
+| **Goals run** | 1, 2, 3 | All 5 goals | All 5 goals | 1, 2, 3 |
+| **Goals skipped** | 4-5; Framework-Specific Checks (7-10); README/top-level docs scan | None | None | Same as `chunk` |
+| **New findings rated** | The inner BLOCKING set only — every other rated item is an OBSERVATION (see "Severity is stage-keyed") | Same as `chunk`, Goals 4–5 included | BLOCKING and WARNING; anything lesser is an OBSERVATION | **BLOCKING only**, and only from the inner set — anything lesser is an OBSERVATION in the reviewer's report, never a `findings` entry (see "A re-review does not manufacture work") |
 | **Review interval** (derived by `critic-begin`, recorded in the manifest) | Last blocker-free reviewed tree (else the merge-base if nothing judgeable is uncommitted, else HEAD's) → captured working tree | Same as `chunk` | Merge-base tree → HEAD's tree (base branch from `prawduct-hook resolve-base`) — the committed PR bundle; bounded to the last clean boundary review's tree → HEAD when one stands on this branch and base (manifest `span`) | Prior review fact's tree → captured working tree (see "Verify-resolutions anchoring and demotion") |
 | **Execution** (roster derived by `critic-begin`) | Always single-pass | Coordinator when a risk surface is touched or 12+ non-static judgeable files change; else single-pass | Coordinator when a risk surface is touched or 12+ non-static judgeable files change; else single-pass | Always single-pass |
 | **Target wall-clock** | 1-2 min | 4-10 min | 4-10 min | 1-2 min |
@@ -105,7 +105,7 @@ Every consolidated review appends a **fact** to the shared evidence store (`<git
 
 **A repeat cumulative is bounded.** When an earlier `cumulative` on this branch reviewed the same base, sits on HEAD's history and has a clean path from the merge-base (`gates.boundary_frontier`), the interval starts at its tree instead (`span: bounded`, `bounded_from` its fact id). The fact composes with that review's to the same PR-gate verdict. The rest of the bundle reaches the reviewer as `files_context`, never rated on its own merits (`review-protocol.md` "Subject and oracle"), while record-lint and the chunk proposal still grade the whole bundle. Any failed condition falls back to the full span, and the dispatch says why (`span_reason`). A blocker on the path to that review is one of those conditions, so it forces the full span; one recorded after that review lies inside the bounded interval, which spans it. `/prawduct:critic cumulative full` asks for the whole bundle.
 
-**A bounded repeat reads a file once** (the stage-keyed norm's amendment). It sorts the bundle by what boundary reviews on this branch rated (`gates.read_sort`): a subject file none rated on every goal gets the full read; one rated and changed since (`files_blocking_only`) gets the inner BLOCKING set only, and Goals 5–7 for BLOCKING only on a risk surface or dependency manifest (`files_shape_reopened`). A directive names them, consolidation holds them to it (`findings_narrowed`), and they buy no roster. A file outside the delta still owed a read sends the repeat to the full span (`never-read`).
+**A bounded repeat reads a file once** (the stage-keyed norm's amendment). It sorts the bundle by what boundary reviews on this branch rated (`gates.read_sort`): a subject file none rated on every goal gets the full read; one rated and changed since (`files_blocking_only`) gets the inner BLOCKING set only, and Goal 5 for BLOCKING only on a risk surface or dependency manifest (`files_shape_reopened`). A directive names them, consolidation holds them to it (`findings_narrowed`), and they buy no roster. A file outside the delta still owed a read sends the repeat to the full span (`never-read`).
 
 **A moved base carries what was read.** A `base-moved` repeat still spans the whole bundle from the new merge-base, but when the last boundary review here has a clean path, a suite run met HEAD's tree and the sort exists (`gates.carry_verdict`), each file rated and unchanged since at both ends is `files_carried`: context, not rated (`span_reason: carried`); the rest is rated as above. Its edge counts `files_carried` with `files_reviewed`, which an older plugin does not. A failed condition reads everything and says why; no native review pairs; a rebase forgets every read.
 
@@ -319,9 +319,8 @@ decides**: drift it frees is written into the review fact unattested; the rest n
 `--tree-changed-by-builder`, the check that catches a reviewer's write. A concurrent suite
 reads some of it (`building.md`).
 
-**The reviewer's half of the same rule is a separate pass, not a severity floor.** A record is not a
-per-round subject at all — the bars that decide when one is worth a finding, and the pass that
-applies them, are `cross-checks.md`'s **Records Pass**.
+**The reviewer's half of the same rule: a record is not a review subject.** Only a record that ships
+is rated, at the boundary (`review-protocol.md` Goal 4).
 
 **Yield does not decay — do not wait for it to.** Findings per full round *rise* — 13.5, 15.4, 15.5, 18.4 — 99% of them new. There is **no natural fixed point**: "stop when the yield drops" never fires.
 Later rounds do increasingly find defects in the *record of the previous round* — a signal to disposition what you have, never a bound. The
@@ -335,11 +334,11 @@ findings with the budget as their reason, and renders the census. It never count
 `verify-resolutions` pass, and never sweeps a BLOCKING finding — so **it can end a review loop and
 can never open a gate**. `--force` buys one anyway.
 
-**Last chunk of a `Type: cumulative-final` plan — one review, not two.** Commit the chunk, then run `/prawduct:critic cumulative` ONCE: that single review serves as both the chunk's review and the PR-gate evidence. Don't run a separate `final` first — cumulative runs the same 7 goals plus cross-checks over the bundle, or its delta since an earlier boundary review — either contains the chunk's diff, so a preceding `final` re-pays 4-10 minutes for assurance the cumulative re-derives. Mode inference implements the sequencing: with the last chunk's work still uncommitted, `/prawduct:critic` answers `deferred` (commit first); once committed and clean, it infers `cumulative` — the at-commit review. Post-cumulative fixes take a `verify-resolutions` pass, not a second full one — its fact extends coverage over the fix delta. **A short plan gets this sequencing without the declaration**, on every chunk: mid-chunk `/prawduct:critic` answers `deferred` rather than `final`, and the boundary review that follows the last commit is the plan's whole review record. The eligibility is re-asked at every inference and every Stop against the branch's actual paths, so a later chunk that lands on a risk surface owes its review like any other.
+**Last chunk of a `Type: cumulative-final` plan — one review, not two.** Commit the chunk, then run `/prawduct:critic cumulative` ONCE: that single review serves as both the chunk's review and the PR-gate evidence. Don't run a separate `final` first — cumulative runs the same 5 goals plus cross-checks over the bundle, or its delta since an earlier boundary review — either contains the chunk's diff, so a preceding `final` re-pays 4-10 minutes for assurance the cumulative re-derives. Mode inference implements the sequencing: with the last chunk's work still uncommitted, `/prawduct:critic` answers `deferred` (commit first); once committed and clean, it infers `cumulative` — the at-commit review. Post-cumulative fixes take a `verify-resolutions` pass, not a second full one — its fact extends coverage over the fix delta. **A short plan gets this sequencing without the declaration**, on every chunk: mid-chunk `/prawduct:critic` answers `deferred` rather than `final`, and the boundary review that follows the last commit is the plan's whole review record. The eligibility is re-asked at every inference and every Stop against the branch's actual paths, so a later chunk that lands on a risk surface owes its review like any other.
 
 ## Reviewer Cross-Checks
 
-The Final-Mode Cross-Checks (Records Pass and Governing-Artifact Reconciliation), and the
+The Governing-Artifact Reconciliation, and the
 record-lint results consolidation records itself, are in `cross-checks.md`, the file every
 `final`/`cumulative` reviewer loads.
 
@@ -371,6 +370,6 @@ The envelope is shared by every event kind; the kind-specific payload nests unde
 
 ## Extending This Skill
 
-Prefer strengthening existing goals over adding new ones. The 7 goals cover correctness (1-3), coherence and design (4, 7), and sustainability (5-6). When a new concern surfaces, first ask whether an existing goal can absorb it.
+Prefer strengthening existing goals over adding new ones. The 5 goals cover correctness (1-3) and coherence and design (4-5). When a new concern surfaces, first ask whether an existing goal can absorb it.
 
 This guidance is addressed to whoever maintains the Critic, not to a reviewer mid-review, which is why it lives here rather than in `review-protocol.md` — that file is a payload every `final`/`cumulative` review loads under a token ceiling, and a reviewer never extends the skill while reviewing.

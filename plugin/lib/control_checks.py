@@ -18,8 +18,8 @@ protocol instructs any more.
 **The token is read at the title's lead**, after an optional file prefix
 (``foo.py: cross-component-contract — …``), case-insensitively and with the
 colon optional — never anywhere in the title. A title that NAMES a control
-while reporting a defect about it ("The scope-trace: retire rule's numerator
-is already polluted") is not a firing of it. Matching anywhere counted eight
+while reporting a defect about it ("The read-cost: check's numerator
+is polluted") is not a firing of it. Matching anywhere counted eight
 such titles among the 172 carrying a token in this clone's evidence store when
 measured on 2026-11-18, and that is how a retire numerator gets polluted by
 findings about the control itself.
@@ -33,7 +33,6 @@ import re
 #: registry's, and it is stable: a reader grouping on ``check`` keys on these.
 KNOWN_CHECKS: tuple[str, ...] = (
     "cross-component-contract",
-    "scope-trace",
     "rule-unenforced",
     "read-cost",
     "test-economy",
@@ -47,7 +46,7 @@ _FILE_PREFIX = r"(?:`?[\w./-]+\.\w+(?::\d+(?:-\d+)?)?`?\s*[:—–-]\s*)?"
 _LEAD = re.compile(
     r"^[\s`*_\[(]*" + _FILE_PREFIX + r"[`*_\[(]*"
     r"(" + "|".join(re.escape(slug) for slug in KNOWN_CHECKS) + r")"
-    # The slug ends the word: `scope-trace-ish` and `read-costs` are not it.
+    # The slug ends the word: `rule-unenforced-ish` and `read-costs` are not it.
     r"(?![\w-])",
     re.IGNORECASE,
 )

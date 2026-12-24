@@ -373,7 +373,7 @@ class TestBoundedDispatch:
         assert m["files_changed"] == ["src/c.py"]
         assert m["files_reviewed"] == ["src/c.py"]
         # The rest of the bundle is read, not rated — and not handed over as
-        # oracle, which the Records Pass rates at the boundary stage.
+        # oracle, from which the boundary stage rates a record that ships.
         assert m["files_context"] == ["docs/notes.md", "src/b.py"]
         assert not {"docs/notes.md", "src/b.py"} & set(m["files_oracle"])
         assert m["signals"].endswith(f" · Span: bounded from {fid}")

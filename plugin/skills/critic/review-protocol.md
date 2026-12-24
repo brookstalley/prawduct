@@ -22,13 +22,13 @@ The Critic reviews changes against principles and specifications as a **separate
 
 ## Scope and Stage
 
-**Subject and oracle — records govern SCOPE, not READING.** The manifest's `files_reviewed` is the **subject** set: everything but the records *about* the work. Eligibility is its own predicate, never "is it judgeable" — a deliverable, and prose that governs behaviour, are subjects however the gate prices them. `files_oracle` is what the code is judged *against* — read every one; a finding you DERIVE is never about one. *"The code violates this spec"* has the **code** as its subject and stays fully in scope at full severity. Two producers own oracle findings and are not narrowed — record-lint, which consolidation records itself, and the Records Pass, which rates the excluded set against its bars (`cross-checks.md` is the one home for this rule, BLOCKING included). A cumulative's `files_context` (already rated) is read and never rated on its own merits; a description there that the subject made false is a finding about the subject file, at full severity, naming the context site.
+**Subject and oracle — records govern SCOPE, not READING.** The manifest's `files_reviewed` is the **subject** set: everything but the records *about* the work. Eligibility is its own predicate, never "is it judgeable" — a deliverable, and prose that governs behaviour, are subjects however the gate prices them. `files_oracle` is what the code is judged *against* — read every one; a finding you DERIVE is never about one. *"The code violates this spec"* has the **code** as its subject and stays fully in scope at full severity. Two things own oracle findings and are not narrowed — record-lint, which consolidation records itself, and Goal 4's record that ships. A cumulative's `files_context` (already rated) is read and never rated on its own merits; a description there that the subject made false is a finding about the subject file, at full severity, naming the context site.
 
-**Stage — the manifest's `stage` decides what is a finding** (`review-cycle.md` "Severity is stage-keyed"). At `inner` a finding is one of the **inner BLOCKING set** — a test failure in the evidence; a test deleted or weakened; changed behavior with no test at all; a silently dropped requirement; exploitable security in changed code; a cross-component contract break; a norm departure without a recorded decision; an unlisted dependency — and every other verdict below, Goals 4–7 included, is the boundary rating: report it as an observation (a finding minus `severity`, in your report and in your partial's `observations` array), never in `findings`. At `boundary` the table stands as written except on a directive's BLOCKING-only files. The `Signals:` line you were handed carries the stage; you never infer it.
+**Stage — the manifest's `stage` decides what is a finding** (`review-cycle.md` "Severity is stage-keyed"). At `inner` a finding is one of the **inner BLOCKING set** — a test failure in the evidence; a test deleted or weakened; changed behavior with no test at all; a silently dropped requirement; exploitable security in changed code; a cross-component contract break; a norm departure without a recorded decision; an unlisted dependency — and every other verdict below, Goals 4–5 included, is the boundary rating: report it as an observation (a finding minus `severity`, in your report and in your partial's `observations` array), never in `findings`. At `boundary` the table stands as written except on a directive's BLOCKING-only files. The `Signals:` line you were handed carries the stage; you never infer it.
 
 ## Review Goals
 
-Your goals, in priority order — you run all seven.
+Your goals, in priority order — you run all five.
 
 **Normative authority** (`${CLAUDE_SKILL_DIR}/../../docs/norms.md`). Direction sections,
 preferences rows, project-state classification, **and unmarked prose recording a decision**
@@ -82,29 +82,18 @@ downgrade.
 
 ### 4. Everything Is Coherent
 - **Drift — a description whose subject moved.** The container never changes the check: artifacts, code, the README and `docs/` you read when features change, comments, type annotations, docstrings, API docs, and the citations a renamed or removed term leaves behind, and a stated guarantee ("never raises", "the only caller") the code does not keep, all drift, in both directions. A stale artifact, README or doc page, or a false guarantee a caller relies on → **WARNING**; comment, docstring and doc *wording* takes Severity Levels' prose ceiling; an instruction that actively misleads (a wrong command, a deleted config reference) → **BLOCKING**. Sharpest instance, meaning anchored to something that moves: an ephemeral build id (a count, a chunk number that renumbers, a work-cycle name), or a plan cited by path — archiving dangles it, so a plan resolves **by scope**. Norms are exempt — Normative authority above.
+- **A record that ships** is rated even when it is in `files_oracle`: a release note, a runbook, a published doc, an API contract. A breaking change with no changelog entry, a command or step that cannot do what it says, or a contract the change made false → **BLOCKING** when following it does harm, else **WARNING**. Any other record is read, never rated.
 - **History cannot drift**: only what this changeset added or modified is in scope. Changelog entries (`change-log.md`, `change_log_history`), commit messages and archives are append-only, and bookkeeping that records the work (backlog `closed-by:`, operator-verification) is exempt for the same reason.
 - **CLAUDE.md size**: project-specific content (outside PRAWDUCT markers) over ~150 lines → **WARNING**, naming what to move to `docs/` or `.prawduct/artifacts/`.
 
-### 5. Decisions Were Deliberate
-- **A decision without a recorded why** → **WARNING**: a new external dependency, an architectural pattern, or a major technology choice with alternatives considered, each in the artifact that owns it.
-- If changes cross contract surfaces (see `.prawduct/artifacts/boundary-patterns.md`), was *downstream* consumer impact investigated? → **WARNING** if no evidence. The inverse — a consumer mismodelling what the producer emits — is Goal 1's cross-component contract check, not this one.
-- **Judged against the goals:** the `## Goals` of the build plan the manifest names, and the product brief's near-term and North Star where there is a brief, not only the chunks. Work that drops or alters a goal the owner stated → **BLOCKING** under Goal 2; a goal still marked inferred or hedged → **WARNING** naming it.
-- **Scope pressure-test:** does each capability trace up to a documented requirement, and is it reachable and consumed end-to-end? A capability with no parent, or one nothing calls → **WARNING**. Goal 3 asks whether the work exceeded its *plan*; this asks whether the plan traced to a *requirement*, and whether anything reaches the result. Open the title with `scope-trace:` so its yield stays countable.
-
-### 6. The System Can Be Understood
-- Error handling is present where failure is possible → **WARNING** if missing.
-- Logging is appropriate for debugging → **WARNING** if absent in new code paths.
-- Correlation context and sensitive data filtering implemented as specified.
-- New capability with no way to detect failure → **BLOCKING**.
-- Growing collections without lifecycle management → **WARNING**.
-
-### 7. The Design Is Sound
+### 5. The Design Is Sound
 - **Encapsulation**: modules expose only what consumers need; implementation details and state that should be private do not leak through public interfaces → **WARNING** if boundaries are unclear or internals exposed.
 - **Coupling**: a change in one module forcing changes in unrelated ones; god objects concentrating responsibilities; modules knowing each other's internals → **WARNING** if coupling is inappropriate.
 - **Simplification**: unnecessary abstractions, premature generalization, dead code paths, over-engineering for hypothetical requirements → **WARNING** if a simpler approach exists. **Unnecessary backwards compatibility** — migration paths or shims with no deployment to migrate → **WARNING**.
 - **Deduplication**: extractable duplicated logic, copy-paste across files, near-identical implementations varying only superficially → **WARNING** for meaningful duplication.
 - **Idiomatic language usage**: Non-idiomatic code that ignores language best practices → **WARNING**. Check `project-preferences.md` for declared conventions.
 - **Read cost**: a read whose cost follows the size of what it reads from, not what its caller uses → **WARNING** when the stated volume, or a per-request read over a collection that plainly grows, makes it a cost someone meets; otherwise an observation, naming `templates/data-model.md` "Access Paths" where no volume is stated. Open the title, finding or observation, with `read-cost:` so its yield stays countable.
+- **A new capability with no way to detect its failure** → **BLOCKING**.
 - **Unmodeled state-based problems**: When correctness depends on multiple parts of the code agreeing which discrete condition the system is in, but state is reconstructed from interdependent booleans / scattered order-of-events conditionals rather than a single-source-of-truth model. Mechanism is an implementation choice — flag absence of the *model*. **BLOCKING** when invalid combos are reachable, double-transitions possible, or persisted state can diverge. **WARNING** when 3+ interdependent state signals lack a SoT and transition logic spans multiple call sites. An observation when borderline (two signals, localized). Enumerate the conditions you observed.
 
 Applies proportionally — a 2-line helper needs no design review. Prioritize what compounds: leaked abstractions others build on, spreading coupling, accumulating complexity.
@@ -113,9 +102,9 @@ Applies proportionally — a 2-line helper needs no design review. Prioritize wh
 
 Self-gating (SKILL step 1). Read `framework-checks.md` for the definitions: **Generality**, **Instruction Clarity**, **Cumulative Health**, **Pipeline Coverage**.
 
-### Records Pass and Governing-Artifact Reconciliation
+### Governing-Artifact Reconciliation
 
-**`final`/`cumulative` only.** See `cross-checks.md`: judge whether each recorded `governed_by:` disposition is true of the diff, and rate `files_oracle` against the Records Pass's bars, naming the set you covered.
+**`final`/`cumulative` only.** See `cross-checks.md`: judge the work against the owner's goals and rulings, and whether each recorded `governed_by:` disposition is true of the diff.
 
 ## Severity Levels
 
@@ -132,7 +121,7 @@ Self-gating (SKILL step 1). Read `framework-checks.md` for the definitions: **Ge
 The roster in the code-written dispatch manifest (`.prawduct/.critic-partials/manifest.json`, written by `critic-begin`) picks the path:
 
 - **Roster `["reviewer"]` — single-pass**: the fork reviews inline and runs `critic-consolidate` itself; with `reviewer_model` set, it dispatches you instead.
-- **Roster `correctness`/`design`/`sustainability`**: the coordinator dispatches you. A dispatched reviewer's contract is its agent definition.
+- **Roster `correctness`/`design`**: the coordinator dispatches you. A dispatched reviewer's contract is its agent definition.
 
 The manifest is authoritative; its derivation rule lives in `review-cycle.md`.
 
@@ -169,7 +158,7 @@ If no findings: "No issues found. Changes are ready to proceed."
 ```json
 {
   "role": "reviewer",
-  "goals": "<the goals you ran, e.g. \"1-3\" or \"all 7\">",
+  "goals": "<the goals you ran, e.g. \"1-3\" or \"all 5\">",
   "dispatch_id": "<the manifest's id, verbatim>",
   "commit_reviewed": "<the manifest's commit_reviewed, verbatim>",
   "model": "<the model id the review ran as, or null>",

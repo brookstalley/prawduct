@@ -163,8 +163,7 @@ def judgeable_files(paths: "list[str] | None") -> list[str]:
 #:
 #: ``.claude/rules/learnings/`` is here because the v2 cutover moved the corpus
 #: OUT of ``.prawduct/``. Leaving it out reclassified every rule file from
-#: oracle to review subject silently -- the Records Pass stops shielding them
-#: and they land in ``files_reviewed`` -- which is a change in what a review
+#: oracle to review subject silently -- they land in ``files_reviewed`` -- which is a change in what a review
 #: RATES, made by relocating a file rather than by deciding anything.
 RECORD_PREFIXES = (".prawduct/", ".claude/rules/learnings/")
 
@@ -187,7 +186,7 @@ def is_review_subject(path: str) -> bool:
     be about. The general case is sharper and no path list reaches it — for a
     governed product whose **deliverable is markdown** (a docs site, a spec
     repo, a prompt library) every product file is non-judgeable, so the whole
-    product output would be read-but-never-rated for all seven goals.
+    product output would be read-but-never-rated for every goal.
 
     **Fails closed toward subject.** A path this cannot place is reviewable:
     over-inclusion costs reviewer attention, while under-inclusion ships an

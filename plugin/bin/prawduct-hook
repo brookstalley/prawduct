@@ -10460,9 +10460,8 @@ def cmd_build_index(project_dir: Path, argv: list[str] | None = None) -> int:
     """DEPRECATED and inert — writes nothing, prints nothing to stdout, exits 0.
 
     This warmed the work-model vocabulary index on SessionStart. The index and
-    the undocumented-term tripwire it fed were deleted at v3.3.2; enforcement
-    moved to the review-time ``scope-trace:`` question. There is nothing left to
-    build.
+    the undocumented-term tripwire it fed were deleted at v3.3.2. There is
+    nothing left to build.
 
     **Why it is still callable, when v3.3.2 deleted it outright.** Its caller is
     a pre-3.3.2 ``hooks.json``, and the harness pins a plugin version per project
@@ -12152,8 +12151,7 @@ _USAGE = (
 #
 # The pre-turn orphan-term tripwire that these wrappers were originally built
 # for was DELETED 2026-08-11 (owner ruling 2026-07-12, #257: its resolution was
-# deletion, not a further precision fix; requirements-precede-code enforcement
-# moved to the review-time ``scope-trace:`` check, CRT-5M9J). Its derived index
+# deletion, not a further precision fix). Its derived index
 # cache went with it — ``jurisdiction`` reads the corpus directly and never used
 # the cache, which is what made the deletion separable.
 #
@@ -13033,7 +13031,7 @@ def _check_binary_skew(command: str, project_dir: Path, argv: "list[str] | None"
             "the installed plugin, so this is expected while you work on the "
             f"framework, and the hooks ({hooks}) write governance state with that "
             "plugin's code, unguarded: `subagent-stop` consolidates a "
-            "three-reviewer Critic review and `stop` can record an abandoned "
+            "two-reviewer Critic review and `stop` can record an abandoned "
             f"one. Commands you run yourself are guarded: {guarded} refuse on a "
             f"foreign binary and name `python3 {local}`. To have this checkout's "
             "code do the hooks' writes too, start the session with "

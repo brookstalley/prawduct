@@ -78,35 +78,6 @@ class TestCrossComponentContractToken:
         )
 
 
-class TestScopeTraceToken:
-    """The scope pressure-test on the cumulative protocol. (The PR review
-    protocol carried a second copy until it left with the PR reviewer, #1129;
-    the boundary Critic's copy is the one that now answers it.)"""
-
-    TOKEN = "scope-trace:"
-
-    @pytest.mark.parametrize(
-        "path",
-        [CRITIC_PROTOCOL],
-        ids=["critic_protocol"],
-    )
-    def test_both_protocols_instruct_the_stable_token(self, path: Path) -> None:
-        assert self.TOKEN in path.read_text(), (
-            f"{path.name} no longer tells the reviewer to open the finding title "
-            f"with `{self.TOKEN}` — the check's yield stops being countable."
-        )
-
-    def test_it_stays_out_of_the_chunk_mode_payload(self) -> None:
-        # Deliberately NOT a chunk-mode check: it asks whether a capability should
-        # exist and is consumed end-to-end, which needs the whole bundle to answer.
-        # It also must not drift into Goals 1-3, where the copies-agree drift
-        # detector would then require it in goals-1-3.md as well.
-        assert self.TOKEN not in CRITIC_GOALS_13.read_text(), (
-            "the scope pressure-test reached goals-1-3.md — it is scoped to "
-            "`final`/`cumulative`, where the full bundle is in view."
-        )
-
-
 class TestRuleUnenforcedToken:
     """The rule-over-instance instruction: a written rule with no enforcer is
     reported once, as the rule, instead of once per occurrence.
@@ -188,12 +159,11 @@ class TestRuleUnenforcedToken:
 
     def test_it_binds_every_reviewer_role_not_just_the_cross_check_owner(self) -> None:
         # The load-bearing placement. Two reviewers found this independently on
-        # the first cut: the rule lived in review-cycle.md's Learnings
-        # Cross-Check, which agents/critic-reviewer.md routes ONLY to the
-        # sustainability role — while stale counts and citation drift are filed
+        # the first cut: the rule lived in a cross-check only one role was
+        # routed to — while stale counts and citation drift are filed
         # under correctness (Goals 1-3) and design (Goal 4). Partials are
         # independent, so the role holding the rule cannot substitute for
-        # another's finding. It has to live where all three roles read it.
+        # another's finding. It has to live where every role reads it.
         agent = REVIEWER_AGENT.read_text()
         assert self.HEADLINE in agent, (
             "the rule-over-instance instruction left agents/critic-reviewer.md — "
@@ -291,7 +261,7 @@ class TestRuleUnenforcedToken:
 
 
 class TestReadCostToken:
-    """The Goal 7 read-cost check: a read whose cost follows the size of what it
+    """The Goal 5 read-cost check: a read whose cost follows the size of what it
     reads from rather than what its caller uses.
 
     Shipped 2026-11-11. Before it, reviewers raised the class unprompted, under
@@ -304,12 +274,12 @@ class TestReadCostToken:
     TEMPLATE = PLUGIN / "templates/data-model.md"
 
     def _bullet(self) -> str:
-        goal_7 = _section(
-            CRITIC_PROTOCOL.read_text(), "### 7. The Design Is Sound", "## Framework-Specific Checks"
+        goal_5 = _section(
+            CRITIC_PROTOCOL.read_text(), "### 5. The Design Is Sound", "## Framework-Specific Checks"
         )
-        bullets = [l for l in goal_7.splitlines() if self.TOKEN in l]
+        bullets = [l for l in goal_5.splitlines() if self.TOKEN in l]
         assert len(bullets) == 1, (
-            f"Goal 7 carries {len(bullets)} bullets with `{self.TOKEN}`; the check has "
+            f"Goal 5 carries {len(bullets)} bullets with `{self.TOKEN}`; the check has "
             "one home, and without it the tests below have nothing to read."
         )
         return bullets[0]
@@ -339,10 +309,10 @@ class TestReadCostToken:
         )
 
     def test_it_stays_out_of_the_chunk_mode_payload(self) -> None:
-        # Goal 7 is a boundary goal; goals-1-3.md is the cheapest gate's whole
+        # Goal 5 is a boundary goal; goals-1-3.md is the cheapest gate's whole
         # payload and every chunk review pays for each line in it.
         assert self.TOKEN not in CRITIC_GOALS_13.read_text(), (
-            "the read-cost check reached goals-1-3.md — it is a Goal 7 check, "
+            "the read-cost check reached goals-1-3.md — it is a Goal 5 check, "
             "scoped to `final`/`cumulative`."
         )
 
@@ -390,7 +360,7 @@ class TestTheRegistryMatchesTheInstructions:
         # The scan's own falsifier: if the shape stopped matching, both
         # directions below would agree with an empty set.
         instructed = self._instructed()
-        assert "skills/critic/review-protocol.md" in instructed.get("scope-trace", [])
+        assert "skills/critic/review-protocol.md" in instructed.get("read-cost", [])
         assert "agents/critic-reviewer.md" in instructed.get("rule-unenforced", [])
         assert len(instructed) >= 4, instructed
 
