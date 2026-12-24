@@ -35,8 +35,8 @@ def _strip_ticks(s: str) -> str:
 
 def test_the_table_has_every_row():
     rows = _rows()
-    assert [r["n"] for r in rows] == [str(i) for i in range(1, 14)], (
-        "the discipline table must carry exactly its thirteen rules, numbered 1-13"
+    assert [r["n"] for r in rows] == [str(i) for i in range(1, 15)], (
+        "the discipline table must carry exactly its fourteen rules, numbered 1-14"
     )
 
 

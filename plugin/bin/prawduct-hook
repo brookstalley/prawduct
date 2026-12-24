@@ -3968,8 +3968,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                 # The base is the WHOLE corpus at the base revision, not the
                 # same file's: a rule moved verbatim between rules files (a
                 # compaction's split, or by hand) is an old rule in a new
-                # place, never a written one. `record_lint`'s format check asks
-                # the same question through the same helper.
+                # place, never a written one.
                 _lt_base_texts = _lt_lf.corpus_texts_at(project_dir, _budget_base)
                 if _lt_base_texts is None:
                     raise RuntimeError(

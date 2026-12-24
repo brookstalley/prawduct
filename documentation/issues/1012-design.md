@@ -54,7 +54,7 @@ answer in both:
   fragments into the archive, so the directory is the pending set. A per-release record would
   duplicate the release plan's `## Release classification` table, which already names shipped and
   withheld scopes and is what `check-releasability` grades: two documents tracking one release's
-  state, one of which is already wrong (`.claude/rules/learnings/release.md`).
+  state, one of which is already wrong.
 - **Rendered views.** The July proposal makes `change-log.md`, Status blocks and release notes
   regenerated views. The derived-views mechanism was retired on 2026-08-08 (`architecture.md`
   § Direction records the retirement), so this design renders only at the cut, into files that are

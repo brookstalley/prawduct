@@ -13,20 +13,17 @@ Two independent defects produce the eight-turn loop.
 **D1. The measurement has no authorship filter.** Gate 1c in `cmd_stop`
 (`plugin/bin/prawduct-hook`, "Gate 1c: the learnings BUDGET floor") reads the raw
 `.session-base-tree` marker (`gates._read_session_base_tree`) and hands it to
-`record_lint._check_learnings_budget`. That function compares every rules file's size and shape
-against its text at that one tree:
+`record_lint._check_learnings_budget`. That function compares every rules file's size
+against it at that one tree:
 
-- `grew = now > base` (frozen regime) and `grew = grew or over` (compliant regime);
-- the frozen regime's `held` multiset — lines that are "already held" and so are not graded —
-  is built from `learnings_files.corpus_texts_at(project_dir, base_tree)` only;
-- the regime itself (`compliant_at_base`) is chosen from the base tree only.
+- a file blocks when it is over its budget and `now > base`, and `base` is its size at that one
+  tree.
 
-A fast-forward pull that lengthens two body lines in an over-cap `core.md` therefore produces
-`learnings-over-budget` (the file grew) and `learnings-rule-body` (two body lines not in `held`),
-both blocking, though the session never touched the file.
+A fast-forward pull that lengthens two lines in an over-cap `core.md` therefore produces a blocking
+`learnings-over-budget` (the file grew), though the session never touched the file.
 
-**2026-12-24 (`learnings-cut`):** the format half is gone, `held` and `learnings-rule-body` with it. The
-size half above still holds.
+**2026-12-24 (`learnings-cut`):** the check no longer grades how a rule is written, and no longer
+treats a corpus that was within budget differently, so this design covers size alone.
 
 **Correction to the issue's inferred root cause.** The issue infers that the `_rules_changed`
 trigger "shares the same unfiltered base". It does not: `_rules_changed` reads
@@ -104,12 +101,6 @@ earlier commits, and treating it as imported would launder them (R2).
 
 - *Size floor.* `base` becomes `max(size at base tree, size at each imported tree)`. A file is
   charged for growth only when it is larger now than the largest state it was ever handed.
-- *Held lines.* The frozen regime's `held` multiset is the per-line **maximum** count across the
-  base corpus and each imported tree's corpus (max, not sum: the same line in the base and in a
-  pulled tree is one held line, not two).
-- *Regime.* `compliant_at_base` holds only if the base **and** every imported tree are compliant.
-  A pull that delivers a non-compliant corpus puts the session in the frozen regime, so it is
-  asked not to make the corpus worse, which is what the frozen regime means.
 - *Raises.* `budget_in_force` is unchanged. A raise that arrived in a pull is in an imported
   tree, not in the base, and still waits for the next session; that is the existing "growth and
   the raise that would excuse it cannot land together" rule, and the pull does not get to be the
@@ -125,8 +116,8 @@ leniency is in the direction of a session that paid, which the gate does not exi
 
 | Case | Today | After |
 |---|---|---|
-| ff pull lengthens two body lines of over-cap `core.md`; session never edits it (the report) | 2 blocks | none |
-| as above, then the session adds one rule to `core.md` | blocks | blocks: `over-budget` (now > pulled size); the new line is not held |
+| ff pull lengthens two body lines of over-cap `core.md`; session never edits it (the report) | blocks | none |
+| as above, then the session adds one rule to `core.md` | blocks | blocks: `over-budget` (now > pulled size) |
 | session adds a rule, commits, then `git pull` merges upstream growth | blocks | blocks on the session's rule only; the merge's second-parent tree supplies the pulled lines |
 | pull delivers a raise of `learnings_budgets.core.md` with `owner_approved` | blocks if grown | unchanged: raise counts next session |
 | reflog does not reach `.session-start` (fresh worktree, expired reflog) | measures raw | measures raw, plus `unchecked` naming why (R3) |
@@ -172,7 +163,7 @@ handed over (`standing_block.disposition` = `YOUR TURN`), the findings are:
 - recorded with `_record_stop_observation(project_dir, "learnings-budget-standing", ...)`, so
   `stats` counts how often a session ends unpaid.
 
-Any change to the finding set — the file grew again, a new body line, a new file over — is a new
+Any change to the finding set — the file grew again, a new file over — is a new
 fingerprint and blocks again. The marker is keyed to the `.session-start` stamp, so a
 new session ignores a stale one and its first matching Stop blocks again. The debt is also
 re-asserted at every session start already: the briefing (`lib/briefing.py`, via
@@ -202,7 +193,7 @@ The sentence "or ask the owner" alone is removed, because asking does not change
 | File | Change |
 |---|---|
 | `plugin/lib/gates.py` | Extract `session_head_history` from `_session_authored_paths`; the latter consumes it. |
-| `plugin/lib/record_lint.py` | `_check_learnings_budget(..., imported_trees=())`: size floor, held max-union, regime over base+imported. |
+| `plugin/lib/record_lint.py` | `_check_learnings_budget(..., imported_trees=())`: size floor over base and imported trees. |
 | `plugin/bin/prawduct-hook` | Gate 1c reads `session_head_history` once, passes imported trees to the check and the `learning.written` emitter; B1 fingerprint marker and recorded observation; derived remedy sentence. |
 | `plugin/lib/core.py` | Add `.prawduct/.learnings-block-shown` to the gitignored per-clone list (B1 only). |
 | `tests/test_learnings_cutover_gate.py`, `tests/test_record_lint.py` | The A3 table as tests; B1: blocks once, records twice, re-blocks on a changed set, re-blocks in a new session. |

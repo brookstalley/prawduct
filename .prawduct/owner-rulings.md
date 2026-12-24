@@ -1683,3 +1683,9 @@ which meets every condition and whose published code is public. A run also sends
 untracked files, except ignored ones, so unpublished work can reach those machines; the words cover it ("your code
 and test data"). A suite added later that reads a secret or private data is
 not covered and leaves `fly` out.
+
+**2026-12-24 (the ranch CI's missed pushes).** "1 yes", answering: may I look into why the ranch CI misses some
+pushes? The ask said its configuration is in another repo, that I would start read-only, and that I would bring any
+fix before making it; the owner also pointed at a cluster credential to use. So this covers reading the ranch's CI
+configuration, cluster state and logs. A change to the cluster or to that repo is a separate yes. #1325 stays
+unmerged until the cause is fixed and the ranch has tested one real merge result, as the ask recommended.

@@ -1444,13 +1444,9 @@ def _check_learnings_budget(
 
     Returns ``(findings, unchecked, no_answer)``.
 
-    **Two regimes, chosen by the corpus at the base tree:**
-
-    * **Compliant at base** (every file within its budget): a file over now got
-      there this interval, so "over" is enough.
-    * **Non-compliant at base** (not yet compacted): **frozen**. A file over its
-      budget may not grow. The corpus is not asked to stop the world; what it is
-      asked is not to get worse, with no credit and no waiver.
+    A file over its budget may not grow, with no credit and no waiver. One that
+    did not grow passes, whatever put it over: a corpus not yet compacted, or a
+    ceiling lowered this interval. The briefing names it either way.
 
     **The migration session** is the one whose base holds the legacy
     ``.prawduct/learnings.md`` and no ``core.md``. The corpus moved, it did not
@@ -1557,21 +1553,14 @@ def _check_learnings_budget(
             "name": path.name,
             "now": now,
             "base": _git_size(project_dir, base_tree, rel) if base_text is not None else 0,
-            "base_text": base_text,
+            "at_base": base_text is not None,
             "budget": budget_in_force(path.name, budgets, base_budgets),
             "raise_pending": kb_now > kb_base,
         })
 
     legacy_base = _git_text(project_dir, base_tree, learnings_files.LEGACY_REL)
     migration = legacy_base is not None and not any(
-        r["rel"] == core_rel and r["base_text"] is not None for r in rows
-    )
-    # The migration session's real base is the legacy file, so it is never
-    # "compliant at base": the files it writes were moved, not grown.
-    compliant_at_base = not migration and all(
-        r["base_text"] is None
-        or r["base"] <= _effective_kb(r["name"], base_budgets) * 1024
-        for r in rows
+        r["rel"] == core_rel and r["at_base"] for r in rows
     )
 
     for r in rows:
@@ -1591,8 +1580,6 @@ def _check_learnings_budget(
             total_now = legacy_now_size + sum(x["now"] for x in rows)
             grew = total_now > total_base
             base_label = total_base
-        elif compliant_at_base:
-            grew = grew or over
         if over and grew:
             if r["name"] == learnings_files.CORE_NAME:
                 remedy = (

@@ -9,3 +9,5 @@ Each rule is one line of at most 250 characters. This file is capped, so a new r
 - Uncommitted work in a worktree this session did NOT launch in is another session's territory — leave it alone; adopting sibling WIP collides with a possibly-live session and writes into clone-shared governance state
 - File a backlog item the moment you decide it should exist — routing it to the handoff is not filing it, and a crash or exhausted context loses an unwritten handoff.
 - Build-plan chunk parsers accept `### Chunk N:` and `## Chunk N (ID) — Name`, but NUMBER your chunks — `built_chunks` and the built-not-done notice match `Chunk <n>` with a numeric id in commit subjects, so `Chunk A` is never seen as built
+- Editing a norm's STATEMENT in the same commit as the code it would bless is the amend-to-match-own-code tell — record the departure beneath the clause and leave the clause alone. Tell: the edit admits just what you wrote.
+- Before designing here, check whether it is already decided or built: unmerged branches (proposals are parked there), every doc the source names as `**Parent:**`, and `documentation/`, not only HEAD and the `## Direction` sections.

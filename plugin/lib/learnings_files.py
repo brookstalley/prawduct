@@ -526,8 +526,7 @@ def rules_dir_is_gitignored(project_dir: str | Path) -> bool:
 def corpus_texts_at(project_dir: str | Path, tree: str) -> "list[str] | None":
     """The text of every rules file in ``tree``: the WHOLE corpus at a revision.
 
-    The one answer to "what did the corpus already hold at the base?", for every
-    check that asks whether a line or rule is new since then. It is the whole
+    The one answer to "what did the corpus already hold at the base?". It is the whole
     corpus and never the same file's base text, because a rule moved verbatim
     between rules files (a compaction's split, or the over-budget remedy's
     "move it to an area file") is an old rule in a new place, not a written

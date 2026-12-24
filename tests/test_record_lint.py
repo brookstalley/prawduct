@@ -2263,8 +2263,9 @@ _LONG = "- " + "a long rule " * 30  # over 250 characters
 
 
 class TestLearningsBudgetAcrossAMove:
-    """What a rule's shape and a migration do to the size check: nothing, and a
-    judgement on the corpus total. Each test names the change that turns it red.
+    """What a rule's shape, a lowered budget and a migration do to the size check:
+    nothing, nothing, and a judgement on the corpus total. Each test names the change
+    that turns it red.
     """
 
     def _lint_budget(self, repo: Path, base: str) -> dict:
@@ -2280,6 +2281,21 @@ class TestLearningsBudgetAcrossAMove:
 
         result = self._lint_budget(repo, base)
         assert [f for f in result["findings"] if f["check"].startswith("learnings-")] == []
+
+    def test_a_lowered_budget_does_not_block_a_file_that_did_not_grow(self, tmp_path):
+        """The file is over the new ceiling and nobody wrote to it. Red if "over" alone
+        blocks, which told the owner who tightened a budget that the file had grown. The
+        control is one byte of growth past the same ceiling."""
+        repo = _make_repo(tmp_path)
+        _state(repo, 'learnings_budgets:\n  critic.md: {kb: 32, reason: "room"}\n')
+        _rules_file(repo, "critic.md", 20 * 1024)
+        base = _commit(repo, "a raised budget")
+        _state(repo, "")
+        assert _checks(self._lint_budget(repo, base), "learnings-over-budget") == []
+
+        _rules_file(repo, "critic.md", 20 * 1024 + 1)
+        (over,) = _checks(self._lint_budget(repo, base), "learnings-over-budget")
+        assert over["path"].endswith("critic.md")
 
     def test_the_post_migration_move_into_core_blocks(self, tmp_path):
         """Outside the migration session, core.md is judged per file: moving rules
