@@ -213,7 +213,7 @@ Four modes: `chunk`, `final`, `cumulative`, `verify-resolutions`. What each cove
 
 ## Creating Pull Requests
 
-**Default: wait for the user to ask** — unless `project-preferences.md` sets `PR creation: automatic`.
+**Open and merge as `project-preferences.md`'s PR rows allow**; with no row, ask.
 
 `/prawduct:pr` handles the full lifecycle and dispatches no reviewer: the cumulative Critic is the PR boundary's one review. After merge, `/prawduct:pr` cleans up the build plan.
 
