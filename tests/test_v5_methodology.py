@@ -636,7 +636,9 @@ LAST_MEASURED_TOKENS = {
     # without them; the rest is the rule, which no other file a builder reads at Verify states.
     # -4 on 2026-12-17 (review-loop-gaps Chunk 02): the Critic-review paragraph names `--chunks none`, paid
     # by its own glosses on mode inference and overrides. Ceiling lowered with it.
-    "methodology/building.md": 5874,
+    # -83 on 2026-12-24 (cut-session-reflection): the session reflection, its Stop gate and its step in the
+    # chunk close are gone. Ceiling lowered with it.
+    "methodology/building.md": 5791,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -2010,7 +2012,9 @@ LAST_MEASURED_TOKENS = {
     # asked. New obligation, no duplicate to fund it. A READING.
     # -16 on 2026-10-25 (chunk-status, owner ruling D1): the work-cycle close lost "update the build plan Status section" and
     # renumbered. A READING.
-    "methodology/reflection.md": 2693,
+    # -318 on 2026-12-24 (cut-session-reflection): the file a session wrote, the episode route, the Stop
+    # floor and the session-end synthesis are gone. A CUT.
+    "methodology/reflection.md": 2375,
     # First reading, 2026-09-03, taken at birth: the standing block and the
     # forward notes, moved verbatim out of `reflection.md` (D2) so the learning
     # loop's guide is about the learning loop. On-demand class: a reading, no
@@ -2104,7 +2108,9 @@ LAST_MEASURED_TOKENS = {
     # measures the stated stage against what it observes and an advisory reports the
     # result, so the guide no longer reads "nothing blocks on it" as "nothing reads it".
     # A READING.
-    "methodology/session-hygiene.md": 4201,
+    # -56 on 2026-12-24 (cut-session-reflection): no gate grades a reflection, and `critic` no longer
+    # covers one. A CUT.
+    "methodology/session-hygiene.md": 4145,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
@@ -2266,7 +2272,8 @@ LAST_MEASURED_TOKENS = {
     # +20 on 2026-11-26 (fork-project-dir Critic round, #1253), DECLARED: the --project-dir sentence names
     # the forked skills and every hook call the delegate runs itself, not 'each /prawduct:* skill' (R-4/R-5).
 
-    "methodology/delegation.md": 3052,
+    # -1 on 2026-12-24 (cut-session-reflection). A CUT.
+    "methodology/delegation.md": 3051,
 }
 
 
@@ -2744,8 +2751,11 @@ LAST_MEASURED_INJECTED_TOKENS = {
     # product 2181 -> 2179 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355, owner ruling
     # "yes fix governance language"): the anchor's boundary clause says the merge-boundary review
     # runs everything once per file, in fewer words than "runs everything and is never skipped".
-    "framework": 3060,
-    "product": 2179,
+    # framework 3060 -> 2984, product 2179 -> 2149 on 2026-12-24 (cut-session-reflection): the digest's
+    # Enforcement paragraph and handoff bullet, and AGENTS.md's Learning Loop, stop describing
+    # the session reflection. A cut.
+    "framework": 2984,
+    "product": 2149,
 }
 
 #: Ceilings. HARD, like the per-file prose ceilings in this module and
@@ -2930,8 +2940,10 @@ INJECTED_FOOTPRINT_CEILINGS = {
     # reading's cut, one over each.
     # product 2182 -> 2180 on 2026-12-15 (review-gates-repeat-rounds Chunk 05, #1355): ratcheted
     # with the reading's cut, one over.
-    "framework": 3061,
-    "product": 2180,
+    # 3061 -> 2985, 2180 -> 2150 on 2026-12-24 (cut-session-reflection): ratcheted with the reading's cut,
+    # one over each.
+    "framework": 2985,
+    "product": 2150,
 }
 
 
@@ -3674,7 +3686,8 @@ class TestBuildingMethodology:
         THIS file's chunk-close sequence, and no other surface enumerates those
         steps. Renumbered 1-7 -> 1-6 on 2026-10-24 (owner ruling D1): the
         "update build plan Status" step went with the box it ticked, since a
-        chunk's state is now computed from its review fact. So the trim above is bounded from below here — cut the
+        chunk's state is now computed from its review fact. Then 1-6 -> 1-5 on
+        2026-12-24, when the reflection step went. So the trim above is bounded from below here — cut the
         pointer or the binding as well and this goes red, which is what stops
         "stop restating the shape" from sliding into "stop mentioning it".
 
@@ -3685,8 +3698,8 @@ class TestBuildingMethodology:
         """
         assert "closing line" in self.content
         assert "standing block" not in self.content, "building.md names the retired block"
-        assert "steps 1-6" in self.content
-        assert "steps 1-7" not in self.content, "a stale step count survived the renumbering"
+        assert "steps 1-5" in self.content
+        assert "steps 1-6" not in self.content, "a stale step count survived the renumbering"
         assert "in flight included" in self.content
         # The shape itself is gone: no fenced example, and none of the labels
         # the carriers above pin. Negative and positive together are the
@@ -4423,7 +4436,8 @@ class TestBuildingMethodology:
         # RAISED 5818 -> 5866 (ci-retry, 2026-12-07) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 5866 -> 5879 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 5879 -> 5875 (review-loop-gaps, 2026-12-17) with the reading — see LAST_MEASURED_TOKENS.
-        assert tokens < 5875, f"building.md is ~{tokens} tokens, should be <5875"
+        # LOWERED 5875 -> 5792 (cut-session-reflection, 2026-12-24) with the reading — see LAST_MEASURED_TOKENS.
+        assert tokens < 5792, f"building.md is ~{tokens} tokens, should be <5792"
 
 
 # =============================================================================
@@ -5872,14 +5886,16 @@ class TestOtherMethodology:
         assert "coverage-scaffold" in content
         assert "/prawduct:doctor" in content
 
-    def test_reflection_names_the_four_routes_and_the_payment_rule(self):
-        """R8 — the write path is a ROUTING decision with four destinations, and
+    def test_reflection_names_the_three_routes_and_the_payment_rule(self):
+        """R8 — the write path is a ROUTING decision with three destinations, and
         the budget's payment rule travels with it. Each route is pinned by the
-        phrase that names its destination, because a guide that lists three of
-        the four teaches the reader to write the fourth somewhere.
+        phrase that names its destination, because a guide that lists two of
+        the three teaches the reader to write the third somewhere. The fourth,
+        the session's episode, was retired: nothing read it.
         """
         content = read_file("methodology/reflection.md")
-        assert "`.prawduct/.session-reflected`" in content          # the episode
+        assert ".session-reflected" not in content
+        assert "one of three things" in content
         assert "`.claude/rules/learnings/`" in content              # the product rule
         assert "`/prawduct:report-bug`" in content                  # framework friction
         assert "is **not written as a product rule**" in content    # portable discipline
@@ -5903,14 +5919,14 @@ class TestOtherMethodology:
 
     def test_session_hygiene_carries_the_closing_line_shape(self):
         """D2 — the moved guide owns the shape whole: the fenced line, all
-        five labels, the procedure, and the forward-notes distinction. The
+        five labels, the procedure, and the forward notes. The
         `STATE` paragraph was cut when the close became one line (#1131)."""
         content = read_file("methodology/session-hygiene.md")
         for label in ("`RUNNING`", "`YOUR TURN`", "`COMPLETE`", "`SAFE TO CLEAR`", "`DO NOT CLEAR`"):
             assert label in content, f"session-hygiene.md lacks the {label} label"
         assert "`STATE`" not in content, "session-hygiene.md still teaches the retired `STATE` paragraph"
         assert "Choosing the label is a procedure" in content
-        assert "Forward notes are not a reflection" in content
+        assert "`.prawduct/.handoff-notes.md` looks forward at what the next session needs" in content
         assert "methodology/reflection.md" in content  # it says where it was sent from
 
     def test_reflection_learning_lifecycle(self):

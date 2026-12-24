@@ -3,9 +3,8 @@
 prawduct-hook — Session governance, plugin runtime (v2.0.0 distribution).
 
 The plugin-distribution port of ``tools/product-hook`` (build-plan Chunk 5).
-Same governance, two structural gates, NO file-sync:
-1. Reflection: files modified -> reflection must be captured before session end
-2. Critic review: code built against a plan -> independent review must happen
+Same governance, NO file-sync. The main structural gate is Critic review: code
+built against a plan -> independent review must happen.
 
 Differences from the legacy ``tools/product-hook`` (the file-sync runtime):
   * Ships in the plugin's ``bin/`` (auto-added to the Bash PATH); skills invoke
@@ -377,7 +376,7 @@ def _deliver_stop_advisories(advisories: list[str], *, turn: "tuple[Path, object
 #: unchanged, to keep them the last thing shown. The close is written again
 #: only when the turn must now close `RUNNING` · `DO NOT CLEAR`, because the
 #: deferral reads the close from the LAST message: to keep a deferral of the
-#: session-end gates, or because the fix starts work a clear would kill, such
+#: session-end gate, or because the fix starts work a clear would kill, such
 #: as a dispatched review. It goes before the asks, where the reader looks for
 #: it. No gate blocks on the close's own wording.
 STOP_BLOCK_ANSWER = (
@@ -743,7 +742,6 @@ def _gate_attribution(gate_id: str, registry: dict[str, dict], version: str | No
 #: Stop-gate blocker id → the `.gates-waived` key that waives it. A gate absent
 #: here has no waiver (the learnings budget, the clear verdict).
 _WAIVER_KEY_BY_GATE = {
-    "reflection": "reflection",
     "learnings-unmigrated": "learnings",
     "critic": "critic",
 }
@@ -753,6 +751,7 @@ _WAIVER_KEY_BY_GATE = {
 #: retired rather than as the typo an unknown key usually is.
 _RETIRED_WAIVER_KEYS = {
     "pr": "the PR-review Stop gate was retired with the PR reviewer",
+    "reflection": "the session reflection and its Stop gate were retired",
 }
 
 
@@ -812,7 +811,7 @@ class _GateMessage(str):
     """A gate's message text that remembers WHICH gate raised it.
 
     The Stop hook decides some deferrals per gate — a turn that says
-    ``RUNNING`` and closes on ``DO NOT CLEAR`` defers the session-end gates
+    ``RUNNING`` and closes on ``DO NOT CLEAR`` defers the session-end gate
     and nothing else — so a
     blocker must carry its gate id rather than have it parsed back out of the
     rendered attribution line. A plain ``str`` carries no id, and the deferral
@@ -862,51 +861,6 @@ def _waivers_in_force(waiver_notes: list[str]) -> str:
     return "GATE WAIVERS (this session, .gates-waived):\n" + "\n".join(
         f"  {note}" for note in waiver_notes
     )
-
-
-def _reflection_gate(
-    prawduct_dir: Path, span: dict, waivers: dict, _attributed, rule_destination: str
-) -> "tuple[_GateMessage | None, str | None]":
-    """The reflection gate's verdict on ``span`` (``gates.session_work_span``):
-    ``(blocker, waiver note)``, at most one of them set. Every host's Stop asks
-    this one function; whether the blocker defers is the caller's.
-
-    ``_attributed`` renders a blocker under its gate's attribution line;
-    ``rule_destination`` says where a durable rule goes in this repo."""
-    reflected_file = prawduct_dir / ".session-reflected"
-    text = ""
-    if reflected_file.is_file():
-        try:
-            text = reflected_file.read_text().strip()
-        except Exception:  # prawduct:allow prawduct/broad-except -- gate check must not crash session end
-            # An unreadable reflection is an absent one, which blocks — the same
-            # direction the old floor failed in, and the one authority owes.
-            text = ""
-    shape_ok, missing = _gates().reflection_shape(text)
-    if shape_ok or not span["judgeable"]:
-        return None, None
-    if _WAIVER_KEY_BY_GATE["reflection"] in waivers:
-        return None, f"reflection: waived ({waivers[_WAIVER_KEY_BY_GATE['reflection']]})"
-    return _attributed("reflection",
-        "REFLECTION: This session changed judgeable code and .prawduct/.session-reflected\n"
-        "  does not yet carry a reflection's two lines. Missing:\n"
-        + "".join(f"    - {m}\n" for m in missing)
-        + (
-            "  (Read from uncommitted changes only: there is no .prawduct/.session-base-tree\n"
-            "  marker this session, so work already committed is not seen.)\n"
-            if span["source"] == "porcelain"
-            else ""
-        )
-        + "  Append them — a couple of sentences is enough. The narrative around them is\n"
-        "  yours: what changed, what surprised you, what the methodology helped or hindered.\n"
-        "  Reflect at work boundaries (after a Critic pass, a bug fix, an error recovery) and\n"
-        "  this gate never fires at /clear.\n"
-        "\n"
-        "  If this session produced a durable lesson (a rule future sessions should follow),\n"
-        f"  also add it to {rule_destination} as ONE line — the rules gate\n"
-        "  names any line over the limit. Learnings are one-line standing rules; the\n"
-        "  session reflection is the story behind them.\n"
-    ), None
 
 
 def _deferral_note(
@@ -1237,6 +1191,9 @@ _SESSION_GITIGNORED_PATHS = (
 # basename to appear in all four registries — which is where the obligation
 # belongs, since recall is what was failing.
 _SESSION_RESET_DELETES = (
+    # Nothing writes this file any more. It stays ignored and is deleted here, so
+    # one an earlier version left in a repo is never committed and does not linger.
+    ".session-reflected",
     ".session-start",
     ".session-git-baseline",
     ".session-base-tree",
@@ -1370,9 +1327,9 @@ def _consume_handoff_notes(prawduct_dir: Path, briefing, handoff) -> None:
     true whenever any *other* section had content, so gating on it would delete
     an unreadable note whose text reached nothing. Losing a note the agent
     deliberately wrote is the exact failure the channel exists to prevent, so an
-    undelivered note is kept for the next `/clear`. Unlike `.session-reflected`
-    there is no separate archive: the text is already carried verbatim into
-    `.session-handoff.md`, which is where the next session reads it.
+    undelivered note is kept for the next `/clear`. There is no separate
+    archive: the text is already carried verbatim into `.session-handoff.md`,
+    which is where the next session reads it.
 
     Audience split, deliberate: an undelivered note is a *continuity* fact and
     goes to stdout, because this runs at the new session's start and stdout is
@@ -1412,10 +1369,8 @@ def _boundary_close_session(project_dir: Path, prawduct_dir: Path) -> None:
     """The first of two session-BOUNDARY regions: end the outgoing session.
 
     Generates the handoff, consumes the forward notes it carried, deletes the
-    session-scoped files — the reflection among them — and re-stamps the session
-    clock. The handoff is the only thing that carries a reflection forward, so it
-    is generated before anything is deleted. Every statement here destroys
-    evidence belonging to a session that is OVER, so none of it may run on a continuation (SCN-5B8Q) — a new boundary
+    session-scoped files and re-stamps the session clock. Every statement here
+    destroys evidence belonging to a session that is OVER, so none of it may run on a continuation (SCN-5B8Q) — a new boundary
     statement belongs inside this function, which is the point of extracting it.
     """
     # Announce a built-but-not-done chunk BEFORE the handoff is generated, and
@@ -1436,16 +1391,15 @@ def _boundary_close_session(project_dir: Path, prawduct_dir: Path) -> None:
     except Exception:  # prawduct:allow prawduct/broad-except -- a diagnostic must never block /clear, and it has no remedy to narrate
         pass
 
-    # Generate handoff BEFORE deleting session files, then consume the notes it
-    # carried. `.session-reflected` is read here and unlinked below, so this
-    # ordering is what makes a reflection survive the boundary at all. Both live
+    # Generate handoff BEFORE deleting session files (its changed-file and commit
+    # lists are read from them), then consume the notes it carried. Both live
     # under one guard because both need lib.briefing, which an incomplete install
     # may not have — and neither may ever block /clear.
-    handoff = None
     try:
         briefing = _briefing()
-        handoff = briefing.generate_session_handoff(project_dir)
-        _consume_handoff_notes(prawduct_dir, briefing, handoff)
+        _consume_handoff_notes(
+            prawduct_dir, briefing, briefing.generate_session_handoff(project_dir)
+        )
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- handoff must never block clear
         # Split by audience, not by precedent. The diagnosis is the operator's,
         # so the exception text goes to stderr with its housekeeping siblings.
@@ -1469,28 +1423,7 @@ def _boundary_close_session(project_dir: Path, prawduct_dir: Path) -> None:
     # (permissions, transient FS) must not traceback the SessionStart hook —
     # a survivor just carries stale state into the new session, which the
     # NOTE names so the user can remove it by hand.
-    doomed = list(_SESSION_RESET_DELETES)
-    # The reflection is deleted iff the handoff CARRIED it (or there was nothing
-    # to carry) — keyed on delivery, never on "a handoff was attempted", the
-    # same rule `_consume_handoff_notes` applies to the notes. The handoff is
-    # the only carrier now; an unreadable reflection, or one whose handoff
-    # could not be written, is kept for the incoming agent to read directly.
-    # Continuity fact, so stdout: the agent starting now is the audience.
-    reflected = prawduct_dir / ".session-reflected"
-    if handoff is not None and handoff.reflection_consumed:
-        doomed.insert(0, ".session-reflected")
-    elif reflected.is_file():
-        why = (
-            " (it could not be read — not valid UTF-8?)"
-            if handoff is not None and handoff.reflection_state == briefing.NOTES_UNREADABLE
-            else ""
-        )
-        print(
-            "NOTE: the previous session's reflection in .prawduct/.session-reflected did "
-            f"NOT reach this handoff{why}. It was kept, not consumed — read it directly, "
-            "then remove it to clear this notice."
-        )
-    for name in doomed:
+    for name in _SESSION_RESET_DELETES:
         f = prawduct_dir / name
         try:
             if f.is_file():
@@ -1707,15 +1640,15 @@ def _boundary_capture_git_anchors(project_dir: Path, prawduct_dir: Path) -> None
             )
         elif baseline is not None:
             print(
-                "NOTE: could not resolve HEAD^{tree} — the session Critic gate and the "
-                "reflection gate will see uncommitted work only this session",
+                "NOTE: could not resolve HEAD^{tree} — the session Critic gate "
+                "will see uncommitted work only this session",
                 file=sys.stderr,
             )
     except (OSError, subprocess.SubprocessError, ImportError) as exc:
         # Same never-block-session-start posture as the baseline write above.
         print(
             f"NOTE: could not write .session-base-tree ({exc}) — the session "
-            "Critic gate and the reflection gate will see uncommitted work only this session",
+            "Critic gate will see uncommitted work only this session",
             file=sys.stderr,
         )
 
@@ -2031,9 +1964,8 @@ def cmd_clear(project_dir: Path, argv: list[str] | None = None) -> int:
     read-only and is not orientation:
 
     1. *Destructive boundary acts* — the handoff, consuming the forward notes,
-       archiving the reflection, deleting `.gates-waived`, re-capturing the three
-       session anchors. Note the waiver's consequence, which is easy to miss: it
-       clears only here, so a declared waiver OUTLIVES a continuation. Correct — a
+       deleting `.gates-waived`, re-capturing the three session anchors. Note
+       the waiver's consequence, which is easy to miss: it clears only here, so a declared waiver OUTLIVES a continuation. Correct — a
        waiver is session-scoped and the session continues — but a longer life than
        the pre-split behaviour gave it.
     2. *Boundary-dependent readers* — they destroy nothing but interpret session
@@ -2140,8 +2072,8 @@ def cmd_clear(project_dir: Path, argv: list[str] | None = None) -> int:
             return 0
 
     # Critic-active session-mutation guard (CRT-3X9D). cmd_clear is destructive
-    # (it archives/deletes .session-reflected, rewrites .session-start, recaptures
-    # the git baseline). An independent reviewer must never mutate the session it
+    # (it deletes the session files, rewrites .session-start, recaptures the git
+    # baseline). An independent reviewer must never mutate the session it
     # is reviewing. A bare clear refuses while a review is plausibly in progress;
     # a genuine session BOUNDARY (--session-start without --brief-only) proceeds
     # and sweeps the marker only once the TTL has released it; an explicit --force
@@ -2249,10 +2181,9 @@ def cmd_clear(project_dir: Path, argv: list[str] | None = None) -> int:
 
     # Check previous session's governance gates (warn, never block).
     #
-    # BOUNDARY-only. This reads `.session-reflected`,
-    # `.gates-waived` and the session-change baseline and interprets them as a
+    # BOUNDARY-only. This reads `.gates-waived` and the session-change baseline and interprets them as a
     # *finished* session's record. On a continuation those files belong to the
-    # session still running, so the check would nag "reflection not captured"
+    # session still running, so the check would nag "Critic review not recorded"
     # about work that has not reached its close yet — and on `compact`, which can
     # fire repeatedly, it would do so over and over. Its waiver handling assumes
     # the same thing: the comment there notes `.gates-waived` is deleted right
@@ -2378,8 +2309,7 @@ def cmd_clear(project_dir: Path, argv: list[str] | None = None) -> int:
         print(
             "NOTE: no .prawduct/.session-base-tree and this is a continuation "
             "(resume/compact/fork), which never writes one — the session Critic gate "
-            "will start from HEAD rather than from where this session began, and the "
-            "reflection gate will not see work this session committed. "
+            "will start from HEAD rather than from where this session began. "
             "Start the session with /clear in this worktree to anchor it.",
             file=sys.stderr,
         )
@@ -3467,7 +3397,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     deferral is stateless, so it re-arms automatically once the array empties.
     Its ``last_assistant_message`` drives a narrower deferral through the same
     path: a turn whose close says ``RUNNING`` and ``DO NOT CLEAR`` is not a
-    session end, so the session-end gates (reflection, Critic) defer while
+    session end, so the session-end gate (the Critic) defers while
     every other gate still blocks (``lib/gates.turn_declares_in_flight``). The
     same field drives three close checks that record and never refuse: a turn
     that hands the session over (``YOUR TURN`` / ``COMPLETE``) while saying
@@ -3502,7 +3432,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
         return exit_code
     event = host.read_event("stop", stop_input or {})
     if host.host_name() == "codex":
-        return _cmd_stop_codex(project_dir, prawduct_dir, event)
+        return _cmd_stop_codex(prawduct_dir)
 
     # STH-3R8K: make STH-4K7N's silent worktree redirect observable. When the
     # session moved into a git worktree, get_project_dir() resolved .prawduct/ to
@@ -3527,9 +3457,9 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # once here; used to skip the PR network probe and to convert blockers below.
     defer_active, in_flight_tasks = _gates().background_tasks_in_flight(event)
     # The turn's own clear verdict: a turn saying RUNNING and closing on DO NOT
-    # CLEAR has told the user it is still working, so the SESSION-END gates
-    # (reflection, Critic) defer through the same path below. Unlike the
-    # in-flight deferral above it defers only those gates — every other blocker
+    # CLEAR has told the user it is still working, so the SESSION-END gate
+    # (the Critic) defers through the same path below. Unlike the
+    # in-flight deferral above it defers only that gate — every other blocker
     # still blocks on such a turn.
     verdict_defer, turn_verdict = _gates().turn_declares_in_flight(event)
 
@@ -3636,10 +3566,9 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     waiver_notes: list[str] = []
     stop_advisories.extend(_waiver_key_notes(waivers))
 
-    # The learnings layout, read ONCE and in its OWN guarded step — three
-    # things below need it (the reflection blocker's "where does a rule go"
-    # pointer, the cutover floor, the budget gate), and R4's whole premise is
-    # that an unmigrated repo must never read as an empty one.
+    # The learnings layout, read ONCE and in its OWN guarded step — two
+    # things below need it (the cutover floor, the budget gate), and R4's whole
+    # premise is that an unmigrated repo must never read as an empty one.
     #
     # Separate from anything that RENDERS it, deliberately. The first cut wrapped
     # the import, the state read and the directive rendering in one `except` that
@@ -3652,7 +3581,6 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # silent": every degraded path here names its consequence on stderr, or it
     # manufactures the false success it exists to prevent.
     _learnings_state = ""
-    _learnings_core = ""
     _learnings_rules_dir = ""
     _learnings_both = ""
     _unmigrated_states: tuple[str, ...] = ()
@@ -3664,7 +3592,6 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
 
         _learnings_state = _lf.resolve(project_dir).state
         _learnings_rules_dir = _lf.RULES_DIR_REL
-        _learnings_core = f"{_lf.RULES_DIR_REL}/{_lf.CORE_NAME}"
         _learnings_both = _lf.STATE_BOTH
         _unmigrated_states = (_lf.STATE_LEGACY, _lf.STATE_BOTH)
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- gate check must not crash session end
@@ -3674,17 +3601,8 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             "  below says whether this repo's rules were loaded or whether they fit."
         )
 
-    # Where a durable rule goes, named by the ONE resolver rather than by a path
-    # this file knows. The fallback is deliberately path-free: a hardcoded second
-    # opinion about the layout is the defect the resolver exists to remove.
-    _rule_destination = (
-        f"the area file under {_learnings_rules_dir}/ whose `paths:` cover it (or {_learnings_core} if every session needs it)"
-        if _learnings_core
-        else "this repo's learnings rules files"
-    )
-
-    # Whether a build plan governs this checkout (used by both gates): the one
-    # arming predicate, `plan_status.gate_arms`, which the briefing's
+    # Whether a build plan governs this checkout: the one arming predicate,
+    # `plan_status.gate_arms`, which the briefing's
     # previous-session check also reads so the two never disagree (ST2). It is
     # binding-derived and reads no chunk progress — a tick, a commit or a
     # finished plan does not disarm it; after the boundary review HEAD's tree is
@@ -3717,25 +3635,14 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
         else ""
     )
 
-    # Gate 1: Reflection
-    # - Fires on THIS SESSION'S WORK SPAN — judgeable code changed between the
-    #   session base tree and the working tree, committed work included;
-    #   history a pull, merge or branch switch brought in, and commits another
-    #   session in this checkout made while this one was idle and touching no
-    #   file it wrote before the commit (`gates._drop_other_sessions_commits`),
-    #   excluded. No
-    #   build-plan conjunct: a planless session that shipped code is exactly the
-    #   session whose lesson never got written down, and the old plan conjunct
-    #   made that the silent case. There is no advisory branch any more, because
-    #   this IS the branch that used to be advisory.
-    # - Grades SHAPE, not length. The floor it replaces passed any fifty
-    #   characters, so a sentence saying nothing scored what a reflection that
-    #   found a root cause scored.
-    # - Its doc-only carveout is `not span["judgeable"]` over the SAME span as
-    #   its trigger, so a session whose committed work is all docs does not
-    #   fire. A carveout read from the session porcelain, which is empty once
-    #   work is committed, would make exactly that session fire.
-    reflection_span = _gates().session_work_span(
+    # THIS SESSION'S WORK SPAN, read once for every gate and advisory below:
+    # what changed between the session base tree and the working tree, committed
+    # work included; history a pull, merge or branch switch brought in, and
+    # commits another session in this checkout made while this one was idle and
+    # touching no file it wrote before the commit
+    # (`gates._drop_other_sessions_commits`), excluded. Not the session
+    # porcelain, which is empty once work is committed.
+    work_span = _gates().session_work_span(
         project_dir, status_output, transcript_path=event.transcript_path
     )
     # The trace of that exclusion, so a wrong one is not silent: a dropped
@@ -3744,7 +3651,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # `prawduct-hook stats` counts). One line, on stderr, and in the block text when another gate
     # blocks; it repeats every turn while the commit stays in the span, so it
     # stays out of the user's exit-0 message.
-    if reflection_span.get("dropped"):
+    if work_span.get("dropped"):
         stop_advisories.append(_LogOnlyAdvisory(
             "PRAWDUCT NOTE: left out of this session's work as another session's "
             "commits (made while another session wrote here and this one ran no "
@@ -3752,25 +3659,18 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             + "; ".join(
                 f"{d['sha'][:12]} ({', '.join(d['paths'][:3]) or 'no files'}"
                 f"{', …' if len(d['paths']) > 3 else ''})"
-                for d in reflection_span["dropped"]
+                for d in work_span["dropped"]
             )
         ))
-        stop_advisories.extend(_LogOnlyAdvisory(n) for n in _gates().record_dropped_commits(project_dir, reflection_span["dropped"], session=event.transcript_path))
-    # The Critic composition gate (Gate 2) reads the same span, read once here:
-    # its trigger is `changed` and its doc-only carveout is `not judgeable`.
-    critic_has_work = bool(reflection_span["changed"])
-    critic_doc_only = not reflection_span["judgeable"]
-    reflection_blocker, reflection_waived = _reflection_gate(
-        prawduct_dir, reflection_span, waivers, _attributed, _rule_destination
-    )
-    if reflection_waived:
-        waiver_notes.append(reflection_waived)
-    if reflection_blocker:
-        blockers.append(reflection_blocker)
+        stop_advisories.extend(_LogOnlyAdvisory(n) for n in _gates().record_dropped_commits(project_dir, work_span["dropped"], session=event.transcript_path))
+    # The Critic composition gate (Gate 2): its trigger is `changed` and its
+    # doc-only carveout is `not judgeable`, over the same span, so a session
+    # whose committed work is all docs does not fire.
+    critic_has_work = bool(work_span["changed"])
+    critic_doc_only = not work_span["judgeable"]
 
-    # Advisory 1a: the forward note — the reflection gate's resumability twin.
-    # The handoff note is advice, and advice fails soft, so this never blocks
-    # and needs no waiver. What it fixes is WHEN a missing note is heard about:
+    # Advisory: the forward note. It is advice, and advice fails soft, so this
+    # never blocks and needs no waiver. What it fixes is WHEN a missing note is heard about:
     # the generated `.session-handoff.md` already says so, but to the next
     # agent, who cannot write it. This says it before the clear. At exit 0 the
     # advisory channel reaches the USER only (`_deliver_stop_advisories` — Stop
@@ -3778,10 +3678,9 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # addressed to whoever reads it; when another gate blocks, it rides stderr
     # beside the blockers and reaches the agent too. Presence only — the note's
     # content is not graded.
-    # Same span and plan conjunct as the reflection gate's old advisory shape;
-    # silent on a turn that declares itself still working (RUNNING + DO NOT
+    # Silent on a turn that declares itself still working (RUNNING + DO NOT
     # CLEAR), because the note is owed when the work stops, not at every turn.
-    if reflection_span["judgeable"] and has_build_plan and not verdict_defer:
+    if work_span["judgeable"] and has_build_plan and not verdict_defer:
         _notes_file = prawduct_dir / ".handoff-notes.md"
         try:
             _notes_text = _notes_file.read_text().strip() if _notes_file.is_file() else ""
@@ -3799,7 +3698,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                 "  Advisory: nothing is blocked and /clear stays open.\n"
             )
 
-    # Gate 1b: the learnings cutover floor — the reflection gate's sibling.
+    # Gate 1b: the learnings cutover floor.
     #
     # A repo still holding the pre-cutover corpus reads to every session exactly
     # like a repo that has none. The briefing says so at session start; this is
@@ -3810,12 +3709,11 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # `.prawduct/` metadata judged nothing, so nothing here is owed — and a blocker whose first sentence says "this
     # session changed judgeable code" must not fire where that sentence is false.
     # Read from the SPAN (the session's authored work, committed included),
-    # as the reflection gate above and the budget arm below already do: the
-    # porcelain list is empty the moment you commit, and an unmigrated repo
+    # as the budget arm below does: the porcelain list is empty the moment you commit, and an unmigrated repo
     # whose turns end committed was reaching session end with this floor silent.
     # `judgeable` is the judgeability predicate over the span's non-metadata
     # paths, which is the sentence the blocker below states.
-    _judgeable_work = reflection_span["judgeable"]
+    _judgeable_work = work_span["judgeable"]
 
     def _touches_rules(path: str) -> bool:
         """Did this changed path put a learnings rules file in the session?
@@ -3843,13 +3741,11 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # commits in this checkout, so committed work is still this session's work.
     #
     # Reused rather than recomputed: the call costs git calls and Stop runs
-    # every turn. The name upstream is its first consumer, not the span's
-    # meaning. And when the span degrades to porcelain it is because the
+    # every turn. And when the span degrades to porcelain it is because the
     # base-tree marker is missing or unreadable — the same state that leaves
     # `_budget_base` empty, so the gate, the emitter and the message all fall
     # back together and the message below still describes one state.
-    _work_span = reflection_span
-    _rules_changed = any(_touches_rules(f) for f in _work_span["changed"])
+    _rules_changed = any(_touches_rules(f) for f in work_span["changed"])
     if _judgeable_work and _learnings_state in _unmigrated_states:
         if _WAIVER_KEY_BY_GATE["learnings-unmigrated"] in waivers:
             waiver_notes.append(
@@ -4012,7 +3908,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                 ),
                 "learnings-rule-body": (
                     "LEARNINGS FORMAT (body under a rule): rules carry no body — the story\n"
-                    "  belongs in the session reflection:\n"
+                    "  belongs in the commit message:\n"
                 ),
             }
             _by_check: dict[str, list[dict]] = {}
@@ -4618,8 +4514,8 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # diff, so the gate(s) below would fire on work that isn't finished and a
     # session that can't end anyway (the harness re-wakes it when the job lands).
     # DEFER — not skip: return 0 with a note now; the gate is stateless and
-    # re-arms on the next Stop once `background_tasks` empties, so the Critic /
-    # reflection still fire when the work actually lands. This is the in-flight
+    # re-arms on the next Stop once `background_tasks` empties, so the Critic
+    # gate still fires when the work actually lands. This is the in-flight
     # classification, not a demotion to an ignorable warning.
     if blockers and defer_active:
         print("\n".join(["", *_deferral_note(blockers, tasks=in_flight_tasks)]), file=sys.stderr)
@@ -4627,7 +4523,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
         return 0
 
     # The same deferral, on the turn's own verdict rather than on tracked work,
-    # and narrower: only the session-end gates defer. A blocker from any other
+    # and narrower: only the session-end gate defers. A blocker from any other
     # gate — or one that carries no gate id at all — keeps blocking, and the
     # deferred ones are named so the block does not hide them.
     if blockers and verdict_defer:
@@ -4669,47 +4565,15 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     return 0
 
 
-def _cmd_stop_codex(project_dir: Path, prawduct_dir: Path, event) -> int:
-    """Run only the reflection gate in the experimental Codex Stop adapter.
-
-    A move into another worktree is not announced: the adapter's project hint is
-    the session's current directory, so there is no launch directory to compare."""
+def _cmd_stop_codex(prawduct_dir: Path) -> int:
+    """The experimental Codex Stop: it runs no session-end gate, so it never
+    blocks, and it names every gate and check it leaves out."""
     host = _host()
-    gates = _gates()
-    advisories = host.codex_stop_coverage()
-    waivers = gates._read_gates_waived(prawduct_dir)
-    advisories.extend(_waiver_key_notes(waivers))
-
-    registry, version = _load_gate_registry(), _plugin_manifest_version()
-
-    def _attributed(gate_id: str, body: str) -> _GateMessage:
-        return _GateMessage(f"{_gate_attribution(gate_id, registry, version)}\n{body}", gate_id)
-
-    # No transcript_path: the seam reads Claude's transcript format only, so
-    # another session's commits cannot be told apart here. The block says so.
-    blocker, waived = _reflection_gate(
-        prawduct_dir, gates.session_work_span(project_dir), waivers, _attributed,
-        "this repo's learnings rules files",
-    )
-    if waived:
-        advisories.append(_waivers_in_force([waived]))
-    if blocker:
-        in_flight, tasks = gates.background_tasks_in_flight(event)
-        declared, verdict = gates.turn_declares_in_flight(event)
-        if in_flight or declared:
-            advisories.extend(_deferral_note([blocker], tasks=tasks, verdict=verdict))
-            blocker = None
-    if not blocker:
-        host.emit_stop_advisory("\n".join(advisories))
-        return 0
-    advisories.append(
-        "NOTE: under Codex, commits another session made in this checkout count as this "
-        "session's. If this session changed nothing, say so in the reflection or waive the gate."
-    )
-    exit_code = host.block(
-        _stop_block_reason([blocker], waivers, _stop_advisories_in_block(advisories)))
-    _record_stop_block(project_dir, [blocker])
-    return exit_code
+    host.emit_stop_advisory("\n".join([
+        *host.codex_stop_coverage(),
+        *_waiver_key_notes(_gates()._read_gates_waived(prawduct_dir)),
+    ]))
+    return 0
 
 
 # =============================================================================

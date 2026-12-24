@@ -1465,8 +1465,8 @@ def _shape_findings(rel: str, violations: "list") -> "list[dict]":
                 f"{len(hits)} {what} (line {shown}{more}) — a rule is ONE line of at "
                 f"most {learnings_files.RULE_LINE_MAX} characters, its reason and the "
                 "instance that earned it included as a clause. What does not fit is "
-                "two rules, or narrative, and narrative belongs in "
-                "`.prawduct/.session-reflected`",
+                "two rules, or narrative, and narrative belongs in the "
+                "commit message",
             )
         )
     return out

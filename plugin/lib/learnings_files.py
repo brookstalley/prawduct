@@ -71,8 +71,8 @@ STATE_NONE = "none"
 #: The longest a rule may be, in characters, counted on the rule's own line
 #: (the ``- `` or ``#`` marker included). A rule is ONE line. The reason and
 #: the instance that earned it fit as a clause, or the rule is two rules, or
-#: what is left over is narrative, and narrative goes in the session
-#: reflection. Four compactions of this corpus regrew because the narrative
+#: what is left over is narrative, and narrative goes in the commit
+#: message. Four compactions of this corpus regrew because the narrative
 #: moved into whichever channel was not being measured (bodies, then headings),
 #: so this measures both at once: the line and the absence of a body.
 RULE_LINE_MAX = 250

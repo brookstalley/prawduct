@@ -62,14 +62,12 @@ reviewer: the cumulative Critic is the PR boundary's one review.
 
 Reflect at **work boundaries**, not at session end. When a chunk concludes (Critic passes), a bug
 is fixed, an error is recovered from, or a judgment call is made — reflect *now*, while context is
-fresh, into `.prawduct/.session-reflected`. The stop hook enforces only a session-end floor (the
-assess and root-cause lines below), not this cadence.
+fresh.
 
 Each time: **assess** (expected vs. actual), **pattern-match** against the learnings rules,
-find the **root cause** when something went wrong, **capture** a narrative entry — adding a durable
-rule to `.claude/rules/learnings/` only if this cycle earned one — and ask whether it should **evolve** a
-principle or the methodology. Session-end then becomes a synthesis scan, not a from-scratch write.
-Full protocol: `plugin/methodology/reflection.md`.
+find the **root cause** when something went wrong, **capture** a durable rule in
+`.claude/rules/learnings/` only if this cycle earned one, and ask whether it should **evolve** a
+principle or the methodology. Full protocol: `plugin/methodology/reflection.md`.
 
 ## Reference
 

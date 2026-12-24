@@ -685,6 +685,28 @@ class TestThisRepoIsClean:
         assert in_files == []
 
 
+class TestAPhraseIsSearchedOnlyWhereItsKeyWordIs:
+    """Every declared phrase used to be searched for in every candidate file:
+    7.8s of CPU over this repo, so the dogfood scan above hit its 30s wall
+    clock whenever the machine was busy. Most files hold no word of most
+    phrases, and those pairs now run no pattern."""
+
+    _DECL = retired_claims._Declaration("the widget is mandatory", "docs/x.md", 1)
+
+    def test_no_pattern_runs_on_a_text_without_the_key_word(self, monkeypatch):
+        def refuse(phrase):
+            raise AssertionError(f"searched for {phrase!r}")
+
+        monkeypatch.setattr(retired_claims, "_pattern", refuse)
+        assert retired_claims._matches("the widget is optional\n", [self._DECL]) == []
+        with pytest.raises(AssertionError, match="searched for"):
+            retired_claims._matches("a mandatory widget\n", [self._DECL])
+
+    def test_the_key_word_is_seen_in_any_case(self):
+        hits = retired_claims._matches("intro\nThe Widget is MANDATORY.\n", [self._DECL])
+        assert [line for line, _decl in hits] == [2]
+
+
 class TestTheInlineFormTestIsLinear:
     """The inline-form test used `\\S.*?(?:\\*{1,2}|_{1,2})?\\bRetires:`, which
     re-scans to the end of the line from every non-space start: quadratic in a

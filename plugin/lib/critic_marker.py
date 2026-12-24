@@ -5,7 +5,7 @@ code analysis only). But the coordinator pattern dispatches review subagents via
 the ``Agent`` tool, and Agent-spawned subagents do NOT inherit the Critic skill's
 restricted ``allowed-tools`` — they run with the session's default Bash latitude.
 During the STH-9V4K ch.7 review a subagent ran ``prawduct-hook clear``, which is
-destructive: it archives/deletes ``.session-reflected``, rewrites
+destructive: it deletes the session files, rewrites
 ``.session-start`` (making fresh test evidence read "stale"), and recaptures the
 git baseline. An independent reviewer clobbered the session it was reviewing.
 

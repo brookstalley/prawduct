@@ -2124,11 +2124,10 @@ class TestBatchFixDirective:
         assert "While a review runs, `critic_consolidate.drift_needing_attestation`" in paragraph
         assert f"`{flag}`" in paragraph
 
-    def test_the_session_files_a_builder_writes_are_exempt_from_the_tree_check(self):
-        """The two files the guidance sends a builder to while a review runs
-        must be ones consolidation exempts, or the advice buys the refusal."""
-        for path in (".prawduct/.session-reflected", ".prawduct/.handoff-notes.md"):
-            assert cc._is_session_file(path, ""), path
+    def test_the_session_file_a_builder_writes_is_exempt_from_the_tree_check(self):
+        """The file the guidance sends a builder to while a review runs
+        must be one consolidation exempts, or the advice buys the refusal."""
+        assert cc._is_session_file(".prawduct/.handoff-notes.md", "")
         assert not cc._is_session_file(".prawduct/backlog.md", ""), "control"
 
     def test_directive_names_the_comment_only_trap(self):

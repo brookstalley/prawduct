@@ -114,7 +114,9 @@ class TestNoForwardNoteSignal:
         # notice on every read-only session teaches the reader to skip it.
         pr = _prawduct(tmp_path)
         _session_did_nothing(monkeypatch)
-        (pr / ".session-reflected").write_text("read some code, changed nothing")
+        (pr / "project-state.yaml").write_text(
+            "work_in_progress:\n  description: read some code, changed nothing\n"
+        )
 
         assert briefing.generate_session_handoff(tmp_path).written is True
         assert SIGNAL_HEADING not in (pr / ".session-handoff.md").read_text()
@@ -158,11 +160,13 @@ class TestNoForwardNoteSignal:
         # must still have been told what they are reading.
         pr = _prawduct(tmp_path)
         _session_did_work(monkeypatch)
-        (pr / ".session-reflected").write_text("what happened")
+        (pr / "project-state.yaml").write_text(
+            "work_in_progress:\n  description: what happened\n"
+        )
 
         briefing.generate_session_handoff(tmp_path)
         text = (pr / ".session-handoff.md").read_text()
-        assert text.index(SIGNAL_HEADING) < text.index("## Previous Session Reflection")
+        assert text.index(SIGNAL_HEADING) < text.index("## Work In Progress")
         assert text.index(SIGNAL_HEADING) < text.index("## Files Changed This Session")
 
     def test_never_blocks_or_replaces_the_rest_of_the_handoff(self, tmp_path, monkeypatch):
@@ -170,12 +174,14 @@ class TestNoForwardNoteSignal:
         # would have been produced anyway are all still there.
         pr = _prawduct(tmp_path)
         _session_did_work(monkeypatch)
-        (pr / ".session-reflected").write_text("what happened")
+        (pr / "project-state.yaml").write_text(
+            "work_in_progress:\n  description: what happened\n"
+        )
 
         assert briefing.generate_session_handoff(tmp_path).written is True
         text = (pr / ".session-handoff.md").read_text()
         for heading in (
-            "## Previous Session Reflection",
+            "## Work In Progress",
             "## Files Changed This Session",
             "## Commits This Session",
         ):
@@ -219,7 +225,9 @@ class TestHandoffPreviewIsReadOnly:
         pr = _prawduct(tmp_path)
         _session_did_work(monkeypatch)
         (pr / ".handoff-notes.md").write_text("carry this forward")
-        (pr / ".session-reflected").write_text("what happened")
+        (pr / "project-state.yaml").write_text(
+            "work_in_progress:\n  description: what happened\n"
+        )
 
         assert briefing.handoff_cmd(tmp_path, ["preview"]) == 0
         previewed = capsys.readouterr().out
@@ -378,13 +386,11 @@ class TestHandoffPreviewCli:
 # =============================================================================
 # The Stop advisory — the outgoing agent hears about a missing note (#560)
 # =============================================================================
-from test_reflection_gate import (  # noqa: E402 — one home for the real-repo fixture
-    SHAPED_REFLECTION,
+from test_session_work_span import (  # noqa: E402 — one home for the real-repo fixture
     _commit_code,
     _commit_doc,
     _hook,
     _mark_base,
-    _reflect,
     _repo,
 )
 
@@ -405,9 +411,6 @@ class TestMissingNoteStopAdvisory:
         )
         _mark_base(repo)
         (_commit_code if code else _commit_doc)(repo)
-        # Reflected, so the reflection gate is out of the picture and the exit
-        # code below answers only "did the advisory block anything".
-        _reflect(repo, SHAPED_REFLECTION)
         return repo
 
     @staticmethod
@@ -449,7 +452,6 @@ class TestMissingNoteStopAdvisory:
         repo = _repo(tmp_path)
         _mark_base(repo)
         _commit_code(repo)
-        _reflect(repo, SHAPED_REFLECTION)
         _, delivered = self._stop(repo, capsys)
         assert HANDOFF_ADVISORY not in delivered
 

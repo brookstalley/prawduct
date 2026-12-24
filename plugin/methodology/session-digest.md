@@ -47,9 +47,8 @@ coding without it is the most common governance failure.
   `# prawduct:allow prawduct/broad-except -- reason` (`docs/waivers.md`); never swallow errors
   silently.
 - **Feature-branch medium+ work.** Don't create PRs unless asked — then use `/prawduct:pr`.
-- **Forward notes go in `.prawduct/.handoff-notes.md`**, yours to write (as is
-  `.session-reflected`) at each chunk close, and never ask whether to prepare one — prepare it,
-  then signal; asking replays into a cold cache. Write "nothing beyond the plan"
+- **Forward notes go in `.prawduct/.handoff-notes.md`**, yours to write at each chunk close, and
+  never ask whether to prepare one — prepare it, then signal; asking replays into a cold cache. Write "nothing beyond the plan"
   rather than no file. Read it before rewriting it — never blind-append: only `/clear` consumes it,
   and a write replaces the handoff's inherited notes. Drop what the work discharged, correct what
   moved, keep what still bites. `.prawduct/.session-handoff.md` is regenerated at every `/clear`; don't
@@ -101,10 +100,9 @@ full precision · label your confidence. Each in full: `/prawduct:methodology pr
 
 ## Enforcement
 
-The **Stop hook** BLOCKS turns not closing `RUNNING`+`DO NOT CLEAR`: reflection, when this
-session changed judgeable code and no reflection names expected vs. actual plus a root cause (or "no
-defect"); Critic, when that code was built against an active build plan with no review. Governance
-is modeled as CI — a gate can block, and a block names itself.
+The **Stop hook** BLOCKS turns not closing `RUNNING`+`DO NOT CLEAR` when this session changed
+judgeable code against an active build plan with no Critic review. Governance is modeled as CI — a
+gate can block, and a block names itself.
 
 ## Read on demand
 

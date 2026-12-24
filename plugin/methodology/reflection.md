@@ -4,20 +4,16 @@ Reflection is how Prawduct gets smarter — not through accumulated rules or hoo
 
 ## When to Reflect
 
-**Reflect at work boundaries — not at session end.** The primary reflection moment is when a unit of work concludes, while context is fresh. Writing reflections when the user says "ready to /clear" creates friction and hurts quality.
+**Reflect at work boundaries — not at session end.** The primary reflection moment is when a unit of work concludes, while context is fresh.
 
 **Primary triggers** (reflect *now*, not later):
-- **Right after Critic passes on a chunk** — the highest-signal moment; capture what independent review surfaced before moving on.
-- **After fixing a bug** — especially: why did it exist? Root cause belongs in writing while the chain of whys is clear.
+- **Right after Critic passes on a chunk** — the highest-signal moment; ask what independent review surfaced that you missed before moving on.
+- **After fixing a bug** — especially: why did it exist? Find the root cause while the chain of whys is clear.
 - **After recovering from an error or unexpected state** — failure modes are the richest source of learning.
 - **After a non-trivial judgment call** — the rationale decays fast.
 - **After a PR merge** — the close of a larger unit of work.
 
-**Write reflections as they happen** to `.prawduct/.session-reflected`, appending across work cycles — one entry per chunk / bug / recovery. By the time the user says `/clear`, reflection is already done. **Session-end becomes synthesis, not from-scratch:** scan what you wrote and add a short synthesis only if a *cross-cutting* pattern emerged ("I kept hitting the same class of bug today"). If none is visible, the accumulated entries ARE the session reflection.
-
-Depth scales with significance: a routine bug fix warrants a sentence; a structural failure warrants deep analysis. Noting "this went smoothly" is useful too — and "this went smoothly despite X" more so.
-
-**The stop hook enforces the habit, not the cadence.** The prescribed cadence is work-boundary reflection; the hook checks only a session-end floor — when this session changed judgeable code, `.session-reflected` names what you expected vs. what actually happened and a root cause (or "no defect"). It trusts your judgment about what to reflect on and how deeply. If you've been reflecting at work boundaries, the gate is already satisfied. (Per-work-cycle governance is the methodology's responsibility, not the hook's — see `methodology/building.md` "Sessions and Work Cycles".)
+Depth scales with significance: a structural failure warrants deep analysis; a cycle where nothing went wrong warrants writing nothing.
 
 ## The Reflection Process
 
@@ -40,16 +36,15 @@ Fixing a shallow cause patches one instance; fixing a deep cause prevents a clas
 
 ### Step 4: Capture — route what you learned to the one place it fires
 
-What a reflection produces is one of four things, and each has exactly one home. Deciding which is the step; writing it is the easy part.
+What a reflection produces is one of three things, and each has exactly one home. Deciding which is the step; writing it is the easy part. Most cycles produce none of them, and a fact the next session needs goes in the forward notes (`.prawduct/.handoff-notes.md`).
 
-- **An episode** — what happened, expected vs. actual, the root cause or "no defect" — goes to **`.prawduct/.session-reflected`**, in that shape (it is the shape the gate grades). It is removed at the next session boundary (a fresh start or `/clear` — not a resume/compact/fork, which continue this session), and the machine-generated handoff is the only thing carrying it forward: nothing archives it. Most cycles produce an episode and nothing else.
-- **A rule about this product** — a fact the model cannot know or derive: an API quirk, an invariant, an environment constraint, the consequence of a ratified decision — goes to **`.claude/rules/learnings/`**: the area file whose `paths:` frontmatter covers the files it governs, so the harness loads it only when those files are read, or `core.md` only if every session needs it. Write it as **one `- ` line**, with the instance that earned it as a clause: the file that fires is the only one read when the rule has to fire, so the instance belongs on that line. Never a narrative; the episode already holds that.
+- **A rule about this product** — a fact the model cannot know or derive: an API quirk, an invariant, an environment constraint, the consequence of a ratified decision — goes to **`.claude/rules/learnings/`**: the area file whose `paths:` frontmatter covers the files it governs, so the harness loads it only when those files are read, or `core.md` only if every session needs it. Write it as **one `- ` line**, with the instance that earned it as a clause: the file that fires is the only one read when the rule has to fire, so the instance belongs on that line. Never a narrative; the commit message holds that.
 - **Framework friction** — a rule naming the Critic, a gate, a hook, a build plan or the backlog, or any lesson about prawduct rather than about this product — goes **upstream through `/prawduct:report-bug`** at the moment you write it, and is never stored as a product rule. A bug report against prawduct filed where no framework session will read it is a bug report nobody receives.
-- **Portable engineering discipline** — a lesson that would be true in any repo, on any stack, about building software with an agent ("green is evidence only about what could have made it red") — is **not written as a product rule**. Say in the episode *why* it is portable and stop: the framework curates those into the surfaces where rules measurably fire (`docs/discipline.md` records where each lives), so a product that rewrites one has paid for a rule it already inherited.
+- **Portable engineering discipline** — a lesson that would be true in any repo, on any stack, about building software with an agent ("green is evidence only about what could have made it red") — is **not written as a product rule**: the framework curates those into the surfaces where rules measurably fire (`docs/discipline.md` records where each lives), so a product that rewrites one has paid for a rule it already inherited.
 
 **In prawduct's own repo the framework is the product**, so the last two routes turn around: friction about the Critic, a gate or a hook is a product rule *here*, and a portable rule's home is a `docs/discipline.md` row plus the surface it names — that session is the curator.
 
-**A rule is one line, and the corpus has a cap.** Write each rule as one line of at most 250 characters: the rule, with its reason or the instance that earned it as a clause. What does not fit is two rules, or narrative, and narrative stays in `.session-reflected`. `core.md` is capped at 12KB and only the owner raises it (`owner_approved:` in `learnings_budgets:`); an area file's budget (16KB default) rises per file with a reason. A file over its budget that grew, or a line breaking the format, blocks at session end — pay in the same commit by merging or retiring a rule, or moving a path-scoped one to its area file. How to read the rules is `core.md`'s own header; it is not restated here.
+**A rule is one line, and the corpus has a cap.** Write each rule as one line of at most 250 characters: the rule, with its reason or the instance that earned it as a clause. What does not fit is two rules, or narrative, and narrative stays in the commit message. `core.md` is capped at 12KB and only the owner raises it (`owner_approved:` in `learnings_budgets:`); an area file's budget (16KB default) rises per file with a reason. A file over its budget that grew, or a line breaking the format, blocks at session end — pay in the same commit by merging or retiring a rule, or moving a path-scoped one to its area file. How to read the rules is `core.md`'s own header; it is not restated here.
 
 Bad rules are too abstract ("be more careful with tests"), too specific ("in file X line 42 change Y"), or write-only (filed where nobody reads them).
 
@@ -66,7 +61,7 @@ Before ending a work cycle, verify:
 
 **Earn the backlog entry — don't let it inflate.** The backlog is for work with a *real, near-term consumer*:
 - **File it** when the item has a user-facing payoff or concrete pending need (a bug a product hits, a feature someone awaits, a refactor blocking work).
-- **Do NOT file** pure internal-ceremony items — stricter-review proposals, doc-prose tightening, speculative checks with no current consumer. Capture these as a reflection or a learning instead. A NOTE correctly judged out-of-scope *because there's no consumer yet* belongs in a spec/proposal appendix, not the pickable `## Open` section.
+- **Do NOT file** pure internal-ceremony items — stricter-review proposals, doc-prose tightening, speculative checks with no current consumer. Write a learning if one was earned; otherwise drop it. A NOTE correctly judged out-of-scope *because there's no consumer yet* belongs in a spec/proposal appendix, not the pickable `## Open` section.
 - **Cross-product lessons** belong to *that product's* backlog or a methodology-research note, not this repo's pickable backlog.
 
 Rationale: auto-filed NOTEs turn one-time observations into perpetual every-session lines — how a backlog drifts from a working set into a self-portrait of the tooling reviewing itself.
@@ -77,7 +72,7 @@ Rationale: auto-filed NOTEs turn one-time observations into perpetual every-sess
 
 ### Step 7: Methodology Check
 
-Did the methodology help or hinder? One sentence suffices for smooth sessions. When governance felt disproportionate, a scenario wasn't covered, or you worked around the process — say so specifically. This is the most valuable feedback the system receives.
+Did the methodology help or hinder? When governance felt disproportionate, a scenario wasn't covered, or you worked around the process — say so specifically, upstream (Step 4). This is the most valuable feedback the system receives.
 
 ## Framework Reflection
 

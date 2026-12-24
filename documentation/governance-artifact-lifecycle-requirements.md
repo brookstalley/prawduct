@@ -128,7 +128,7 @@ and nothing broke — an unplanned control group that already ran the experiment
 - **Project agents** — Claude sessions building against a plan: tick boxes, write change-log entries,
   archive plans at completion.
 - **Owner** — decides releases; must not have to hand-migrate 9 repos.
-- **Gates** — `check-releasability`, `check-change-log-entry`, the Stop-hook Critic/reflection gates.
+- **Gates** — `check-releasability`, `check-change-log-entry`, the Stop-hook Critic gate.
 - **Future readers** — any session reading an archived plan, or a durable record referencing one.
 
 ## Requirements

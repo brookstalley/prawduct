@@ -18,7 +18,7 @@ prawduct/
 │   ├── .claude-plugin/plugin.json     # name: prawduct, version (mirrors plugin/VERSION)
 │   ├── VERSION                        # semver (mirrored by plugin.json and pyproject.toml)
 │   ├── CHANGELOG.md                   # consumer-facing release notes
-│   ├── hooks/hooks.json               # SessionStart (banner + briefing + digest), Stop (Critic + reflection gates), SubagentStop
+│   ├── hooks/hooks.json               # SessionStart (banner + briefing + digest), Stop (Critic gate), SubagentStop
 │   ├── bin/prawduct-hook              # the runtime: every gate, probe and state writer (Python)
 │   ├── bin/_python_floor.py, _host_seam.py  # what every entry point loads first: the interpreter floor, the host seam
 │   ├── lib/                           # the bodies the hook reaches lazily (init_product, migrate_plugin, core,
@@ -52,7 +52,7 @@ prawduct/
 │
 │   # ── repo root — development only; none of it installs ──
 ├── pyproject.toml                        # pytest configuration + project version (the third mirrored version file)
-├── adapters/codex/                       # the experimental Codex host adapter over plugin/ (SessionStart, reflection-only Stop, one skill, doctor)
+├── adapters/codex/                       # the experimental Codex host adapter over plugin/ (SessionStart, a Stop that runs no session-end gate, one skill, doctor)
 ├── tools/                                # measurement scripts and CI's suite runner (ci-suite.py); not shipped, and not the retired v1 sync engine
 ├── documentation/                        # framework design docs (this file lives here, NOT in plugin/docs/)
 ├── tests/

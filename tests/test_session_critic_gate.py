@@ -36,7 +36,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH, scrubbed_env
+from conftest import TEST_NOW_EPOCH, scrubbed_env
 from _hook_inproc import run_hook
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
@@ -669,7 +669,7 @@ class TestDocOnlyCarveoutIsTheWorkSpan:
         rival answer with no caller to keep it honest."""
         assert not hasattr(gates, "session_changes_all_non_judgeable")
         source = Path(ROOT / "bin" / "prawduct-hook").read_text(encoding="utf-8")
-        assert 'critic_doc_only = not reflection_span["judgeable"]' in source
+        assert 'critic_doc_only = not work_span["judgeable"]' in source
 
     def test_a_protected_md_is_judgeable_in_the_span(self, tmp_path):
         """Skill prose is behavioral logic: editing one is not a doc-only
@@ -703,7 +703,6 @@ class TestBriefingAdvisoryUsesSharedGate:
             "# Build Plan\n\n## Status\n- [ ] Chunk 01: Demo\n"
         )
         (repo / ".prawduct" / ".session-git-baseline").write_text("")
-        (repo / ".prawduct" / ".session-reflected").write_text(SHAPED_REFLECTION)
         return repo
 
     def test_uncovered_changes_warn(self, tmp_path):
@@ -875,7 +874,6 @@ class TestBriefingAdvisoryReadsTheBranchsPlan:
             "# Build Plan\n\n## Status\n- [ ] Chunk 01: in progress\n"
         )
         (repo / ".prawduct" / ".session-git-baseline").write_text("")
-        (repo / ".prawduct" / ".session-reflected").write_text(SHAPED_REFLECTION)
         _git(repo, "checkout", "-q", "-b", "fix/mine")
         return repo
 
@@ -926,7 +924,6 @@ class TestAFinishedPlanPassesOnCoverageAlone:
         _git(repo, "add", "-A")
         _git(repo, "commit", "-q", "-m", "plan")
         _write_marker(repo)
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (repo / "code.py").write_text("x = 2\n")
         return repo
 
@@ -957,8 +954,8 @@ class TestSupersededAdviceReachesTheStopHook:
     @staticmethod
     def _blocking_session(tmp_path: Path) -> Path:
         """A session whose Stop reaches the Critic gate: committed baseline, an
-        uncommitted judgeable change, an active build plan, reflection already
-        satisfied so the Critic gate is the only blocker."""
+        uncommitted judgeable change and an active build plan, so the Critic
+        gate is the only blocker."""
         repo = tmp_path / "repo"
         repo.mkdir()
         _git(repo, "init", "-q", "-b", "main")
@@ -968,7 +965,6 @@ class TestSupersededAdviceReachesTheStopHook:
         (prawduct / "artifacts" / "build-plan.md").write_text(
             "# Build Plan\n\n## Status\n\n- [ ] Chunk 01: work\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (repo / "code.py").write_text("x = 2\n")
         return repo
 
@@ -1046,7 +1042,6 @@ class TestModeAdvisoryReadsTheWorkSpan:
         (prawduct / "artifacts" / "build-plan.md").write_text(
             "# Build Plan\n\n## Status\n\n- [x] Chunk 01: a\n- [x] Chunk 02: b\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         _commit(repo, rel, "x = 2\n", "c2")
         assert _git(repo, "status", "--porcelain", "--", rel) == ""
         return repo
@@ -1103,7 +1098,6 @@ class TestModeAdvisoryAfterAVerifyPass:
             "# Build Plan\n\n## Status\n\n"
             "- [x] Chunk 01: a\n- [x] Chunk 02: b\n- [x] Chunk 03: c\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         _commit(repo, "code.py", "x = 2\n", "c2")
         t0, t1, t2 = _tree(repo, "HEAD~1"), "1" * 40, _tree(repo)
         for fid, mode, base, head in (
@@ -1168,7 +1162,6 @@ class TestModeAdvisoryFollowsTheVerifiedReview:
             "# Build Plan\n\n## Status\n\n"
             "- [x] Chunk 01: a\n- [x] Chunk 02: b\n- [x] Chunk 03: c\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         _commit(repo, "code.py", "x = 2\n", "c2")
         t0, t1, t2 = _tree(repo, "HEAD~1"), "1" * 40, _tree(repo)
 
@@ -1544,7 +1537,6 @@ class TestHistoryThisSessionDidNotWrite:
         (prawduct / "artifacts" / "build-plan.md").write_text(
             "# Build Plan\n\n## Status\n\n- [x] Chunk 01: a\n- [x] Chunk 02: b\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-start").unlink()
         rc = _hook.cmd_stop(repo, {})
         err = capsys.readouterr().err
@@ -1562,7 +1554,6 @@ class TestHistoryThisSessionDidNotWrite:
         (prawduct / "artifacts" / "build-plan.md").write_text(
             "# Build Plan\n\n## Status\n\n- [ ] Chunk 01: work\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         rc = _hook.cmd_stop(repo, {})
         captured = capsys.readouterr()
         assert rc == 0, captured.err

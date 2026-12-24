@@ -159,7 +159,7 @@ class TestClearGuardCLI:
     def test_bare_clear_refuses_with_active_marker(self, tmp_path):
         prawduct = _prawduct(tmp_path)
         # The session state a reviewer must not clobber.
-        (prawduct / ".session-reflected").write_text("builder reflection — must survive")
+        (prawduct / ".handoff-notes.md").write_text("builder notes — must survive")
         cm.write_marker(prawduct)
 
         result = run_plugin_hook("clear", tmp_path, git_status=" M src/app.py")
@@ -181,7 +181,7 @@ class TestClearGuardCLI:
         assert "prawduct-hook critic-consolidate" in result.stderr
         assert "rm .prawduct/.critic-active" not in result.stderr
         # No mutation occurred.
-        assert (prawduct / ".session-reflected").read_text() == "builder reflection — must survive"
+        assert (prawduct / ".handoff-notes.md").read_text() == "builder notes — must survive"
         assert (prawduct / cm.MARKER_NAME).is_file(), "guard must not remove the marker"
         assert not (prawduct / ".session-start").is_file(), "refused clear must not write session-start"
 
@@ -1489,7 +1489,7 @@ class TestMarkerAndFindingsReaderInventory:
             "::test_a_stale_review_marker_is_not_critic",
         ("plugin/lib/stage_line.py", "observed_stages", "findings_cache_path()"):
             "tests/test_stage_line.py::TestObservedStages"
-            "::test_critic_from_a_review_or_a_reflection",
+            "::test_critic_from_a_review",
         ("plugin/lib/critic_consolidate.py", "begin_review", "review_active()"):
             "tests/test_critic_session_guard.py::TestConcurrentDispatchGuard"
             "::test_refuses_while_a_review_is_live_and_leaves_it_intact",

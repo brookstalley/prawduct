@@ -146,6 +146,8 @@ class TestOnePlace:
             text=True, check=True,
         ).stdout.strip()
         (repo / ".prawduct" / ".session-base-tree").write_text(base_tree)
+        # An unmigrated learnings corpus beside changed code: a gate that blocks.
+        (repo / ".prawduct" / "learnings.md").write_text("# L\n\n## a rule\n")
         (repo / "code.py").write_text("x = 2\n")
         _git(repo, "add", "-A")
         _git(repo, "commit", "-q", "-m", "c2")

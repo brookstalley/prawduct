@@ -1862,7 +1862,7 @@ class TestMetadataPathClassification:
     (``.claude/skills/`` for synced framework skills, ``tools/product-hook``)
     were removed — a plugin repo never carries them, and a product's *own*
     skill under ``.claude/skills/`` is product code that must be gated, not
-    excused from the reflection/Critic gates.
+    excused from the Critic gate.
 
     The allowlist's canonical home is ``lib.gitstate`` — ``critic_mode``'s
     mirror was consolidated onto it (STH-2K8R), so these pins target the one

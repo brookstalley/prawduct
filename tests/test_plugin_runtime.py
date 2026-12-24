@@ -5,7 +5,7 @@ ported runtime:
 
   * **Structure** — bin/prawduct-hook is an executable, parseable Python script
     with the sync cluster excised; hooks.json wires the briefing (clear) +
-    Critic/reflection gate (stop) via ${CLAUDE_PLUGIN_ROOT}/bin/, and keeps the
+    Critic gate (stop) via ${CLAUDE_PLUGIN_ROOT}/bin/, and keeps the
     Chunk-1 banner.
   * **Behavioral** — invoked with CLAUDE_PLUGIN_ROOT + CLAUDE_PROJECT_DIR, in-process
     through `tests/_hook_inproc.py` (with the mock git answered in-process, and a
@@ -34,7 +34,7 @@ from pathlib import Path
 import pytest
 
 from _hook_inproc import mock_parity_mismatches, run_hook, write_mock_git
-from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH, scrubbed_env, suite_now, suite_stamp
+from conftest import TEST_NOW_EPOCH, scrubbed_env, suite_now, suite_stamp
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -472,7 +472,6 @@ class TestPluginStopGate:
         artifacts = prawduct / "artifacts"
         artifacts.mkdir(parents=True)
         (artifacts / "build-plan.md").write_text("# Build Plan\n\n## Status\n- [ ] Chunk 1\n")
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-git-baseline").write_text("")
         _make_session_start(prawduct)
         return prawduct
@@ -521,38 +520,15 @@ class TestPluginStopGate:
         assert "run /prawduct:critic with no mode" in result.stderr
 
     def test_stop_passes_with_no_build_plan(self, tmp_path):
-        """No active plan means no CRITIC gate — that is what this pins.
-
-        It used to mean no gate at all, and the reflection is now written into
-        the fixture rather than omitted, because the reflection gate stopped
-        keying on a build plan (#685) and fires on the code diff below whether
-        or not one exists. Isolating this test's subject is what the write buys;
-        the partner beneath it pins the behaviour that changed.
-        """
+        """A session that changed judgeable code with no active plan ends
+        unblocked. The same diff under a plan blocks
+        (`test_stop_blocks_when_critic_findings_absent`)."""
         prawduct = tmp_path / ".prawduct"
         prawduct.mkdir()
         (prawduct / ".session-git-baseline").write_text("")
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         _make_session_start(prawduct)
         result = run_plugin_hook("stop", tmp_path, git_status=" M src/app.py")
         assert result.returncode == 0, (result.stdout, result.stderr)
-
-    def test_stop_blocks_on_reflection_with_no_build_plan(self, tmp_path):
-        """The contrast partner, and the behaviour change stated as a test.
-
-        Same repo, same diff, reflection omitted: this used to exit 0 with an
-        advisory note on stderr. It now blocks, and on REFLECTION rather than
-        CRITIC — the plan-less session is the one whose lesson was never getting
-        written down, which is the whole of #685.
-        """
-        prawduct = tmp_path / ".prawduct"
-        prawduct.mkdir()
-        (prawduct / ".session-git-baseline").write_text("")
-        _make_session_start(prawduct)
-        result = run_plugin_hook("stop", tmp_path, git_status=" M src/app.py")
-        assert result.returncode == 2, (result.stdout, result.stderr)
-        assert "REFLECTION:" in result.stderr
-        assert "CRITIC" not in result.stderr
 
     def test_stop_blocks_when_findings_mtime_exactly_ties_session_start(self, tmp_path):
         """STH-6B4R tie rule: findings_mtime == session_start is NOT fresh.
@@ -596,7 +572,6 @@ class TestPluginStopGateBackgroundDefer:
         artifacts = prawduct / "artifacts"
         artifacts.mkdir(parents=True)
         (artifacts / "build-plan.md").write_text("# Build Plan\n\n## Status\n- [ ] Chunk 1\n")
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-git-baseline").write_text("")
         _make_session_start(prawduct)
         return prawduct
@@ -691,7 +666,6 @@ class TestPluginStopGateRegressions:
         artifacts = prawduct / "artifacts"
         artifacts.mkdir(parents=True)
         (artifacts / "build-plan.md").write_text("# Build Plan\n\n## Status\n- [ ] Chunk 1\n")
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-git-baseline").write_text("")
         _make_session_start(prawduct)
         return prawduct
@@ -736,7 +710,6 @@ class TestPluginStopGateRegressions:
             "**Type:** trivial\n"
             "**Trivial because:** a one-word typo fix in a skill doc.\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-git-baseline").write_text("")
         _make_session_start(prawduct)
         result = run_plugin_hook(
@@ -750,20 +723,30 @@ class TestPluginStopGateRegressions:
     def test_unknown_gate_waiver_key_warns_without_blocking(self, tmp_path):
         # (c) An unknown key in .gates-waived emits a stderr diagnostic but never
         # blocks — unknown keys simply have no effect. Nothing else may block, so
-        # the repo has no build plan (no Critic gate) AND a shaped reflection:
-        # since #685 the reflection gate fires on the code diff below with or
-        # without a plan, so omitting it would make this test pass on the wrong
-        # gate's exit code. Expected: exit 0, with the diagnostic present.
+        # the repo has no build plan (no Critic gate). Expected: exit 0, with the
+        # diagnostic present.
         prawduct = tmp_path / ".prawduct"
         prawduct.mkdir()
         (prawduct / ".session-git-baseline").write_text("")
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         _make_session_start(prawduct)
         (prawduct / ".gates-waived").write_text(json.dumps({"bogus": "not a real gate"}))
         result = run_plugin_hook("stop", tmp_path, git_status=" M src/app.py")
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert "unknown keys" in result.stderr
         assert "bogus" in result.stderr
+
+    def test_a_reflection_waiver_key_is_named_retired_not_unknown(self, tmp_path):
+        """A `.gates-waived` written for the gate that was removed gets the note
+        that says so, not the one for a typo."""
+        prawduct = tmp_path / ".prawduct"
+        prawduct.mkdir()
+        _make_session_start(prawduct)
+        (prawduct / ".gates-waived").write_text(json.dumps({"reflection": "spike branch"}))
+        result = run_plugin_hook("stop", tmp_path, git_status=" M src/app.py")
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert "retired keys (no effect): reflection" in result.stderr
+        assert "unknown keys" not in result.stderr
+        assert "reflection: waived" not in result.stderr
 
 
 class TestStopGateAttribution:
@@ -778,31 +761,12 @@ class TestStopGateAttribution:
         (prawduct / "artifacts" / "build-plan.md").write_text(
             "# Build Plan\n\n## Status\n- [ ] Chunk 1\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-git-baseline").write_text("")
         _make_session_start(prawduct)
         result = run_plugin_hook("stop", tmp_path, git_status=" M src/app.py")
         assert result.returncode == 2, (result.stdout, result.stderr)
         assert "gate: critic-review" in result.stderr
         assert f"prawduct v{self.PLUGIN_VERSION}" in result.stderr
-
-    def test_reflection_block_names_gate(self, tmp_path):
-        # Critic satisfied (fresh blocking-free findings) but reflection missing
-        # -> only the reflection gate blocks, and it carries its own attribution.
-        prawduct = tmp_path / ".prawduct"
-        (prawduct / "artifacts").mkdir(parents=True)
-        (prawduct / "artifacts" / "build-plan.md").write_text(
-            "# Build Plan\n\n## Status\n- [ ] Chunk 1\n"
-        )
-        (prawduct / ".session-git-baseline").write_text("")
-        _make_session_start(prawduct)
-        (prawduct / ".critic-findings.json").write_text(json.dumps({
-            "findings": [], "files_reviewed": ["src/app.py"], "summary": "No issues found.",
-        }))
-        result = run_plugin_hook("stop", tmp_path, git_status=" M src/app.py")
-        assert result.returncode == 2, (result.stdout, result.stderr)
-        assert "REFLECTION" in result.stderr
-        assert "gate: reflection" in result.stderr
 
 
 class TestPluginRuntimeNamespacing:

@@ -61,25 +61,21 @@ def _session_set() -> set[str]:
 def _boundary_deleted() -> set[str]:
     """Site 4, parsed from ``_boundary_close_session``'s own source.
 
-    Both forms the loop uses: the hoisted ``_SESSION_RESET_DELETES`` tuple it
-    seeds from, and the ``doomed.insert(0, "…")`` that adds the reflection once
-    it has been safely archived. Read from the source rather than transcribed —
+    The hoisted ``_SESSION_RESET_DELETES`` tuple the loop walks. Read from the
+    source rather than transcribed —
     a copy here would drift the first time the loop changed, and a registry test
-    that drifts is worse than none. The seeding line is asserted so that moving
+    that drifts is worse than none. The loop line is asserted so that moving
     the list again fails HERE, loudly, instead of silently reading a constant the
     boundary no longer uses.
     """
     names = set(_hook._SESSION_RESET_DELETES)
     assert names, "`_SESSION_RESET_DELETES` is empty — the test would be vacuous"
     source = inspect.getsource(_hook._boundary_close_session)
-    assert "doomed = list(_SESSION_RESET_DELETES)" in source, (
-        "the boundary no longer seeds its deletion list from "
+    assert "for name in _SESSION_RESET_DELETES:" in source, (
+        "the boundary no longer takes its deletion list from "
         "`_SESSION_RESET_DELETES` — re-point this reader rather than "
         "transcribing the list, which would make this test a fifth site"
     )
-    for inserted in re.findall(r'doomed\.insert\(\d+,\s*"([^"]+)"\)', source):
-        names.add(inserted)
-    assert names, "parsed no names from the deletion loop — the test would be vacuous"
     return {f".prawduct/{name}" for name in names}
 
 
@@ -219,8 +215,7 @@ class TestSiteFourTheBoundaryDisposition:
         assert ".prawduct/.session-start" in _boundary_deleted()
         assert ".prawduct/.session-base-tree" in _boundary_deleted()
         assert ".prawduct/.gates-waived" in _boundary_deleted()
-        # Conditionally inserted once the reflection is safely archived, and the
-        # parser has to see that form too.
+        # Nothing writes this one any more; a leftover is still cleared.
         assert ".prawduct/.session-reflected" in _boundary_deleted()
 
 

@@ -1978,28 +1978,16 @@ RESCUE_UNREADABLE = "unreadable"
 
 class HandoffResult(NamedTuple):
     """Outcome of a handoff generation: was it written, and what became of the
-    notes and of the reflection — the two agent-authored inputs the boundary
-    deletes, each only once its text is durably in the handoff."""
+    notes, which the boundary deletes only once their text is durably in the
+    handoff."""
 
     written: bool
     notes_state: str
-    # Same vocabulary as the notes (absent / empty / carried / unreadable /
-    # undelivered), because the deletion site asks the same question of both.
-    reflection_state: str = NOTES_ABSENT
 
     @property
     def notes_consumed(self) -> bool:
         """True when the notes file may be deleted without losing anything."""
         return self.notes_state in (NOTES_CARRIED, NOTES_EMPTY)
-
-    @property
-    def reflection_consumed(self) -> bool:
-        """True when `.session-reflected` may be deleted without losing anything:
-        its text reached the written handoff, or there was no text to carry.
-        Unreadable and undelivered are NOT consumed — the handoff is the only
-        carrier now (no archive), so deleting on either loses the reflection
-        permanently and silently."""
-        return self.reflection_state in (NOTES_CARRIED, NOTES_EMPTY, NOTES_ABSENT)
 
 
 class HandoffRender(NamedTuple):
@@ -2015,7 +2003,6 @@ class HandoffRender(NamedTuple):
     text: str
     notes_state: str
     rescue_state: str
-    reflection_state: str = NOTES_ABSENT
 
 
 def _read_handoff_notes(prawduct_dir: Path) -> tuple[str, str]:
@@ -2078,7 +2065,7 @@ def _read_inherited_notes(prawduct_dir: Path) -> InheritedNotes:
     first: the notes heading, then the begin fence before any other section,
     then the first end fence after it. Agent text the renderer embeds is
     defanged, so that end fence is the generator's own; anything later in the
-    file (a quoted reflection, a rescued body, review findings) is never
+    file (a rescued body, review findings) is never
     consulted. An undecodable handoff is read lossily, as the rescue path reads
     it: replacement characters in a carried note beat a deleted one.
 
@@ -2274,9 +2261,7 @@ def render_session_handoff(project_dir: Path) -> HandoffRender:
         # read, so it cannot be folded in, so writing would destroy content that
         # may be the previous agent's only forward context. Rendering stops here
         # and reports the state; the writer declines and narrates it.
-        return HandoffRender(
-            "", notes_state, rescue_state, _unread_reflection_state(prawduct_dir)
-        )
+        return HandoffRender("", notes_state, rescue_state)
     if rescued:
         sections.append("## Preserved: Hand-Authored Handoff")
         sections.append(
@@ -2340,36 +2325,14 @@ def render_session_handoff(project_dir: Path) -> HandoffRender:
                 sections.append("```")
         sections.append("")
 
-    # 2. Session reflection (from .session-reflected). This handoff is the ONLY
-    #    thing that carries it across a boundary — `_boundary_close_session`
-    #    generates the handoff and then unlinks the file, and nothing archives it.
-    #    The state is returned, not inferred from the text: "there was no
-    #    reflection" and "the reflection could not be read" demand opposite
-    #    handling at the deletion site (kept vs. removed), exactly as the notes.
-    reflected_path = prawduct_dir / ".session-reflected"
-    reflection_state = NOTES_ABSENT
-    if reflected_path.is_file():
-        try:
-            reflection = reflected_path.read_text(encoding="utf-8").strip()
-        except (UnicodeDecodeError, OSError):
-            reflection_state = NOTES_UNREADABLE
-        else:
-            if reflection:
-                sections.append("## Previous Session Reflection")
-                sections.append(reflection)
-                sections.append("")
-                reflection_state = NOTES_CARRIED
-            else:
-                reflection_state = NOTES_EMPTY
-
-    # 3. Critic findings summary
+    # 2. Critic findings summary
     critic_summary = _summarize_critic_findings(prawduct_dir, project_dir, facts=facts)
     if critic_summary:
         sections.append("## Critic Findings")
         sections.append(critic_summary)
         sections.append("")
 
-    # 3b. Tests the saved run passed only on retry. A green that needed a
+    # 2b. Tests the saved run passed only on retry. A green that needed a
     #     retry is still a green, so nothing else carries these past /clear,
     #     and a flake nobody files is the race the retry hid.
     flakes = gates.saved_flaky_lines(project_dir, prefix="- ")
@@ -2382,7 +2345,7 @@ def render_session_handoff(project_dir: Path) -> HandoffRender:
         )
         sections.append("")
 
-    # 4. Files changed during session
+    # 3. Files changed during session
     if changed:
         sections.append("## Files Changed This Session")
         for f in changed[:20]:  # Cap at 20 to keep handoff manageable
@@ -2391,7 +2354,7 @@ def render_session_handoff(project_dir: Path) -> HandoffRender:
             sections.append(f"- ... and {len(changed) - 20} more")
         sections.append("")
 
-    # 5. Commits made during session
+    # 4. Commits made during session
     if commits:
         sections.append("## Commits This Session")
         for c in commits[:10]:
@@ -2409,21 +2372,11 @@ def render_session_handoff(project_dir: Path) -> HandoffRender:
     # Non-empty notes always push past header_len, so an empty render can never
     # coincide with notes pending — nothing is dropped by returning "".
     text = "\n".join(sections) + "\n" if len(sections) > header_len else ""
-    return HandoffRender(text, notes_state, rescue_state, reflection_state)
-
-
-def _unread_reflection_state(prawduct_dir: Path) -> str:
-    """The reflection's state on a render that returned before reading it: a
-    file that exists was NOT delivered; no file is simply absent."""
-    return (
-        NOTES_UNDELIVERED
-        if (prawduct_dir / ".session-reflected").is_file()
-        else NOTES_ABSENT
-    )
+    return HandoffRender(text, notes_state, rescue_state)
 
 
 def _undelivered(state: str) -> str:
-    """A carried input whose handoff was never written is undelivered; every
+    """A carried note whose handoff was never written is undelivered; every
     other state already says what happened to it."""
     return NOTES_UNDELIVERED if state == NOTES_CARRIED else state
 
@@ -2433,7 +2386,7 @@ def generate_session_handoff(project_dir: Path) -> HandoffResult:
 
     Called during /clear BEFORE session files are deleted. The content comes
     from :func:`render_session_handoff` (the model-authored forward notes, any
-    hand-authored handoff being rescued, WIP context, session reflection, critic
+    hand-authored handoff being rescued, WIP context, critic
     findings, files changed, and commits made during the session); this function
     owns only the two things a preview must not do — writing the file, and
     narrating the failures to the audience that can act on them.
@@ -2445,7 +2398,7 @@ def generate_session_handoff(project_dir: Path) -> HandoffResult:
     """
     prawduct_dir = gitstate.get_prawduct_dir(project_dir)
     if not prawduct_dir.is_dir():
-        return HandoffResult(False, NOTES_ABSENT, NOTES_ABSENT)
+        return HandoffResult(False, NOTES_ABSENT)
 
     rendered = render_session_handoff(project_dir)
     notes_state = rendered.notes_state
@@ -2461,16 +2414,14 @@ def generate_session_handoff(project_dir: Path) -> HandoffResult:
             "earlier session, and this session's context is NOT in it. Move or fix "
             f"that file, then write forward notes to `.prawduct/{HANDOFF_NOTES_NAME}`."
         )
-        return HandoffResult(
-            False, _undelivered(notes_state), _undelivered(rendered.reflection_state)
-        )
+        return HandoffResult(False, _undelivered(notes_state))
 
     if rendered.text:
         try:
             # Atomic: the next session's briefing reads this file, and a torn
             # handoff silently loses cross-session context.
             atomic_write_text(prawduct_dir / ".session-handoff.md", rendered.text)
-            return HandoffResult(True, notes_state, rendered.reflection_state)
+            return HandoffResult(True, notes_state)
         except Exception as exc:  # prawduct:allow prawduct/broad-except -- handoff write must never block clear
             # Fails soft, but never silent — degrading gracefully and narrating
             # false success are not the same thing. This half is the operator's:
@@ -2488,10 +2439,8 @@ def generate_session_handoff(project_dir: Path) -> HandoffResult:
                 ),
                 file=sys.stderr,
             )
-            return HandoffResult(
-                False, _undelivered(notes_state), _undelivered(rendered.reflection_state)
-            )
-    return HandoffResult(False, notes_state, rendered.reflection_state)
+            return HandoffResult(False, _undelivered(notes_state))
+    return HandoffResult(False, notes_state)
 
 
 def handoff_cmd(project_dir: Path, argv: list[str]) -> int:
@@ -2586,9 +2535,9 @@ def _check_previous_session_gates(project_dir: Path) -> list[str]:
     prawduct_dir = gitstate.get_prawduct_dir(project_dir)
     warnings: list[str] = []
 
-    # Both gates at session end read the session's WORK span (what it
+    # The gates at session end read the session's WORK span (what it
     # authored, committed work included), so this advisory reads it too:
-    # judgeable work in the span is what either gate can fire on.
+    # judgeable work in the span is what they can fire on.
     span = gates.session_work_span(project_dir)
     if not span["judgeable"]:
         return warnings
@@ -2597,21 +2546,7 @@ def _check_previous_session_gates(project_dir: Path) -> list[str]:
     # after this check runs, so waivers never carry past the gate they covered).
     waivers = gates._read_gates_waived(prawduct_dir)
 
-    # Gate 1: Reflection — the SAME predicate cmd_stop's Gate 1 blocks on:
-    # judgeable code in the session's work span, and a reflection graded by
-    # SHAPE (`gates.reflection_shape`), never by a character count. "Doc-only"
-    # for THIS gate is the span's own judgeability answer.
-    if span["judgeable"] and "reflection" not in waivers:
-        reflected_file = prawduct_dir / ".session-reflected"
-        try:
-            text = reflected_file.read_text() if reflected_file.is_file() else ""
-        except (UnicodeDecodeError, OSError):
-            text = ""
-        shaped, _missing = gates.reflection_shape(text)
-        if not shaped:
-            warnings.append("reflection not captured")
-
-    # Gate 2: Critic review (only when building against an active plan).
+    # Critic review (only when building against an active plan).
     # STH-4F7C: delegates to the shared lib/gates.py session gate — the same
     # composed-coverage verdict cmd_stop blocks on (kernel-v3 chunk 04), so
     # the advisory and the blocking gate can never diverge. Advisory tone:

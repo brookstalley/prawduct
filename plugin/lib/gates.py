@@ -1547,7 +1547,7 @@ def _validate_evidence_schema(evidence: dict) -> tuple[bool, str]:
 def _read_gates_waived(prawduct_dir: Path) -> dict[str, str]:
     """Load .gates-waived JSON. Returns {} if missing or invalid.
 
-    Format: {"critic": "reason", "reflection": "reason"}.
+    Format: {"critic": "reason", "learnings": "reason"}.
     Each present key signals "this gate does not apply to the current work."
     The agent writes this file when work is genuinely N/A for that gate
     (e.g., a docs-only refactor). The file
@@ -1584,7 +1584,7 @@ def background_tasks_in_flight(event) -> tuple[bool, list[str]]:
 
     When a coordinating agent launches a background ``Workflow``/``Task`` and
     yields, the Stop hook fires while the diff is still being produced — the
-    Critic/reflection gate would block on "files changed, no review yet" even
+    Critic gate would block on "files changed, no review yet" even
     though there is nothing to review yet AND the session cannot actually end
     (the harness re-wakes it when the job lands). This helper detects that state
     so the gate can DEFER (not skip) the block to a later Stop.
@@ -1612,11 +1612,11 @@ def background_tasks_in_flight(event) -> tuple[bool, list[str]]:
     return True, list(labels)
 
 
-#: The gates a ``RUNNING`` + ``DO NOT CLEAR`` turn defers — the SESSION-END gates,
+#: The gates a ``RUNNING`` + ``DO NOT CLEAR`` turn defers — the SESSION-END gate,
 #: keyed by their ``hooks/gates.json`` ids. Everything else a Stop can raise
 #: (the learnings gates) is not about whether the session is
 #: ending, so it keeps blocking on such a turn.
-VERDICT_DEFERRED_GATES = frozenset({"reflection", "critic"})
+VERDICT_DEFERRED_GATES = frozenset({"critic"})
 
 
 def _last_message(event) -> str | None:
@@ -1632,18 +1632,18 @@ def turn_declares_in_flight(event) -> tuple[bool, str | None]:
     """Decide whether the turn that just ended told the user NOT to end the
     session, from the Stop-hook ``last_assistant_message`` field.
 
-    The Stop hook fires at every turn end, while the reflection and Critic
-    gates are about session end. A turn whose close says ``RUNNING`` and
+    The Stop hook fires at every turn end, while the Critic gate is about
+    session end. A turn whose close says ``RUNNING`` and
     ``DO NOT CLEAR`` is the agent's own statement that it is
-    still working — a review in flight, a delegate the notes do not yet describe — so both
-    gates DEFER to the next Stop. Both, by owner ruling: the label is a
+    still working — a review in flight, a delegate the notes do not yet describe — so the
+    gate DEFERS to the next Stop. By owner ruling: the label is a
     required, user-facing claim, so misusing it to dodge a gate is visible to
     the person it misleads. The deferral is stateless: the next
-    turn that closes on anything else is a session end, and the gates fire.
+    turn that closes on anything else is a session end, and the gate fires.
 
     ``DO NOT CLEAR`` under ``YOUR TURN`` or ``COMPLETE`` does NOT defer. A turn
     that hands the session over is one the reader may clear, hours or days
-    later, so it faces the session-end gates like any other. The Stop hook
+    later, so it faces the session-end gate like any other. The Stop hook
     records, without refusing, ``COMPLETE`` with ``DO NOT CLEAR``, and
     ``YOUR TURN`` with it unless it observes work a clear would kill
     (:func:`turn_contradicts_its_verdict`). A pending question is never a
@@ -2479,45 +2479,6 @@ def _session_authored_paths(
     if dropped is not None:
         dropped.extend(found_dropped)
     return authored
-
-
-#: The two lines a reflection must carry, and the words the blocker uses for
-#: each. A reflection is graded on SHAPE because length graded nothing: the
-#: floor it replaces passed any fifty characters, so "did the chunk, tests
-#: green" scored the same as a reflection that found a root cause.
-#:
-#: Substring tests, case-insensitive, anywhere in the text — deliberately the
-#: weakest check that can tell the two shapes apart. Anything stronger is
-#: prose-parsing, which `docs/norms.md` § Deliberate Non-Design forbids, and
-#: which would grade an agent's phrasing rather than whether it did the work.
-_REFLECTION_EXPECTED_VS_ACTUAL = (
-    'what you expected vs. what actually happened (the words "expected" and '
-    '"actual")'
-)
-_REFLECTION_ROOT_CAUSE = (
-    'the root cause when something went wrong, or "no defect" when nothing did'
-)
-_REFLECTION_CAUSE_TOKENS = ("root cause", "root-cause", "no defect")
-
-
-def reflection_shape(text: str) -> "tuple[bool, list[str]]":
-    """``(ok, missing)`` for a session reflection's SHAPE.
-
-    ``ok`` when the text names both what was expected and what was actual, AND
-    either a root cause or its explicit absence. ``missing`` names each absent
-    line in the wording the reflection blocker prints, so the operator reads
-    one phrasing wherever they meet it rather than two that drifted.
-
-    Never raises: a non-string (a caller that read nothing) is treated as empty
-    text, which is the maximally-missing answer and the one that blocks.
-    """
-    lowered = (text or "").lower() if isinstance(text, str) else ""
-    missing: list[str] = []
-    if "expected" not in lowered or "actual" not in lowered:
-        missing.append(_REFLECTION_EXPECTED_VS_ACTUAL)
-    if not any(token in lowered for token in _REFLECTION_CAUSE_TOKENS):
-        missing.append(_REFLECTION_ROOT_CAUSE)
-    return not missing, missing
 
 
 def _cached_diff_fn(project_dir: Path):

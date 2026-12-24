@@ -18,10 +18,10 @@ verdict — so that form is read too: a turn whose last line is not a one-line
 close, and which has no asks block, is read the old way.
 
 Code reads the close for one reason: the Stop hook fires at EVERY turn end, but
-its reflection and Critic gates are about SESSION end, and the agent's clear
+its Critic gate is about SESSION end, and the agent's clear
 verdict is the agent's own statement of which one this is. A turn that says
 ``RUNNING`` and ``DO NOT CLEAR`` is telling the user it is still working, so
-those gates defer to the next turn that does not
+that gate defers to the next turn that does not
 (``lib/gates.turn_declares_in_flight``).
 
 Because that reading relaxes an authority gate, it is deliberately narrow — a
@@ -177,8 +177,7 @@ ASKS_HEADER = "**Needs you:**"
 STAGE_LABEL = "Stage:"
 
 #: The build cycle's stages, in cycle order: understand, plan, build, verify
-#: (testing), then Critic and reflect, which both count as ``critic``. A line
-#: naming several lists them in this order, and the reader returns them in it.
+#: (testing), Critic. A line naming several lists them in this order, and the reader returns them in it.
 STAGES: tuple[str, ...] = ("understanding", "planning", "building", "testing", "critic")
 
 #: The one value that is not a stage: a governed session outside a build cycle.

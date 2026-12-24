@@ -20,7 +20,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-from conftest import SHAPED_REFLECTION
 from test_cumulative_gate import (
     _advanced_base_repo,
     _branch_repo,
@@ -341,8 +340,8 @@ class TestExplainUncoveredNeverRaises:
 
 def _stop_session(tmp_path: Path) -> Path:
     """A feature-branch session whose Stop reaches the Critic gate's
-    uncovered block: an active plan, reflection satisfied, and an
-    uncommitted judgeable edit nobody reviewed."""
+    uncovered block: an active plan and an uncommitted judgeable edit nobody
+    reviewed."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -356,7 +355,6 @@ def _stop_session(tmp_path: Path) -> Path:
         "# Build Plan\n\n## Status\n\n- [ ] Chunk 01: work\n"
     )
     (prawduct / ".session-base-tree").write_text(_tree(repo))
-    (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
     (repo / "feature.py").write_text("y = 2\n")
     return repo
 

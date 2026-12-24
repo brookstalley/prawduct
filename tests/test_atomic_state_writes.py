@@ -166,7 +166,7 @@ class TestConvertedWriteSites:
     def test_handoff_written_atomically_no_residue(self, tmp_path, monkeypatch):
         pr = tmp_path / ".prawduct"
         pr.mkdir()
-        (pr / ".session-reflected").write_text("a reflection long enough to persist")
+        (pr / ".handoff-notes.md").write_text("notes for the next session")
         monkeypatch.setattr(briefing.gitstate, "_get_session_changed_files", lambda d: [])
         monkeypatch.setattr(briefing, "_git_session_commits", lambda d: [])
         briefing.generate_session_handoff(tmp_path)

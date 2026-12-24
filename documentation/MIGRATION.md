@@ -111,7 +111,7 @@ prawduct ever placed," only known framework files.
 
 - **Verify.** `/prawduct:doctor` confirms the repo is on the plugin and the governance surface
   is intact.
-- **Governance** now comes from the plugin: the Stop hook's Critic + reflection gates, the
+- **Governance** now comes from the plugin: the Stop hook's Critic gate, the
   SessionStart briefing + banner + guidance digest. Skills are `/prawduct:*`.
 - **Updates** arrive via the marketplace with zero repo diff. The version banner shows the
   current version and, on a bump, what changed.

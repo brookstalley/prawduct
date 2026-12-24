@@ -1,13 +1,13 @@
 """Editing the `build_plan:` key of project-state.yaml cannot switch off a gate (#856).
 
 Removing `build_plan:` was once recorded as "verified inert to tooling" while it
-silently downgraded the reflection gate and turned the Critic gate off, through
+silently turned the Critic gate off, through
 `gates._has_build_plan_in_state`. A later `active_build_plan: null` clearing did
 the same through a different key. Both were caught only in review.
 
 What is pinned here is the DECIDED half: while an active build-plan FILE governs
-the work, the state key is not what decides whether the Critic or reflection gate
-runs, so any spelling of "the key is gone" must leave both at full strength. The
+the work, the state key is not what decides whether the Critic gate
+runs, so any spelling of "the key is gone" must leave it at full strength. The
 spellings are the key absent, present with a null value, present with no value,
 and `active_build_plan` nulled.
 
@@ -48,18 +48,6 @@ def test_critic_gate_still_fires_with_state_key_edited(tmp_path, spelling):
         f"stdout={result.stdout!r} stderr={result.stderr!r}"
     )
     assert "CRITIC" in result.stderr, result.stderr
-
-
-@pytest.mark.parametrize("spelling", sorted(_STATE_SPELLINGS))
-def test_reflection_gate_still_fires_with_state_key_edited(tmp_path, spelling):
-    prawduct = _with_state(tmp_path, _STATE_SPELLINGS[spelling])
-    (prawduct / ".session-reflected").write_text("")
-    result = _run_stop(tmp_path, status=_CODE_DIFF)
-    assert result.returncode == 2, (
-        f"{spelling}: the reflection gate went quiet when the state key changed. "
-        f"stdout={result.stdout!r} stderr={result.stderr!r}"
-    )
-    assert "REFLECTION" in result.stderr, result.stderr
 
 
 def test_control_critic_gate_is_not_simply_always_on(tmp_path):

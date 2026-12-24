@@ -955,7 +955,7 @@ def git_has_changes(project_dir: Path, status_output: str | None = None) -> str:
 
 
 # Paths that are framework/session metadata — changes to these should
-# never trigger reflection or Critic gates. Plugin-only: product-owned state
+# never trigger the Critic gate. Plugin-only: product-owned state
 # and the committed install reference. The file-sync-era entries
 # (``.claude/skills/`` for synced framework skills, ``tools/product-hook``)
 # are intentionally absent — a plugin repo never carries them, and a

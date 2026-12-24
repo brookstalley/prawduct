@@ -1124,15 +1124,12 @@ def _pointer_plan_repo(tmp_path: Path) -> Path:
 
 
 def _stop_with_code_changes(wt: Path, tmp_path: Path) -> subprocess.CompletedProcess:
-    """Run `stop` in ``wt`` after an uncommitted code change, reflection
-    pre-satisfied so the only gate a block can come from is the Critic's. A
+    """Run `stop` in ``wt`` after an uncommitted code change, so the only gate a
+    block can come from is the Critic's. A
     fake `gh` shadows the real one: the PR gate's probe must not reach a
     network from a test."""
-    from conftest import SHAPED_REFLECTION  # noqa: PLC0415 — test-local import
-
     (wt / "src").mkdir(exist_ok=True)
     (wt / "src" / "app.py").write_text("print('work')\n")
-    (wt / ".prawduct" / ".session-reflected").write_text(SHAPED_REFLECTION)
     fake_bin = tmp_path / "_fake_bin"
     fake_bin.mkdir(exist_ok=True)
     gh = fake_bin / "gh"

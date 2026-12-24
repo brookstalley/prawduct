@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 
 from _hook_inproc import run_hook
-from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now
+from conftest import scrubbed_env, suite_now
 from lib import critic_consolidate, critic_mode, evidence, gates, review_lane, work_unit
 from lib.critic_mode import infer_mode
 from test_critic_mode_inference import _checkout_new_branch, _commit, _git, _init_repo, _write
@@ -530,7 +530,6 @@ class TestAfterTheLanesReview:
 
 
 def _arm_stop(prawduct: Path) -> None:
-    (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
     (prawduct / ".session-git-baseline").write_text("")
     ts = suite_now() - timedelta(seconds=60)
     (prawduct / ".session-start").write_text(ts.strftime("%Y-%m-%dT%H:%M:%SZ"))

@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 
 from _hook_inproc import run_hook, write_mock_git
-from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now
+from conftest import scrubbed_env, suite_now
 
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
@@ -69,12 +69,9 @@ def _run_stop(
 
 def _active_plan_repo(tmp_path: Path, *, chunk_type: str) -> Path:
     """An active-build-plan fixture whose single current chunk declares
-    `**Type:** <chunk_type>`. Reflection is pre-satisfied — with
-    `SHAPED_REFLECTION`, since the gate grades shape rather than length (#685) —
-    so the *only* gate in play is the Critic gate; a non-CRITIC block would be a
-    confounder, and after #685 the reflection gate fires on this fixture's code
-    diff whether or not its plan is active. No `.critic-findings.json` is
-    written: the gate fires unless the Type carves it out."""
+    `**Type:** <chunk_type>`. The *only* gate in play is the Critic gate. No
+    `.critic-findings.json` is written: the gate fires unless the Type carves it
+    out."""
     prawduct = tmp_path / ".prawduct"
     artifacts = prawduct / "artifacts"
     artifacts.mkdir(parents=True)
@@ -83,7 +80,6 @@ def _active_plan_repo(tmp_path: Path, *, chunk_type: str) -> Path:
         "## Status\n- [ ] Chunk 01: Demo\n\n"
         f"### Chunk 01: Demo\n**Type:** {chunk_type}\n\nBody.\n"
     )
-    (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
     (prawduct / ".session-git-baseline").write_text("")
     ts = suite_now() - timedelta(seconds=60)
     (prawduct / ".session-start").write_text(ts.strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -640,7 +636,6 @@ class TestGateReadsTheBranchsPlanNotThePointer:
             "# Build Plan\n\n## Status\n- [ ] Chunk 01: Mine\n\n"
             f"### Chunk 01: Mine\n**Type:** {branch_type}\n\nBody.\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-git-baseline").write_text("")
         ts = suite_now() - timedelta(seconds=60)
         (prawduct / ".session-start").write_text(ts.strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -751,15 +746,6 @@ class TestGateReadsTheBranchsPlanNotThePointer:
         beneath it came from the branch's plan — one question answered from two
         places, at the gate that decides whether the rest happen.
 
-        **Narrowed on 2026-09-02 (#685), not weakened: this used to say
-        "the reflection and Critic gates", and the reflection half is no longer
-        true.** That gate stopped asking whether a plan is active and now asks
-        whether this session changed judgeable code, so `has_build_plan` decides
-        nothing for it — a planless session with a code diff blocks. The
-        assertion below is unchanged and still discriminates, because the
-        fixture pre-satisfies reflection; the added negative pins that, so the
-        exit code can only have come from the gate this test names.
-
         This fixture was built to discriminate the box-counting arm: the
         POINTER's plan is entirely ticked and the BRANCH's has an open chunk.
         Since #1051 (ST2) no box is read here at all — `has_build_plan` is
@@ -781,7 +767,6 @@ class TestGateReadsTheBranchsPlanNotThePointer:
             "# Build Plan\n\n## Status\n- [ ] Chunk 01: in progress\n\n"
             "### Chunk 01: in progress\n**Type:** code\n\nBody.\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-git-baseline").write_text("")
         ts = suite_now() - timedelta(seconds=60)
         (prawduct / ".session-start").write_text(ts.strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -792,10 +777,6 @@ class TestGateReadsTheBranchsPlanNotThePointer:
             f"the Critic gate must fire. stdout={result.stdout!r} stderr={result.stderr!r}"
         )
         assert "CRITIC" in result.stderr
-        assert "REFLECTION:" not in result.stderr, (
-            "the exit code must come from the Critic gate, not from the "
-            f"reflection gate this fixture pre-satisfies. stderr={result.stderr!r}"
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -805,8 +786,8 @@ class TestGateReadsTheBranchsPlanNotThePointer:
 
 def _bound_plan_repo(tmp_path: Path, *, ticked: tuple[bool, ...], claims: str = "main") -> Path:
     """A plan that CLAIMS ``claims`` (frontmatter `branch:`), with one Status box
-    per entry of ``ticked`` and a `code` chunk heading for each. Reflection is
-    pre-satisfied, so the Critic gate is the only one in play."""
+    per entry of ``ticked`` and a `code` chunk heading for each. The Critic gate
+    is the only one in play."""
     prawduct = tmp_path / ".prawduct"
     artifacts = prawduct / "artifacts"
     artifacts.mkdir(parents=True)
@@ -820,7 +801,6 @@ def _bound_plan_repo(tmp_path: Path, *, ticked: tuple[bool, ...], claims: str = 
         f"---\nartifact: build-plan\nscope: unit\nbranch: {claims}\n---\n\n"
         f"# Build Plan\n\n## Status\n{boxes}\n## Build Chunks\n\n{bodies}"
     )
-    (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
     (prawduct / ".session-git-baseline").write_text("")
     ts = suite_now() - timedelta(seconds=60)
     (prawduct / ".session-start").write_text(ts.strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -917,7 +897,6 @@ class TestTheCarveoutReadsTheFirstOpenChunk:
             "## Build Chunks\n\n### Chunk 01: built\n**Type:** code\n\nBody.\n\n"
             "### Chunk 02: handoff\n**Type:** designer-handoff\n\nBody.\n"
         )
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-git-baseline").write_text("")
         ts = suite_now() - timedelta(seconds=60)
         (prawduct / ".session-start").write_text(ts.strftime("%Y-%m-%dT%H:%M:%SZ"))

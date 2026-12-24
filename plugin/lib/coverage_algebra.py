@@ -158,7 +158,7 @@ def judgeable_files(paths: "list[str] | None") -> list[str]:
 
 
 #: Records ABOUT the work, as opposed to the work itself: governance state,
-#: specs, plans, the change log, learnings, reflections. A review READS these
+#: specs, plans, the change log, learnings. A review READS these
 #: to judge by; it does not rate them.
 #:
 #: ``.claude/rules/learnings/`` is here because the v2 cutover moved the corpus

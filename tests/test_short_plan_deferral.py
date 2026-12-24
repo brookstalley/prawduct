@@ -36,7 +36,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now
+from conftest import scrubbed_env, suite_now
 from _hook_inproc import run_hook
 from lib import critic_mode, evidence, gates, plan_index, work_unit
 from lib.critic_mode import infer_mode
@@ -468,7 +468,6 @@ class TestProseCarriesTheConstant:
 
 def _arm_stop(prawduct: Path) -> None:
     """Pre-satisfy every gate but the Critic one, as the sibling harnesses do."""
-    (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
     (prawduct / ".session-git-baseline").write_text("")
     ts = suite_now() - timedelta(seconds=60)
     (prawduct / ".session-start").write_text(ts.strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -514,14 +513,14 @@ class TestStopGateOnShortPlans:
 
     def test_the_advisory_rides_the_block_when_another_gate_blocks(self, tmp_path: Path):
         """#822: exit 2 used to drop the queued advisory. Same non-final chunk,
-        plus an unshaped reflection over judgeable work, so the reflection gate
+        plus an unmigrated legacy learnings corpus, so the learnings gate
         blocks while the Critic gate only defers."""
         prawduct = _short_plan_branch(tmp_path)
         _arm_stop(prawduct)
-        (prawduct / ".session-reflected").write_text("did stuff\n")
+        (prawduct / "learnings.md").write_text("# L\n\n## a rule\n")
         result = _run_stop(tmp_path)
         assert result.returncode == 2, result.stderr
-        assert "REFLECTION:" in result.stderr
+        assert "LEARNINGS UNMIGRATED" in result.stderr
         assert "ADVISORIES (not blocking):" in result.stderr
         advisories = result.stderr.split("ADVISORIES (not blocking):", 1)[1]
         assert "deferred-boundary-review" in advisories

@@ -32,7 +32,6 @@ import pytest
 from _hook_inproc import run_hook, write_mock_git
 from lib import core
 from conftest import (
-    SHAPED_REFLECTION,
     V2_MANIFEST,
     pre_session_git_env,
     scrubbed_env,
@@ -69,8 +68,8 @@ def _run_stop(
 
 
 def _active_plan_repo(tmp_path: Path, *, chunk_type: str = "code") -> Path:
-    """Active-build-plan fixture. Reflection is pre-satisfied so the Critic gate
-    (freshness or abandoned) is the only gate in play. No findings written."""
+    """Active-build-plan fixture. The Critic gate (freshness or abandoned) is the
+    only gate in play. No findings written."""
     prawduct = tmp_path / ".prawduct"
     artifacts = prawduct / "artifacts"
     artifacts.mkdir(parents=True)
@@ -79,7 +78,6 @@ def _active_plan_repo(tmp_path: Path, *, chunk_type: str = "code") -> Path:
         "## Status\n- [ ] Chunk 01: Demo\n\n"
         f"### Chunk 01: Demo\n**Type:** {chunk_type}\n\nBody.\n"
     )
-    (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
     (prawduct / ".session-git-baseline").write_text("")
     (prawduct / ".session-start").write_text(suite_stamp(-60))
     return prawduct
@@ -282,7 +280,6 @@ class TestNoFalsePositive:
         *build-plan* review — same firing conditions as the Critic gate."""
         prawduct = tmp_path / ".prawduct"
         prawduct.mkdir(parents=True)
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-git-baseline").write_text("")
         (prawduct / ".session-start").write_text(suite_stamp(-60))
         _set_marker(prawduct)
@@ -649,14 +646,12 @@ class TestASelfHealSurvivesTheSessionBoundary:
             "the backstop below consolidates from"
         )
 
-        # The new session does what a new session does: it edits, and it
-        # reflects. The boundary re-captured the git baseline and consumed the
-        # reflection, so both have to come back or Stop never reaches the gate
-        # under test — and the assertions below would pass on a Stop that judged
-        # nothing. A NEW file, because the baseline already carries a modified
+        # The new session does what a new session does: it edits. The boundary
+        # re-captured the git baseline, so without an edit Stop never reaches the
+        # gate under test — and the assertions below would pass on a Stop that
+        # judged nothing. A NEW file, because the baseline already carries a modified
         # `src/app.py`: editing it again leaves `git status` byte-identical.
         (repo / "src" / "new.py").write_text("y = 1\n")
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         result = run_hook(
             "stop", env=env, cwd=repo,
         )

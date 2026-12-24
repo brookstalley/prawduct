@@ -1,4 +1,4 @@
-"""Recorded Codex Stop shapes and the reflection-only boundary."""
+"""Recorded Codex Stop shapes: it runs no session-end gate and says so."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ SCRIPT = REPO / "adapters" / "codex" / "stop.py"
 PLUGIN = REPO / "plugin"
 REGISTERED = {gate["id"] for gate in
               json.loads((PLUGIN / "hooks" / "gates.json").read_text())["gates"]}
-UNCOVERED = (REGISTERED - {"reflection", "host"}) | {
+UNCOVERED = (REGISTERED - {"host"}) | {
     "clear-verdict", "clear-reason", "close-pointer"}
 
 
@@ -68,45 +68,23 @@ def _assert_uncovered(text):
     {"session_id": "0199", "turn_id": "turn-1", "last_assistant_message": None},
     {"session_id": "0199", "stop_hook_active": True},
 ])
-def test_reflection_repeats_until_marker_changes(tmp_path, fire, payload):
-    repo = _repo(tmp_path)
-    for _ in range(2):
-        result = fire(repo, payload)
-        assert result.returncode == 2
-        assert not result.stdout
-        assert "BLOCKED — resolve before ending session:" in result.stderr
-        assert "gate: reflection" in result.stderr
-        assert "REFLECTION:" in result.stderr
-        assert '"reflection": "reason' in result.stderr
-        assert "commits another session made in this checkout count" in result.stderr
-        _assert_uncovered(result.stderr)
-    (repo / ".prawduct" / ".session-reflected").write_text(
-        "Expected value 1; actual value 2. No defect; the fixture deliberately changed code.\n"
-    )
-    result = fire(repo, payload)
+def test_changed_code_ends_unblocked_and_every_gate_is_named(tmp_path, fire, payload):
+    result = fire(_repo(tmp_path), payload)
     assert result.returncode == 0, result.stderr
+    assert "BLOCKED" not in result.stderr
     advisory = json.loads(result.stdout)["systemMessage"]
+    assert "no session-end gate runs" in advisory
     _assert_uncovered(advisory)
-    assert "REFLECTION:" not in advisory
 
 
-def test_waiver_and_background_deferral_are_visible(tmp_path, fire):
+def test_dead_waiver_keys_are_named(tmp_path, fire):
     repo = _repo(tmp_path)
-    result = fire(repo, {"background_tasks": [{"type": "agent", "name": "fixture"}]})
-    assert result.returncode == 0
-    assert "GATES DEFERRED — 1 background task(s)" in json.loads(result.stdout)["systemMessage"]
-    result = fire(repo, {"last_assistant_message": "Working.\n\n`RUNNING` · `DO NOT CLEAR` — a review"})
-    assert result.returncode == 0, result.stderr
-    assert "GATES DEFERRED — this turn says RUNNING" in json.loads(result.stdout)["systemMessage"]
     (repo / ".prawduct" / ".gates-waived").write_text('{"reflexion": "typo", "pr": "old"}')
     result = fire(repo, {})
-    assert result.returncode == 2
-    assert "unknown keys (no effect): reflexion" in result.stderr
-    assert "retired keys (no effect): pr" in result.stderr
-    (repo / ".prawduct" / ".gates-waived").write_text('{"reflection": "fixture waiver"}')
-    result = fire(repo, {})
-    assert result.returncode == 0
-    assert "reflection: waived (fixture waiver)" in json.loads(result.stdout)["systemMessage"]
+    assert result.returncode == 0, result.stderr
+    advisory = json.loads(result.stdout)["systemMessage"]
+    assert "unknown keys (no effect): reflexion" in advisory
+    assert "retired keys (no effect): pr" in advisory
 
 
 @pytest.mark.uncacheable(
@@ -196,9 +174,10 @@ def test_nested_directory_reads_the_checkout_root(tmp_path, fire):
     nested = repo / "src"
     nested.mkdir()
     result = fire(nested, {})
-    assert result.returncode == 2
-    assert "REFLECTION:" in result.stderr
-    assert "WORKTREE:" not in result.stderr
+    assert result.returncode == 0, result.stderr
+    # An ungoverned directory is silent, so the notice is the root's.
+    _assert_uncovered(json.loads(result.stdout)["systemMessage"])
+    assert "WORKTREE:" not in result.stdout + result.stderr
 
 
 def _plugin_with_core(tmp_path):
