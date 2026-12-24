@@ -1672,5 +1672,7 @@ The release plan is `.prawduct/artifacts/release-plan-v3.14.0.md`.
 long. Your code and test data will run on those providers' machines, so leave out any suite where that isn't OK. Each
 suite reruns once without its cache after the change. Skip suites marked exclusive, and any that need Chrome, a Mac
 or host access." My reading, kept apart from the words: consent for the one suite this repo declares, `default`,
-which meets every condition and whose code is public. A suite added later that reads a secret or private data is
+which meets every condition and whose published code is public. A run also sends the checkout's uncommitted and
+untracked files, except ignored ones, so unpublished work can reach those machines; the words cover it ("your code
+and test data"). A suite added later that reads a secret or private data is
 not covered and leaves `fly` out.
