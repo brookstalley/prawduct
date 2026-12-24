@@ -46,6 +46,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 _TOOL = REPO_ROOT / "tools" / "ci-suite.py"
 MANIFEST = REPO_ROOT / ".testament.toml"
+SUITE = "[suites.default]\n"  # where a manifest's command and selection live
 
 KEY = "not-a-real-key"
 FULL = {
@@ -542,7 +543,7 @@ class TestTheLocalJob:
 
     def test_a_manifest_that_selects_nothing_out_leaves_nothing_to_run(self, tmp_path):
         manifest = tmp_path / ".testament.toml"
-        manifest.write_text('command = ["python", "-m", "pytest"]\n')
+        manifest.write_text(SUITE + 'command = ["python", "-m", "pytest"]\n')
         job = LocalJob()
 
         code = job.run(manifest=manifest)
@@ -603,7 +604,7 @@ class TestTheFallbackJob:
 
     def test_a_manifest_that_selects_nothing_out_runs_the_whole_suite(self, tmp_path):
         manifest = tmp_path / ".testament.toml"
-        manifest.write_text('command = ["python", "-m", "pytest"]\n')
+        manifest.write_text(SUITE + 'command = ["python", "-m", "pytest"]\n')
         job = FallbackJob()
 
         code = job.run(ci.ON_JOB, manifest=manifest)
@@ -631,7 +632,7 @@ class TestTheFallbackJob:
 
 class TestTheTwoSharesAreTheWholeSuite:
     def test_it_is_the_complement_of_the_manifests_own_selection(self):
-        command = tomllib.loads(MANIFEST.read_text())["command"]
+        command = tomllib.loads(MANIFEST.read_text())["suites"]["default"]["command"]
         selection = command[command.index("pytest") + 1 :]
         manifest_expression = selection[selection.index("-m") + 1]
 
@@ -642,16 +643,20 @@ class TestTheTwoSharesAreTheWholeSuite:
         # `python -m pytest` carries a `-m` before pytest's; reading that one would select
         # the tests marked `pytest`, which is none of them.
         manifest = tmp_path / ".testament.toml"
-        manifest.write_text('command = ["uv", "run", "python", "-m", "pytest", "-m", "not slow"]\n')
+        manifest.write_text(SUITE + 'command = ["uv", "run", "python", "-m", "pytest", "-m", "not slow"]\n')
 
         assert ci.selected_out(manifest) == "not (not slow)"
 
     def test_a_manifest_that_sets_pytest_addopts_is_refused(self, tmp_path):
         # The other way a manifest could narrow the pool's run without its command saying so.
         manifest = tmp_path / ".testament.toml"
-        manifest.write_text('command = ["python", "-m", "pytest", "-m", "not a"]\n[env]\nPYTEST_ADDOPTS = "-k fast"\n')
+        manifest.write_text(SUITE + 'command = ["python", "-m", "pytest", "-m", "not a"]\n[env]\nPYTEST_ADDOPTS = "-k fast"\n')
 
-        with pytest.raises(ci.Refused):
+        with pytest.raises(ci.Refused, match="PYTEST_ADDOPTS"):
+            ci.selected_out(manifest)
+
+        manifest.write_text(SUITE + 'command = ["python", "-m", "pytest"]\nenv = { PYTEST_ADDOPTS = "-k fast" }\n')
+        with pytest.raises(ci.Refused, match="PYTEST_ADDOPTS"):
             ci.selected_out(manifest)
 
     @pytest.mark.parametrize("body", ["", "[tool.pytest.ini_options]\ntestpaths = \"tests\"\n", "not toml ["])
@@ -665,13 +670,13 @@ class TestTheTwoSharesAreTheWholeSuite:
 
     def test_the_suites_own_test_paths_are_no_narrowing(self, tmp_path):
         manifest = tmp_path / ".testament.toml"
-        manifest.write_text('command = ["python", "-m", "pytest", "-q", "-m", "not a"]\ndefault_selection = ["tests/"]\n')
+        manifest.write_text(SUITE + 'command = ["python", "-m", "pytest", "-q", "-m", "not a"]\ndefault_selection = ["tests/"]\n')
 
         assert ci.selected_out(manifest) == "not (not a)"
 
     def test_no_selection_is_nothing_selected_out(self, tmp_path):
         manifest = tmp_path / ".testament.toml"
-        manifest.write_text('command = ["python", "-m", "pytest", "-q"]\n')
+        manifest.write_text(SUITE + 'command = ["python", "-m", "pytest", "-q"]\n')
 
         assert ci.selected_out(manifest) is None
 
@@ -694,9 +699,25 @@ class TestTheTwoSharesAreTheWholeSuite:
     )
     def test_a_command_it_cannot_read_is_refused_not_guessed(self, tmp_path, body):
         manifest = tmp_path / ".testament.toml"
+        manifest.write_text(SUITE + body)
+
+        with pytest.raises(ci.Refused) as refusal:
+            ci.selected_out(manifest)
+        assert "exactly one" not in str(refusal.value), "refused for its shape, never for its command"
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            'command = ["python", "-m", "pytest", "-m", "not a"]\n',  # version 2 put it at the top
+            "".join(f'[suites.{name}]\ncommand = ["python", "-m", "pytest"]\n' for name in ("unit", "db")),
+        ],
+    )
+    def test_anything_but_one_suite_is_refused(self, tmp_path, body):
+        # Each suite selects for itself, so one suite's complement says nothing of another's tests.
+        manifest = tmp_path / ".testament.toml"
         manifest.write_text(body)
 
-        with pytest.raises(ci.Refused):
+        with pytest.raises(ci.Refused, match="exactly one"):
             ci.selected_out(manifest)
 
 
