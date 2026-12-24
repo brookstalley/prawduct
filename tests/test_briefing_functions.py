@@ -1511,6 +1511,9 @@ class TestAdvisoryRelayDirective:
         assert "owner →" in text and "agent →" in text
         assert "never hand them a command to type" in text
         assert "after →" in text, "sequencing must survive the relay"
+        # Only the marked ones are the agent's to run; the rest still wait for the owner.
+        assert "run its `agent →` line and report it done" in text
+        assert "every other advisory is theirs to action" in text
         # A relay that ends the reply turns every advisory into an early stop:
         # the user's own request goes ahead after it.
         assert "carry on with what they asked" in text

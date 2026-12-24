@@ -66,6 +66,11 @@ reads. Two properties are load-bearing:
   is not quiet, it is undelivered. Volume is bounded by the verbosity split instead. The rule is
   implemented at `lib/briefing.py` (the relay directive and its priority set), which cited this
   decision before this artifact recorded it — corrected 2026-09-01.
+  **Amended 2026-12-24 (owner ruling, `.prawduct/owner-rulings.md`: the audit's deletion 6): an advisory
+  whose owner line starts "Nothing to decide" is run by the agent and reported as done**, instead of
+  being relayed as a question. It is still reported, so nothing is hidden; every other active advisory
+  is relayed as above. No hook writes a committed file for this: the agent runs the repair in the
+  session, where its diff can be seen.
 
 **Rejected: routing advisories to stderr by consequence.** Tempting, since the norm already provides
 the split and stderr is the person's channel. Rejected because the relay covers advisories,
