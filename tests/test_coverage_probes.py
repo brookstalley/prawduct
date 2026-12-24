@@ -1,28 +1,24 @@
-"""Tests for the structural-coverage post-sync advisory probes.
+"""Tests for lib/coverage_probes.py: what a product is decides what it should have.
 
 The coverage chain makes *absence* detectable — a strategy-class artifact that was
-never created is invisible to the reactive Critic/probe machinery. Layer 1's
-``strategy-artifact-missing`` probe fires when an expected artifact file does not
-exist. The expectation table is the seven strategy-class artifacts: five
-*universal* (always expected) and two *characteristic-triggered* (api-contract ←
-``exposes_programmatic_interface``; architecture ← ``multi_process_distributed``),
-required only when the characteristic is recorded present in
-``classification.structural``. Coverage is satisfied by the file EXISTING, whatever
-its content: a deliberate ``(not relevant — <reason>)`` stub is as valid as a full
-spec, so there is one mechanism (presence) and no separate decline list.
+never created is invisible to a reviewer of diffs. **Layer 1** names each expected
+artifact file that does not exist; ``coverage-status`` reports it when the doctor asks,
+and no advisory announces it. The expectation table is the seven strategy-class
+artifacts: five *universal* (always expected) and two *characteristic-triggered*
+(api-contract ← ``exposes_programmatic_interface``; architecture ←
+``multi_process_distributed``), required only when the characteristic is recorded
+present in ``classification.structural``. Coverage is satisfied by the file EXISTING,
+whatever its content: a deliberate ``(not relevant — <reason>)`` stub is as valid as a
+full spec.
 
-**Staging (layer 0 vs layer 1).** The whole probe stays silent until the product
-records at least one structural characteristic
-(:func:`~lib.coverage_probes.structural_characteristics_recorded`). Until then the
-product has not told governance what it *is*, so the upstream nudge — layer 0
-(:func:`~lib.coverage_probes.probe_discovery_not_captured`, an advisory-store probe;
-hook wiring exercised in ``test_discovery_capture_nudge``) — owns it, and this probe
-holds back so exactly one layer nudges. The staged layer-0 → layer-1 transition is pinned by a fixture-based
-before/after test on prawduct's own reconciled structural profile (the reference
-product dogfooding this chain), kept decoupled from the live ``project-state.yaml``
-so the proof re-runs whatever this repo records — an earlier repo-coupled zero-fire
-assertion tied the test to the live pre-capture state and broke the moment that
-state advanced.
+**Staging (layer 0 vs layer 1).** Layer 1 is inactive until the product records at least
+one structural characteristic
+(:func:`~lib.coverage_probes.structural_characteristics_recorded`). Until then layer 0
+(:func:`~lib.coverage_probes.probe_discovery_not_captured`, an advisory; hook wiring
+exercised in ``test_discovery_capture_nudge``) owns the gap. The transition is pinned by
+a fixture-based before/after test on prawduct's own reconciled structural profile, kept
+decoupled from the live ``project-state.yaml`` so the proof re-runs whatever this repo
+records.
 """
 
 from __future__ import annotations
@@ -44,7 +40,6 @@ from lib.advisory_store import (  # noqa: E402
     Codebase,
     ProjectState,
     clear_registry,
-    compute_id,
     run_all_probes,
 )
 from lib import coverage_probes as cp  # noqa: E402
@@ -122,10 +117,17 @@ def _write_state(tmp_path, characteristics: dict | None = None) -> None:
 
 
 # ``has_human_interface`` is a NON-triggered characteristic (it implies no specific
-# strategy artifact), so recording it opens the staging gate — the probe now
-# speaks — without contributing a triggered arm to the missing set. The universal
+# strategy artifact), so recording it opens the staging gate — layer 1
+# becomes active — without contributing a triggered arm to the missing set. The universal
 # arms are what fire, in isolation, on top of it.
 _GATE_OPEN = {"has_human_interface": {"modality": "terminal"}}
+
+
+def _owed(tmp_path) -> dict:
+    """Layer 1's answer as ``coverage-status`` reads it: each missing artifact and the
+    characteristic that requires it, or ``{}`` when the layer is not active."""
+    status = cp.layer_status(_cb(tmp_path))
+    return dict(status["missing"]) if status["layer1_active"] else {}
 
 
 def _open_gate(tmp_path, extra: dict | None = None) -> None:
@@ -140,28 +142,10 @@ def _open_gate(tmp_path, extra: dict | None = None) -> None:
 # --- positive fire: universal (staging gate open) -----------------------------
 
 
-def test_fires_when_universal_artifact_absent(tmp_path):
+def test_every_missing_universal_artifact_is_owed(tmp_path):
+    # Every one, not just the first one wired; none carries a characteristic.
     _open_gate(tmp_path)
-    out = cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))
-    assert len(out) == 1
-    adv = out[0]
-    assert adv.type == "strategy-artifact-missing"
-    assert "data-model.md" in adv.trigger_summary
-    # the resolution guidance names both paths: author, or record a stub
-    assert "not relevant" in adv.trigger_summary
-    assert adv.recommended_action == "/prawduct:methodology planning"
-    assert adv.priority == "info"
-
-
-def test_lists_all_five_universal_when_none_exist(tmp_path):
-    # No narrowing to the common case: every universal artifact appears, not just
-    # the first one wired ([[the COMMON / AVAILABLE instance silently narrows the
-    # requirement to itself]]).
-    _open_gate(tmp_path)
-    out = cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))
-    summary = out[0].trigger_summary
-    for name in cp.UNIVERSAL_ARTIFACTS:
-        assert name in summary
+    assert _owed(tmp_path) == {name: None for name in cp.UNIVERSAL_ARTIFACTS}
 
 
 # --- silence: coverage is existence, content is irrelevant --------------------
@@ -171,25 +155,25 @@ def test_lists_all_five_universal_when_none_exist(tmp_path):
 def test_silent_when_all_universal_present(tmp_path):
     _open_gate(tmp_path)
     _write_all_universal(tmp_path)
-    assert cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) == []
+    assert _owed(tmp_path) == {}
 
 
 def test_not_relevant_stub_satisfies_coverage(tmp_path):
-    # A one-line "(not relevant)" stub is a valid recorded decision — the probe
-    # checks presence, not content; decision quality is the Critic's concern.
+    # A one-line "(not relevant)" stub is a valid recorded decision — the check
+    # reads presence, not content; decision quality is the Critic's concern.
     _open_gate(tmp_path)
     for name in cp.UNIVERSAL_ARTIFACTS:
         _write_artifact(tmp_path, name, "# Security Model\n\n(Not relevant — offline single-file CLI.)\n")
-    assert cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) == []
+    assert _owed(tmp_path) == {}
 
 
 def test_empty_stub_file_still_satisfies_coverage(tmp_path):
     # Even an empty file counts — existence is the whole predicate. (A content-quality
-    # bar, if wanted, belongs to the Critic, not this probe.)
+    # bar, if wanted, belongs to the Critic, not this check.)
     _open_gate(tmp_path)
     for name in cp.UNIVERSAL_ARTIFACTS:
         _write_artifact(tmp_path, name, "")
-    assert cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) == []
+    assert _owed(tmp_path) == {}
 
 
 # --- staging gate: layer 1 stays silent until structural characteristics recorded
@@ -197,26 +181,17 @@ def test_empty_stub_file_still_satisfies_coverage(tmp_path):
 
 def test_silent_when_no_structural_recorded_even_with_universal_missing(tmp_path):
     # THE staging gate: universal artifacts are absent, but no structural
-    # characteristic is recorded, so layer 0 owns the nudge and this probe holds
-    # back — no double-nag. (Distinct from "all present" silence above: here the
-    # artifacts are MISSING and the probe is still silent.)
-    assert cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) == []  # no state file at all
+    # characteristic is recorded, so layer 0 owns the nudge and layer 1 holds
+    # back. (Distinct from "all present" silence above: here the
+    # artifacts are MISSING and layer 1 is still inactive.)
+    assert _owed(tmp_path) == {}  # no state file at all
 
 
 def test_silent_when_structural_block_all_null(tmp_path):
     # Template-default structural (every characteristic null) reads as unrecorded —
     # the never-captured state layer 0 owns.
     _write_state(tmp_path, {c: None for c in cp.STRUCTURAL_CHARACTERISTICS})
-    assert cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) == []
-
-
-def test_fires_once_structural_recorded_and_universal_missing(tmp_path):
-    # Gate opens the moment one characteristic is recorded — then the missing
-    # universal artifacts fire (the layer-0 → layer-1 transition Chunk 05 dogfoods).
-    _open_gate(tmp_path)
-    out = cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))
-    assert len(out) == 1
-    assert "data-model.md" in out[0].trigger_summary
+    assert _owed(tmp_path) == {}
 
 
 # --- characteristic-triggered arms --------------------------------------------
@@ -227,32 +202,21 @@ def test_api_contract_required_when_interface_recorded(tmp_path):
     # → the triggered arm fires, annotated with the characteristic that requires it.
     _write_all_universal(tmp_path)
     _write_state(tmp_path, {"exposes_programmatic_interface": {"consumers": "external"}})
-    out = cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))
-    assert len(out) == 1
-    summary = out[0].trigger_summary
-    assert "api-contract.md" in summary
-    assert "exposes_programmatic_interface" in summary
-    assert "architecture.md" not in summary  # its characteristic is unrecorded
+    # architecture.md is not owed: its characteristic is unrecorded
+    assert _owed(tmp_path) == {"api-contract.md": "exposes_programmatic_interface"}
 
 
 def test_architecture_required_when_multi_process_recorded(tmp_path):
     _write_all_universal(tmp_path)
     _write_state(tmp_path, {"multi_process_distributed": {"topology": "pipeline"}})
-    out = cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))
-    assert len(out) == 1
-    summary = out[0].trigger_summary
-    assert "architecture.md" in summary
-    assert "multi_process_distributed" in summary
-    assert "api-contract.md" not in summary
+    assert _owed(tmp_path) == {"architecture.md": "multi_process_distributed"}
 
 
 def test_triggered_scalar_true_records_characteristic(tmp_path):
     # A truthy scalar (not only a nested block) records presence.
     _write_all_universal(tmp_path)
     _write_state(tmp_path, {"exposes_programmatic_interface": "true"})
-    out = cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))
-    assert len(out) == 1
-    assert "api-contract.md" in out[0].trigger_summary
+    assert "api-contract.md" in _owed(tmp_path)
 
 
 def test_triggered_silent_when_characteristic_null(tmp_path):
@@ -262,14 +226,14 @@ def test_triggered_silent_when_characteristic_null(tmp_path):
     # triggered-arm silence from the staging gate.)
     _write_all_universal(tmp_path)
     _open_gate(tmp_path, {"exposes_programmatic_interface": None, "multi_process_distributed": None})
-    assert cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) == []
+    assert _owed(tmp_path) == {}
 
 
 def test_triggered_silent_when_characteristic_false(tmp_path):
     # An explicit negative records "not this characteristic" → artifact not required.
     _write_all_universal(tmp_path)
     _open_gate(tmp_path, {"exposes_programmatic_interface": "false"})
-    assert cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) == []
+    assert _owed(tmp_path) == {}
 
 
 def test_triggered_silent_when_artifact_present(tmp_path):
@@ -277,7 +241,7 @@ def test_triggered_silent_when_artifact_present(tmp_path):
     _write_all_universal(tmp_path)
     _write_artifact(tmp_path, "api-contract.md", "# API Contract\n\n(Not relevant — internal only.)\n")
     _write_state(tmp_path, {"exposes_programmatic_interface": {"consumers": "internal"}})
-    assert cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) == []
+    assert _owed(tmp_path) == {}
 
 
 def test_silent_when_no_structural_block_present(tmp_path):
@@ -289,7 +253,7 @@ def test_silent_when_no_structural_block_present(tmp_path):
     (tmp_path / ".prawduct" / "project-state.yaml").write_text(
         "schema_version: 6\nproduct_identity:\n  name: x\n", encoding="utf-8"
     )
-    assert cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) == []
+    assert _owed(tmp_path) == {}
 
 
 # --- the structural-characteristic scanner (unit) -----------------------------
@@ -387,17 +351,13 @@ def test_all_seven_strategy_class_covered_when_everything_missing(tmp_path):
             "multi_process_distributed": {"topology": "microservices"},
         },
     )
-    out = cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))
-    assert len(out) == 1
-    summary = out[0].trigger_summary
-    for name in cp.STRATEGY_CLASS_ARTIFACTS:
-        assert name in summary
+    assert set(_owed(tmp_path)) == set(cp.STRATEGY_CLASS_ARTIFACTS)
     assert len(cp.STRATEGY_CLASS_ARTIFACTS) == 7
 
 
 # --- the shared expectation-table helper (missing_expected_artifacts) ----------
-# One answer to "what does this product owe?", consumed by the probe, the
-# coverage-status doctor check, and the coverage-scaffold helper (single-homed).
+# One answer to "what does this product owe?", consumed by the
+# coverage-status doctor check and the coverage-scaffold helper (single-homed).
 
 
 def test_missing_expected_lists_universal_when_none_recorded(tmp_path):
@@ -445,51 +405,6 @@ def test_strategy_class_set_is_union_and_deduped_across_modules():
     assert norm_probes.STRATEGY_CLASS_ARTIFACTS is cp.STRATEGY_CLASS_ARTIFACTS  # same object
 
 
-# --- advisory-id stability ----------------------------------------------------
-
-
-def test_advisory_id_is_stable_and_evidence_is_invariant(tmp_path):
-    # evidence must not enumerate the volatile missing set (compute_id hashes it),
-    # so the advisory keeps one identity across sessions and as the set shrinks.
-    _open_gate(tmp_path)
-    out = cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))
-    ev = out[0].evidence
-    assert "data-model" not in "\n".join(ev)  # specifics live in trigger_summary, not evidence
-    id_a = compute_id(cp.FEATURE, out[0].type, cp.PROBE_VERSION, ev)
-    id_b = compute_id(cp.FEATURE, out[0].type, cp.PROBE_VERSION, ev)
-    assert id_a == id_b
-    assert id_a.startswith("structural-coverage-strategy-artifact-missing-")
-
-
-def test_advisory_id_invariant_across_missing_set(tmp_path):
-    # A universal-only fixture and a universal+triggered fixture must yield the
-    # SAME advisory id — the missing set is trigger_summary, not evidence.
-    _open_gate(tmp_path)
-    id_universal = compute_id(
-        cp.FEATURE, "strategy-artifact-missing", cp.PROBE_VERSION,
-        cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))[0].evidence,
-    )
-    other = tmp_path / "other"
-    _write_all_universal(other)
-    _write_state(other, {"exposes_programmatic_interface": {"consumers": "external"}})
-    id_triggered = compute_id(
-        cp.FEATURE, "strategy-artifact-missing", cp.PROBE_VERSION,
-        cp.probe_strategy_artifact_missing(_state(), _cb(other))[0].evidence,
-    )
-    assert id_universal == id_triggered
-
-
-def test_registered_probe_runs_through_roster(tmp_path):
-    _open_gate(tmp_path)
-    cp.register()
-    results = run_all_probes(_state(), _cb(tmp_path))
-    assert any(c.type == "strategy-artifact-missing" for c in results)
-    # feature/probe_version are stamped by the roster from registration
-    adv = next(c for c in results if c.type == "strategy-artifact-missing")
-    assert adv.feature == cp.FEATURE
-    assert adv.probe_version == cp.PROBE_VERSION
-
-
 # --- dogfood: prawduct's own staged transition (fixture, not live-coupled) -----
 
 # Prawduct's reconciled structural profile (methodology/discovery.md § Reconciling
@@ -522,27 +437,24 @@ def test_prawduct_profile_stages_layer0_to_layer1(tmp_path):
     # BEFORE: all-null structural → unrecorded → layer 1 silent (layer 0 owns it).
     _write_state(tmp_path, {c: None for c in cp.STRUCTURAL_CHARACTERISTICS})
     assert cp.structural_characteristics_recorded(_state_path(tmp_path)) is False
-    assert cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) == []
+    assert _owed(tmp_path) == {}
 
     # AFTER: prawduct's profile recorded → layer 0 clears, layer 1 names all seven.
     _write_state(tmp_path, _PRAWDUCT_PROFILE)
     assert cp.structural_characteristics_recorded(_state_path(tmp_path)) is True
-    out = cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))
-    assert len(out) == 1
-    summary = out[0].trigger_summary
-    for name in cp.STRATEGY_CLASS_ARTIFACTS:
-        assert name in summary
-    # both triggered arms fire, each annotated with the characteristic that requires it
-    assert "api-contract.md (required — exposes_programmatic_interface recorded)" in summary
-    assert "architecture.md (required — multi_process_distributed recorded)" in summary
+    owed = _owed(tmp_path)
+    assert set(owed) == set(cp.STRATEGY_CLASS_ARTIFACTS)
+    # both triggered arms are owed, each with the characteristic that requires it
+    assert owed["api-contract.md"] == "exposes_programmatic_interface"
+    assert owed["architecture.md"] == "multi_process_distributed"
     assert len(cp.STRATEGY_CLASS_ARTIFACTS) == 7
 
 
 # --- staging: exactly one layer speaks per fixture ----------------------------
 # The three layers stage on the shared structural-recorded boundary and layer 2's
 # artifact-existence gate: layer 0 (discovery-not-captured) owns "characteristics
-# unrecorded"; layer 1 (this probe) owns "recorded, artifacts missing"; layer 2
-# (norm-registry-unratified) owns "artifacts exist, norms unratified". On a fixture
+# unrecorded"; layer 1 owns "recorded, artifacts missing"; layer 2
+# (norms unratified) owns "artifacts exist, norms unratified". On a fixture
 # sitting cleanly at one stage, exactly that layer fires — no double-nag.
 
 
@@ -556,13 +468,13 @@ def _layer0_fires(tmp_path) -> bool:
 
 
 def _layer1_fires(tmp_path) -> bool:
-    return cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path)) != []
+    return bool(_owed(tmp_path))
 
 
 def _layer2_fires(tmp_path) -> bool:
     from lib import norm_probes
 
-    return norm_probes.probe_norm_registry_unratified(_state(), _cb(tmp_path)) != []
+    return bool(norm_probes.registry_unratified(_state(), _cb(tmp_path)))
 
 
 def test_stage_layer0_only_when_characteristics_unrecorded(tmp_path):
@@ -668,9 +580,8 @@ def test_absent_values_include_zero(tmp_path):
     # `exposes_programmatic_interface: 0` is an explicit negative, not a recorded
     # presence — it must not require an api-contract.
     _write_state(tmp_path, {"exposes_programmatic_interface": "0", "has_human_interface": {"modality": "terminal"}})
-    out = cp.probe_strategy_artifact_missing(_state(), _cb(tmp_path))
-    assert len(out) == 1
-    assert "api-contract.md" not in out[0].trigger_summary
+    owed = _owed(tmp_path)
+    assert owed and "api-contract.md" not in owed
 
 
 # --- layer 0 probe: discovery-not-captured (advisory delivery) -----------------
@@ -743,9 +654,7 @@ def test_layer0_probe_registered_in_roster(tmp_path):
     _write_state(tmp_path, {c: None for c in cp.STRUCTURAL_CHARACTERISTICS})
     cp.register()
     results = run_all_probes(_state(), _cb(tmp_path))
-    assert any(c.type == "discovery-not-captured" for c in results)
-    # staging: the layer-1 probe held back while layer 0 speaks
-    assert not any(c.type == "strategy-artifact-missing" for c in results)
+    assert [c.type for c in results] == ["discovery-not-captured"]
 
 
 class TestTheExpectationTableIsBackedByTemplates:

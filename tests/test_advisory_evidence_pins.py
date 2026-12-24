@@ -5,7 +5,7 @@ An advisory's id is ``<feature>-<type>-v<version>-<hash of evidence>``
 id. If the version is unchanged, the old and new ids carry one version for two
 conditions: an open advisory is resolved as if its condition cleared, instead of
 being superseded by the refined one, and the change reads as an accident. The
-convention (``norm_probes``' sweep-overdue candidate) is to bump the version so
+convention is to bump the version so
 the supersession is deliberate. Remembering it at the edit is the weak form; this
 test makes the edit fail until it is done.
 
@@ -38,18 +38,11 @@ PINS: dict[tuple[str, str], tuple[int, tuple[str, ...]]] = {
     ("backlog", "legacy-backlog-format"): (1, ("13b34ab74ea6",)),
     ("backlog", "backlog-service-migration-required"): (1, ("e5f7a5f7da07",)),
     ("backlog", "backlog-archive-deferred"): (1, ("f588856d2282",)),
-    ("structural-coverage", "strategy-artifact-missing"): (1, ("16625aa109ec",)),
     ("structural-coverage", "discovery-not-captured"): (1, ("0001f363aec7",)),
     ("governance", "oversized-evidence-store"): (1, ("775e19b3962a",)),
     ("gitignore", "contract-ignored-by-rule"): (1, ("f3b248d8a304",)),
     ("gitignore", "contract-drift"): (1, ("48f9dd431449",)),
-    ("install-reference", "contract-drift"): (1, ("5984082aa24c",)),
-    ("install-reference", "tripwire-missing"): (1, ("24d89d5074d9",)),
     ("norm-lifecycle", "revisit-due"): (1, ("f21b888a0ff8",)),
-    ("norm-lifecycle", "dead-why"): (1, ("fcdc48db83e9",)),
-    ("norm-lifecycle", "stalled-transition"): (1, ("5ddc7e91daef",)),
-    ("norm-lifecycle", "norm-registry-unratified"): (1, ("06b00ec17e74",)),
-    ("norm-lifecycle", "norm-health-sweep-overdue"): (1, ("2a338fa5cbba",)),
     ("report-bug", "untriaged-upstream-reports"): (
         2, ("5d6ff516aa6d", "ac25e0c379ca", "dbc85dc4246c"),
     ),
@@ -73,7 +66,8 @@ PINS: dict[tuple[str, str], tuple[int, tuple[str, ...]]] = {
 #: candidate, not a literal moved.
 #: 26: session start stopped sweeping (issue #181), which retired `tidy-available` and
 #: `unfiled-flaky-tests` — two candidates gone, none moved.
-DYNAMIC_EVIDENCE_CANDIDATES = 26
+#: 24: `uncacheable-tests` and the malformed arm of `tripwire-missing` are retired (issue #181).
+DYNAMIC_EVIDENCE_CANDIDATES = 24
 
 
 def _digest(lines: list[str]) -> str:

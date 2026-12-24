@@ -215,7 +215,6 @@ def test_doctor_grades_the_anchor_by_running_the_command():
 #: rule the three surfaces above carry would misfire on them.
 _CONSEQUENCE_SURFACES = (
     "plugin/skills/doctor/SKILL.md",
-    "plugin/lib/install_reference_probes.py",
 )
 
 

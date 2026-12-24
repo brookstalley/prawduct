@@ -37,7 +37,7 @@ banner). That is the stance ``plugin_activation`` takes, for the same reason:
 (``migrate_plugin.transform_settings``, so ``init-product`` and
 ``/prawduct:migrate``, and ``prawduct-hook install-tripwire`` for doctor) goes
 through :func:`ensure_tripwire`, and every reader (``init_product``'s
-already-present check, the install-reference probe) through
+already-present check, :func:`read_settings`) through
 :func:`tripwire_state`. The hook is recognised by :data:`TRIPWIRE_TAG`, a no-op
 ``:`` line at the head of the command, so a later release removes a stale copy
 and appends the current group rather than adding a second one. A settings shape

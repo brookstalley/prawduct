@@ -211,14 +211,15 @@ def review_subjects(paths: "list[str] | None") -> list[str]:
 #: no PR review, no suite) and ``test-status`` read *current*, while
 #: ``tests/test_norm_probes.py::TestSilentAgainstThisRepo`` reads the live
 #: ``project-state.yaml`` — so ratifying the norm registry broke develop
-#: silently, and only an unrelated branch's suite run found it.
+#: silently, and only an unrelated branch's suite run found it. (That test went
+#: with the advisories it asked about; the hazard is any test that reads the file.)
 #:
 #: Membership rule, so this stays an inventory rather than a drift-collector:
 #: a path belongs here when a repo-coupled test asserts a CONTENT property of
 #: it AND the file is low-churn framework configuration.
 #:
-#: - ``project-state.yaml`` — ``test_norm_probes.TestSilentAgainstThisRepo``
-#:   requires every norm-lifecycle probe to stay silent against it.
+#: - ``project-state.yaml`` — ``test_git_hygiene_merge`` pins its
+#:   ``egress_boundary`` clause against the network calls the code makes.
 #: - ``cross-cutting-concerns.md`` — ``test_v5_methodology.TestCrossCuttingConcerns``
 #:   pins named sections and references in it.
 #:

@@ -1,13 +1,12 @@
 """Leftover scaffold rows in a product's preferences norm index (#570).
 
-`#567` made `probe_norm_health_sweep_overdue` treat a populated Enforcement
-norm row as a homed norm, and the resulting over-fire was fixed by shipping
-`templates/project-preferences.md` with that table **empty**. That fix reaches
+A populated Enforcement norm row is a homed norm (`#567`), so
+`templates/project-preferences.md` ships with that table **empty**. That fix reaches
 **new onboards only**: `init_product` and `core.write_template` skip existing
 destinations, so every already-onboarded repo keeps the two illustrative rows
 the template used to ship — rows whose `Audit home` / `Why` cells are non-empty
-placeholders. Those repos therefore read as having a ratified norm registry and
-get nudged about a Norm Health sweep they owe nothing to.
+placeholders. Those repos therefore read as having a ratified norm registry they
+never agreed to.
 
 **Detection is exact-match against the rows prawduct actually shipped**, not a
 heuristic for placeholder-shaped text. Sniffing for italics-in-parentheses was
