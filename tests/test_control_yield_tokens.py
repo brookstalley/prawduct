@@ -248,15 +248,16 @@ class TestRuleUnenforcedToken:
         ids=["critic_reviewer_agent"],
     )
     def test_the_second_condition_is_checked_not_assumed(self, path: Path) -> None:
-        # The first cut's own worked example asserted stale pinned counts have no
-        # check; `record_lint`'s suite-total-claim is exactly that check. A
-        # reviewer following it would file "unenforced" about an enforced rule.
-        text = path.read_text()
-        assert "suite-total-claim" in text, (
-            f"{path.name} dropped the worked counter-example — the instruction's "
-            "second condition (no check owns it) is the one a reviewer is most "
-            "likely to assume rather than verify, and pinned counts are the case "
-            "where assuming it is wrong."
+        # The first cut's own worked example named a rule that a check already
+        # owned. A reviewer following it would file "unenforced" about an
+        # enforced rule, so the example is held to the live check list.
+        from lib import record_lint
+
+        text = " ".join(path.read_text().split())
+        named = text.split("deterministic check owns it (`record_lint`'s `CHECKS`, a hook, a gate", 1)[1]
+        example = named.split(")", 1)[0]
+        assert any(f"`{check}`" in example for check in record_lint.CHECKS), (
+            f"{path.name}'s worked counter-example names no check that exists: {example!r}"
         )
 
 

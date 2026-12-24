@@ -70,8 +70,8 @@ The role → goal mapping
 **Every role: when a written rule has no enforcer, the finding is the rule — once.** This
 binds all roles, because your partials are independent. Two conditions, and **check the second rather than assuming it**:
 the rule is already written down (a `.claude/rules/learnings/` rule, a methodology guide, a `## Direction` norm), and no
-deterministic check owns it (`record_lint`'s `CHECKS`, a hook, a gate — `suite-total-claim`, for
-instance, already owns pinned suite totals, so only the figures it deliberately excludes qualify).
+deterministic check owns it (`record_lint`'s `CHECKS`, a hook, a gate: `test-clock-fake` already owns
+a fake that reads the clock).
 Then file ONE finding at the severity an instance would have carried, opening its `name` with
 `rule-unenforced:` so the yield stays countable — your `name` becomes the fact's `title`, which is
 what a sweep queries, and a Critic finding has no `summary` — naming the rule and what it would

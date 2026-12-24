@@ -1,10 +1,9 @@
 """The ``## Direction`` reader, and the advisory for dated ``revisit:`` clocks.
 
-**The reader** (:func:`_direction_lines`, :func:`_direction_scan`,
-:func:`_direction_norm_count`) says what counts as a norm entry in an artifact's
-``## Direction`` section. ``record_lint`` and ``retired_claims`` read through it, and
-:func:`registry_unratified` answers ``coverage-status``'s question of whether the
-product's norms are ratified.
+**The reader** (:func:`_direction_scan`, :func:`_has_direction_entry`) says what
+counts as a norm entry in an artifact's ``## Direction`` section, for
+:func:`registry_unratified`, which answers ``coverage-status``'s question of whether
+the product's norms are ratified.
 
 **The advisory**, ``revisit-due`` (:func:`probe_revisit_due`), fires when an open
 backlog item's ``revisit: YYYY-MM-DD`` is past. It is the only one of this family:
@@ -121,12 +120,6 @@ _INLINE_FIELD_RE = re.compile(
     rf"\s+(?={_EMPH}({'|'.join(_INLINE_OPENING_FIELDS + ('Status',))}):)"
 )
 _SENTENCE_END = ".!?;"
-
-# A list item's opening bullet and its indentation — the unit :func:`_group_entries`
-# groups on. Indentation is captured because a NESTED bullet belongs to the entry
-# above it rather than opening a new one; grouping on "any bullet" would let a
-# sub-list split one entry into two.
-_BULLET_RE = re.compile(r"^(\s*)[-*]\s")
 
 # A bare ISO date, matched in full — a partial/free-text ``revisit:`` trigger must
 # NOT parse as a date (it belongs to the janitor sweep, not this probe).
@@ -294,46 +287,6 @@ def _direction_scan(text: str) -> tuple[bool, list[str]]:
     # Split only once every soft wrap is joined: an inline marker may arrive on a
     # continuation, and a piece split early would take the joined text as its own.
     return seen, [piece for line in out for piece in _split_inline_fields(line)]
-
-
-def _group_entries(lines: list[str]) -> list[list[str]]:
-    """Group logical Direction lines into entries: a bullet and what belongs to it."""
-    entries: list[list[str]] = []
-    open_indent: int | None = None
-    for line in lines:
-        bullet = _BULLET_RE.match(line)
-        if bullet is not None:
-            indent = len(bullet.group(1))
-            if open_indent is None or indent <= open_indent:
-                entries.append([line])
-                open_indent = indent
-                continue
-        if not entries:
-            entries.append([])  # prose ahead of the first bullet; not an entry
-        entries[-1].append(line)
-    return entries
-
-
-def _direction_norm_count(text: str) -> "int | None":
-    """Number of norm entries in ``text``'s ``## Direction`` sections, or ``None``
-    when it has no such section.
-
-    A norm is an entry (:func:`_group_entries`) opened by a bullet and holding
-    a field line. The home of the count :mod:`lib.record_lint` reports, so that
-    module and these probes read one definition through one reader — sharing the
-    field regex alone let them disagree twice (#568 blockquotes, #1011 inline
-    fields), each time because the other module walked raw text.
-    """
-    seen, lines = _direction_scan(text)
-    if not seen:
-        return None
-    return sum(
-        1
-        for entry in _group_entries(lines)
-        if entry
-        and _BULLET_RE.match(entry[0])
-        and any(_FIELD_MARKER_RE.match(line) for line in entry[1:])
-    )
 
 
 def _has_direction_entry(text: str) -> bool:

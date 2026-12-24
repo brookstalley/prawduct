@@ -2145,9 +2145,8 @@ def extension_deferral_owed(
        chain it stands on (:func:`review_chain`), so a ``verify-resolutions``
        pass that names none carries the chunk review it verifies — set
        membership through :func:`plan_status.fact_chunks`, never a
-       Status-derived id (record-lint's graded chunk is the first-open reading
-       ``progress.current_id`` is, so it would match a parked chunk nobody
-       reviewed, #911). A chain naming no chunk defers nothing. Which shape
+       Status-derived id (``progress.current_id`` is the first open chunk, so
+       it would match a parked chunk nobody reviewed, #911). A chain naming no chunk defers nothing. Which shape
        answers depends on what can certify the plan:
 
        - **(1a) the chain certified them** (:func:`chain_certified_chunks`):

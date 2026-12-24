@@ -406,10 +406,9 @@ def _stop_advisories_in_block(advisories: list[str]) -> list[str]:
 
 
 def _record_lint():
-    """Lazy-import the deterministic record-lint checks (lib/record_lint). Same
+    """Lazy-import the machine-answered review checks (lib/record_lint). Same
     lazy idiom as _gitstate() — seeds sys.path so the hook's top level stays
-    lib-free; loads record_lint.py (+ its light siblings buildplan_refs,
-    evidence, gitstate, core), isolated."""
+    lib-free; loads record_lint.py and its light siblings, isolated."""
     lib_root = _plugin_root()
     if lib_root not in sys.path:
         sys.path.insert(0, lib_root)
@@ -2816,36 +2815,17 @@ def cmd_critic_begin(project_dir: Path, argv: list[str]) -> int:
         [", ".join(plain)] * bool(plain)
         + [f"{', '.join(cs)} ({why})" for why, cs in reasons.items()]
     )
-    subject = lint.get("plan_graded")
     if lint_lines:
         print(
-            f"PRAWDUCT: record-lint — {len(lint.get('findings') or [])} finding(s) "
-            f"across {len(lint.get('records') or [])} changed record(s)"
+            f"PRAWDUCT: record-lint — {len(lint.get('findings') or [])} finding(s)"
             + (f"; {skipped} produced NO answer" if skipped else "")
             + ". The review records each at its record-lint severity; a"
             " reviewer does not restate them."
         )
         for line in lint_lines:
             print(f"  {line}")
-    elif lint.get("records"):
-        print(
-            f"PRAWDUCT: record-lint clean across {len(lint['records'])} changed "
-            f"record(s) — checks run: {ran or '(none)'}"
-            + (f"; NOT run: {skipped}" if skipped else "")
-            + "."
-        )
-    if subject:
-        # Name the subject the deliverable check graded. A review whose record
-        # names one plan while its lint graded another is the failure this
-        # dispatch line makes visible at the moment it can still be corrected.
-        # Every chunk graded (`chunks_graded`, the set the fact names); the
-        # single `chunk_graded` only for a lint older than the list.
-        graded = ", ".join(lint.get("chunks_graded") or []) or lint.get("chunk_graded")
-        print(
-            f"PRAWDUCT: record-lint graded chunk {graded} of "
-            f"{subject} (scope {manifest.get('scope') or '(none)'}, "
-            f"{manifest.get('scope_chosen_by')})."
-        )
+    elif skipped:
+        print(f"PRAWDUCT: record-lint — checks run: {ran or '(none)'}; NOT run: {skipped}.")
 
     siblings = [
         w for w in _briefing()._detect_worktrees(project_dir) or []
@@ -7488,7 +7468,8 @@ def cmd_verify_chunk_refs(project_dir: Path, chunk_id: str | None) -> int:
 
 
 def cmd_verify_records(project_dir: Path, argv: list[str]) -> int:
-    """Run the deterministic record-lint checks over changed governance records.
+    """Run the machine-answered checks a review carries (``lib/record_lint``: test
+    scope, test clock, test caching) by hand, before dispatch.
 
     Usage: verify-records [--base <tree-ish>] [--head <tree-ish>] [--chunk <id>]
                           [--scope <s>] [--json]
@@ -7498,26 +7479,16 @@ def cmd_verify_records(project_dir: Path, argv: list[str]) -> int:
     ``critic-begin`` embeds in its dispatch manifest. Findings go to stdout in
     ``<check>: <path>:<line>: <detail>`` form.
 
-    ``--chunk`` names whose declared deliverables to check. Without it the chunk
-    is inferred from build-plan Status and the inference is REPORTED, because
-    Status names the first *unchecked* chunk — which is the next one, not the
-    finished one, the moment a box is ticked.
+    ``--chunk`` and ``--scope`` are accepted and change nothing: they chose whose
+    declared deliverables a check graded, and that check went with the other
+    record checks (owner ruling, 2026-12-24). The command keeps the name it had
+    then, because removing either waits for a major version.
 
-    ``--scope`` names which PLAN those deliverables are declared in. Without it
-    the scope is the checkout's binding (``work_unit.resolve``) — the scope of
-    the one live plan claiming this branch, or none when no plan claims it or
-    the binding is broken. That is the answer ``critic-begin`` records too, and
-    taking the same one is the point: this form exists so a builder can answer
-    the record checks *before* dispatch instead of paying a review round to be
-    told, and one that grades a different plan than the dispatch will is
-    answering a different question, confidently.
-
-    **A preview, not a gate — so exit 0 on findings.** This form reports to the
-    builder before dispatch. A result gains force only as a finding of the review
-    that carries it, which consolidation rates at record-lint's severities for that
-    review's stage, so a blocking result here blocks the boundary (merge) review. Exit 1 is
-    reserved for "the check could not run" (unresolvable interval, unreadable
-    state), which is the one outcome that must not read as clean.
+    **A preview, not a gate — so exit 0 on findings.** A result gains force only as
+    a finding of the review that carries it, which consolidation rates at
+    record-lint's severities for that review's stage. Exit 1 is reserved for "the
+    check could not run" (unresolvable interval, unreadable state), which is the one
+    outcome that must not read as clean.
     """
     opts: dict[str, str] = {}
     as_json = False
@@ -7536,10 +7507,18 @@ def cmd_verify_records(project_dir: Path, argv: list[str]) -> int:
             return 2
         opts[arg[2:]] = argv[i + 1]
         i += 2
+    retired = [flag for flag in ("--chunk", "--scope") if flag[2:] in opts]
+    if retired:
+        print(
+            f"verify-records: {' and '.join(retired)} "
+            f"{'have' if len(retired) > 1 else 'has'} no effect since the record checks were "
+            "removed, and will go in the next major version.",
+            file=sys.stderr,
+        )
 
     prawduct_dir = get_prawduct_dir(project_dir)
     if not prawduct_dir.is_dir():
-        print("PRAWDUCT: not an onboarded repo — no records to lint.")
+        print("PRAWDUCT: not an onboarded repo — nothing to check.")
         return 0
 
     lib_root = _plugin_root()
@@ -7597,26 +7576,13 @@ def cmd_verify_records(project_dir: Path, argv: list[str]) -> int:
         return 1
 
     record_lint = _record_lint()
-    scope = opts.get("scope")
-    if not scope:
-        # The checkout's binding, the answer `critic-begin` records, so the
-        # by-hand answer and the dispatched one are about the same plan. An
-        # unbound or broken binding has no scope to pass.
-        binding = _work_unit().resolve(project_dir)
-        scope = binding.scope if binding.state == "bound" else None
-    result = record_lint.lint_records_safe(
-        project_dir, prawduct_dir, changed, base_tree, head_tree,
-        opts.get("chunk"), scope,
-    )
+    result = record_lint.lint_records_safe(project_dir, changed, base_tree, head_tree)
     if as_json:
         print(json.dumps(result, indent=2))
         return 0
     for line in record_lint.format_findings(result):
         print(line)
     total = len(result["findings"])
-    graded = result.get("chunk_graded")
-    plan = result.get("plan_graded")
-    subject = f"chunk {graded} of {plan}" if graded else "no chunk in scope"
     # A count of `None` prints as `did-not-run`, never as a number. The word is
     # the point: a `None` sitting beside integers still scans as a
     # tally, and a tally of nothing is what reads as clean.
@@ -7627,10 +7593,7 @@ def cmd_verify_records(project_dir: Path, argv: list[str]) -> int:
     for check, why in (result.get("not_run_because") or {}).items():
         because.setdefault(why, []).append(check)
     tallies += "".join(f"; {', '.join(cs)} did not run: {why}" for why, cs in because.items())
-    print(
-        f"ok: {len(result['records'])} record(s) linted, deliverables of {subject}, "
-        f"{total} finding(s) ({tallies})"
-    )
+    print(f"ok: {len(changed)} changed file(s) checked, {total} finding(s) ({tallies})")
     return 0
 
 

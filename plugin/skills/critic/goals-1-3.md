@@ -9,7 +9,8 @@ code. Both modes are **single-pass**: one reviewer, no coordinator.
 evidence; a test deleted or weakened; changed behavior with no test at all; a silently dropped
 requirement; exploitable security in changed code; a cross-component contract break; a norm
 departure without a recorded decision; an unlisted dependency — and nothing else:
-only **BLOCKING** is a finding, and only from that set. Every other verdict the goals below state
+only **BLOCKING** is a finding, and only from that set. In `verify-resolutions` a fix with no test (a
+`missing-coverage:` line too) leaves the set: an observation naming the fix. Every other verdict the goals below state
 (`→ WARNING`, `→ observation`, a `→ BLOCKING` outside the set) is the boundary rating — report it as an
 observation, never in `findings`; in `verify-resolutions` only one
 judging a named fix, with `about: {review_id, fid}` — others are dropped. **Deliver every observation
@@ -21,8 +22,7 @@ builder chooses to fix rides an already-planned commit.
 1. Read `.prawduct/.critic-partials/manifest.json` — the review interval, `commit_reviewed`,
    `rendezvous` (where you write) and `record_lint` (below). Code-written and authoritative — derive
    no interval yourself. **`files_reviewed` is the SUBJECT set: a finding you DERIVE is *about* a file
-   in it. `files_oracle` is what the code is judged *against* — read every one and rate none; the
-   record checks that rate one are consolidation's (below).** *"The code violates this spec"* has the code as its subject, at full severity.
+   in it. `files_oracle` is what the code is judged *against* — read every one and rate none.** *"The code violates this spec"* has the code as its subject, at full severity.
 2. Read `.prawduct/project-state.yaml`, then the changed files and `git diff` over the interval.
 3. Read the `.prawduct/artifacts/` a change touches — its build plan, and any artifact it cites.
 4. Run `prawduct-hook test-status` and `prawduct-hook verify-coverage` (Goal 1).
@@ -46,10 +46,9 @@ classification); with none, an observation naming the capture path. Tell: amendi
 reasons. Do not re-raise one absent material change in its cited files.** `truncated`
 = older answers dropped; `unavailable` = the join failed, so you know nothing.
 
-**Record checks are already answered and recorded**, chunk deliverables included — `critic-consolidate` records every result of
-the manifest's `record_lint` in the review at its own severity for this stage. Never raise, restate,
-re-derive or recount one. `chunk_graded`/`plan_graded` name the subject; `null` there, or in any
-`counts` entry, means **no answer** — not a zero.
+**The manifest's `record_lint` results (test scope, clock and caching) are already recorded**:
+`critic-consolidate` puts each in the review at its own severity for this stage. Never raise,
+restate or recount one. A `null` count means **no answer**, not a zero.
 
 ## 1. Nothing Is Broken
 

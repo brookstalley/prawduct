@@ -12,6 +12,7 @@ itself hit its 30 s limit on a busy machine, twice on 2026-12-24. A phrase is no
 only in a file that holds its longest word, and a file's line index is built only when something
 matched: 1.5 s of CPU, with the same findings.
 
+The check itself was removed later in the same release (`critic-roster`), so nothing of this ships.
+
 ## Consumer note
-A Critic review of a repo whose artifacts declare `Retires:` phrases spends less time on the
-retired-claims check. What it finds is unchanged.
+none: the check this made faster was removed in the same release

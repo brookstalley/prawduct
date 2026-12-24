@@ -463,20 +463,8 @@ class TestTheFirstIndexTableDecides:
 
 
 class TestOneDefinitionOfANormEntry:
-    """#568 — `record_lint` and `norm_probes` must agree what a norm entry is.
+    """A norm entry carries a field; a prioritised list of undone work does not (#567)."""
 
-    They disagreed exactly in the roadmap case: `direction_norm_count` counted
-    every top-level bullet, `_has_direction_entry` required a field, so a
-    `## Direction` section holding a prioritised list of undone work made the
-    `governed_by` under-disposition lint demand dispositions for items the
-    probes correctly ignored. One fact, one home.
-    """
-
-    # Blank lines and trailing prose are deliberate. An earlier cut had two
-    # ADJACENT bullets then EOF, so no line ever followed a pending bullet and
-    # a mutation that counts every bullet still returned 0 — a fixture that
-    # could not reach the code path it was written to discriminate. Real
-    # roadmaps are spaced; so is this one now.
     _ROADMAP = (
         "# Architecture\n\n## Direction\n\n"
         "- **Ship the importer.** Targeted for Q3.\n"
@@ -493,21 +481,13 @@ class TestOneDefinitionOfANormEntry:
         "- **Whyless but ratified-shaped.**\n  Status: steady-state.\n"
     )
 
-    def test_roadmap_counts_zero_in_both(self, tmp_path):
-        from lib import record_lint
-
-        assert record_lint.direction_norm_count(self._ROADMAP) == 0
+    def test_a_roadmap_is_not_a_registry(self):
         assert np._has_direction_entry(self._ROADMAP) is False
 
-    def test_field_bearing_entries_count_in_both(self, tmp_path):
-        from lib import record_lint
-
-        assert record_lint.direction_norm_count(self._NORMS) == 3, (
-            "emphasised markers and a whyless-but-Status-bearing entry all count"
-        )
+    def test_field_bearing_entries_are_a_registry(self):
         assert np._has_direction_entry(self._NORMS) is True
 
-    def test_a_whyless_entry_is_still_an_entry(self, tmp_path):
+    def test_a_whyless_entry_is_still_an_entry(self):
         """Load-bearing for doctor Health Check #10.
 
         That check reports "every Direction entry carries a **Why**". A
@@ -515,29 +495,12 @@ class TestOneDefinitionOfANormEntry:
         exists to flag would stop being entries at all — which is why the
         shared definition is field-bearing rather than Why-bearing.
         """
-        from lib import record_lint
-
         whyless = "## Direction\n\n- **X.**\n  Status: steady-state.\n"
-        assert record_lint.direction_norm_count(whyless) == 1
         assert np._has_direction_entry(whyless) is True
 
 
 class TestWhatBoundsAnEntry:
-    """`_group_entries` feeds the count record-lint grades a plan's dispositions against, and
-    `_NORM_FIELDS` is what makes a bullet an entry at all."""
-
-    def test_a_nested_bullet_does_not_split_an_entry(self):
-        # Entries group on bullet INDENT, not on "any bullet": a sub-list between two of a
-        # norm's fields would otherwise count as a second norm.
-        body = _direction_artifact(
-            "- **X.**\n"
-            "  Status: in-transition — export tracked in OBS-4C1K\n"
-            "  - sub-point about the interim rule\n"
-            "    Why: a field under the nested bullet.\n"
-        )
-        assert np._direction_norm_count(body) == 1
-        sibling = body.replace("  - sub-point", "- sub-point")
-        assert np._direction_norm_count(sibling) == 2
+    """`_NORM_FIELDS` is what makes a bullet an entry at all."""
 
     def test_stopgap_is_not_itself_a_norm_entry(self):
         # A stopgap qualifies an entry a Status:/Why: line already established; admitting it
@@ -547,8 +510,7 @@ class TestWhatBoundsAnEntry:
         )
 
     def test_a_paragraph_after_a_blank_line_does_not_join_the_field_above_it(self):
-        # `retired_claims` searches for the whole text of a `Retires:` field, so a detached
-        # paragraph folded into one makes its check look for prose that exists nowhere.
+        # A detached paragraph folded into a field would read as part of its value.
         body = "- **X.**\n  Why: because reasons.\n{gap}  current-state note.\n"
         detached = np._direction_lines(_direction_artifact(body.format(gap="\n")))
         assert "  Why: because reasons." in detached
@@ -572,20 +534,6 @@ class TestEmphasisAcrossEveryNormField:
         for m in self.STATUS:
             body = _direction_artifact(f"- **X.**\n  {m} steady-state.\n")
             assert np._has_direction_entry(body) is True, f"{m} must be an entry"
-
-
-    def test_both_consumers_agree_across_the_marker_matrix(self, tmp_path):
-        """The plan's 'marker matrix x BOTH consumers' — the second consumer.
-
-        The first cut delivered the matrix against `norm_probes` only, which is
-        exactly the asymmetry #568 is about.
-        """
-        from lib import record_lint
-
-        for m in self.MARKERS + self.STATUS:
-            body = f"## Direction\n\n- **X.**\n  {m} value.\n\n- **Y.**\n  {m} value.\n\nTail.\n"
-            assert record_lint.direction_norm_count(body) == 2, f"record_lint: {m}"
-            assert np._has_direction_entry(body) is True, f"norm_probes: {m}"
 
 
 class TestBlockquotedNormFields:
@@ -680,59 +628,6 @@ class TestBlockquotedNormFields:
         assert np._has_direction_entry(body) is False
 
 
-class TestBlockquotedEntriesCountTheSameInBothModules:
-    """#568's invariant, re-asserted for the blockquote case.
-
-    `record_lint.direction_norm_count` and `norm_probes._has_direction_entry`
-    are one definition of a norm entry. When blockquote tolerance first landed
-    it went into `_direction_lines` only — so the probes saw a blockquoted
-    registry and record_lint saw an empty one, and `governed_by`'s
-    `if not norms: continue` silently skipped exactly the products the
-    tolerance was added for. Sharing the field regex was not enough; the
-    blockquote prefix is part of the definition too.
-    """
-
-    _QUOTED = (
-        "# Architecture\n\n## Direction\n\n"
-        "- **The manifest is the only channel.**\n\n"
-        "> **Why:** a single file-shaped channel makes the availability norm\n"
-        "> structurally true rather than carefully maintained.\n"
-    )
-    _PLAIN = (
-        "# Architecture\n\n## Direction\n\n"
-        "- **The manifest is the only channel.**\n"
-        "  Why: a single file-shaped channel makes it structurally true.\n"
-    )
-
-    def test_a_blockquoted_entry_counts_in_both(self):
-        from lib import record_lint
-
-        assert np._has_direction_entry(self._QUOTED) is True
-        assert record_lint.direction_norm_count(self._QUOTED) == 1
-
-    def test_quoting_an_entry_does_not_change_either_answer(self):
-        """The two formats are the same registry, so both readers must agree
-        across both of them — not merely agree with each other on one."""
-        from lib import record_lint
-
-        assert record_lint.direction_norm_count(self._QUOTED) == record_lint.direction_norm_count(
-            self._PLAIN
-        )
-        assert np._has_direction_entry(self._QUOTED) == np._has_direction_entry(self._PLAIN)
-
-    def test_a_blockquoted_roadmap_still_counts_zero_in_both(self):
-        """The widening must not mint entries: the discriminator is the FIELD."""
-        from lib import record_lint
-
-        roadmap = (
-            "# Architecture\n\n## Direction\n\n"
-            "> - **Ship the importer.** Targeted for Q3.\n"
-            "> - **Then the exporter.** Q4.\n"
-        )
-        assert record_lint.direction_norm_count(roadmap) == 0
-        assert np._has_direction_entry(roadmap) is False
-
-
 class TestBlockquotedHeadingsOpenASection:
     """The strip lands before heading detection, so `> ## Direction` opens a
     section. That is a widening beyond the field lines the fix was aimed at, and
@@ -776,8 +671,7 @@ class TestInlineNormFields:
     for every norm, and the ratification check reported that no Direction section
     was ratified while the janitor's sweep counted those same entries as norms. Every
     field matcher anchors at the start of a logical line, and the soft-wrap joiner
-    leaves an inline `*Why:*` mid-line, so the entry detector and record_lint's count
-    were both blind to it at once.
+    leaves an inline `*Why:*` mid-line, so the entry detector was blind to it.
 
     Read what authors write (the emphasis and blockquote precedents) — but bounded,
     because a mid-line `Why:` is far weaker evidence than a line-start one. A marker
@@ -791,23 +685,9 @@ class TestInlineNormFields:
     # The reporter's shape, verbatim from the issue.
     _REPORTED = "- **Every public command has a JSON form.** Detail here. *Why:* agents parse output."
 
-    def test_the_reported_shape_is_an_entry_in_both_readers(self):
-        from lib import record_lint
-
+    def test_the_reported_shape_is_an_entry(self):
         body = _direction_artifact(self._REPORTED)
         assert np._has_direction_entry(body) is True
-        assert record_lint.direction_norm_count(body) == 1
-
-    def test_moving_the_field_inline_does_not_change_either_answer(self):
-        """The control: the same norm with its Why at line start reads identically."""
-        from lib import record_lint
-
-        inline = _direction_artifact(self._REPORTED)
-        canonical = _direction_artifact(
-            "- **Every public command has a JSON form.** Detail here.\n  *Why:* agents parse output."
-        )
-        assert np._has_direction_entry(canonical) is True
-        assert record_lint.direction_norm_count(inline) == record_lint.direction_norm_count(canonical) == 1
 
     def test_every_emphasis_form_counts_inline(self):
         for marker in TestEmphasisAcrossEveryNormField.MARKERS:
@@ -824,42 +704,30 @@ class TestInlineNormFields:
         assert np._has_direction_entry(body) is True
 
     def test_rulings_and_retroactivity_open_an_entry_inline(self):
-        from lib import record_lint
-
         for field in ("Rulings:", "Retroactivity:"):
             body = _direction_artifact(f"- **X.** Detail. {field} something.")
             assert np._has_direction_entry(body) is True, field
-            assert record_lint.direction_norm_count(body) == 1, field
-
+    
     # --- the bound: what must NOT become an entry ---------------------------------
 
     def test_mid_sentence_marker_is_not_a_field(self):
-        from lib import record_lint
-
         body = _direction_artifact("- **Ship the importer.** Users asked Why: nobody knew.")
         assert np._has_direction_entry(body) is False
-        assert record_lint.direction_norm_count(body) == 0
 
     def test_bullet_without_a_bold_statement_is_not_split(self):
-        from lib import record_lint
-
         body = _direction_artifact("- Ship the importer. Why: customers asked.")
         assert np._has_direction_entry(body) is False
-        assert record_lint.direction_norm_count(body) == 0
 
     def test_inline_marker_in_a_prose_paragraph_is_not_a_field(self):
         body = _direction_artifact("This section lists direction. Why: the owner asked.")
         assert np._has_direction_entry(body) is False
 
     def test_inline_status_alone_does_not_make_a_roadmap_an_entry(self):
-        from lib import record_lint
-
         body = _direction_artifact(
             "- **Ship the importer.** Targeted for Q3. Status: blocked on the schema.",
             "- **Then the exporter.** Q4. **Status:** not started.",
         )
         assert np._has_direction_entry(body) is False
-        assert record_lint.direction_norm_count(body) == 0
 
     def test_lowercase_why_is_prose(self):
         body = _direction_artifact("- **X.** Detail. why: lowercase is prose.")

@@ -17,8 +17,7 @@ dependency closure or stop a result repeating. What is pinned here:
   language without rules adds no line, but answers no count rather than 0, and the
   janitor's scan lists it.
 
-Real git repos with the suite's sterile git environment, mirroring
-``test_retired_claims.py``. The review-layer delivery (dispatch, then consolidation
+Real git repos with the suite's sterile git environment. The review-layer delivery (dispatch, then consolidation
 at each stage) is pinned in ``test_critic_consolidate.py``.
 """
 
@@ -483,21 +482,18 @@ class TestRecordLintCarriesIt:
             {"tests/conftest.py": "import myapp\n",
              "tests/fakes.py": "import time\nclass F:\n    def now(self):\n        return time.time()\n"},
         )
-        result = record_lint.lint_records(
-            repo, repo / ".prawduct", changed, base_tree, head_tree
-        )
+        result = record_lint.lint_records(repo, changed, base_tree, head_tree)
         rated = {(g["check"], g["severity"]) for g in record_lint.graded(result)}
         assert (determinism_lint.CONFTEST_CHECK, "blocking") in rated
         assert (determinism_lint.CLOCK_FAKE_CHECK, "warning") in rated
         assert result["counts"][determinism_lint.CONFTEST_CHECK] == 1
         assert result["counts"][determinism_lint.INIT_CHECK] == 0
 
-    def test_the_blocking_checks_are_not_in_the_inner_blocking_set(self):
+    def test_the_scope_checks_block_and_the_clock_checks_warn(self):
         """Owner ruling 2026-11-24: blocking at the merge boundary. The inner
-        stage reports them as observations."""
+        stage reports each as an observation (`test_critic_consolidate.py`)."""
         for check in (determinism_lint.CONFTEST_CHECK, determinism_lint.AUTOUSE_CHECK, determinism_lint.INIT_CHECK):
             assert record_lint.SEVERITY[check] == "blocking"
-            assert check not in record_lint.INNER_BLOCKING
         for check in (determinism_lint.CLOCK_FAKE_CHECK, determinism_lint.CLOCK_IMPORT_CHECK):
             assert record_lint.SEVERITY[check] == "warning"
 

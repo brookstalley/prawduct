@@ -881,7 +881,7 @@ class TestAFragmentsOnlyRepo:
         assert _cut(project, "--release", "v3.8.0", "--apply").returncode == 0
 
     def test_history_readers_see_what_the_cut_shipped(self, tmp_path):
-        from lib import plan_backfill, record_lint, release_readiness
+        from lib import plan_backfill, release_readiness
 
         project = self._project(tmp_path)
         _write(
@@ -895,8 +895,6 @@ class TestAFragmentsOnlyRepo:
         assert release_readiness.scopes_tagged_for(history, "v3.8.0") == {"alpha"}
         shipped = plan_backfill.survey(project / ".prawduct")["shipped"]
         assert [(i["scope"], i["release"]) for i in shipped] == [("alpha", "v3.8.0")]
-        assert record_lint._scope_declared_in_change_log(project / ".prawduct", "alpha") is True
-        assert record_lint._scope_declared_in_change_log(project / ".prawduct", "nope") is False
 
 
 # ---------------------------------------------------------------------------

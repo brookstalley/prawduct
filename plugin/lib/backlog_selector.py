@@ -2,7 +2,7 @@
 
 A product's backlog lives in exactly one place, and every reader that has to
 know where (the session briefing, the advisory probes, the PR gate's ``closes:``
-check, release readiness, the retired-claims search, the hook's worktree guard)
+check, release readiness, the hook's worktree guard)
 asks here instead of reading ``project-state.yaml`` keys itself. Before this
 module each reader tested ``backlog_service_repo`` on its own, so adding a
 backend meant finding every one of them, and a reader that was missed kept

@@ -380,9 +380,14 @@ class TestBoundedDispatch:
         assert any(fid in n and "bounded" in n for n in result["notes"]), result["notes"]
 
     def test_the_machine_relays_grade_the_bundle_as_a_full_span_would(self, tmp_path):
-        repo, _fid, _t1 = _bounded_repo(tmp_path)
+        repo = _repo(tmp_path)
+        _commit(repo, "myapp/__init__.py", "", "the package")
+        _commit(repo, "tests/conftest.py", "import myapp\n", "a wide test import")
+        _rated(repo, full=["src/b.py", "myapp/__init__.py", "tests/conftest.py"])
+        _commit(repo, "src/c.py", "c = 1\n", "c")
         assert cc.begin_review(repo, "cumulative", chosen_by="rule-2", force=True)["status"] == "ok"
         bounded = _manifest(repo)
+        assert bounded["span"] == "bounded"
         _abandon(repo)
         full = cc.begin_review(
             repo, "cumulative", chosen_by=critic_mode.FULL_SPAN_RATIONALE, force=True
@@ -390,9 +395,11 @@ class TestBoundedDispatch:
         assert full["status"] == "ok", full
         whole = _manifest(repo)
         assert whole["span"] == "full"
-        # A record changed before the frontier is still graded.
-        assert "docs/notes.md" in bounded["record_lint"]["records"]
-        assert bounded["record_lint"]["records"] == whole["record_lint"]["records"]
+        # A file changed before the frontier is still checked.
+        assert "tests/conftest.py" not in bounded["files_changed"]
+        [found] = bounded["record_lint"]["findings"]
+        assert (found["check"], found["path"]) == ("test-scope-conftest", "tests/conftest.py")
+        assert bounded["record_lint"] == whole["record_lint"]
         assert bounded["chunks_proposed"] == whole["chunks_proposed"] == ["01", "02"]
 
     def test_the_roster_comes_from_the_delta(self, tmp_path, monkeypatch):

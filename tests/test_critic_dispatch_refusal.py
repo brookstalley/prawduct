@@ -863,7 +863,7 @@ class TestTheRefusalAgreesWithTheGate:
 class TestDeliverableCheckGapReachesDispatch:
     """#642 — the gap helper's answer must actually reach the operator.
 
-    `deliverable_check_gaps` is unit-tested in `test_buildplan_walkers.py`; this
+    `unreadable_plan_gaps` is unit-tested in `test_buildplan_walkers.py`; this
     asserts the wiring, which is the half that was missing. A correct helper
     nobody calls leaves the check exactly as silently disabled as before, and
     the whole complaint in #642 is about *where* the signal appears: at dispatch,

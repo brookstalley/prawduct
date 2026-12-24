@@ -293,8 +293,9 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   observation's `oid`, the flags meaning exactly what they mean for a finding),
   `render-dispositions` (derive the disposition census), plus the
   coverage/mode gate wrappers (`verify-coverage`, `check-cumulative-critic`, `infer-critic-mode`,
-  `classify-diff-risk`, `verify-chunk-refs`), plus `verify-records` (the deterministic record
-  checks, read-only and advisory — `critic-begin` runs the same pass into the manifest).
+  `classify-diff-risk`, `verify-chunk-refs`), plus `verify-records` (the test-scope, test-clock
+  and test-caching checks, read-only and advisory — `critic-begin` runs the same pass into the
+  manifest).
 - **Test evidence** — `test-evidence record` (mutating), `test-status` (freshness), `validate-evidence`.
   From a harness scratch worktree, `test-evidence record` is admitted through the ephemeral guard
   into the shared store only: it appends the `test-run` fact with `narrowed: true` and `ceiling`
@@ -1356,13 +1357,12 @@ Evolution rules we want to hold, so new versions stay rare:
   as a skill-bound query's are. `disposition` is the tier's one *writer*.
   **`verify-records` joins on a third footing:** its real caller is `critic-begin`, which computes
   the same result into the dispatch manifest, so the CLI exists as the *by-hand* form — a builder
-  answering the record checks before dispatch rather than paying a review round to be told. Its
+  answering those checks before dispatch rather than paying a review round to be told. Its
   `--json` shape is the manifest's `record_lint` block verbatim, which is what makes it a contract:
-  a consumer reading either surface reads the same keys. **Same keys is not enough — it must reach
-  the same answer**, so it derives `scope` the way `critic-begin` does (branch name against declared
-  plan scopes, pointer only as fallback) rather than resolving the plan its own way. A by-hand form
-  that grades a different plan than the dispatch will is answering a different question in the shape
-  of the real one. Its `counts` follow the same rule as the manifest's: an integer when a check ran,
+  a consumer reading either surface reads the same keys. **The record checks left it on 2026-12-24
+  (owner ruling), additively:** the name, exit codes and keys stay, with `records`, `chunk_graded`,
+  `chunks_graded` and `plan_graded` always empty, and `--chunk`/`--scope` are accepted, change
+  nothing, and say so on stderr until the next major version drops them. Its `counts` follow the same rule as the manifest's: an integer when a check ran,
   `null` when it produced no answer.
 - **Internal / lifecycle surface** (called by the harness or by consolidation, not a public
   contract): `clear`, `stop`, `subagent-stop`, `critic-begin`, `critic-consolidate`,

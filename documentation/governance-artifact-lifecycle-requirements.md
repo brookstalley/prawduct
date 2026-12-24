@@ -233,7 +233,7 @@ MUST unless marked SHOULD.
   **verbatim** into `.prawduct/change-log-archive/YYYY-MM.md` (by header date) once
   `change-log.md` exceeds the repo's oversized threshold, cutting it to half. Release-pending entries
   never move in a product that versions; undated entries never move. Every reader that interprets
-  history — `plan-backfill`'s shipped set, record-lint's scope witness — reads live **and** archive;
+  history — `plan-backfill`'s shipped set, the release's scope tags — reads live **and** archive;
   `check-releasability` reads the live log, which holds every pending entry by construction.
   `/prawduct:pr` Step 1d runs it on every PR (a no-op under the threshold), so no product needs a
   person to decide to compact. *Added 2026-09-16, owner direction. Supersedes the single

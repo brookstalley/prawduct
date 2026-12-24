@@ -108,12 +108,6 @@ why = "reads this checkout's release tags"
 site = "tests/test_anchor_repair.py:_shipped_anchor"
 why = "reads a file as each of this checkout's release tags has it"
 
-# The inline-field check must agree with the regex it replaced on every real line that
-# carries the field, the corpus being this checkout's tracked markdown.
-[[suites.default.uncacheable]]
-items = "tests/test_retired_claims.py::TestTheInlineFormTestIsLinear::test_it_agrees_on_every_real_line_that_carries_the_field"
-why = "its corpus is this checkout's tracked markdown, listed with git ls-files"
-
 # The chunk-subject pattern is checked against this checkout's own recent commit subjects.
 [[suites.default.uncacheable]]
 items = "tests/test_handoff_parser_correctness.py::TestChunkCommitSubjectForms::test_the_pattern_matches_nothing_beyond_a_chunk_id_in_any_case"

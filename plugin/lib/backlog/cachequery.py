@@ -222,13 +222,9 @@ def _open_placeholders() -> str:
 
 def open_items(project_dir: Path, *, scope: str, now: datetime) -> dict:
     """Every open item with its id, title and body — consumer 13 (the
-    ``revisit-due`` probe, which reads each block's ``revisit:``), and
-    record-lint's ``retired-claim-survives`` backlog leg.
+    ``revisit-due`` probe, which reads each block's ``revisit:``).
 
-    One scan of local rows rather than a paginated fetch per read. The
-    retired-claim check reads this set rather than ``search``: full-text search
-    matches terms, not phrases, so every hit would need the exact filter anyway,
-    and one scan answers every phrase.
+    One scan of local rows rather than a paginated fetch per read.
 
     **Open means every non-terminal status, not the literal ``open`` one.**
     ``submitted`` and ``in-progress`` items are live — an in-progress item

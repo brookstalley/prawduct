@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pytest
 
-from lib import change_log, change_log_archive as cla, plan_backfill, record_lint
+from lib import change_log, change_log_archive as cla, plan_backfill
 
 _TESTS_DIR = str(Path(__file__).resolve().parent)
 if _TESTS_DIR not in sys.path:
@@ -355,12 +355,6 @@ class TestWholeHistoryReaders:
         )
         shipped = plan_backfill.survey(prawduct)["shipped"]
         assert [(i["scope"], i["release"]) for i in shipped] == [("alpha", "v1.0.0")]
-
-    def test_the_scope_witness_reads_the_archive(self, tmp_path: Path) -> None:
-        prawduct = _repo(tmp_path, VERSIONED)
-        _run(prawduct)
-        assert record_lint._scope_declared_in_change_log(prawduct, "alpha") is True
-        assert record_lint._scope_declared_in_change_log(prawduct, "nope") is False
 
     def test_load_all_text_is_none_when_the_live_log_is_unreadable(self, tmp_path: Path) -> None:
         (tmp_path / "change-log.md").write_bytes(b"\xff\xfe not utf-8")

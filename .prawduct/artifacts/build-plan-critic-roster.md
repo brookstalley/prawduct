@@ -30,7 +30,7 @@ governed_by:
     dispositions:
       - "whole-surface semantic versioning; persisted data is schema-versioned → conforms: old facts naming the third role, a dropped goal or a removed check still load, list and count"
       - "exit codes are the contract; message severity is a stable prefix vocabulary → conforms: no exit code changes"
-      - "additive-first evolution → to settle in Chunk 02: `verify-records` loses checks and keeps its shape"
+      - "additive-first evolution → conforms: `verify-records` keeps its name, flags, exit codes and keys; `--chunk` and `--scope` change nothing and say so on stderr until a major version drops them"
 partition: serial — one builder; the chunks share the review text and its size budgets
 ---
 
@@ -60,7 +60,10 @@ consolidated by the new one still completes: the roster is read from its own man
 
 **Inferred:** Goals 5 and 6 go with the role that held them, in every mode, except the goals-and-rulings
 check. `retired-claim-survives` goes with the other record checks, although a 2026-11 ruling closed #641
-by pointing at it; it has raised nothing in this repo's store. Both are listed for the owner's veto.
+by pointing at it; it has raised nothing in this repo's store. The `Retires:` field it read goes with it:
+an amendment now corrects every copy of the old phrase itself. Goal 6's one bullet that kept finding real
+defects, a new capability with no way to detect its failure, stays in Goal 5 and still blocks. All three
+are listed for the owner's veto.
 
 **Level:** High.
 
@@ -76,7 +79,8 @@ runs once, at the boundary.
 ### Chunk 01: two reviewers
 
 - **Description:** the coordinator roster is `correctness` and `design`; Goals 5 and 6 and the Records Pass
-  go. The goals-and-rulings check moves to Goal 2, and "a record that ships" becomes one bullet in Goal 4.
+  go. The goals-and-rulings check moves to the correctness reviewer's boundary-only reconciliation step
+  (Goal 2 would load it onto every mid-build review), and "a record that ships" becomes one bullet in Goal 4.
 - **Depends on:** none
 - **Deliverables:** `plugin/lib/critic_consolidate.py`, `plugin/agents/critic-reviewer.md`,
   `plugin/skills/critic/`, the token table's retired `scope-trace` instruction
@@ -111,6 +115,7 @@ runs once, at the boundary.
   `plugin/lib/native_review.py`, the norm's Amended line, the guides that list the set
 - **Tests:** the verify directive and the inner set differ by exactly this one class
 - **Acceptance criteria:** the two lists cannot drift apart unnoticed
+- **Accepted cost:** a fix made after the last `cumulative` can merge with no test, on an observation alone
 - **Done when:**
   1. Acceptance criteria met; the declared suite runs once and is recorded (the boundary run)
   2. Committed as `chore(critic-roster): … (Chunk 03)`, then `/prawduct:critic cumulative` run and blocking

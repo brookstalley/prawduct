@@ -19,9 +19,7 @@ It returns nothing today. It returned nothing before this test existed either �
 the sweep found the plugin surface already clean, and no surface *demanded* a
 count in the first place. That is exactly why the guard is worth having: the
 habit lives in agents, not in a template, so there is no instruction to delete
-and nothing but a tripwire will keep the surface clean. `lib/record_lint.py`
-carries the runtime half — the same pattern, over the added lines of changed
-records, reported to the builder at Critic dispatch.
+and nothing but a tripwire will keep the surface clean.
 
 `plugin/CHANGELOG.md` is in scope: it is the most durable prose the framework
 publishes. It is clean, and it should stay that way.
@@ -29,22 +27,27 @@ publishes. It is clean, and it should stay that way.
 Detection is a property scan, not a literal: the pattern matches any phrasing
 that puts a 3+ digit number next to a test/pass word, or any "full suite"/"total"
 framing with a number, so a reworded claim fails the same way the one that
-prompted it would. The lint module owns the pattern; this test imports it rather
-than restating it, so the two can never drift into disagreeing about what a
-suite-total claim is.
+prompted it would.
 """
 
 from __future__ import annotations
 
 import re
-import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 PLUGIN_ROOT = REPO_ROOT / "plugin"
 
-sys.path.insert(0, str(PLUGIN_ROOT))
-from lib import record_lint  # noqa: E402
+#: Deliberately narrow: 3+ digits, or an explicit "full suite" framing. A two-digit
+#: count is nearly always a scoped or delta count (``+14 tests``, ``28 tests``). A
+#: leading ``+``/``-``/``.``/``/`` blocks the first arm so a delta or a version
+#: fragment never reads as a total. The second arm exists only for a two-digit suite
+#: claim ("full suite 99 passing"), which the first arm's digit floor would miss.
+_SUITE_TOTAL_RE = re.compile(
+    r"(?<![\w.+/-])\d{3,6}\s*(?:tests?|passing|green|pass(?:ed|es|ing)?)\b"
+    r"|(?:(?:full|whole|entire) suite|suite total)\W{0,12}\d{2,6}",
+    re.IGNORECASE,
+)
 
 
 def _markdown_surfaces() -> list[Path]:
@@ -58,7 +61,7 @@ def test_no_plugin_surface_exhibits_a_suite_total() -> None:
     for path in _markdown_surfaces():
         text = path.read_text(encoding="utf-8")
         for line_num, line in enumerate(text.splitlines(), start=1):
-            match = record_lint._SUITE_TOTAL_RE.search(line)
+            match = _SUITE_TOTAL_RE.search(line)
             if match:
                 rel = path.relative_to(REPO_ROOT)
                 offenders.append(f"{rel}:{line_num}: {match.group(0).strip()!r}")
@@ -139,7 +142,7 @@ def test_the_detector_is_red_on_a_planted_claim() -> None:
         "full suite 849 green",
         "the whole suite (2913 tests) is clean",
     ):
-        assert record_lint._SUITE_TOTAL_RE.search(planted), (
+        assert _SUITE_TOTAL_RE.search(planted), (
             f"the suite-total detector missed {planted!r} — a guard that only "
             "matches the phrasing that prompted it passes for every rewording"
         )
@@ -154,6 +157,6 @@ def test_the_detector_ignores_scoped_and_delta_counts() -> None:
         "0 blocking, 3 warning, 2 note across 1 reviewer(s).",
         "Released as v3.2.1 with 2 fixes.",
     ):
-        assert not record_lint._SUITE_TOTAL_RE.search(benign), (
+        assert not _SUITE_TOTAL_RE.search(benign), (
             f"the suite-total detector fired on {benign!r}, which is not a suite total"
         )

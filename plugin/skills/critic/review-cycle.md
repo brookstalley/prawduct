@@ -53,7 +53,7 @@ Authoring heuristic (what inference picks per plan shape, when an explicit decla
 | **Stage** (derived by `critic-begin` from the mode's interval, recorded in the manifest as `stage`) | `inner` | `inner` | `boundary` | `inner` |
 | **Goals run** | 1, 2, 3 | All 5 goals | All 5 goals | 1, 2, 3 |
 | **Goals skipped** | 4-5; Framework-Specific Checks (7-10); README/top-level docs scan | None | None | Same as `chunk` |
-| **New findings rated** | The inner BLOCKING set only — every other rated item is an OBSERVATION (see "Severity is stage-keyed") | Same as `chunk`, Goals 4–5 included | BLOCKING and WARNING; anything lesser is an OBSERVATION | **BLOCKING only**, and only from the inner set — anything lesser is an OBSERVATION in the reviewer's report, never a `findings` entry (see "A re-review does not manufacture work") |
+| **New findings rated** | The inner BLOCKING set only — every other rated item is an OBSERVATION (see "Severity is stage-keyed") | Same as `chunk`, Goals 4–5 included | BLOCKING and WARNING; anything lesser is an OBSERVATION | **BLOCKING only**, and only from the inner set less a fix with no test — anything else is an OBSERVATION in the reviewer's report, never a `findings` entry (see "A re-review does not manufacture work") |
 | **Review interval** (derived by `critic-begin`, recorded in the manifest) | Last blocker-free reviewed tree (else the merge-base if nothing judgeable is uncommitted, else HEAD's) → captured working tree | Same as `chunk` | Merge-base tree → HEAD's tree (base branch from `prawduct-hook resolve-base`) — the committed PR bundle; bounded to the last clean boundary review's tree → HEAD when one stands on this branch and base (manifest `span`) | Prior review fact's tree → captured working tree (see "Verify-resolutions anchoring and demotion") |
 | **Execution** (roster derived by `critic-begin`) | Always single-pass | Coordinator when a risk surface is touched or 12+ non-static judgeable files change; else single-pass | Coordinator when a risk surface is touched or 12+ non-static judgeable files change; else single-pass | Always single-pass |
 | **Target wall-clock** | 1-2 min | 4-10 min | 4-10 min | 1-2 min |
@@ -77,7 +77,7 @@ The norm is `nonfunctional-requirements.md` § Direction, *Review rigor is stage
 stage** is any review of an uncommitted or delta interval (`chunk`, `final`, `verify-resolutions`);
 the **boundary stage** is the committed bundle (`cumulative`). At the inner stage a
 finding is one of the **inner BLOCKING set** — a test failure in the evidence; a test deleted or weakened; changed behavior with no test at all; a silently dropped requirement; exploitable security in changed code; a cross-component contract break; a norm departure without a recorded decision; an unlisted dependency — and every other verdict the tables rate is an
-observation: reported, recorded in the partial's `observations` array, owed no disposition,
+observation (in `verify-resolutions` so is a fix with no test, by owner ruling, 2026-12-24): reported, recorded in the partial's `observations` array, owed no disposition,
 never a `findings` entry. At the boundary the tables stand as written, once per file; at neither stage is `note` a
 finding severity. `critic-begin` derives `stage` from the mode (one home: `critic_consolidate.stage_of`), writes it
 on the manifest with `judgeable_files`, `chunk_type` and the code-rendered `signals` line every
@@ -202,13 +202,12 @@ coverage, and the next pass reviews the prose the last fix wrote. `chunk`, `fina
 *What it does not cost.* Unresolved BLOCKING findings are the only severity any gate reads, so nothing
 that gated stops gating. The narrowing binds on **membership in the inner BLOCKING set** ("Severity
 is stage-keyed"), which the dispatch directive (`critic_consolidate.VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE`)
-states in the norm's own sentence, so a class the set names
+states in the norm's own words, so a class the set names
 cannot be swept up by a table that rates it lower.
 
 *The set is exact, and two of its members are escalations.* The directive names the shapes a fix
-delta gets wrong (a weakened or deleted test, a dropped requirement, changed behavior with no test,
-exploitable security in changed code including missing auth/authz and known-vulnerable
-dependencies, and fix-by-fudging) and rates each BLOCKING, including the two `goals-1-3.md` prints
+delta gets wrong (a weakened or deleted test, a dropped requirement, exploitable security in changed
+code including missing auth/authz and known-vulnerable dependencies, and fix-by-fudging) and rates each BLOCKING, including the two `goals-1-3.md` prints
 lower.
 
 *What it does cost, stated plainly.* The fix delta's own content is rated at BLOCKING only. The
@@ -216,7 +215,8 @@ bound is narrower than it first reads, and the weaker reading is the honest one:
 is never a first review (`critic-begin` demotes when no usable prior fact exists), so the tree
 *beneath* the fix was fully reviewed — but the fix delta's own content was not, and post-cumulative
 fixes route here too, and an observation judging no named fix is dropped (counted on the fact as
-`observations_dropped`) — the boundary review reads in full only a file it has not read. A kept one the builder meets twice:
+`observations_dropped`) — the boundary review reads in full only a file it has not read. So a fix made after the last
+`cumulative` can merge with no test, on an observation alone. A kept one the builder meets twice:
 in the report, and on the fact under an `O-n` id; neither asks for an answer.
 
 *Yield is emitted on both arms.* `review-stats` shows under-firing as B/W/N and over-firing — real
@@ -338,8 +338,7 @@ can never open a gate**. `--force` buys one anyway.
 
 ## Reviewer Cross-Checks
 
-The Governing-Artifact Reconciliation, and the
-record-lint results consolidation records itself, are in `cross-checks.md`, the file every
+The Governing-Artifact Reconciliation is in `cross-checks.md`, the file every
 `final`/`cumulative` reviewer loads.
 
 ## Recording Reviews

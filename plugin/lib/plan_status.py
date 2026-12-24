@@ -1733,7 +1733,7 @@ def chunk_proposal(
             notes.append(
                 f"chunk {c} not proposed: its Deliverables name only bare file names "
                 f"({', '.join(f'`{b}`' for b in bare)}), which no path in the diff can equal "
-                "and the record lint does not check — write them from the repo root, or "
+                "— write them from the repo root, or "
                 "pass --chunks if it is this review's work"
             )
     # A shared path names no chunk; say so when it is why an open owner was left out.

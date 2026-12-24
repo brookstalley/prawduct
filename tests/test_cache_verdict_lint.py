@@ -186,8 +186,7 @@ class TestNoDataIsAnObservation:
 
 def test_record_lint_rates_the_check_blocking_and_its_no_data_entries_nothing():
     assert record_lint.SEVERITY[cvl.CHECK] == "blocking"
-    assert (cvl.UNCHECKED_PREFIX, None) in record_lint._UNCHECKED_SHAPES
-    assert cvl.CHECK not in record_lint.INNER_BLOCKING
+    assert record_lint._unchecked_severity(f"{cvl.UNCHECKED_PREFIX} — no run") == (cvl.CHECK, None)
     assert cvl.CHECK in record_lint.CHECKS
 
 
@@ -197,7 +196,7 @@ def test_record_lint_delivers_it_through_its_arm(repo):
     _run(repo, cache_judged=True, uncacheable=[CAUSE])
     tree = _tree(repo)
 
-    result = record_lint.lint_records(repo, repo / ".prawduct", ["a.txt"], tree, tree)
+    result = record_lint.lint_records(repo, ["a.txt"], tree, tree)
 
     assert [f["check"] for f in result["findings"] if f["check"] == cvl.CHECK] == [cvl.CHECK]
     assert result["counts"][cvl.CHECK] == 1

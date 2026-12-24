@@ -981,16 +981,13 @@ class TestChunkIdFormsReachTheWalk:
         assert _chunk_section_lines(PLAN, "chunk 2").found
 
 
-class TestDeliverableCheckGaps:
-    """#642 — a plan the chunk deliverable check cannot grade must SAY SO at dispatch.
+class TestUnreadablePlanGaps:
+    """#642 — a plan whose chunks no reader can see must SAY SO at dispatch.
 
-    Two routes disabled the check for a plan's whole life, and the reason it
-    stayed open through one fix is that they fail differently. A plan with no
-    frontmatter `scope:` reports `chunk-ref-missing unchecked — …` into the
-    dispatch manifest, which is real but reads as a pass to anyone who does not
-    also read the caveat line. A plan whose chunks are list items under a
-    `## Chunks` heading matches no heading pattern at all, so there is no
-    offending line to name and the check reports *nothing*.
+    Two routes hide the chunks for a plan's whole life, and they fail
+    differently. A plan with no frontmatter `scope:` resolves for no review. A
+    plan whose chunks are list items under a `## Chunks` heading matches no
+    heading pattern at all, so there is no offending line to name.
 
     Either is sufficient alone, which is why both are asserted separately rather
     than through one composite fixture: fixing one and calling the item closed is
@@ -1018,13 +1015,13 @@ class TestDeliverableCheckGaps:
         """The no-false-positive case, first: a signal whose first firing is
         wrong is one its readers learn to ignore."""
         plan = self._plan(tmp_path, self._CONFORMING)
-        assert buildplan_refs.deliverable_check_gaps(tmp_path, plan) == []
+        assert buildplan_refs.unreadable_plan_gaps(tmp_path, plan) == []
 
     def test_missing_frontmatter_scope_is_named(self, tmp_path: Path):
         plan = self._plan(
             tmp_path, self._CONFORMING.replace("scope: some-scope\n", "")
         )
-        gaps = buildplan_refs.deliverable_check_gaps(tmp_path, plan)
+        gaps = buildplan_refs.unreadable_plan_gaps(tmp_path, plan)
         assert len(gaps) == 1, gaps
         assert "`scope:`" in gaps[0]
         assert "build-plan-x.md" in gaps[0], "name the file that would be graded"
@@ -1041,7 +1038,7 @@ class TestDeliverableCheckGaps:
             "- Chunk 01: Do the thing\n"
             "  - Deliverables: `plugin/lib/thing.py`\n",
         )
-        gaps = buildplan_refs.deliverable_check_gaps(tmp_path, plan)
+        gaps = buildplan_refs.unreadable_plan_gaps(tmp_path, plan)
         assert len(gaps) == 1, gaps
         assert "no parseable chunk heading" in gaps[0]
 
@@ -1054,15 +1051,15 @@ class TestDeliverableCheckGaps:
             "## Status\n\n- [ ] Chunk 01: Do the thing\n\n"
             "## Chunks\n\n- Chunk 01: Do the thing\n",
         )
-        assert len(buildplan_refs.deliverable_check_gaps(tmp_path, plan)) == 2
+        assert len(buildplan_refs.unreadable_plan_gaps(tmp_path, plan)) == 2
 
     def test_absent_or_unreadable_plan_is_not_this_check_s_business(
         self, tmp_path: Path
     ):
         """The resolver reports a plan it could not find; this must not add a
         second, differently-worded complaint about the same absence."""
-        assert buildplan_refs.deliverable_check_gaps(tmp_path, None) == []
-        assert buildplan_refs.deliverable_check_gaps(tmp_path, tmp_path / "nope.md") == []
+        assert buildplan_refs.unreadable_plan_gaps(tmp_path, None) == []
+        assert buildplan_refs.unreadable_plan_gaps(tmp_path, tmp_path / "nope.md") == []
 
     def test_unresolvable_plan_is_found_by_the_fallback_scan(self, tmp_path: Path):
         """The main case, and the one an earlier draft of this missed entirely.
@@ -1078,7 +1075,7 @@ class TestDeliverableCheckGaps:
         (prawduct / "artifacts" / "build-plan-thing.md").write_text(
             "## Chunks\n\n- Chunk 01: Do it\n"
         )
-        gaps = buildplan_refs.deliverable_check_gaps(prawduct, None)
+        gaps = buildplan_refs.unreadable_plan_gaps(prawduct, None)
         assert len(gaps) == 2, gaps
         assert any("build-plan-thing.md" in g for g in gaps), (
             "an unresolved plan must still be named, or the operator cannot act"
@@ -1087,7 +1084,7 @@ class TestDeliverableCheckGaps:
     def test_a_nested_unresolvable_plan_is_reported_by_name(self, tmp_path: Path):
         """The fallback scan, end to end, on a layout the flat glob could not see.
 
-        This is the fixture the review named as required: `TestDeliverableCheckGaps`
+        This is the fixture the review named as required: this class
         wrote only flat plans, which the old `artifacts.glob("build-plan-*.md")`
         also found, so nothing separated the fix from the code it replaced.
         """
@@ -1096,7 +1093,7 @@ class TestDeliverableCheckGaps:
         nested.parent.mkdir(parents=True)
         nested.write_text("## Chunks\n\n- Chunk 01: Do it\n")
 
-        gaps = buildplan_refs.deliverable_check_gaps(prawduct, None)
+        gaps = buildplan_refs.unreadable_plan_gaps(prawduct, None)
         assert len(gaps) == 2, gaps
         assert all("plans/007/build-plan.md" in g for g in gaps), (
             "a nested plan must be named by its PATH — recursion makes "
@@ -1118,7 +1115,7 @@ class TestDeliverableCheckGaps:
         (prawduct / "artifacts" / "build-plan-binary.md").write_bytes(
             b"\xff\xfe\x00\x00not utf-8"
         )
-        gaps = buildplan_refs.deliverable_check_gaps(prawduct, None)
+        gaps = buildplan_refs.unreadable_plan_gaps(prawduct, None)
         assert len(gaps) == 1, gaps
         assert "could not be read" in gaps[0]
         assert "build-plan-binary.md" in gaps[0]
@@ -1128,57 +1125,8 @@ class TestDeliverableCheckGaps:
         differently-worded complaints about one absence is noise."""
         prawduct = tmp_path / ".prawduct"
         (prawduct / "artifacts").mkdir(parents=True)
-        assert buildplan_refs.deliverable_check_gaps(prawduct, None) == []
-        assert buildplan_refs.deliverable_check_gaps(tmp_path / "nothing", None) == []
-
-
-class TestChunkRefGapForUnparseablePlan:
-    """#642 Route 2, at the manifest — the half `deliverable_check_gaps` does not cover.
-
-    The dispatch note tells the OPERATOR at `critic-begin`. This is the other
-    reader: `record_lint` rides the manifest into the review itself, and its
-    `chunk_id is None` branch returned `[], None, None, None` — a null count
-    indistinguishable from a healthy plan whose chunks are all ticked. Unlike
-    every other failure on that path it emitted no `unchecked` line at all, so
-    nothing downstream had a word to carry.
-
-    Both causes of "no chunk in scope" must stay distinguishable: a finished
-    plan is silent, an unparseable one is not.
-    """
-
-    def _plan(self, tmp_path: Path, content: str) -> Path:
-        artifacts = tmp_path / "artifacts"
-        artifacts.mkdir(parents=True, exist_ok=True)
-        plan = artifacts / "build-plan-x.md"
-        plan.write_text(content)
-        return plan
-
-    def test_a_finished_plan_stays_silent(self, tmp_path: Path):
-        """The no-false-positive half, and the reason this is a predicate rather
-        than an unconditional complaint: every chunk ticked is a normal, healthy
-        end state that must not start reporting a gap."""
-        plan = self._plan(
-            tmp_path,
-            "---\nartifact: build-plan\nscope: s\n---\n\n"
-            "## Status\n\n- [x] Chunk 01: Done\n\n"
-            "## Build Chunks\n\n### Chunk 01: Done\n\n- **Deliverables:** none\n",
-        )
-        assert buildplan_refs.plan_has_parseable_chunk_heading(plan) is True
-
-    def test_an_unparseable_plan_is_distinguishable(self, tmp_path: Path):
-        plan = self._plan(
-            tmp_path, "## Status\n\n- [x] Chunk 01: Done\n\n## Chunks\n\n- Chunk 01: Done\n"
-        )
-        assert buildplan_refs.plan_has_parseable_chunk_heading(plan) is False
-
-    def test_unreadable_is_a_third_answer_not_a_verdict(self, tmp_path: Path):
-        """`None`, never `False`. Collapsing them would report a confident
-        structural claim about a file that was never opened — and the caller
-        branches on `is False` precisely so it cannot."""
-        assert buildplan_refs.plan_has_parseable_chunk_heading(None) is None
-        assert buildplan_refs.plan_has_parseable_chunk_heading(
-            tmp_path / "absent.md"
-        ) is None
+        assert buildplan_refs.unreadable_plan_gaps(prawduct, None) == []
+        assert buildplan_refs.unreadable_plan_gaps(tmp_path / "nothing", None) == []
 
 
 class TestIterLivePlanFiles:

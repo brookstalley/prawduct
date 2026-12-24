@@ -7,14 +7,12 @@ launch; every ``<area>.md`` declares ``paths:`` globs and arrives when Claude
 reads a file those globs match. Prawduct therefore builds no retrieval at all.
 What it still needs is an *agreement* with the harness about which files exist
 and which paths each area file's globs reach — the budget gate must size the same
-set the session pays for, and record-lint's dead-area check must call an area
-dead only when the harness would never load it. This module is that agreement,
+set the session pays for. This module is that agreement,
 and it is the only place in the plugin that knows the layout.
 
 **The matcher must agree with the harness's, not merely be reasonable.** A glob
-this module reads more narrowly than the harness does is an area file reported
-dead while sessions load it, and one read more widely is a dead area that goes
-unreported. So :func:`glob_to_regex` implements the documented semantics
+this module reads more widely or more narrowly than the harness does sends a
+rule to an area file sessions do not load where it applies. So :func:`glob_to_regex` implements the documented semantics
 literally (``**/`` spans zero or more directories, ``*`` stops at a separator,
 patterns are root-relative and anchored), and the frontmatter reader below is
 deliberately *stricter* than the build-plan one in ``plan_index``: it accepts a
