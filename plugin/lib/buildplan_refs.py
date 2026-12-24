@@ -1393,8 +1393,8 @@ def _plan_gaps(plan_path: Path, artifacts_dir: Path) -> list[str]:
         _CHUNK_HEADING_RE.match(line.strip()) for line in content.splitlines()
     ):
         gaps.append(
-            f"{shown} exposes no parseable chunk heading, so there is "
-            "no chunk a review can certify or `plan status` can show. Chunks must be `### Chunk NN: Name` "
+            f"{shown} exposes no parseable chunk heading, so no chunk's "
+            "Type, Deliverables or Done-when can be read. Chunks must be `### Chunk NN: Name` "
             "headings; list items under a `## Chunks` section match no heading "
             "pattern and are invisible to every plan reader"
         )

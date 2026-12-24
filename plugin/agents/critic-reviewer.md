@@ -142,7 +142,7 @@ whole consolidation closed, so match it exactly):
 ```json
 {
   "role": "<your role, verbatim>",
-  "goals": "<the goals you covered, e.g. \"1-3\" or \"4,7\">",
+  "goals": "<the goals you covered, e.g. \"1-3\" or \"4,5\">",
   "dispatch_id": "<the review id from your dispatch prompt, verbatim>",
   "commit_reviewed": "<the commit SHA from your dispatch prompt, verbatim>",
   "model": "<the model you are running as, or null>",

@@ -1147,14 +1147,14 @@ class TestBrief:
             assert f"`{role}#F1`" in text and f"{role}-FINDING" in text
             assert f"`{role}#O1`" in text and f"{role}-OBSERVATION" in text
         # The rule is the inner BLOCKING set's one home, not a paraphrase of it,
-        # and a verify round's is that set less a fix with no test.
+        # and a verify round's excepts a finding's own fix.
         assert cc.INNER_BLOCKING_SET in text and cc.VERIFY_BLOCKING_SET not in text
         manifest = repo / ".prawduct" / ".critic-partials" / "manifest.json"
         verify_mode = {"mode": cc.MODE_TOKEN_TO_VERBOSE["verify-resolutions"]}
         manifest.write_text(json.dumps({**json.loads(manifest.read_text()), **verify_mode}))
         rc, verify = native_review.brief(repo / ".prawduct", result["id"], wait_seconds=0)
         assert rc == 0, verify
-        assert cc.VERIFY_BLOCKING_SET in verify and "no test at all" not in verify
+        assert cc.VERIFY_BLOCKING_SET in verify and cc.INNER_BLOCKING_SET not in verify
         # It says where to write and how to hand it over.
         assert native_review.submit_command(result["id"], str(repo)) in text
         assert result["manifest"]["commit_reviewed"] in text

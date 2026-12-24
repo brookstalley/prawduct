@@ -110,14 +110,13 @@ _FIELD_MARKER_RE = re.compile(
 # Why: nobody knew" stays prose, as does a bullet or paragraph with no bold
 # statement.
 #
-# ``Status`` never opens an inline field on its own: a roadmap bullet reading
+# ``Status`` never opens an inline field: a roadmap bullet reading
 # "Targeted for Q3. Status: blocked." is exactly the non-norm #567 excluded, and
-# letting inline ``Status:`` split would mint it an entry. It splits only once an
-# earlier inline field has already made the bullet a norm.
+# letting inline ``Status:`` split would mint it an entry.
 _BOLD_STATEMENT_RE = re.compile(r"^\s*[-*]\s+(\*\*|__)(?:(?!\1).)+\1")
 _INLINE_OPENING_FIELDS = ("Why", "Rulings", "Retroactivity", "Stopgap", "Re-affirmed")
 _INLINE_FIELD_RE = re.compile(
-    rf"\s+(?={_EMPH}({'|'.join(_INLINE_OPENING_FIELDS + ('Status',))}):)"
+    rf"\s+(?={_EMPH}(?:{'|'.join(_INLINE_OPENING_FIELDS)}):)"
 )
 _SENTENCE_END = ".!?;"
 
@@ -206,8 +205,6 @@ def _split_inline_fields(line: str) -> list[str]:
     for found in _INLINE_FIELD_RE.finditer(line, statement.end()):
         at = found.start()
         if at != statement.end() and line[at - 1] not in _SENTENCE_END:
-            continue
-        if found.group(1) == "Status" and not cuts:
             continue
         cuts.append((at, found.end()))
     if not cuts:

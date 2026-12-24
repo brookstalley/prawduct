@@ -19,17 +19,21 @@ shorter.
   run at dispatch. The PR check still refuses a malformed change record and Stop still enforces the
   learnings size cap. The test-scope, test-clock and test-caching checks are unchanged. The `Retires:`
   field on a norm goes with the check that read it, which undoes the mechanism #641 was closed on: an
-  amendment now corrects every copy of the old phrase itself.
+  amendment now corrects every copy of the old phrase itself. Two gaps are accepted: nothing checks that a
+  `reopens:` value names a real scope, and learnings growth over the cap that was committed in a session
+  with no recorded starting point is not caught at the boundary (Stop prints a note when that happens).
 - **A fix with no test no longer blocks a verify round (Chunk 03).** It is an observation naming the fix.
-  It was 59% of what verify rounds blocked on. A test deleted or weakened still blocks everywhere, and an
-  untested change still blocks in a `chunk` or `cumulative` review.
+  It was 59% of what verify rounds blocked on. A test deleted or weakened still blocks everywhere. An
+  untested change that is not the fix of a finding still blocks too, in a verify round as in any other.
 
 A review dispatched by an older version still consolidates, and old facts still load and count.
 
 ## Consumer note
 A large or risky Critic review now runs two reviewers instead of three. Reviews no longer raise findings
 about a build plan's file paths or norm list, a change fragment's format, late-requirement records or
-retired phrases; the PR check still refuses a malformed change fragment. In a verify round, a fix with no
+retired phrases; the PR check still refuses a malformed change fragment. They also no longer ask for a
+recorded reason behind a new dependency or pattern, whether you investigated a change's consumers, for
+missing error handling or logging, or whether a capability traces to a requirement. In a verify round, a fix with no
 test is an observation, not a blocker. `prawduct-hook verify-records` still runs, but `--chunk` and
 `--scope` do nothing and will be removed in the next major version. A `Retires:` line on a norm is no
 longer read, and a `prawduct:allow prawduct/retired-claim-survives` comment can be deleted.

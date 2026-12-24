@@ -1235,7 +1235,7 @@ def _learnings_limit_lines(project_dir: Path, layout) -> list[str]:
         prawduct_dir = project_dir / ".prawduct"
         status = record_lint.corpus_status(project_dir, prawduct_dir, layout)
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- advice must not break the session briefing
-        return [f"Learnings: limit check could not run ({type(exc).__name__}) — the size cap still blocks at Stop"]
+        return [f"Learnings: limit check could not run ({type(exc).__name__}) — Stop checks the size cap again"]
     if status is None:
         return []
     out: list[str] = []

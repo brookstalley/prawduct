@@ -95,7 +95,9 @@ def graded(result: "dict | None") -> list[dict]:
             "severity": SEVERITY.get(check),
             "where": where,
             "detail": str(finding.get("detail") or ""),
-            "path": path,
+            # A retired check's result (an older plugin's dispatch) may hold a chunk
+            # name here, not a file.
+            "path": path if check in CHECKS else None,
         })
     for reason in result.get("unchecked") or []:
         if not isinstance(reason, str) or not reason.strip():
@@ -762,8 +764,8 @@ def lint_records_safe(
     **This is the only form the review-dispatch path may call**: ``critic-begin``
     has no handler between this module and ``main()``, so one unreadable file
     would otherwise abort every review dispatch with a raw traceback. The reason
-    lands in ``unchecked``, once per check family's lead check so it is rated one
-    step below what the check would have blocked on, never as a generic aside.
+    lands in ``unchecked`` as one entry naming every family that did not run, filed
+    under a check that blocks, so it is rated a warning.
     """
     try:
         return lint_records(project_dir, paths, base_tree, head_tree)

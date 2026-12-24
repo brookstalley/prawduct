@@ -2725,18 +2725,19 @@ class TestVerifyRatesBlockingOnlyDirective:
         and its replacement says the boundary reads unread files in full. The
         set now renders from `cc.INNER_BLOCKING_SET`, word for word.
 
-        806 -> 789 on 2026-12-24 (critic-roster): a fix with no test left the
-        set by owner ruling. The sentence saying so cost less than the class, its
-        example and "the set is the norm's" did.
+        806 -> 803 on 2026-12-24 (critic-roster): a finding's own fix with no
+        test left the set by owner ruling. The exception and the sentence saying
+        what such a fix is instead cost less than the example and "the set is the
+        norm's" they replaced.
         """
         tokens = int(len(cc.VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE.split()) * 1.3)
 
-        assert tokens == 789, (
+        assert tokens == 803, (
             f"VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE is ~{tokens} tokens; this pin "
-            f"says 789. Update it to {tokens} and say in the docstring what paid "
+            f"says 803. Update it to {tokens} and say in the docstring what paid "
             f"for the change — the ceiling below is not a budget to spend."
         )
-        assert tokens < 790, (
+        assert tokens < 804, (
             f"the directive is ~{tokens} tokens. It is delivered on every verify "
             f"dispatch and competes with the review for attention. Trim, or move "
             f"a clause to the protocol file that owns it."
@@ -7974,7 +7975,7 @@ class TestRecordLintReachesTheReview:
         _repo, fact, _result = self._consolidate(tmp_path, _lint(findings=[
             _lint_finding("test-scope-init", path="myapp/__init__.py"),
             _lint_finding("test-clock-import", path="tests/test_a.py"),
-            _lint_finding("chunk-ref-missing", path="README.md", line=3),
+            _lint_finding("chunk-ref-missing", path="chunk 03"),
         ]))
         severities = {f["title"].split(":")[0]: f["severity"] for f in fact["body"]["findings"]}
         assert severities == {
@@ -7983,7 +7984,7 @@ class TestRecordLintReachesTheReview:
         }
         [obs] = fact["body"]["observations"]
         assert "chunk-ref-missing" in obs["title"]
-        assert obs["files"] == ["README.md"]
+        assert "files" not in obs, "a chunk name is not a file"
 
     def test_the_inner_stage_blocks_on_no_lint_result(self, tmp_path):
         _repo, fact, _result = self._consolidate(tmp_path, _lint(findings=[
@@ -8427,6 +8428,22 @@ class TestScopeChosenByVocabulary:
         assert manifest["scope_chosen_by"] == expected
         assert manifest["scope_chosen_by"] in SCOPE_CHOSEN_BY_WRITTEN
         assert manifest["scope_chosen_by"] not in SCOPE_CHOSEN_BY_RETIRED
+
+    @pytest.mark.parametrize("fm, extra, expected", [
+        # Bound by its `branch:` alone: there is no scope to find the plan by.
+        ("branch: feat/work\n", (), ".prawduct/artifacts/build-plan-a.md"),
+        ("scope: a\nbranch: feat/other\n", ("--scope", "a"), ".prawduct/artifacts/build-plan-a.md"),
+        ("scope: a\nbranch: feat/other\n", (), None),
+    ])
+    def test_the_manifest_names_the_plan_whose_goals_are_judged(self, tmp_path, fm, extra, expected):
+        repo = self._repo(tmp_path, {"build-plan-a.md": self.PLAN.format(fm=fm)}, "feat/work")
+        result = _run_begin(repo, "--mode", "chunk", *extra)
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        manifest = json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
+        assert manifest["plan"] == expected
+        # The reviewer is sent to that field, and only the field knows the answer.
+        protocol = (ROOT / "skills/critic/cross-checks.md").read_text(encoding="utf-8")
+        assert "the build plan at the manifest's `plan`" in protocol
 
     def test_a_broken_binding_records_no_scope_and_says_why(self, tmp_path):
         """Two claimants are reported, never resolved by precedence: neither

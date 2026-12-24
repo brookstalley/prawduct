@@ -358,7 +358,7 @@ def diagnose_fix_churn(
     since CRT-3W6P rates new findings BLOCKING-only, so a false positive here
     routes genuinely unreviewed content to the narrowest review in the
     framework. That is bounded rather than open — the carve-out keeps
-    weakened tests, dropped requirements, untested changed behavior, security
+    weakened tests, dropped requirements, untested behavior that fixes no finding, security
     and fix-by-fudging blocking in that mode — but it is a real bound, and the
     caller's message must not assert content-level certainty on file-level
     evidence. Closing it properly needs a content discriminator (hunk overlap

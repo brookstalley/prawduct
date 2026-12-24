@@ -1440,26 +1440,23 @@ def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
 #: The inner BLOCKING set, in the stage-keyed rigor norm's own sentence
 #: (`.prawduct/artifacts/nonfunctional-requirements.md`, "Review rigor is
 #: stage-keyed"). One home in code for every directive that narrows a review
-#: to it — a verify pass (less one class, below), and a boundary repeat's files
+#: to it — a verify pass (with one exception, below), and a boundary repeat's files
 #: already read — so the two cannot come to name two sets. `tests/test_v5_methodology.py` pins it to
 #: the norm and to the prose carriers.
-INNER_BLOCKING_CLASSES = (
-    "a test failure in the evidence",
-    "a test deleted or weakened",
-    "changed behavior with no test at all",
-    "a silently dropped requirement",
-    "exploitable security in changed code",
-    "a cross-component contract break",
-    "a norm departure without a recorded decision",
-    "an unlisted dependency",
+INNER_BLOCKING_SET = (
+    "a test failure in the evidence; a test deleted or weakened; changed behavior with no"
+    " test at all; a silently dropped requirement; exploitable security in changed code; a"
+    " cross-component contract break; a norm departure without a recorded decision; an"
+    " unlisted dependency"
 )
-INNER_BLOCKING_SET = "; ".join(INNER_BLOCKING_CLASSES)
 
-#: What a verify pass blocks on: the inner set less a fix with no test, which is
-#: an observation there (owner ruling, 2026-12-24: that one class was most of
-#: what verify rounds blocked on, and each block bought another round).
-VERIFY_BLOCKING_SET = "; ".join(
-    c for c in INNER_BLOCKING_CLASSES if c != "changed behavior with no test at all"
+#: What a verify pass blocks on: the inner set, except that a prior finding's own
+#: fix with no test is an observation there (owner ruling, 2026-12-24: that was
+#: most of what verify rounds blocked on, and each block bought another round).
+#: Only the fix. Untested behavior that answers no finding still blocks: a verify
+#: pass can be the only review it gets (`coverage.diagnose_fix_churn`).
+VERIFY_BLOCKING_SET = INNER_BLOCKING_SET.replace(
+    "no test at all", "no test at all, unless it is a prior finding's fix"
 )
 
 
@@ -1530,8 +1527,8 @@ VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     "PRAWDUCT: this pass answers one question — were the prior findings"
     " resolved? A NEW finding here is one of this set, or it is"
     f" not a finding: {VERIFY_BLOCKING_SET}."
-    " A fix with no test, a `missing-coverage:` line included, is an observation"
-    " naming the fix; a prior finding that WAS the missing test still needs it."
+    " An untested fix (a `missing-coverage:` line too) is an observation"
+    " naming it; a prior finding that WAS the missing test still needs it."
     " **The test is membership in that set, never the severity a table"
     " prints** — a `→ BLOCKING` outside it (an"
     " undocumented decision that departs from no norm) is an observation here,"
@@ -5883,6 +5880,9 @@ def begin_review(
         "scope_chosen_by": scope_chosen_by,
         "scope_unresolved_cause": scope_unresolved_cause,
         "scope_reason": scope_reason,
+        # The plan whose goals the correctness reviewer judges against, repo-relative,
+        # or null. `scope` cannot stand in for it: a plan bound by `branch:` alone has none.
+        "plan": os.path.relpath(graded_plan, project_dir) if graded_plan else None,
         # The tree a chunk/final interval was extended back to, or null — the
         # yield of the extension, countable from the store.
         "base_extended_from": base_extended_from,

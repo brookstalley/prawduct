@@ -37,7 +37,7 @@ After the goal-based review in `final` mode, run one additional pass that `chunk
 
 ### Governing-Artifact Reconciliation
 
-**Judged against the goals:** the `## Goals` of the build plan the manifest names, the product
+**Judged against the goals:** the `## Goals` of the build plan at the manifest's `plan`, the product
 brief's near-term and North Star where there is a brief, and the owner's recorded rulings, not only
 the chunks. Work that drops or alters a goal or ruling the owner stated → **BLOCKING**; a goal still marked inferred or hedged → **WARNING** naming it.
 

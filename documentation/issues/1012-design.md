@@ -184,7 +184,8 @@ The new fragment carries `reopens: <original-scope>` — one added optional fron
 (schema addendum to D2). Editing the archived entry is rejected: the archive is verbatim and
 append-only. This also settles #783's "no tag convention" because the convention is now a field
 that validates (`reopens` must name a scope present in the archive or the pending set,
-`unknown-reopen-target`).
+`unknown-reopen-target`). **Amended 2026-12-24:** that lookup ran only in review and went with the other
+record checks (`critic-roster`); the PR check still validates the value's shape.
 
 ### D6 — Dual-shape window and migration
 

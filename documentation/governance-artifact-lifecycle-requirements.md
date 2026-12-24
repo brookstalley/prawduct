@@ -280,8 +280,8 @@ defect reached three consumers before anyone generalised it.
   What this requirement adds: the archive directory must never be gitignored, and the retirement must
   stay recorded so the v1.3.x gitignore behaviour is not reintroduced.*
 - **BP5** Every reader that scans `artifacts/` treats `archive/` as **history, not live assertion**,
-  uniformly. *Partly built: `record_lint._ARCHIVE_MARKERS` and the shadowing guard in `views.py`. When
-  `views.py` goes, its copy of the rule must not go with it.*
+  uniformly. *Not enforced in one place: the two copies of this rule, in `record_lint.py` and `views.py`, were
+  deleted with the checks that used them.*
 - **BP6** **Every** surface that deletes a plan, or teaches that plans are deleted, is changed — not
   just the PR flow. The deletion premise lives in **five** places, and a requirement naming one would
   leave the behaviour in force:

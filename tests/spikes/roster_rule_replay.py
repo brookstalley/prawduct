@@ -101,7 +101,8 @@ def _reviews(store: Path):
                 "files": files,
                 "n": len(files),
                 "nj": len(ca.judgeable_files(files)),
-                "ran_coordinator": len(body.get("roster") or []) == 3,
+                # Two roles since 2026-12-24, three before: both are in the store.
+                "ran_coordinator": len(body.get("roster") or []) > 1,
                 "blocking": sev["blocking"],
                 "warning": sev["warning"],
             }
@@ -127,9 +128,9 @@ def main() -> int:
         "judgeable >= 5 (rejected)": lambda r: r["nj"] >= 5,
         "gate-kernel OR judgeable >= 12": lambda r: _touches_kernel(r["files"])
         or r["nj"] >= cc.COORDINATOR_JUDGEABLE_THRESHOLD,
-        "SHIPPED (_derive_roster)": lambda r: len(
-            cc._derive_roster("final", r["files"], prawduct_dir)[0]
-        ) == 3,
+        "SHIPPED (_derive_roster)": lambda r: cc._derive_roster(
+            "final", r["files"], prawduct_dir
+        )[0] == list(cc.COORDINATOR_ROSTER),
     }
 
     print(f"{len(rows)} final/cumulative reviews, {total_blocking} blocking findings")

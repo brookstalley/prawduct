@@ -103,17 +103,21 @@ runs once, at the boundary.
   a malformed change record; Stop still blocks an over-cap rules file that grew; the determinism and
   caching checks still reach the review at their severities
 - **Acceptance criteria:** no guide says a review checks a record's form
+- **Accepted costs:** nothing checks that a `reopens:` value names a real scope. Learnings growth over the
+  cap, committed in a session with no `.session-base-tree`, is no longer caught at the boundary; Stop
+  prints a note when it cannot measure from the session's start.
 - **Done when:**
   1. Acceptance criteria met and committed as `chore(critic-roster): … (Chunk 02)`
 
 ### Chunk 03: a fix with no test does not block a verify round
 
 - **Description:** at `verify-resolutions` a fix with no test is an observation naming the fix. `chunk` and
-  `cumulative` are unchanged, and so is a test deleted or weakened.
+  `cumulative` are unchanged, and so is a test deleted or weakened. An untested change that is not the fix
+  of a prior finding still blocks at verify.
 - **Depends on:** Chunk 02
 - **Deliverables:** the verify directive in `plugin/lib/critic_consolidate.py`, the native rating text in
   `plugin/lib/native_review.py`, the norm's Amended line, the guides that list the set
-- **Tests:** the verify directive and the inner set differ by exactly this one class
+- **Tests:** the verify directive and the inner set differ by exactly this one exception
 - **Acceptance criteria:** the two lists cannot drift apart unnoticed
 - **Accepted cost:** a fix made after the last `cumulative` can merge with no test, on an observation alone
 - **Done when:**

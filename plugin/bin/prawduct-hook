@@ -7410,7 +7410,7 @@ def cmd_verify_chunk_refs(project_dir: Path, chunk_id: str | None) -> int:
         subject = f"chunk {chunk_id}" if chunk_id is not None else "the current chunk"
         print(
             f"cannot-verify: {why}, so {subject} has no plan to be read from; "
-            "Goal-2 deliverable check did not run",
+            "the deliverable check did not run",
             file=sys.stderr,
         )
         return 1
@@ -7438,16 +7438,16 @@ def cmd_verify_chunk_refs(project_dir: Path, chunk_id: str | None) -> int:
 
     refs = _buildplan_refs()._parse_build_plan_chunk_refs(prawduct_dir, chunk_id, plan_path)
     if refs["error"]:
-        # The Goal-2 deliverable check could not RUN (plan or chunk section not
+        # The deliverable check could not RUN (plan or chunk section not
         # located) — a distinct signal from "a named deliverable is missing"
         # (the missing-ref lines below). Surfacing them differently stops a
         # can't-parse exit from being dismissed as noise and masking a real
-        # missing-deliverable BLOCKING (the false-negative habituation BLD-5J8N).
+        # missing deliverable (the false-negative habituation BLD-5J8N).
         # When the error names lines, they ARE the remedy and the generic hint
         # below would only bury them; it stays for the case where nothing could
         # be named, which is the plan-has-no-such-chunk reading.
         print(
-            f"cannot-verify: {refs['error']}; Goal-2 deliverable check did not run "
+            f"cannot-verify: {refs['error']}; the deliverable check did not run "
             "(recognized heading forms: '### Chunk NN: Name', "
             "'## Chunk N (ID) — Name', '### **Chunk N** — Name', a dotted id "
             "'### Chunk 1.2:', and a leading checkbox)",

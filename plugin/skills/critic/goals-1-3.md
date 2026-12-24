@@ -9,7 +9,7 @@ code. Both modes are **single-pass**: one reviewer, no coordinator.
 evidence; a test deleted or weakened; changed behavior with no test at all; a silently dropped
 requirement; exploitable security in changed code; a cross-component contract break; a norm
 departure without a recorded decision; an unlisted dependency — and nothing else:
-only **BLOCKING** is a finding, and only from that set. In `verify-resolutions` a fix with no test (a
+only **BLOCKING** is a finding, and only from that set. In `verify-resolutions` a prior finding's fix with no test (a
 `missing-coverage:` line too) leaves the set: an observation naming the fix. Every other verdict the goals below state
 (`→ WARNING`, `→ observation`, a `→ BLOCKING` outside the set) is the boundary rating — report it as an
 observation, never in `findings`; in `verify-resolutions` only one

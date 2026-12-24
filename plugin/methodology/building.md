@@ -139,7 +139,7 @@ Two categories of action require investigation before commitment:
 
 Contract surfaces — API endpoints, DB schemas, IPC, frontend/backend type contracts, config interfaces — are where components interact; see `.prawduct/artifacts/boundary-patterns.md` for this project's documented ones.
 
-When you modify a producer with known consumers, grep for those consumers across layers, update them, add integration tests for the crossing, and record what you checked and found — the Critic verifies the investigation occurred.
+When you modify a producer with known consumers, grep for those consumers across layers, update them, add integration tests for the crossing, and record what you checked and found. No reviewer checks that you looked.
 
 **Both directions.** The above asks *did my change break downstream consumers?* When you write or change a consumer, ask the mirror: read the producer's actual emitted signal sequence — every event, terminal marker and error path, and in what order — not just the type or shape both sides agree on. A consumer that type-checks and still awaits a signal the producer never sends, or drops a terminal/error one it does, is a Critic Goal 1 BLOCKING finding.
 
@@ -193,7 +193,7 @@ Tests are the most important artifact you produce: contracts that define correct
 
 ## The Critic
 
-The Critic reasons from signals through seven prioritized goals, from Nothing Is Broken to The Design Is Sound (definitions: `skills/critic/review-protocol.md`).
+The Critic reasons from signals through prioritized goals, from Nothing Is Broken to The Design Is Sound (definitions: `skills/critic/review-protocol.md`).
 
 The roster rule is in `skills/critic/review-cycle.md`.
 

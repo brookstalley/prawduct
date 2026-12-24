@@ -640,7 +640,7 @@ LAST_MEASURED_TOKENS = {
     # chunk close are gone. Ceiling lowered with it.
     # -3 on 2026-12-24 (preference-rows-decide): when to open a PR defers to the preference rows. Ceiling
     # lowered with it.
-    "methodology/building.md": 5788,
+    "methodology/building.md": 5786,
     # +26 on 2026-08-10: the Documentation-drift rule said "a pointer to a plan
     # resolves", which archival made false for the PATH form while leaving it true
     # for the scope form — a reviewer applying the old sentence waves through the
@@ -1039,7 +1039,7 @@ LAST_MEASURED_TOKENS = {
     # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
     # +78 on 2026-12-24 (learnings-cut), DECLARED: the same Goal 1 bullet as review-protocol.md,
     # which this file must agree with.
-    "skills/critic/goals-1-3.md": 2830,
+    "skills/critic/goals-1-3.md": 2832,
     # +9 on 2026-08-13: the PR-gate section gained the base-advance transfer —
     # a computed pass the gate can now print, which a reader who only knows
     # "uncovered means run a cumulative" will otherwise re-review straight
@@ -1347,7 +1347,7 @@ LAST_MEASURED_TOKENS = {
     # line no longer says the wrapper is sampled at the inner stage and never awaited (both false
     # now) and says its BLOCKING items are `source: native` findings; paid by cutting the PR-gate
     # sentence's restatement of the gate the section's first lines already describe.
-    "skills/critic/review-cycle.md": 8486,
+    "skills/critic/review-cycle.md": 8499,
     # First reading, 2026-08-15, taken because the demotion property landed here
     # and nothing was watching. This is the payload EVERY mode loads -- including
     # the fast `chunk` path whose whole reason for existing is to not read the
@@ -1616,7 +1616,7 @@ LAST_MEASURED_TOKENS = {
     # -5 on 2026-11-10 (critic-trim review round): the Governing-Artifact Reconciliation loses its WARNING arm to record-lint (its one producer) and is assigned to the `correctness` role, which no role owned. A READING; ceiling lowered.
     # -21 on 2026-11-11 (pr-reviewer-fold Chunk 03): the clause saying the PR reviewer does not
     # re-run the final-mode passes went with the reviewer. A READING; ceiling lowered with it.
-    "skills/critic/cross-checks.md": 924,
+    "skills/critic/cross-checks.md": 925,
     # -17 on 2026-11-10 (critic-trim): the Backlog Reconciliation, the Learnings Cross-Check, the `priors:` note, the relayed record-lint table and NOTE as a finding severity left the Critic; consolidation records record-lint results itself. A READING; ceiling lowered with it.
     # +5 on 2026-11-10 (critic-trim review round), DECLARED: the Governing-Artifact Reconciliation loses its WARNING arm to record-lint (its one producer) and is assigned to the `correctness` role, which no role owned. A READING.
     # +30 on 2026-11-11 (reviewer-model-cap), DECLARED: step 2's 'no model override' sentence
@@ -2123,7 +2123,7 @@ LAST_MEASURED_TOKENS = {
     # back. A CUT.
     # +21 the same day (learnings-cut), DECLARED: that cut also let a repo that must ask for a PR close
     # `COMPLETE` with one owed, and left an allowed merge reading as outward-facing. One clause each.
-    "methodology/session-hygiene.md": 4152,
+    "methodology/session-hygiene.md": 4154,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
@@ -3250,6 +3250,32 @@ class TestRequirementsGuidanceHomes:
         section = _section(read_file("methodology/building.md"), "### A Requirement Surfaced Mid-Build")
         assert "**A third fix on one surface means a definition is missing**" in section
         assert "ratify one checklist" in section
+
+    LATE = "### A Requirement Surfaced Mid-Build"
+
+    def test_a_late_requirement_has_a_named_home(self):
+        """No code reads these records (their parser went with the review check that
+        used it), so this prose is all that carries the rule (#1034)."""
+        section = _section(read_file("methodology/building.md"), self.LATE)
+        assert "`## Late requirements`" in section
+        assert "`prawduct-hook jurisdiction` ranks first" in section
+        assert "active build plan" in section
+        assert "`- **LR-<n>** (" in section
+        assert "SUPERSEDED <date>: <reason>" in section
+
+    def test_the_two_added_late_requirement_triggers_are_named(self):
+        section = _section(read_file("methodology/building.md"), self.LATE)
+        assert "an owner statement that changes behaviour" in section
+        assert "a defect whose root cause is a missing requirement" in section
+
+    def test_the_impact_walk_names_its_sources_and_its_limit(self):
+        section = _section(read_file("methodology/building.md"), self.LATE)
+        walk = section[section.index("**Then walk its impact:**"):]
+        for source in ("`prawduct-hook jurisdiction`", "plan chunks whose refs or acceptance",
+                       "backlog items", "`git grep`", "the receiving artifact included"):
+            assert source in walk, source
+        assert "`change` or `checked, unaffected`" in walk
+        assert "paraphrased restatement" in walk
 
 
 class TestBuildingMethodology:
@@ -4453,7 +4479,7 @@ class TestBuildingMethodology:
         # LOWERED 5879 -> 5875 (review-loop-gaps, 2026-12-17) with the reading — see LAST_MEASURED_TOKENS.
         # LOWERED 5875 -> 5792 (cut-session-reflection, 2026-12-24) with the reading — see LAST_MEASURED_TOKENS.
         # LOWERED 5792 -> 5789 (preference-rows-decide, 2026-12-24) the same way.
-        assert tokens < 5789, f"building.md is ~{tokens} tokens, should be <5789"
+        assert tokens < 5787, f"building.md is ~{tokens} tokens, should be <5787"
 
 
 # =============================================================================
@@ -6658,7 +6684,7 @@ class TestCriticGoals13:
         # RAISED 2656 -> 2749 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 2749 -> 2763 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 2758 -> 2836 (learnings-cut, 2026-12-24) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 2831, f"goals-1-3.md is ~{tokens} tokens, should be <2831"
+        assert tokens < 2833, f"goals-1-3.md is ~{tokens} tokens, should be <2833"
 
     def test_is_self_contained(self):
         """No follow-the-pointer reads at review time — the acceptance criterion
@@ -7298,7 +7324,7 @@ class TestReviewCycle:
         # RAISED 8365 -> 8490 (review-gates-repeat-rounds Chunk 03, #1355) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 8490 -> 8497 (review-gates-repeat-rounds Chunk 05, #1355) — see LAST_MEASURED_TOKENS. Declared.
         # LOWERED 8497 -> 8492 (review-gates-native-rating Chunk 04): the trim landed under it.
-        assert tokens < 8487, f"review-cycle.md is ~{tokens} tokens, should be <8487"
+        assert tokens < 8500, f"review-cycle.md is ~{tokens} tokens, should be <8500"
 
     def test_cross_checks_token_budget(self):
         # cross-checks.md is the reviewer-facing half review-cycle.md used to
@@ -7311,7 +7337,7 @@ class TestReviewCycle:
         # LOWERED 3387 -> 1735 (critic-trim, 2026-11-10) with the reading.
         # LOWERED 1735 -> 1730 (critic-trim review round) with the reading.
         # LOWERED 1730 -> 1709 (pr-reviewer-fold, 2026-11-11) with the reading.
-        assert tokens < 925, f"cross-checks.md is ~{tokens} tokens, should be <925"
+        assert tokens < 926, f"cross-checks.md is ~{tokens} tokens, should be <926"
 
     def test_coordinator_token_budget(self):
         # coordinator.md is read only by the fork on a coordinator roster (C-20).
@@ -7898,8 +7924,8 @@ class TestInnerBlockingSetIsOneSentence:
     def test_the_dispatch_directives_carry_the_same_sentence(self):
         """The fourth carrier is CODE: `INNER_BLOCKING_SET`, which a narrowed
         repeat cumulative's directive embeds, and the set the verify pass's
-        directive embeds, which is the same one less a fix with no test (owner
-        ruling, 2026-12-24). That directive used to rate against "everything the
+        directive embeds, which is the same one except for a finding's own fix with
+        no test (owner ruling, 2026-12-24). That directive used to rate against "everything the
         protocol rates BLOCKING", a second bar its chunk's own review caught.
         Pinned here, beside the prose
         carriers, so a re-worded set in either kind of home fails the same
@@ -7908,13 +7934,17 @@ class TestInnerBlockingSetIsOneSentence:
         sys.path.insert(0, str(ROOT))
         from lib import critic_consolidate as cc
         assert cc.INNER_BLOCKING_SET == self.SET
+        # Class by class: a verify pass drops none, and excepts only the fix. An
+        # untested change that answers no finding must still block there.
         inner, verify = self.SET.split("; "), cc.VERIFY_BLOCKING_SET.split("; ")
-        assert [c for c in inner if c not in verify] == ["changed behavior with no test at all"]
-        assert [c for c in inner if c in verify] == verify
+        assert len(inner) == len(verify)
+        assert [(i, v) for i, v in zip(inner, verify) if i != v] == [(
+            "changed behavior with no test at all",
+            "changed behavior with no test at all, unless it is a prior finding's fix",
+        )]
         directive = " ".join(cc.VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE.split())
         assert directive.count(cc.VERIFY_BLOCKING_SET) == 1
-        assert "changed behavior with no test" not in directive
-        assert "A fix with no test, a `missing-coverage:` line included, is an observation" in directive
+        assert "An untested fix (a `missing-coverage:` line too) is an observation" in directive
         narrowed = " ".join(cc.narrowed_cumulative_directive(["a.py"], ["a.py"]).split())
         assert narrowed.count(self.SET) == 1
         for stale in ("no list to check", "never membership in any list", "whatever they are rated elsewhere"):
@@ -7922,7 +7952,7 @@ class TestInnerBlockingSetIsOneSentence:
 
     @pytest.mark.parametrize("rel,sentence", [
         ("skills/critic/goals-1-3.md",
-         "In `verify-resolutions` a fix with no test (a `missing-coverage:` line too) leaves the set"),
+         "a prior finding's fix with no test (a `missing-coverage:` line too) leaves the set"),
         ("skills/critic/review-cycle.md", "in `verify-resolutions` so is a fix with no test"),
         ("skills/critic/SKILL.md", "`verify-resolutions` less a fix with no test"),
         (".prawduct/artifacts/nonfunctional-requirements.md",
@@ -7931,6 +7961,17 @@ class TestInnerBlockingSetIsOneSentence:
     def test_each_carrier_says_what_a_verify_pass_leaves_out(self, rel, sentence):
         """A carrier stating only the whole set tells a verify reviewer to block on
         the class the directive tells it not to."""
+        assert self._flowed(rel).count(sentence) == 1, rel
+
+    @pytest.mark.parametrize("rel,sentence", [
+        ("skills/critic/goals-1-3.md", "In `verify-resolutions` a prior finding's fix with no test"),
+        ("skills/critic/review-cycle.md", "an untested change that fixes no prior finding still blocks"),
+        (".prawduct/artifacts/nonfunctional-requirements.md",
+         "An untested change that fixes no finding still blocks there"),
+    ])
+    def test_the_exception_stops_at_the_fix(self, rel, sentence):
+        """The ruling exempts a fix. Read as the whole class, new behavior added
+        after the last boundary review merges untested with nothing recorded."""
         assert self._flowed(rel).count(sentence) == 1, rel
 
     def test_an_untested_change_still_blocks_outside_a_verify_pass(self):

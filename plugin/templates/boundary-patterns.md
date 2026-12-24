@@ -2,7 +2,7 @@
 
 <!-- Contract surfaces where components interact. When changes cross these
      boundaries, the builder investigates consumer impact before completing
-     the chunk. The Critic verifies investigation occurred. -->
+     the chunk. No reviewer checks that this happened. -->
 
 ## Contract Surfaces
 

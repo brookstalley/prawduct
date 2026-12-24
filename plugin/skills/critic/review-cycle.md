@@ -77,7 +77,7 @@ The norm is `nonfunctional-requirements.md` § Direction, *Review rigor is stage
 stage** is any review of an uncommitted or delta interval (`chunk`, `final`, `verify-resolutions`);
 the **boundary stage** is the committed bundle (`cumulative`). At the inner stage a
 finding is one of the **inner BLOCKING set** — a test failure in the evidence; a test deleted or weakened; changed behavior with no test at all; a silently dropped requirement; exploitable security in changed code; a cross-component contract break; a norm departure without a recorded decision; an unlisted dependency — and every other verdict the tables rate is an
-observation (in `verify-resolutions` so is a fix with no test, by owner ruling, 2026-12-24): reported, recorded in the partial's `observations` array, owed no disposition,
+observation (in `verify-resolutions` so is a fix with no test, by owner ruling, 2026-12-24; an untested change that fixes no prior finding still blocks): reported, recorded in the partial's `observations` array, owed no disposition,
 never a `findings` entry. At the boundary the tables stand as written, once per file; at neither stage is `note` a
 finding severity. `critic-begin` derives `stage` from the mode (one home: `critic_consolidate.stage_of`), writes it
 on the manifest with `judgeable_files`, `chunk_type` and the code-rendered `signals` line every

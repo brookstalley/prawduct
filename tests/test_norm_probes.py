@@ -678,8 +678,7 @@ class TestInlineNormFields:
     counts inline only inside a bullet that opens with the bold statement the anatomy
     requires, and only where a sentence starts (right after the statement, or after
     `.`/`!`/`?`/`;`). `Status:` never opens a field inline: a roadmap bullet saying
-    "Targeted for Q3. Status: blocked." is the exact false positive #567 removed, so it
-    splits only after another inline field has already made the bullet an entry.
+    "Targeted for Q3. Status: blocked." is the exact false positive #567 removed.
     """
 
     # The reporter's shape, verbatim from the issue.

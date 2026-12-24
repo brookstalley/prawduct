@@ -5,7 +5,7 @@
 > the derived vocabulary index) no longer exists: the owner ruled 2026-07-12 (#257) that its
 > resolution was deletion rather than a further precision fix, after its noise desensitized the one
 > signal it existed to carry. Requirements-precede-code enforcement moved to the review-time
-> `scope-trace:` question in the Critic and PR protocols (CRT-5M9J, #293). What survives of this
+> `scope-trace:` question in the Critic and PR protocols (CRT-5M9J, #293), itself removed 2026-12-24. What survives of this
 > design is `prawduct-hook jurisdiction` and `lib/work_model_index.jurisdiction_candidates`.
 > This document is kept as the record of what was built and why — read it as history, not as spec.
 
