@@ -1622,3 +1622,13 @@ subject is a real process boundary keeps one real child and is declined with a r
 read "sweep" as also covering what keeps cacheable tests from being reused (closure breadth), since the same
 measurement reports it; proportionality fixes to prawduct's own gates are written up as findings, not built.
 Landed in the plan and change record of scope `test-cache-closure` (branch `chore/test-efficiency`).
+
+**2026-12-23 (test-cache-closure follow-ups, after PR #1376's report).** Four asks, answered "1. Yes 2. yes
+3. yes 4. please merge it". (1) Asked: confirm removing the 51 names `plugin/lib/__init__.py` re-exported, and
+the new import-free `lib/collector_endpoint.py` the root conftest's live-collector guard reads. The owner: yes.
+(2) Asked: close #1318 once #1376 merges, by hand, since `develop` is not the default branch. The owner: yes.
+(3) Asked: should the marker-selected local test command list the files that hold the markers (56 s to seconds),
+accepting that a marked test added in a new file is skipped by the local record until listed, while CI's
+`pytest-local` still runs it; landing after #1325, which owns the suite configuration. The owner: yes. (4) The
+owner: "please merge it" (PR #1376). My reading of (3): this settles #1378's design fork in favour of an explicit
+file list, sequenced after #1325; a derived list remains open as a later improvement, not this ruling.
