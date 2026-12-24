@@ -44,13 +44,15 @@ reports it on demand.
 | The staleness scan's two build-plan checks, which derive chunk state for every plan that claims a branch | `prawduct-hook plan status`; `/prawduct:pr` archives a merged plan |
 | The tidy advisory (`tidy-available`) | `/prawduct:pr` cleans up the branch it merged; `/prawduct:janitor` runs `git-tidy` over the rest |
 | The flaky-test advisory (`unfiled-flaky-tests`) | `/prawduct:pr` files each flake the branch did not touch; the handoff lists the saved run's flakes |
-| The finished-but-unlanded branch advisory, which reads chunk state | `prawduct-hook worktrees --prs` |
 | The sibling-worktree count line | `prawduct-hook worktrees` |
 
 **Stays, on purpose:**
 - **The `stranded-branch` advisory.** The owner asked for it (#843: "a visible, dismissible signal"), it
   costs 0.1–0.2 s, and it names work that exists on one machine only. Inferred: the audit's phrase
   "stranded-work probes" means the worktree scan its evidence timed, not this advisory.
+- **The `finished-branch-unlanded` advisory.** The owner's #843 again, the audit's evidence names it
+  among the ones to keep, and it cost 0.02–0.32 s on the repos measured. It reads chunk state only for a
+  plan claiming a pushed branch that still exists here and has sat a day. (The first draft removed it.)
 - **Chunk state for the one plan bound to the checkout** (the briefing's `Resume:` line, the handoff's
   table). 0.1–0.6 s a read, and it does not grow with the number of plans. Inferred on the same ground.
 
@@ -74,12 +76,11 @@ runs once, at the boundary.
 - **Description:** delete the probes, the two staleness checks and the worktree count line, with the
   helpers, fields and prose only they used.
 - **Depends on:** none
-- **Deliverables:** `plugin/lib/briefing.py`, `plugin/lib/probe_families.py`,
-  `plugin/lib/stranded_branch_probes.py`; `flaky_test_probes.py` and `git_hygiene_probes.py` deleted;
-  the whole-suite fact's `flaky` field, whose one reader was the flaky advisory; the skills, template
-  row and docs that describe them
-- **Tests:** the deleted modules' tests go with them; a repo holding many live plans derives no chunk
-  state for them at session start; a retired advisory left active in a clone's store resolves itself
+- **Deliverables:** `plugin/lib/briefing.py`, `plugin/lib/probe_families.py`;
+  `flaky_test_probes.py` and `git_hygiene_probes.py` deleted; the whole-suite fact's `flaky` field, whose one reader
+  was the flaky advisory; the skills, template row and docs that describe them
+- **Tests:** the deleted modules' tests go with them; live plans whose branches are gone have no chunk
+  state derived at session start; a retired advisory left active in a clone's store resolves itself
 - **Acceptance criteria:** the success line above; plugin Python shrinks; the profile's total falls on
   every repo measured
 - **Done when:**

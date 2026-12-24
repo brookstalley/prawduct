@@ -372,7 +372,8 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   finished that have not merged into their base, a day or more since their last commit. `--prs` is
   the one network leg: one `gh pr list --state all` per such branch, oldest first, at most 8, asking
   whether it ever had a pull request; the rest are named unchecked. Each stranded branch is also a
-  `branch-landing:stranded-branch` advisory at session start, offline. Exit 0 whenever a report was
+  `branch-landing:stranded-branch` advisory at session start, and each finished unmerged one a
+  `branch-landing:finished-branch-unlanded` advisory, both offline. Exit 0 whenever a report was
   produced — a partial one names its failed probes in it — and 2 on an unknown argument.
 - **Git hygiene** — `git-tidy [--offline] [--json] [--apply <fingerprint>]` (mutating under
   `--apply`): the dry run lists the merged branches, merged remote branches, dead worktree entries

@@ -58,6 +58,8 @@ PINS: dict[tuple[str, str], tuple[int, tuple[str, ...]]] = {
 #: How many candidates build their evidence from live data and so are not
 #: pinned. A literal moved behind a helper or computed name lands here instead of
 #: in PINS; this count is what makes that visible.
+#: 22 since #843's pushed arm: `finished-branch-unlanded` names its branch, live
+#: data by nature, as `stranded-branch` already did — a new candidate, not a literal moved.
 #: 23 since #1309: `stage-line-sample-complete` names the plugin version it measured,
 #: because each version's sample is a new question — a new candidate, not a literal moved.
 #: 25 since #1327: `backlog-backend-declaration` names what the declaration is missing, from
@@ -69,9 +71,9 @@ PINS: dict[tuple[str, str], tuple[int, tuple[str, ...]]] = {
 #: 28 since #1328: `backlog-tracker-definitions` names the definitions path from
 #: ``backlog_selector.DEFINITIONS_PATH``, the one module allowed to spell it — a new
 #: candidate, not a literal moved.
-#: 25: session start stopped sweeping (issue #181), which retired `tidy-available`,
-#: `unfiled-flaky-tests` and `finished-branch-unlanded` — three candidates gone, none moved.
-DYNAMIC_EVIDENCE_CANDIDATES = 25
+#: 26: session start stopped sweeping (issue #181), which retired `tidy-available` and
+#: `unfiled-flaky-tests` — two candidates gone, none moved.
+DYNAMIC_EVIDENCE_CANDIDATES = 26
 
 
 def _digest(lines: list[str]) -> str:

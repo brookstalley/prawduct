@@ -5,7 +5,7 @@ local-only branch while the next session plans to build it again, a finished
 and pushed branch can wait days for a pull request nobody opened, and a clone
 collects worktrees with no sign of which still have an agent in them. This
 module answers those questions from git, build plans and file timestamps,
-read-only, for three readers:
+read-only, for four readers:
 
 * ``prawduct-hook worktrees`` — the full table, on demand. Its ``--prs`` flag
   is this module's one network leg (:func:`check_pull_requests`).
@@ -13,6 +13,8 @@ read-only, for three readers:
 * The ``stranded-branch`` advisory (``stranded_branch_probes``) — one per
   stranded BRANCH, by name, dismissible, resolving itself once the branch is
   pushed or deleted.
+* The ``finished-branch-unlanded`` advisory (same module) — one per finished,
+  pushed, unmerged branch (:func:`unlanded_branches`), offline.
 
 Session start scans no worktree: the walk's cost grows with the clone. Nothing
 shown there names a sibling worktree either. A list of sibling worktrees
@@ -386,7 +388,7 @@ def stranded_branches(
 def unlanded_branches(
     project_dir: Path, *, records: list[dict] | None = None, now: float | None = None
 ) -> tuple[list[UnlandedRow], str | None]:
-    """``(rows, problem)``, offline: finished work never landed (#843), the local branches that
+    """``(rows, problem)`` — #843's pushed arm, offline: local branches that
     every live build plan claiming them calls finished, whose tip a remote has,
     that have not merged into their base, and whose last commit is at least
     :data:`UNLANDED_AFTER_SECONDS` old. Oldest first.
@@ -402,7 +404,8 @@ def unlanded_branches(
     moved on from. An unpushed tip is the local arm's (:func:`stranded_branches`),
     and a long-lived branch is never a pull request's head.
 
-    Whether a pull request was ever opened is NOT asked here:
+    Whether a pull request was ever opened is NOT asked here: this runs at
+    session start, where nothing touches the network.
     :func:`check_pull_requests` asks, from ``worktrees --prs`` only.
 
     Costs nothing beyond reading plan frontmatter unless a plan claims a

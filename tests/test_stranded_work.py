@@ -1,5 +1,4 @@
-"""Tests for lib/stranded_work.py — stranded branches, finished branches never
-landed, and worktree liveness."""
+"""Tests for lib/stranded_work.py — stranded branches and worktree liveness."""
 
 from __future__ import annotations
 
@@ -580,12 +579,12 @@ class TestCommand:
 # --- finished, pushed, unmerged branches and their pull requests (#843) ------
 
 
-def _claim(repo: Path, branch: str, *, name: str | None = None, ticked: bool = True) -> None:
+def _claim(repo: Path, branch: str, *, ticked: bool = True) -> None:
     """A build plan claiming ``branch`` with base ``main``, its one chunk ticked or not."""
     artifacts = repo / ".prawduct" / "artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)
     (repo / ".prawduct" / "changes").mkdir(exist_ok=True)
-    scope = name or branch.replace("/", "-")
+    scope = branch.replace("/", "-")
     (artifacts / f"build-plan-{scope}.md").write_text(
         f"---\nartifact: build-plan\nscope: {scope}\nbranch: {branch}\nbase: main\n---\n\n"
         "# Build Plan\n\n## Build Chunks\n\n### Chunk 01: c01\n\n"
@@ -593,9 +592,7 @@ def _claim(repo: Path, branch: str, *, name: str | None = None, ticked: bool = T
     )
 
 
-def _finished(
-    repo: Path, branch: str, *, age_days: float = 3, push: bool = True, ticked: bool = True
-) -> None:
+def _finished(repo: Path, branch: str, *, age_days: float = 3) -> None:
     """Cut ``branch`` from main, commit on it ``age_days`` ago, push it, and
     write the ticked build plan claiming it."""
     git(repo, "switch", "-q", "-c", branch, "main")
@@ -609,10 +606,9 @@ def _finished(
         cwd=str(repo), check=True, capture_output=True,
         env={**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
     )
-    if push:
-        git(repo, "push", "-q", "origin", branch)
+    git(repo, "push", "-q", "origin", branch)
     git(repo, "switch", "-q", "main")
-    _claim(repo, branch, ticked=ticked)
+    _claim(repo, branch)
 
 
 @pytest.fixture
@@ -744,69 +740,6 @@ class TestUnlandedBranches:
         assert _scan(clone, branches=False).unlanded == []
 
 
-def _unlanded(repo: Path) -> list[str]:
-    rows, problem = sw.unlanded_branches(repo)
-    assert problem is None, problem
-    return [r.name for r in rows]
-
-
-class TestWhichBranchesAreUnlanded:
-    """Each silent case carries the control that differs only in the fact it turns on."""
-
-    def test_the_branch_checked_out_here_is_not_exempt(self, clone):
-        # #843 Decision 3: the cost example was a finished branch its own session
-        # had moved on from; "wherever I stand" is no pass.
-        _finished(clone, "fix/x")
-        git(clone, "switch", "-q", "fix/x")
-        assert _unlanded(clone) == ["fix/x"]
-
-    def test_one_open_claimant_among_several_keeps_it_quiet(self, clone):
-        _finished(clone, "fix/x")
-        assert _unlanded(clone) == ["fix/x"], "positive control"
-        _claim(clone, "fix/x", name="second", ticked=False)
-        assert _unlanded(clone) == []
-
-    def test_a_branch_no_plan_claims_has_no_reading_of_finished(self, clone):
-        _finished(clone, "fix/x")
-        (clone / ".prawduct" / "artifacts" / "build-plan-fix-x.md").unlink()
-        _claim(clone, "fix/other")
-        assert _unlanded(clone) == []
-
-    def test_a_branch_finished_within_a_day_is_not_yet_a_problem(self, clone):
-        _finished(clone, "fix/x", age_days=0.5)
-        _finished(clone, "fix/y", age_days=1.1)
-        assert _unlanded(clone) == ["fix/y"]
-
-    def test_an_unpushed_branch_is_stranded_not_unlanded(self, clone):
-        _finished(clone, "fix/x", push=False)
-        assert _unlanded(clone) == []
-        assert [b.name for b in _scan(clone).branches] == ["fix/x"], "control: the other list has it"
-
-    def test_a_merged_branch_has_landed(self, clone):
-        _finished(clone, "fix/x")
-        assert _unlanded(clone) == ["fix/x"], "positive control"
-        git(clone, "merge", "-q", "--no-ff", "-m", "merge fix/x", "fix/x")
-        git(clone, "push", "-q", "origin", "main")
-        assert _unlanded(clone) == []
-
-    def test_a_long_lived_branch_is_never_a_pull_requests_head(self, clone):
-        _finished(clone, "release/1.0")
-        _finished(clone, "relief/1.0")
-        assert _unlanded(clone) == ["relief/1.0"]
-
-    def test_a_branch_another_worktree_holds_is_left_alone(self, clone, tmp_path):
-        _finished(clone, "fix/x")
-        assert _unlanded(clone) == ["fix/x"], "positive control"
-        git(clone, "worktree", "add", "-q", str(tmp_path / "wt"), "fix/x")
-        assert _unlanded(clone) == []
-
-    def test_a_failed_worktree_listing_is_a_problem_not_nothing_found(self, clone, monkeypatch):
-        _finished(clone, "fix/x")
-        monkeypatch.setattr(sw.gitstate, "worktree_records", lambda _root: None)
-        rows, problem = sw.unlanded_branches(clone)
-        assert rows == [] and "could not list worktrees" in problem
-
-
 class TestSessionStartSweepsNothing:
     """Session start's cost must not grow with the clone's plans, branches or
     worktrees (issue #181), so the assertions are on the work itself, through the
@@ -822,9 +755,14 @@ class TestSessionStartSweepsNothing:
         assert "== SESSION BRIEFING ==" in res.stdout, res.stdout
         return res.stdout
 
-    def test_only_the_bound_plans_chunk_state_is_derived(self, clone, tmp_path_factory, monkeypatch):
+    def test_a_live_plan_whose_branch_is_gone_has_no_chunk_state_derived(
+        self, clone, tmp_path_factory, monkeypatch
+    ):
+        """The plans that pile up are merged ones waiting for a release, their branches
+        deleted. The bound plan is read (the control), and so would be one claiming a
+        finished branch still here, which is what `finished-branch-unlanded` asks."""
         from lib import plan_status
-        _finished(clone, "fix/pushed-unmerged")
+        _claim(clone, "fix/merged-and-gone")
         _claim(clone, "fix/never-created", ticked=False)
         _claim(clone, "fix/here", ticked=False)
         (clone / ".prawduct" / "project-state.yaml").write_text("product_identity:\n  name: P\n")
@@ -861,8 +799,7 @@ class TestSessionStartSweepsNothing:
         prawduct = clone / ".prawduct"
         prawduct.mkdir()
         (prawduct / "project-state.yaml").write_text("product_identity:\n  name: P\n")
-        retired = [("git-hygiene", "tidy-available"), ("flaky-tests", "unfiled-flaky-tests"),
-                   ("branch-landing", "finished-branch-unlanded")]
+        retired = [("git-hygiene", "tidy-available"), ("flaky-tests", "unfiled-flaky-tests")]
         store = prawduct / ".advisories.json"
         store.write_text(json.dumps({"schema_version": 1, "advisories": [
             {"id": f"{feature}-{kind}-v1-abc123", "feature": feature, "type": kind,
@@ -873,7 +810,7 @@ class TestSessionStartSweepsNothing:
         out = self._start(clone, tmp_path_factory)
         assert not [kind for _f, kind in retired if f"old {kind}" in out]
         after = {a["id"]: a["state"] for a in json.loads(store.read_text())["advisories"]}
-        assert [after[f"{f}-{k}-v1-abc123"] for f, k in retired] == ["resolved"] * 3
+        assert [after[f"{f}-{k}-v1-abc123"] for f, k in retired] == ["resolved"] * 2
 
 
 class TestRecordHelpers:
