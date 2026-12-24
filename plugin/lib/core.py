@@ -857,7 +857,7 @@ def static_content_declaration(text: "str | None") -> "tuple[str, tuple[str, ...
 
     **A declaration the reader cannot read whole declares nothing** — ``()``
     with ``YAML_UNPARSEABLE``, never a partial list. Being static only ever
-    lightens what a change costs (no suite re-run, no third reviewer), so a
+    lightens what a change costs (no suite re-run, no second reviewer), so a
     misread entry must cost the full path: the reverse of
     :func:`suite_coupled_prefixes`, whose unreadable form couples everything
     for the same reason. The status is returned so a surface can say the

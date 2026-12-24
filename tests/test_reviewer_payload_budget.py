@@ -356,7 +356,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # +78 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
     # Critic goal text (see goals-1-3.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~78 tokens
     # per review, against the same rules loaded into every session and every read of `.prawduct/`.
-    "single-pass-inner": 6264,
+    "single-pass-inner": 6260,
     # RAISED +43 (reviewer-prompt-file-list, 2026-09-22), DECLARED: all of it the
     # `review-protocol.md` template change that sends coordinator reviewers to the
     # manifest for their file sets; see the dispatched-reviewer entry for the price.
@@ -564,7 +564,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # +107 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
     # Critic goal text (see review-protocol.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~107 tokens
     # per review, against the same rules loaded into every session and every read of `.prawduct/`.
-    "single-pass-full": 10683,
+    "single-pass-full": 9631,
     # +2 in the same chunk: adapting the ported prose off the retired
     # `learnings.md` vocabulary onto `.claude/rules/learnings/`, which the
     # single-resolver guard requires and which a near-verbatim port carries
@@ -757,7 +757,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # +107 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
     # Critic goal text (see review-protocol.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~107 tokens
     # per review, against the same rules loaded into every session and every read of `.prawduct/`.
-    "dispatched-reviewer": 10011,
+    "dispatched-reviewer": 8865,
     # New on 2026-09-28 (opus-55-w3b): the fork on a coordinator roster, priced once C-20 gave it a file
     # of its own (coordinator.md). It reads less than single-pass-full did before the split.
     # -9 on 2026-10-09 (requirements-alignment w1): Goal 2 checks the plan's Goals in a shorter line.
@@ -937,7 +937,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # +107 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
     # Critic goal text (see review-protocol.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~107 tokens
     # per review, against the same rules loaded into every session and every read of `.prawduct/`.
-    "coordinator-fork": 11400,
+    "coordinator-fork": 10326,
     # Established 2026-11-11 (reviewer-model-cap). On a session above the
     # reviewer ceiling, a `chunk` or `verify-resolutions` review is handed from
     # the fork to one dispatched reviewer on the capped model, so the cheap
@@ -1044,7 +1044,7 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # +78 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
     # Critic goal text (see goals-1-3.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~78 tokens
     # per review, against the same rules loaded into every session and every read of `.prawduct/`.
-    "coordinator-fork-inner": 6981,
+    "coordinator-fork-inner": 6955,
     # +23 on 2026-11-11 (bounded-cumulative review round), DECLARED: the reviewer contract's pointer and `Span` field. Priced against the SUM: tens of
     # tokens per review against reviewers dropping, or double-rating, the stale prose a bounded delta leaves behind.
     # +50 on 2026-11-11 (review-round-cost Chunk 01, #961), DECLARED: the same agent-definition edit as `dispatched-reviewer`. Priced against
@@ -1120,16 +1120,16 @@ LAST_MEASURED_PAYLOAD_TOKENS = {
     # +78 on 2026-12-24 (learnings-cut), DECLARED: generic learnings rules reviewers quoted most become
     # Critic goal text (see goals-1-3.md's LAST_MEASURED_TOKENS entry). Priced against the SUM: ~78 tokens
     # per review, against the same rules loaded into every session and every read of `.prawduct/`.
-    "dispatched-reviewer-inner": 5592,
+    "dispatched-reviewer-inner": 5494,
 }
 
 PAYLOAD_CEILINGS = {
-    "single-pass-inner": 6265,
-    "single-pass-full": 10684,
-    "dispatched-reviewer": 10012,
-    "coordinator-fork": 11401,
-    "coordinator-fork-inner": 6982,
-    "dispatched-reviewer-inner": 5593,
+    "single-pass-inner": 6261,
+    "single-pass-full": 9632,
+    "dispatched-reviewer": 8866,
+    "coordinator-fork": 10327,
+    "coordinator-fork-inner": 6956,
+    "dispatched-reviewer-inner": 5495,
 }
 
 
@@ -1260,7 +1260,7 @@ def test_the_cheap_protocol_route_stays_materially_cheaper():
     RELATION so it survives both numbers moving.
 
     `SKILL.md` sends `chunk` and `verify-resolutions` to a self-contained
-    `goals-1-3.md` precisely so the common case stops paying the seven-goal
+    `goals-1-3.md` precisely so the common case stops paying the whole
     protocol. `verify-resolutions` alone is 58% of review volume, so a cheap
     route creeping toward the full one is the single most expensive regression
     available here — and every per-file budget would stay green through it.
@@ -1278,10 +1278,12 @@ def test_the_cheap_protocol_route_stays_materially_cheaper():
     # Bound moved from 11/20 to 3/5 on 2026-11-10 (critic-trim), again because the
     # DENOMINATOR moved: the cross-checks the full route alone loaded (~1.7k)
     # left the reviewer's path, and the cheap route shrank too (5806 -> 5575).
+    # Bound moved from 3/5 to 2/3 on 2026-12-24 (critic-roster), the DENOMINATOR once
+    # more: the third reviewer's goals and the Records Pass left the full route.
     cheap = sum(_payload("single-pass-inner").values())
     full = sum(_payload("single-pass-full").values())
-    assert cheap * 5 < full * 3, (
-        f"the cheap protocol route ({cheap}) is no longer under 60% of the full "
+    assert cheap * 3 < full * 2, (
+        f"the cheap protocol route ({cheap}) is no longer under two thirds of the full "
         f"one ({full}). The `goals-1-3.md` split exists to keep the common mode "
         f"cheap; if the cheap protocol has genuinely earned this much, say so and "
         f"move this bound — but do not let it drift."

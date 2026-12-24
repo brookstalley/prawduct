@@ -409,14 +409,3 @@ class TestNoCriticSurfaceSendsAReviewerToTheOldCorpus:
             if ".prawduct/learnings.md" in path.read_text()
         ]
         assert not stale, f"these Critic surfaces still point at the old corpus: {stale}"
-
-    def test_the_budget_finding_blocks_at_the_boundary_from_code(self):
-        """`learnings-over-budget` is computed at dispatch for every mode and
-        consolidation rates it — BLOCKING at the boundary, an observation inside
-        — from the one table, so no reviewer surface has to carry the rating."""
-        import sys
-        sys.path.insert(0, str(REPO_ROOT))
-        from lib import record_lint
-
-        assert record_lint.SEVERITY["learnings-over-budget"] == "blocking"
-        assert "learnings-over-budget" not in record_lint.INNER_BLOCKING

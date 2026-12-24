@@ -88,7 +88,7 @@ boundary would have (``--chunks``); the boundary review moves to the release
 check. An explicit ``chunk``/``final`` on a clean tree, which would be
 redirected to ``cumulative``, is not redirected there: it keeps its token over
 the same interval, because the token is the operator's and turning a ``final``
-(all seven goals) into a ``chunk`` would silently downgrade it. Rule 2b's
+(every goal) into a ``chunk`` would silently downgrade it. Rule 2b's
 deferral then names that review (:data:`LAST_CHUNK_RELEASE_STEP`). A
 ``chunk`` that could not reach the unreviewed commits keeps the ``cumulative``.
 Wherever the lane was in play under ``per_release`` and a ``cumulative`` is
@@ -2145,9 +2145,8 @@ def extension_deferral_owed(
        chain it stands on (:func:`review_chain`), so a ``verify-resolutions``
        pass that names none carries the chunk review it verifies — set
        membership through :func:`plan_status.fact_chunks`, never a
-       Status-derived id (record-lint's graded chunk is the first-open reading
-       ``progress.current_id`` is, so it would match a parked chunk nobody
-       reviewed, #911). A chain naming no chunk defers nothing. Which shape
+       Status-derived id (``progress.current_id`` is the first open chunk, so
+       it would match a parked chunk nobody reviewed, #911). A chain naming no chunk defers nothing. Which shape
        answers depends on what can certify the plan:
 
        - **(1a) the chain certified them** (:func:`chain_certified_chunks`):

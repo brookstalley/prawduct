@@ -81,7 +81,7 @@ build_plan_ref_root: plugin
 The paths where a missed defect costs your product the most — auth, payments, migrations, a public
 API contract, whatever yours are. Two consumers read the list: `prawduct-hook classify-diff-risk`
 (the review `tier`) and the Critic's roster derivation, which gives a diff touching any of them the
-deeper three-reviewer review at any size.
+deeper two-reviewer review at any size.
 
 Nothing asks for this list, and leaving it unset is a healthy state. Unset, two things escalate:
 prawduct's framework-shaped defaults (`skills/`, `lib/gates*`, `bin/*hook*`, plus any contract
@@ -349,7 +349,7 @@ suite_coupled_prefixes:
 Declare the paths that hold static content: files nothing in the product executes, serves as code
 or parses, such as stylesheets, static example pages or a file of design values kept with the
 documents. Without it a branch made of such files pays the whole code path at the PR boundary: a
-fresh whole-suite run, and a three-reviewer boundary review once enough of them change.
+fresh whole-suite run, and a two-reviewer boundary review once enough of them change.
 
 A declared static file is still reviewed. It still needs review coverage, so the doc-only PR fast
 path still refuses it, and it still needs a change record. What the declaration changes:

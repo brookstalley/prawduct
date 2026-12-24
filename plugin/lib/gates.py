@@ -3914,14 +3914,14 @@ def _critic_session_satisfies_gate(project_dir: Path) -> tuple[bool, str]:
                 "synthesis ran. If that review was recorded in another clone, run "
                 "`prawduct-hook evidence sync` to ingest it and this NOTE re-judges; "
                 "otherwise run /prawduct:critic final for end-of-cycle synthesis "
-                "(Coherence, Design, the Records Pass) before pushing."
+                "(Coherence, Design) before pushing."
             )
         return False, (
             f"All {total} chunks done or dropped; last Critic review was "
             f"'{_CRITIC_MODE_VERIFY_RESOLUTIONS}', and no review it verifies is "
             "on record, so nothing shows end-of-cycle synthesis ran. Run "
             "/prawduct:critic final for end-of-cycle synthesis (Coherence, "
-            "Design, the Records Pass) before pushing."
+            "Design) before pushing."
         )
     mode = _review_mode(stands_for)
     if mode in _CRITIC_MODE_SYNTHESIS:
@@ -3933,7 +3933,7 @@ def _critic_session_satisfies_gate(project_dir: Path) -> tuple[bool, str]:
     return False, (
         f"All {total} chunks done or dropped; last Critic review was {last}. "
         "Run /prawduct:critic final for end-of-cycle synthesis (Coherence, "
-        "Design, the Records Pass) before pushing."
+        "Design) before pushing."
     )
 
 

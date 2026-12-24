@@ -938,8 +938,7 @@ class TestReviewEligibilityIsItsOwnQuestion:
         the old address.
 
         Left alone, that reclassified every rule file from ORACLE to review
-        SUBJECT: the Records Pass stops shielding them and they land in
-        `files_reviewed`. That is a change in what a review RATES, made by
+        SUBJECT: they land in `files_reviewed`. That is a change in what a review RATES, made by
         MOVING A FILE rather than by deciding anything -- which is why it needs
         an assertion and not just a tuple entry. Removing the entry passes 6958
         other tests.

@@ -29,7 +29,7 @@ import re
 import string
 import unicodedata
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 from . import change_fragments
 from .core import YAML_ABSENT, YAML_UNPARSEABLE, read_yaml_block, unquote_scalar
@@ -718,16 +718,3 @@ def render_section(
 def release_file_rel(version: str) -> str:
     """The release file's repo-relative path for the normalized ``version``."""
     return f"{RELEASES_DIR_REL}/{version}.md"
-
-
-def is_history(rel: str, decl: Declaration | None) -> bool:
-    """Whether the repo-relative ``rel`` is release history the cut writes.
-
-    A release file, or the declared changelog: each holds text that shipped
-    and is never edited afterwards, whatever the file is named. ``decl`` is
-    the repo's declaration, or ``None`` where it declares none.
-    """
-    path = PurePosixPath(rel)
-    if path.parent == PurePosixPath(RELEASES_DIR_REL):
-        return True
-    return decl is not None and path == PurePosixPath(decl.path)

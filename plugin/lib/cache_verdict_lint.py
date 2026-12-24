@@ -21,9 +21,8 @@ verdict: a tree recorded only command by command reads as unchecked, an
 observation, never a pass.
 
 **Severity is stage-keyed by record-lint, not here.** ``test-uncacheable`` is
-blocking at the merge boundary and, like every check outside
-``record_lint.INNER_BLOCKING``, an observation at mid-build reviews (the owner's
-#1244 ruling).
+blocking at the merge boundary and, like every check record-lint runs, an
+observation at mid-build reviews (the owner's #1244 ruling).
 
 **No data is an observation, never a pass and never a blocker.** No whole-suite
 run on the reviewed tree that carries the runner's verdict (a local fallback, a
@@ -49,8 +48,8 @@ from pathlib import Path
 from . import caching_switch, evidence
 
 #: The check's id, rated blocking in ``record_lint.SEVERITY``. Its
-#: could-not-check entries start ``test-uncacheable unchecked``, a shape
-#: ``record_lint._UNCHECKED_SHAPES`` rates an observation at every stage.
+#: could-not-check entries start ``test-uncacheable unchecked``, which
+#: ``record_lint._unchecked_severity`` rates an observation at every stage.
 CHECK = "test-uncacheable"
 UNCHECKED_PREFIX = f"{CHECK} unchecked"
 

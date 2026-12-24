@@ -721,9 +721,9 @@ class TestPushAndMergeChecks:
         second copy of them.
 
         Asserted on the PROPERTY, ownership stated, rather than on a phrase
-        carrying the count. The count moved the moment a third cross-check
-        landed (the Records Pass), and a pin that breaks on arithmetic tests the
-        sentence rather than the division it exists to protect.
+        carrying the count. The count moves when a cross-check lands
+        or leaves, and a pin that breaks on arithmetic tests the sentence rather
+        than the division it exists to protect.
         """
         content = (FRAMEWORK_DIR / "skills" / "critic" / "cross-checks.md").read_text()
         header = content.split("## Final-Mode Cross-Checks", 1)[1].split("\n### ", 1)[0]

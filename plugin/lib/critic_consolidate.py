@@ -244,7 +244,7 @@ FULL_ROUND_MODES = tuple(t for t in MODE_TOKEN_TO_VERBOSE if t != "verify-resolu
 # with ZERO blocking findings, so it demotes; 12+ escalates on volume alone
 # (declared static content not counted: `_derive_roster`).
 SINGLE_PASS_ROSTER = ("reviewer",)
-COORDINATOR_ROSTER = ("correctness", "design", "sustainability")
+COORDINATOR_ROSTER = ("correctness", "design")
 
 # **Scope of that replay.** Every figure above came from THIS repo's evidence
 # store, where the declared risk surfaces match 77% of reviews. An onboarded
@@ -1440,14 +1440,23 @@ def _roll_call_line(carried: dict, also: "list[str] | None" = None) -> str:
 #: The inner BLOCKING set, in the stage-keyed rigor norm's own sentence
 #: (`.prawduct/artifacts/nonfunctional-requirements.md`, "Review rigor is
 #: stage-keyed"). One home in code for every directive that narrows a review
-#: to it — a verify pass, and a boundary repeat's files already read — so the
-#: two cannot come to name two sets. `tests/test_v5_methodology.py` pins it to
+#: to it — a verify pass (with one exception, below), and a boundary repeat's files
+#: already read — so the two cannot come to name two sets. `tests/test_v5_methodology.py` pins it to
 #: the norm and to the prose carriers.
 INNER_BLOCKING_SET = (
     "a test failure in the evidence; a test deleted or weakened; changed behavior with no"
     " test at all; a silently dropped requirement; exploitable security in changed code; a"
     " cross-component contract break; a norm departure without a recorded decision; an"
     " unlisted dependency"
+)
+
+#: What a verify pass blocks on: the inner set, except that a prior finding's own
+#: fix with no test is an observation there (owner ruling, 2026-12-24: that was
+#: most of what verify rounds blocked on, and each block bought another round).
+#: Only the fix. Untested behavior that answers no finding still blocks: a verify
+#: pass can be the only review it gets (`coverage.diagnose_fix_churn`).
+VERIFY_BLOCKING_SET = INNER_BLOCKING_SET.replace(
+    "no test at all", "no test at all, unless it is a prior finding's fix"
 )
 
 
@@ -1478,14 +1487,14 @@ INNER_BLOCKING_SET = (
 #: not own:
 #:
 #: **The demotion binds on severity, not on class membership.** The list ADDS to
-#: what the protocol blocks and never narrows it. Stating it the other way round
-#: made "everything else" take the five classes as its antecedent, which
+#: what the protocol blocks and narrows it by one class only. Stating it the other
+#: way round made "everything else" take the listed shapes as its antecedent, which
 #: literally demoted BLOCKING-rated classes the enumeration happens to omit —
-#: test failures in evidence, ``missing-coverage:`` lines, cross-component
-#: contract breaks, unlisted dependencies, norm departures. On the carrier the
+#: test failures in evidence, cross-component contract breaks, unlisted
+#: dependencies, norm departures. On the carrier the
 #: reviewer reads last before rating, that reading is the expensive one.
 #:
-#: **Two of the five classes are an ESCALATION and this text must keep saying
+#: **Two of the listed shapes are an ESCALATION and this text must keep saying
 #: so.** ``goals-1-3.md`` rates *auth/authz on new endpoints* and
 #: *known-vulnerable dependencies* WARNING and does not rate fix-by-fudging at
 #: all, so for this mode the rating exists nowhere but here — dropping the
@@ -1516,15 +1525,17 @@ INNER_BLOCKING_SET = (
 #: concrete enough to pattern-match against.
 VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     "PRAWDUCT: this pass answers one question — were the prior findings"
-    " resolved? A NEW finding here is one of the inner BLOCKING set, or it is"
-    f" not a finding: {INNER_BLOCKING_SET}."
+    " resolved? A NEW finding here is one of this set, or it is"
+    f" not a finding: {VERIFY_BLOCKING_SET}."
+    " An untested fix (a `missing-coverage:` line too) is an observation"
+    " naming it; a prior finding that WAS the missing test still needs it."
     " **The test is membership in that set, never the severity a table"
-    " prints** — a `→ BLOCKING` outside it (a learnings budget row, an"
+    " prints** — a `→ BLOCKING` outside it (an"
     " undocumented decision that departs from no norm) is an observation here,"
     " and so is everything a table rates lower."
     " Observations go in your report under an"
     " `### Observations` heading, in prose, and NOT into `findings` — and only"
-    " one that judges a NAMED fix: incomplete, or right in one place and missed"
+    " one that judges a NAMED fix: untested, incomplete, or right in one place and missed"
     " in another. Put each in your partial's `observations` array TOO —"
     " `{name, goal, recommendation, about: {review_id, fid}}`, `about` naming"
     " the prior finding or observation whose fix it judges; one without it is"
@@ -1532,12 +1543,11 @@ VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     " boundary review reads unread files in full, and your note would buy a"
     " round to fix it now. An entry you rate"
     " `blocking` is refused there: a BLOCKING item is a finding."
-    " The set is the norm's and it is exact — it neither adds a class the norm"
-    " does not name nor drops one it does. Five shapes a fix delta actually"
+    " The set is exact. Four shapes a fix delta actually"
     " gets wrong sit inside it, and two of them are ESCALATIONS against the"
     " ratings the protocol prints, so they are named: a test weakened or"
     " deleted to make the fix pass; a requirement dropped in the rewrite;"
-    " changed behavior with no test; exploitable security in the changed code —"
+    " exploitable security in the changed code —"
     " which covers the auth/authz and known-vulnerable-dependency cases the"
     " protocol rates WARNING; and fix-by-fudging — the spec edited to match the"
     " implementation (a dropped requirement), or a workaround where the finding"
@@ -1561,7 +1571,7 @@ VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE = (
     " this rule exists to prevent; and it is the failure mode to watch for,"
     " because a reviewer who has just reasoned 'this rides the commit already"
     " owed' and then rates it BLOCKING has contradicted itself, and the gates"
-    " read the severity, not the sentence. The five classes above are exempt"
+    " read the severity, not the sentence. The shapes above are exempt"
     " and stay BLOCKING: each of them means the tree is ALREADY wrong. Rate a"
     " record gap BLOCKING, and say so, when you meet it while the chunk is"
     " CLOSING with no further commit to ride: it blocks that close."
@@ -1648,7 +1658,7 @@ FINDING_SCOPE_DIRECTIVE = (
 #: The manifest and fact keys of a narrowed repeat ``cumulative``: the subject
 #: files a boundary review on this branch already rated, rated now for BLOCKING
 #: only (:func:`narrowed_subject`), and those of them whose change crossed a
-#: structural signal, so Goals 5-7 are asked of that change too, still for
+#: structural signal, so Goal 5 is asked of that change too, still for
 #: BLOCKING only.
 FILES_BLOCKING_ONLY_KEY = "files_blocking_only"
 FILES_SHAPE_REOPENED_KEY = "files_shape_reopened"
@@ -1670,15 +1680,15 @@ def narrowed_cumulative_directive(blocking_only: "list[str]", reopened: "list[st
         "PRAWDUCT: a boundary review on this branch already rated each of these files on every"
         f" goal, and each has changed since: {', '.join(blocking_only)}. Ask of each only"
         " whether its change ships something broken. From Goals 1-3 a finding on them is one"
-        f" of the inner BLOCKING set — {INNER_BLOCKING_SET}; from Goal 4, the Records Pass and"
+        f" of the inner BLOCKING set — {INNER_BLOCKING_SET}; from Goal 4 and"
         " the framework checks, whatever they rate BLOCKING. Anything you would rate lower is"
         " an observation (your report's `### Observations` and your partial's `observations`"
-        " array), never a finding. Goals 5-7 are not asked of them"
+        " array), never a finding. Goal 5 is not asked of them"
     )
     if reopened:
         text += (
             f", except of the change to {', '.join(reopened)}, which touches a declared risk"
-            " surface or a dependency manifest: ask Goals 5-7 of that change too, and report"
+            " surface or a dependency manifest: ask Goal 5 of that change too, and report"
             " only what is BLOCKING"
         )
     return text + (
@@ -1699,7 +1709,7 @@ def dispatch_directives(
     their order. The one renderer: ``critic-begin`` prints this list last in its
     output (the reviewing fork's copy), and :func:`begin_review` writes the same
     list into the manifest as ``dispatch_directives`` when it sets a
-    ``reviewer_model`` or a three-reviewer roster, because a reviewer the fork
+    ``reviewer_model`` or a two-reviewer roster, because a reviewer the fork
     hands the review to never sees the fork's tool output.
 
     Keyed off the manifest's own mode rather than a raw ``--mode`` argument:
@@ -2827,29 +2837,23 @@ def since_anchor_rule(anchor: "str | None", head: "str | None", files: "list[str
             f"start (`git diff {anchor} {head} -- {' '.join(files)}`)")
 
 
-def _dispatch_chunk_type(prawduct_dir: Path, lint: dict) -> "str | None":
-    """The reviewed chunk's declared ``Type:``, read from the SAME plan and
-    chunk record-lint graded, or ``None`` when no recognised declaration
-    reached this dispatch.
-
-    ``record_lint`` already resolved which plan the review is about and which
-    chunk it grades (``plan_graded`` / ``chunk_graded``); reading the type from
-    any other plan would be two chunk-level fields resolving from two places,
-    the defect ``buildplan_refs.resolve_reviewed_plan`` exists to close. An
+def _dispatch_chunk_type(
+    prawduct_dir: Path, plan: "Path | None", chunk_id: "str | None"
+) -> "str | None":
+    """The reviewed chunk's declared ``Type:`` in the plan this dispatch
+    resolved, or ``None`` when no recognised declaration reached it. An
     unrecognised value is ``None`` too: the protocol never honours an unknown
     Type, and the Stop hook is the surface that reports the typo.
     """
-    plan_rel = lint.get("plan_graded") if isinstance(lint, dict) else None
-    chunk_id = lint.get("chunk_graded") if isinstance(lint, dict) else None
-    if not isinstance(plan_rel, str) or not plan_rel or not isinstance(chunk_id, str) or not chunk_id:
+    if plan is None or not chunk_id:
         return None
     from . import buildplan_refs  # noqa: PLC0415 — lazy; keeps the import graph flat
 
     try:
         declared, _error = buildplan_refs._parse_build_plan_chunk_type(
-            prawduct_dir, chunk_id, prawduct_dir.parent / plan_rel
+            prawduct_dir, chunk_id, plan
         )
-    except (OSError, ValueError):  # a plan the lint could read but this read cannot
+    except (OSError, ValueError):
         return None
     return declared
 # ---------------------------------------------------------------------------
@@ -4786,9 +4790,8 @@ def begin_review(
     scope_unresolved_cause: "str | None" = None
     scope_reason: "str | None" = None
     notes_scope: list[str] = []
-    # The plan this review's deliverable check will grade: the scope's when the
-    # dispatch named one, the binding's otherwise — the same split `record_lint`
-    # makes, so the dispatch-time note names the file that is actually graded.
+    # The plan this review's chunks belong to: the scope's when the dispatch
+    # named one, the binding's otherwise.
     graded_plan: "Path | None" = None
     if scope is not None:
         graded_plan = buildplan_refs.resolve_reviewed_plan(project_dir, prawduct_dir, scope).path
@@ -4825,8 +4828,8 @@ def begin_review(
             f"no build plan resolves for this review, so the declared chunk(s) {', '.join(map(str, chunks))} "
             "name nothing and the review records `chunks: []`"
         )
-    # The first chunk named, for the readers keyed on one: record-lint, the
-    # review budget, and the `guard-refusal` bodies below.
+    # The first chunk named, for the readers keyed on one: the chunk's
+    # declared `Type:`, the review budget, and the `guard-refusal` bodies below.
     chunk = declared_chunks[0] if declared_chunks else None
 
     if unignored is not None:
@@ -4867,14 +4870,10 @@ def begin_review(
     # in one invocation — which is what "printed LAST, deliberately" was quietly
     # not true of.
     dirty_note: "str | None" = None
-    # A plan the deliverable check cannot grade, said HERE rather than at
-    # release. Advisory by construction — it rides `notes`, changes no exit code
-    # and blocks no dispatch — because the review is still worth running; what
-    # is not worth having is a review that silently grades nothing while
-    # reporting cleanly. `graded_plan` is the resolution `record_lint`
-    # performs, so this names the file that would actually be graded rather
-    # than whatever the pointer happens to say.
-    notes.extend(buildplan_refs.deliverable_check_gaps(prawduct_dir, graded_plan))
+    # A plan whose chunks no reader can see, said HERE rather than at release.
+    # Advisory by construction — it rides `notes`, changes no exit code and
+    # blocks no dispatch — because the review is still worth running.
+    notes.extend(buildplan_refs.unreadable_plan_gaps(prawduct_dir, graded_plan))
     base_reviewed = None
     files_reviewed: list[str] | None = None
     prior_oracle: list[str] = []
@@ -5626,10 +5625,10 @@ def begin_review(
             files_oracle.append(f)
     # A bounded cumulative's reviewer reads the rest of the bundle without
     # rating it: the earlier boundary review rated those files. They ride as
-    # `files_context`, NOT `files_oracle`, because the Records Pass rates the
-    # oracle at the boundary stage; handed over as oracle, the bundle's records
-    # would be re-rated and its code put through a records-only pass, which is
-    # the whole-bundle review this span exists to stop buying.
+    # `files_context`, NOT `files_oracle`, because a record that ships is rated
+    # from the oracle at the boundary stage; handed over as oracle, the bundle's
+    # records would be re-rated, which is the whole-bundle review this span
+    # exists to stop buying.
     bundle_files: "list[str] | None" = None
     files_context: list[str] = []
     if span == SPAN_BOUNDED:
@@ -5698,8 +5697,7 @@ def begin_review(
     # ST8: the code-derived proposal from THIS interval, then the declared set
     # (the proposal itself when nothing was declared). Declared outside the
     # proposal is recorded as declared, and said: `chunks_proposed` sits beside
-    # it on the fact, so the edit is visible on the record. Resolved BEFORE
-    # record-lint, so the deliverables it grades are the chunks the fact names.
+    # it on the fact, so the edit is visible on the record. 
     # The machine relays grade the bundle whatever the span (the owner's
     # 2026-11-11 ruling on Decision 2), so a bounded review proposes, and
     # record-lint grades, exactly what a full one would.
@@ -5819,20 +5817,12 @@ def begin_review(
                 dispatch_commit, notes,
             )
 
-    # Machine-verified record checks, computed HERE so no reviewer re-derives
-    # them (record-class findings were 57% of one day's review output on
-    # 2026-07-29, and none of them needed judgment). The result rides the
-    # manifest, and consolidation rates it into the review
-    # (`record_lint_partial`); it never refuses this dispatch. A lint that cannot run reports itself
-    # ``unchecked`` rather than empty — see ``record_lint``. It grades every
-    # chunk the fact will name (`chunk_ids`), not only the first.
+    # The machine-answered test checks, computed HERE so no reviewer re-derives
+    # them. The result rides the manifest, and consolidation rates it into the
+    # review (`record_lint_partial`); it never refuses this dispatch. A lint that
+    # cannot run reports itself ``unchecked`` rather than empty.
     from . import record_lint  # noqa: PLC0415 — lazy; keeps the import graph flat
-    lint = record_lint.lint_records_safe(
-        project_dir, prawduct_dir, relay_files, relay_base_tree, head_tree, chunk, scope,
-        chunk_ids=list(declared_chunks),
-        no_chunks=accepts_proposal and not declared_chunks,
-        declared_none=chunks_declared is True and not declared_chunks,
-    )
+    lint = record_lint.lint_records_safe(project_dir, relay_files, relay_base_tree, head_tree)
 
     # Answers already given about findings in these files, so a fresh review can
     # decline to re-litigate them. Dispositions have been facts for a while;
@@ -5874,8 +5864,8 @@ def begin_review(
         "files_changed": files_changed,
         "files_reviewed": files_reviewed,
         # Delivered to the reviewer to READ; never findings-eligible per round.
-        # The Records Pass at `final`/`cumulative` is what rates this set, and
-        # it can only do so because the set is named here rather than silently
+        # At `final`/`cumulative` a record that ships is rated from this set,
+        # which works only because the set is named here rather than silently
         # subtracted.
         "files_oracle": files_oracle,
         # Telemetry only: the reviewer's model follows the session's model and
@@ -5890,6 +5880,9 @@ def begin_review(
         "scope_chosen_by": scope_chosen_by,
         "scope_unresolved_cause": scope_unresolved_cause,
         "scope_reason": scope_reason,
+        # The plan whose goals the correctness reviewer judges against, repo-relative,
+        # or null. `scope` cannot stand in for it: a plan bound by `branch:` alone has none.
+        "plan": os.path.relpath(graded_plan, project_dir) if graded_plan else None,
         # The tree a chunk/final interval was extended back to, or null — the
         # yield of the extension, countable from the store.
         "base_extended_from": base_extended_from,
@@ -5976,7 +5969,7 @@ def begin_review(
         # runs on this tree reran green what the branch's last whole run failed.
         manifest["narrow_cleared"] = narrow_fact
     manifest["judgeable_files"] = len(coverage_algebra.judgeable_files(judged))
-    manifest["chunk_type"] = _dispatch_chunk_type(prawduct_dir, lint)
+    manifest["chunk_type"] = _dispatch_chunk_type(prawduct_dir, graded_plan, chunk)
     # Test-economy evidence (design L9): the changed tests the ledger timed as slow.
     # Present only when there are some, so a review whose tests are cheap pays nothing.
     from . import suite_ledger  # noqa: PLC0415 — lazy; keeps the import graph flat
@@ -6025,7 +6018,7 @@ def begin_review(
     # Rendered once: the CLI prints this list to the fork, and a reviewer the
     # fork hands the review to reads the same list here, since it never sees
     # the fork's tool output — one dispatched on a reviewer model, and each of a
-    # three-reviewer roster, which a narrowed repeat cumulative can carry. Absent
+    # two-reviewer roster, which a narrowed repeat cumulative can carry. Absent
     # otherwise, because then the fork reviews inline and its copy is the
     # printed one.
     directives = dispatch_directives(
@@ -7545,8 +7538,8 @@ def merge_findings(partials: list[dict]) -> list[dict]:
     return findings
 
 
-#: The goal a record-lint result is filed under — the one that owns record
-#: checks (`review-protocol.md` Goal 2).
+#: The goal a record-lint result is filed under. It is the goal that owned the record
+#: checks this pass once ran, kept so one check's history stays under one goal.
 RECORD_LINT_GOAL = "Nothing Is Missing"
 
 #: The pseudo-role the record-lint partial carries, and the ``source`` its
@@ -7564,9 +7557,8 @@ def _lint_identity(entry: dict) -> "tuple[str, str]":
     recommendation (every detail, in record-lint's order). A materially changed
     result changes the second half, so it is a new result.
 
-    The line the title shows is not part of it. Plans and change fragments are
-    edited throughout a build, so an answered result whose line merely moved
-    would otherwise come back as new every time something above it changed.
+    The line the title shows is not part of it. A file is edited throughout a
+    build, so an answered result whose line merely moved would otherwise come back as new every time something above it changed.
     Two results of one check with identical details at different lines of one
     file therefore share an answer, which is the reading an owner who accepted
     one of them meant."""
@@ -7639,7 +7631,7 @@ def record_lint_partial(manifest: dict, store: "dict | None" = None) -> dict:
     """The dispatch's ``record_lint`` results as a partial-shaped
     ``{findings, observations}``, rated for this review's stage.
 
-    **This is where a blocking record result gets its force.** No gate reads
+    **This is where a blocking lint result gets its force.** No gate reads
     ``record_lint``: gates read the fact's ``findings``
     (``coverage_algebra.unresolved_blocking``). A reviewer used to relay each
     result into its partial, so the force arrived only through that relay; it
@@ -7647,16 +7639,15 @@ def record_lint_partial(manifest: dict, store: "dict | None" = None) -> dict:
     and nothing depends on a reviewer restating a result the machine computed.
 
     **One entry per (check, place, severity), carrying every detail.** Several
-    results of one check at one place (missing deliverables on one line, the
-    problems of one fragment, two chunks whose check could not run) would share
-    a title, and the merge keys on the title: all but one detail was lost and
-    the builder met one item per round. Details stay in record-lint's order,
-    so the entry is the same on every run.
+    results of one check at one place would share a title, and the merge keys on
+    the title: all but one detail was lost and the builder met one item per
+    round. Details stay in record-lint's order, so the entry is the same on
+    every run.
 
     Stage, as the protocol rates everything else: at the boundary every row
-    stands; at the inner stage only ``record_lint.INNER_BLOCKING`` stays a
-    finding and the rest are observations; and a ``verify-resolutions`` pass,
-    whose observations must judge a named fix, carries only the findings.
+    stands; at the inner stage every result is an observation; and a
+    ``verify-resolutions`` pass, whose observations must judge a named fix,
+    carries none of them.
 
     **A result already answered is not re-raised** (``answered_lint_results``,
     over ``store``): it is carried as an observation naming the answer, which a
@@ -7672,9 +7663,7 @@ def record_lint_partial(manifest: dict, store: "dict | None" = None) -> dict:
     groups: dict = {}
     for item in record_lint.graded(manifest.get("record_lint")):
         severity = item["severity"]
-        if stage == STAGE_INNER and not (
-            severity == "blocking" and item["check"] in record_lint.INNER_BLOCKING
-        ):
+        if stage == STAGE_INNER:
             severity = None
         group = groups.setdefault(
             (item["check"], item["where"], severity), {"details": [], "files": []}
@@ -8184,7 +8173,7 @@ def duplicate_groups_clause(groups: "list[list[str]] | None") -> str:
 
     ``next_action`` is the one carrier that reaches the builder however the
     review ran: a reviewing fork relays it, and a hook-run consolidation (the
-    three-reviewer roster, whose stdout nobody reads) leaves it in
+    two-reviewer roster, whose stdout nobody reads) leaves it in
     ``.critic-findings.json``. The stdout rendering of the groups reaches only
     the inline path, so without this the grouping was invisible exactly where
     cross-reviewer duplicates arise."""

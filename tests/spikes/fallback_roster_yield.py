@@ -22,7 +22,7 @@ reviews that ONLY that fallback sent to the coordinator — reviews touching no
 risk surface, below the 12-judgeable volume threshold, in a repo with no
 declaration? Those are the findings a single reviewer would have had to find
 alone; how many it would actually have missed is an upper bound on the loss,
-because a single reviewer still runs all seven goals.
+because a single reviewer still runs every goal.
 
 **What a fact records, and what is reconstructed.** A review fact carries the
 roster that ran (``roster``) and the files (``files_changed``, falling back to
@@ -93,7 +93,7 @@ def _reviews(store: Path, since: str, until: str):
                 "files": files,
                 "n": len(files),
                 "nj": len(ca.judgeable_files(files)),
-                "ran_coordinator": len(body.get("roster") or []) == 3,
+                "ran_coordinator": len(body.get("roster") or []) > 1,
                 "blocking": sev["blocking"],
                 "warning": sev["warning"],
                 "note": sev["note"],
@@ -160,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"undeclared repos: {tot['reviews']} final/cumulative reviews in the window; "
         f"{tot['fired']} sent to the coordinator by the file-count fallback alone "
-        f"({tot['agrees']} of those actually ran three reviewers); "
+        f"({tot['agrees']} of those actually ran the coordinator); "
         f"those {tot['fired']} reviews carried {tot['blocking']} blocking, "
         f"{tot['warning']} warning, {tot['note']} note findings"
     )

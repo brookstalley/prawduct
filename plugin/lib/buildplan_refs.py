@@ -288,9 +288,8 @@ def _scope_plan_map(prawduct_dir: Path) -> dict[str, Path]:
     "which plan governs this checkout", which is ``work_unit.resolve``'s walk.
 
     **Nothing memoizes the scan across calls.** The recursive walk of
-    ``artifacts/`` and its per-file frontmatter parse happen every time; a
-    caller asking twice passes the map it built (``known=``). What bounds the
-    walk as plans accumulate is :mod:`lib.plan_index` pruning the archive at
+    ``artifacts/`` and its per-file frontmatter parse happen every time. What
+    bounds the walk as plans accumulate is :mod:`lib.plan_index` pruning the archive at
     directory level.
     """
     return plan_index.build_scope_to_plan_map(prawduct_dir / "artifacts")
@@ -356,8 +355,7 @@ def unresolved_scope_cause(
 
     Advice for the dispatcher of a review whose scope did not resolve — the
     review then records no scope, and every control keyed on one (the round
-    budget first) cannot see it. Without this the only trace was a parenthetical
-    on the record-lint line, and the commonest causes are one-line edits to a
+    budget first) cannot see it. The commonest causes are one-line edits to a
     plan, so naming the plan and the edit is most of the fix.
 
     ``None`` when there is nothing to fix: a detached HEAD, or the integration
@@ -448,13 +446,9 @@ def resolve_reviewed_plan(
     project_dir: Path,
     prawduct_dir: Path,
     scope: "str | None",
-    known: "dict[str, Path] | None" = None,
 ) -> ReviewedPlan:
     """Resolve the build plan a review is about: the reviewed SCOPE's plan when
     the dispatch names one, else the checkout's work-unit binding.
-
-    ``known`` is a prebuilt scope→plan map, so a caller that already walked
-    ``artifacts/`` pays no second walk. Omitted, it builds its own.
 
     Outcomes:
 
@@ -475,7 +469,7 @@ def resolve_reviewed_plan(
     """
     if scope and scope.strip():
         scope = scope.strip()
-        match = (known if known is not None else _scope_plan_map(prawduct_dir)).get(scope)
+        match = _scope_plan_map(prawduct_dir).get(scope)
         if match is None:
             return ReviewedPlan(
                 None,
@@ -1357,30 +1351,8 @@ def chunk_section_gap(chunk_id: str, section: ChunkSection) -> str | None:
     return None
 
 
-def plan_has_parseable_chunk_heading(plan_path: "Path | None") -> "bool | None":
-    """Whether ``plan_path`` exposes at least one ``### Chunk NN:`` heading.
-
-    ``None`` when the plan is absent or unreadable — a third answer, and it
-    earns its keep: "has no headings" and "could not look" prescribe different
-    things, and a caller collapsing them reports a confident structural verdict
-    about a file it never opened.
-
-    Chunk sections are located BY heading, so a plan exposing none has nothing
-    for the deliverable check to grade — and that check answers with a null
-    count rather than a complaint, which is why two independent readers ask this
-    question and why it lives here rather than in either of them.
-    """
-    if plan_path is None or not plan_path.is_file():
-        return None
-    try:
-        content = plan_path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    return any(_CHUNK_HEADING_RE.match(line.strip()) for line in content.splitlines())
-
-
 def _plan_gaps(plan_path: Path, artifacts_dir: Path) -> list[str]:
-    """The gap sentences for one plan file. See :func:`deliverable_check_gaps`.
+    """The gap sentences for one plan file. See :func:`unreadable_plan_gaps`.
 
     An unreadable plan is REPORTED, not swallowed. An earlier version returned
     ``[]`` for it on the reasoning that ``plan_index.unreadable_candidates``
@@ -1405,7 +1377,7 @@ def _plan_gaps(plan_path: Path, artifacts_dir: Path) -> list[str]:
     except (OSError, UnicodeDecodeError) as exc:
         return [
             f"{shown} could not be read ({exc.__class__.__name__}), so no review "
-            "can resolve it and the chunk deliverable check cannot grade it. "
+            "can resolve it or certify its chunks. "
             "Nothing else on the dispatch path reports this"
         ]
 
@@ -1414,51 +1386,39 @@ def _plan_gaps(plan_path: Path, artifacts_dir: Path) -> list[str]:
     if not declared:
         gaps.append(
             f"{shown} declares no frontmatter `scope:`, so no review can "
-            "resolve it by scope and the chunk deliverable check reports "
-            "`unchecked` for the life of the plan — which reads as a pass. Add "
+            "resolve it by scope and none of its chunks can be certified. Add "
             "`scope: <change-log scope tag>` to its frontmatter"
         )
     if not any(
         _CHUNK_HEADING_RE.match(line.strip()) for line in content.splitlines()
-    ):  # same predicate as `plan_has_parseable_chunk_heading`, on content already read
+    ):
         gaps.append(
-            f"{shown} exposes no parseable chunk heading, so there is "
-            "nothing for the deliverable check to grade and it reports NOTHING "
-            "— not even `unchecked`. Chunks must be `### Chunk NN: Name` "
+            f"{shown} exposes no parseable chunk heading, so no chunk's "
+            "Type, Deliverables or Done-when can be read. Chunks must be `### Chunk NN: Name` "
             "headings; list items under a `## Chunks` section match no heading "
             "pattern and are invisible to every plan reader"
         )
     return gaps
 
 
-def deliverable_check_gaps(
+def unreadable_plan_gaps(
     prawduct_dir: Path, resolved_plan: "Path | None"
 ) -> list[str]:
-    """Why the chunk deliverable check will not grade this review's plan.
+    """Why this review cannot certify a chunk of its plan, asked at DISPATCH.
 
-    **Asked at DISPATCH, answered before a review runs.** Two conditions disable
-    the check for the whole life of a plan, and neither is visible where it
-    happens: a missing frontmatter ``scope:`` surfaces as
-    ``chunk-ref-missing unchecked — …`` buried in the dispatch manifest, where
-    ``unchecked`` reads as a pass to anyone who does not also read the caveat;
-    chunks written as list items surface as nothing at all, because such a plan
-    yields no offending line to name. The only existing signal is
-    ``check-releasability``'s "release-pending scope has no build-plan file",
-    which fires at RELEASE — long after authoring, and long after the reviews
-    that ran blind.
+    Two conditions hide a plan's chunks for its whole life, and neither shows
+    where it happens: a missing frontmatter ``scope:``, and chunks written as
+    list items, which yield no offending line to name.
 
     **Falls back to scanning when nothing resolved, and that is the main case.**
-    Asking the resolver for the plan and checking only what comes back misses the
-    defect entirely: a plan declaring neither ``scope:`` nor ``branch:`` does not
-    resolve *because of* the very gap being reported, so the resolver returns
-    ``None`` and the check goes quiet exactly where it is needed. When no plan
-    resolved, every live plan file is examined instead and its gaps reported with
-    the file named — an unresolved plan that is also unparseable is the whole of
-    #642's first route, and it must not depend on being found first.
+    A plan declaring neither ``scope:`` nor ``branch:`` does not resolve *because
+    of* the very gap being reported, so checking only what the resolver returns
+    goes quiet exactly where it is needed. When no plan resolved, every live plan
+    file is examined instead and its gaps reported with the file named (#642).
 
     Returned as finished sentences rather than flags: the caller prints them, and
     the remedy is three lines of plan frontmatter either way. Empty list = the
-    check has a subject, or there is no plan at all (an absence the resolver
+    chunks are readable, or there is no plan at all (an absence the resolver
     already reports, and this must not complain about twice).
     """
     if resolved_plan is not None:
@@ -1796,7 +1756,7 @@ def _parse_build_plan_chunk_refs(
     whose brokenness is the point being recorded. To a backtick scan those are
     indistinguishable, and this extractor used to treat them alike: one plan
     that enumerated broken paths by name as its adversarial evidence drew eight
-    BLOCKING ``chunk-ref-missing`` findings against a record that was correct.
+    refusals against a record that was correct.
     The only exits were to launder the record or to record a departure.
 
     Position decides, and form overrides:

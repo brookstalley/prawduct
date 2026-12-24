@@ -1689,3 +1689,26 @@ pushes? The ask said its configuration is in another repo, that I would start re
 fix before making it; the owner also pointed at a cluster credential to use. So this covers reading the ranch's CI
 configuration, cluster state and logs. A change to the cluster or to that repo is a separate yes. #1325 stays
 unmerged until the cause is fixed and the ranch has tested one real merge result, as the ask recommended.
+
+**2026-12-24 (the wider learnings cut, the ranch CI fixes, the four cleanup jobs, the size advisory).** Four asks, answered
+"1 yes that's fantastic", "2 yes please do", "3 yes no change", "4 yes dismiss". (1) Asked: "May I merge #1389, even
+though it goes further than the 'delete unquoted files' you approved?", with its size stated: 254 rules to 50, 77 of the
+deleted ones quoted by a review at least once, and 65 of those with no check replacing them. (2) Asked: "May I open a pull
+request in the ranch repo with two one-line CI fixes?", the event size limit raised to 2 MB and a nightly run that accepts this
+repo's empty suite name, with the owner or that repo's owner merging it. (3) Asked: "Should the four small cleanup jobs
+keep asking before they run?" (branch tidying, `.gitignore` repair, change-log archiving, filing flaky tests).
+(4) Asked: "May I dismiss the size warning on `project-state.yaml`?", 51 KB against a 40 KB threshold.
+My reading, kept apart from the words: (1) approves decision 4 of the audit's deletions as #1389 has it. (2) covers opening
+that one pull request, not merging it and not touching the cluster. (3) leaves the four advisories as #1390 shipped them, so
+decision 6 is finished. (4) records that the file's size is accepted; its threshold is unchanged. The same message listed
+decision 5's judgement calls for a veto and none came: that is silence, not approval (three were answered later, below).
+
+**2026-12-24 (decision 5's three inferred calls).** "1 yes to all", answering "Are you OK with these three calls I made in
+decision 5?", which the review of that branch asked for and I recommended. (a) The third reviewer's questions go from every
+review, not only the large ones: why a dependency was chosen, whether a change's consumers were checked, and missing error
+handling or logging. The ask said an unlisted dependency still blocks. (b) The retired-phrase check and the `Retires:` field
+it reads are removed, with the cost stated: #641 was closed in November because that check existed, and nothing automatic now
+catches an old phrase left behind after a rule changes. (c) One of the third reviewer's checks stays and still blocks: a new
+capability with no way to detect its failure.
+My reading, kept apart from the words: the three calls the plan marked inferred are the owner's now, and #641 stays closed on
+this ruling rather than on the check.

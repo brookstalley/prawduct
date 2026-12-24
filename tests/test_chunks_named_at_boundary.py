@@ -259,14 +259,6 @@ class TestTakingTheProposal:
         result = cc.begin_review(repo, "cumulative")
         assert result["kind"] == cc.CHUNKS_UNNAMED_KIND and "02, 03 unnamed" in result["reason"]
 
-    def test_record_lint_grades_no_chunk_of_an_empty_proposal(self, tmp_path):
-        """Not the plan's first open one, whose files may not exist yet."""
-        repo = _repo(tmp_path, first="feat(cs): one")
-        assert _run_begin(repo, "--mode", "cumulative", "--chunks", "proposed").returncode == 0
-        lint = _st8_manifest(repo)["record_lint"]
-        assert (lint["chunk_graded"], lint["chunks_graded"]) == (None, [])
-        assert lint["counts"]["chunk-ref-missing"] is None
-
     @pytest.mark.parametrize("value", ["proposed,01", "01,proposed"])
     def test_beside_an_id_it_is_refused_rather_than_guessed(self, tmp_path, value):
         result = _run_begin(_repo(tmp_path), "--mode", "cumulative", "--chunks", value)
@@ -328,21 +320,6 @@ class TestAHalfBuiltChunk:
         manifest = _reviewed(repo, "--mode", "verify-resolutions")
         assert (manifest["chunks"], manifest["chunks_declared"]) == ([], True)
         assert "03" not in _done(repo)
-
-    def test_no_deliverable_is_owed_yet(self, tmp_path):
-        """The first open chunk's deliverable does not exist. Graded, it would
-        block the review of a half-built chunk; reported as unchecked, it would
-        be a warning on every such review, and something to "fix"."""
-        plan = _ST8_PLAN.replace("`src/one.py`", "`src/not_built.py`")
-        repo = _repo(tmp_path, plan=plan)
-        lint = _reviewed(repo, "--mode", "cumulative", "--chunks", "none")["record_lint"]
-        assert lint["findings"] == [] and lint["chunks_graded"] == []
-        assert not [u for u in lint["unchecked"] if "chunk-ref-missing" in u]
-        assert lint["counts"]["chunk-ref-missing"] is None
-        assert "completes no chunk" in lint["not_run_because"]["chunk-ref-missing"]
-        # The control: the same plan, graded.
-        graded = _reviewed(repo, "--mode", "cumulative", "--chunks", "01")["record_lint"]
-        assert [f for f in graded["findings"] if "src/not_built.py" in str(f)]
 
     @pytest.mark.parametrize("path", ["lib/a.py", "src/one.py"])
     def test_the_rest_of_the_chunk_does_not_ride_a_verify_pass(self, tmp_path, path):

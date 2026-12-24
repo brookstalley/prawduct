@@ -625,19 +625,20 @@ class TestEveryLearningsCheckAtStop:
         assert "measured against HEAD" not in err
 
     def test_every_check_the_budget_function_emits_has_a_stop_outcome(self):
-        """Derived from `record_lint.CHECKS`, not a list written from memory:
-        every learnings check `_check_learnings_budget` emits is either given a
-        headline or named advisory in Gate 1c. `learnings-area-dead` is emitted
-        by a different function and never reaches this gate. Red when a check is
-        added to CHECKS and the Stop hook is not told what to do with it."""
+        """Derived from `_check_learnings_budget`'s own source, not a list written
+        from memory: every check it emits is either given a headline or named
+        advisory in Gate 1c. Red when it learns to emit one the Stop hook is not
+        told what to do with."""
+        import inspect
+        import re
+
         from lib import record_lint
 
         source = (_ROOT / "bin" / "prawduct-hook").read_text()
         gate = source[source.index("# Gate 1c"):source.index("# Telemetry, not a gate")]
-        emitted = [
-            c for c in record_lint.CHECKS
-            if c.startswith("learnings-") and c != "learnings-area-dead"
-        ]
+        emitted = sorted(set(re.findall(
+            r'"(learnings-[a-z-]+)"', inspect.getsource(record_lint._check_learnings_budget)
+        )))
         assert len(emitted) == 3, emitted
         missing = [c for c in emitted if f'"{c}"' not in gate]
         assert not missing, f"Gate 1c has no outcome for {missing}"

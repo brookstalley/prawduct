@@ -479,7 +479,7 @@ build_plan_ref_root: plugin
 # Where a missed defect costs the most. Two consumers read this:
 # `prawduct-hook classify-diff-risk` (the review `tier`, telemetry-only today)
 # and the Critic's ROSTER derivation — a diff touching one of these gets the
-# three-reviewer coordinator at any size.
+# coordinator at any size.
 #
 # Without a declaration, `lib/risk.py`'s framework-shaped *derived defaults*
 # apply and the roster runs the same two escalators (a matched surface; 12+

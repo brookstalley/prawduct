@@ -250,11 +250,11 @@ class TestTheShapeSignalsCoverTheSilentlyDefeatedForms:
 class TestTheInvisiblePlansAreNamedOnceAtDispatch:
     """`#642` cause 1 at the surface it was asked for, carried by ONE channel.
 
-    A dispatch scope that resolves to no plan produces ``chunk-ref-missing
-    unchecked``, and the reader needs the second explanation — "a plan exists
+    A dispatch scope that resolves to no plan is a gap the resolver reports,
+    and the reader needs the second explanation — "a plan exists
     but declares no `scope:`, so this lookup could never have found it" — which
     is the one nobody can deduce from the failure. That sentence is
-    :func:`buildplan_refs.deliverable_check_gaps`'s: whenever no plan resolved
+    :func:`buildplan_refs.unreadable_plan_gaps`'s: whenever no plan resolved
     it names every scope-less plan with its remedy, which is strictly more than
     a footnote on the resolution gap could say.
 
@@ -273,7 +273,7 @@ class TestTheInvisiblePlansAreNamedOnceAtDispatch:
         a reviewer reads in the same tool result."""
         prawduct = self._repo(tmp_path, files)
         plan = buildplan_refs.resolve_reviewed_plan(tmp_path, prawduct, scope)
-        return plan, buildplan_refs.deliverable_check_gaps(prawduct, plan.path)
+        return plan, buildplan_refs.unreadable_plan_gaps(prawduct, plan.path)
 
     def test_the_scopeless_plan_is_named_exactly_once(self, tmp_path: Path) -> None:
         plan, notes = self._channels(
@@ -308,7 +308,7 @@ class TestTheInvisiblePlansAreNamedOnceAtDispatch:
         ]
         assert plan_index.iter_live_plan_files(artifacts) == []
 
-        notes = buildplan_refs.deliverable_check_gaps(prawduct, None)
+        notes = buildplan_refs.unreadable_plan_gaps(prawduct, None)
 
         assert any("waiver-pragma-plan.md" in note for note in notes), notes
 

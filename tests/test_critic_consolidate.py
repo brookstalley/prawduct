@@ -123,6 +123,9 @@ def _manifest_dict(head: str = "abc123", *, roster=None, **overrides) -> dict:
         "id": FAKE_REVIEW_ID,
         "mode": FINAL_MODE,
         "mode_chosen_by": "rule-3 final",
+        # Not the roster this version dispatches: consolidation reads the
+        # manifest's own, so a review an older plugin dispatched to three
+        # reviewers still completes on this one.
         "roster": roster if roster is not None else ["correctness", "design", "sustainability"],
         "roster_chosen_by": "mode=final, 1 files changed < 5 — single-pass",
         "commit_reviewed": head,
@@ -2509,7 +2512,6 @@ class TestVerifyRatesBlockingOnlyDirective:
         for promise, anchor in (
             ("weakened or deleted test", "assertions weakened"),
             ("dropped requirement", "explicitly descoped"),
-            ("changed behavior with no test", "Changed/added behavior"),
             ("injection vectors", "injection"),
         ):
             carrying = [c for c in clauses if anchor in c]
@@ -2722,15 +2724,20 @@ class TestVerifyRatesBlockingOnlyDirective:
         a boundary repeat started asking only BLOCKING of a file it had read,
         and its replacement says the boundary reads unread files in full. The
         set now renders from `cc.INNER_BLOCKING_SET`, word for word.
+
+        806 -> 803 on 2026-12-24 (critic-roster): a finding's own fix with no
+        test left the set by owner ruling. The exception and the sentence saying
+        what such a fix is instead cost less than the example and "the set is the
+        norm's" they replaced.
         """
         tokens = int(len(cc.VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE.split()) * 1.3)
 
-        assert tokens == 806, (
+        assert tokens == 803, (
             f"VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE is ~{tokens} tokens; this pin "
-            f"says 806. Update it to {tokens} and say in the docstring what paid "
+            f"says 803. Update it to {tokens} and say in the docstring what paid "
             f"for the change — the ceiling below is not a budget to spend."
         )
-        assert tokens < 861, (
+        assert tokens < 804, (
             f"the directive is ~{tokens} tokens. It is delivered on every verify "
             f"dispatch and competes with the review for attention. Trim, or move "
             f"a clause to the protocol file that owns it."
@@ -5600,7 +5607,7 @@ class TestCriticBeginCLI:
         result = _run_begin(repo, "--mode", "final", "--tier", "escalate")
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         manifest = json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
-        assert manifest["roster"] == ["correctness", "design", "sustainability"]
+        assert manifest["roster"] == ["correctness", "design"]
         assert str(cc.COORDINATOR_JUDGEABLE_THRESHOLD) in manifest["roster_chosen_by"]
         assert manifest["tier"] == "escalate"
 
@@ -5729,9 +5736,8 @@ class TestStageReachesEveryReader:
         manifest["chunk_type"] = None
         assert cc.signals_line(manifest).endswith(f"Type: {cc.CHUNK_TYPE_DEFAULT_LABEL}")
 
-    def test_the_chunk_type_is_read_from_the_plan_record_lint_graded(self, tmp_path):
-        """The same plan and chunk `record_lint` resolved — never a second
-        resolution. A plan declaring the scope with a `Type: doc-only` chunk
+    def test_the_chunk_type_is_read_from_the_reviewed_plan(self, tmp_path):
+        """The plan the dispatch resolved, never the pointer's. A plan declaring the scope with a `Type: doc-only` chunk
         renders that type; an undeclared one renders the protocol's default."""
         repo = self._dirty(tmp_path)
         (repo / ".prawduct" / "artifacts").mkdir(parents=True)
@@ -5743,9 +5749,31 @@ class TestStageReachesEveryReader:
         result = _run_begin(repo, "--mode", "chunk", "--scope", "demo", "--chunks", "01")
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         manifest = self._manifest(repo)
-        assert manifest["record_lint"]["plan_graded"].endswith("build-plan-demo.md")
         assert manifest["chunk_type"] == "doc-only"
         assert manifest["signals"].endswith("Type: doc-only")
+
+    def test_the_chunk_type_follows_the_scope_not_the_binding(self, tmp_path):
+        """Two plans with a chunk 01 of different types: an explicit scope reads its
+        own plan, the omitted one reads the plan claiming the branch, and a dispatch
+        naming no chunk has no type to read."""
+        repo = self._dirty(tmp_path)
+        artifacts = repo / ".prawduct" / "artifacts"
+        artifacts.mkdir(parents=True)
+        for name, extra, kind in (("mine", "branch: fix/mine\n", "doc-only"), ("other", "", "trivial")):
+            (artifacts / f"build-plan-{name}.md").write_text(
+                f"---\nartifact: build-plan\nscope: {name}\n{extra}---\n\n# Plan\n\n"
+                f"## Chunk 01: The chunk\n\n- **Type:** {kind}\n- **Deliverables:** `src/app.py`\n"
+            )
+        _git(repo, "checkout", "-b", "fix/mine", "--quiet")
+        for args, expected in (
+            (("--chunks", "01"), "doc-only"),
+            (("--chunks", "01", "--scope", "other"), "trivial"),
+            (("--chunks", "none"), None),
+        ):
+            result = _run_begin(repo, "--mode", "chunk", *args)
+            assert result.returncode == 0, f"{args}: {result.stderr!r}"
+            assert self._manifest(repo)["chunk_type"] == expected, args
+            _abandon(repo)
 
     def test_stage_reaches_the_fact_the_cache_and_the_ledger(self, tmp_path):
         """One dispatch, end to end: the fact body, the derived cache and the
@@ -5881,7 +5909,7 @@ class TestRosterKeyedToRiskSurface:
         single-pass.
         """
         roster, why = self._roster(tmp_path, ["plugin/lib/gates.py"], declare=False)
-        assert roster == ["correctness", "design", "sustainability"], why
+        assert roster == ["correctness", "design"], why
         assert "risk surface" in why
 
     def test_record_heavy_diff_is_not_demoted_when_it_touches_the_kernel(self, tmp_path):
@@ -5895,7 +5923,7 @@ class TestRosterKeyedToRiskSurface:
             ".prawduct/artifacts/build-plan-x.md",
         ]
         roster, why = self._roster(tmp_path, files, declare=False)
-        assert roster == ["correctness", "design", "sustainability"], why
+        assert roster == ["correctness", "design"], why
 
     def test_no_risk_surface_below_threshold_is_single_pass(self, tmp_path):
         """The one band the replay clears: 5-11 judgeable files touching no
@@ -5911,7 +5939,7 @@ class TestRosterKeyedToRiskSurface:
         below, why_below = self._roster(tmp_path, [f"src/m{i}.py" for i in range(n - 1)])
         at, why_at = self._roster(tmp_path, [f"src/m{i}.py" for i in range(n)])
         assert below == ["reviewer"], why_below
-        assert at == ["correctness", "design", "sustainability"], why_at
+        assert at == ["correctness", "design"], why_at
 
     def test_records_do_not_count_toward_the_volume_escalator(self, tmp_path):
         """Judgeability is the right question for the SIZE half — a diff of 30
@@ -5951,7 +5979,7 @@ class TestRosterKeyedToRiskSurface:
         roster, why = self._roster(
             tmp_path, [f"src/m{i}.py" for i in range(n)], declare=False
         )
-        assert roster == ["correctness", "design", "sustainability"], why
+        assert roster == ["correctness", "design"], why
         assert "judgeable" in why
 
     def test_a_declared_surface_touched_escalates_at_one_file(self, tmp_path):
@@ -5965,7 +5993,7 @@ class TestRosterKeyedToRiskSurface:
         roster, why = cc._derive_roster(
             "final", ["src/payments/ledger.py"], prawduct_dir
         )
-        assert roster == ["correctness", "design", "sustainability"], why
+        assert roster == ["correctness", "design"], why
         assert "risk surface" in why
 
     def test_declared_empty_is_an_opt_out_for_matching_only(self, tmp_path):
@@ -5995,7 +6023,7 @@ class TestRosterKeyedToRiskSurface:
         assert opted_out == ["reviewer"], why_out
         (prawduct_dir / "project-state.yaml").unlink()
         absent, why_absent = cc._derive_roster("final", kernel, prawduct_dir)
-        assert absent == ["correctness", "design", "sustainability"], why_absent
+        assert absent == ["correctness", "design"], why_absent
 
         # Volume is not a surface, so the opt-out cannot switch it off.
         (prawduct_dir / "project-state.yaml").write_text("risk_surfaces: []\n")
@@ -6003,7 +6031,7 @@ class TestRosterKeyedToRiskSurface:
         big, why_big = cc._derive_roster(
             "final", [f"src/m{i}.py" for i in range(n)], prawduct_dir
         )
-        assert big == ["correctness", "design", "sustainability"], why_big
+        assert big == ["correctness", "design"], why_big
 
     def test_a_documented_contract_surface_escalates_at_any_size(self, tmp_path):
         """`boundary-patterns.md` paths feed ``resolve_surfaces`` while the key
@@ -6018,7 +6046,7 @@ class TestRosterKeyedToRiskSurface:
         hot, why_hot = cc._derive_roster(
             "final", ["src/api/contract.py"], prawduct_dir
         )
-        assert hot == ["correctness", "design", "sustainability"], why_hot
+        assert hot == ["correctness", "design"], why_hot
         cold, why_cold = cc._derive_roster(
             "final", [f"src/m{i}.py" for i in range(6)], prawduct_dir
         )
@@ -6057,7 +6085,7 @@ class TestRosterKeyedToRiskSurface:
             "risk_surfaces:\n  - src/payments/\n"
         )
         hot, why_hot = cc._derive_roster("final", ["src/payments/charge.py"], prawduct_dir)
-        assert hot == ["correctness", "design", "sustainability"], why_hot
+        assert hot == ["correctness", "design"], why_hot
         # …and the framework defaults stop applying entirely when declared.
         cold, why_cold = cc._derive_roster("final", ["plugin/lib/gates.py"], prawduct_dir)
         assert cold == ["reviewer"], why_cold
@@ -7680,8 +7708,7 @@ class TestRecordLintInManifest:
     def test_manifest_carries_a_record_lint_block(self, tmp_path):
         _repo, manifest, _res = self._dispatch(tmp_path)
         lint = manifest["record_lint"]
-        # `chunks_graded` added in the open (#1051): record-lint grades every
-        # chunk the review fact names, and lists them; `chunk_graded` stays.
+        # The first four stay, always empty, since the record checks went.
         # `not_run_because` added in the open: why a null count has no unchecked
         # line (test files in a language without rules), for the dispatch line.
         assert set(lint) == {
@@ -7796,38 +7823,19 @@ class TestRecordLintInManifest:
         # is the scope axis filtering, not the file axis silently dropping it.
         assert _d.prior_dispositions(store, [changed], scope=None)["matched"] == 1
 
-    def test_a_missing_declared_deliverable_lands_in_the_manifest(self, tmp_path):
+    def test_a_missing_declared_deliverable_is_no_machine_finding(self, tmp_path):
+        """The check that blocked on a plan's cited path left review (owner ruling,
+        2026-12-24): whether the work was built is the reviewer's to judge."""
         plan = (
             "# Plan\n\n## Status\n\n- [ ] Chunk 01: do it\n\n"
             "### Chunk 01: do it\n\n"
             "- **Deliverables:** `src/never_built.py`\n"
         )
         _repo, manifest, result = self._dispatch(tmp_path, plan)
-        findings = manifest["record_lint"]["findings"]
-        assert [f["check"] for f in findings] == ["chunk-ref-missing"]
-        assert "src/never_built.py" in findings[0]["detail"]
-        # The dispatching agent sees it without opening the manifest.
-        assert "record-lint" in result.stdout
-        assert "src/never_built.py" in result.stdout
-
-    def test_a_lint_finding_never_blocks_dispatch_and_consolidation_rates_it(self, tmp_path):
-        """Renegotiated contract: this pin used to say a lint finding never
-        reaches the fact's counts, because a REVIEWER relayed it as a finding
-        and that relay was where its blocking force came from. Consolidation
-        now delivers it at the severity record-lint assigns, so the missing
-        deliverable blocks from the fact with no partial mentioning it.
-        Dispatch still never refuses on it."""
-        plan = (
-            "# Plan\n\n## Status\n\n- [ ] Chunk 01: do it\n\n"
-            "### Chunk 01: do it\n\n"
-            "- **Deliverables:** `src/never_built.py`\n"
-        )
-        _repo, manifest, result = self._dispatch(tmp_path, plan)
-        assert result.returncode == 0
-        assert manifest["record_lint"]["findings"], "the finding exists…"
+        assert manifest["record_lint"]["findings"] == []
+        assert "src/never_built.py" not in result.stdout
         body = cc.build_fact_body(manifest, [])
-        assert body["counts"] == {"blocking": 1, "warning": 0, "note": 0}
-        assert "src/never_built.py" in body["findings"][0]["recommendation"]
+        assert body["findings"] == [] and body["observations"] == []
 
     def test_the_fact_carries_the_yield(self, tmp_path):
         """The observable-yield obligation: a control born after 2026-07-29
@@ -7847,8 +7855,8 @@ class TestRecordLintInManifest:
 def _lint(findings=(), unchecked=()) -> dict:
     """A `record_lint` manifest block with the given results."""
     return {
-        "records": [], "chunk_graded": "01", "chunks_graded": ["01"],
-        "plan_graded": "p.md", "findings": list(findings),
+        "records": [], "chunk_graded": None, "chunks_graded": [],
+        "plan_graded": None, "findings": list(findings),
         "unchecked": list(unchecked), "counts": {},
     }
 
@@ -7915,7 +7923,7 @@ class TestRecordLintReachesTheReview:
     """Record-lint results reach the review from the code that computed them.
 
     A reviewer used to relay each one as a finding, and that relay was the only
-    route by which a blocking record result reached `unresolved_blocking`: the
+    route by which a blocking result reached `unresolved_blocking`: the
     manifest's `record_lint` rides into the fact as data and no gate reads it.
     Consolidation now converts each result itself, at the severity record-lint
     assigns for the review's stage, so no partial has to mention it."""
@@ -7935,16 +7943,16 @@ class TestRecordLintReachesTheReview:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         return repo, _store_facts(repo, "review")[-1], result
 
-    def test_a_blocking_record_result_blocks_with_no_partial_mentioning_it(self, tmp_path):
+    def test_a_blocking_result_blocks_with_no_partial_mentioning_it(self, tmp_path):
         repo, fact, result = self._consolidate(tmp_path, _lint(findings=[
-            _lint_finding("chunk-ref-missing", path="chunk 01", line=12,
-                          detail="declared deliverable `src/x.py` does not exist"),
+            _lint_finding("test-scope-conftest", path="tests/conftest.py", line=12,
+                          detail="imports `myapp` at load"),
         ]))
         [finding] = fact["body"]["findings"]
         assert finding["severity"] == "blocking"
         assert finding["goal"] == "Nothing Is Missing"
-        assert "chunk-ref-missing" in finding["title"]
-        assert "`src/x.py`" in finding["recommendation"]
+        assert "test-scope-conftest" in finding["title"]
+        assert "`myapp`" in finding["recommendation"]
         # The gate's own predicate, not a proxy: the fact blocks.
         assert ca_mod.unresolved_blocking(fact, set()) == [finding]
         assert "NEXT-ACTION: 1 BLOCKING finding(s)" in result.stdout
@@ -7962,92 +7970,72 @@ class TestRecordLintReachesTheReview:
         assert fact["body"]["findings"] == []
 
     def test_the_boundary_rates_every_check_at_its_table_severity(self, tmp_path):
+        """The last result is one an older plugin's dispatch left behind: a check
+        this version no longer runs is carried, and never blocks."""
         _repo, fact, _result = self._consolidate(tmp_path, _lint(findings=[
-            _lint_finding("learnings-over-budget", path=".claude/rules/learnings/core.md"),
-            _lint_finding("governed-by-gap"),
-            _lint_finding("suite-total-claim", path="README.md", line=3),
+            _lint_finding("test-scope-init", path="myapp/__init__.py"),
+            _lint_finding("test-clock-import", path="tests/test_a.py"),
+            _lint_finding("chunk-ref-missing", path="chunk 03"),
         ]))
         severities = {f["title"].split(":")[0]: f["severity"] for f in fact["body"]["findings"]}
         assert severities == {
-            "record-lint learnings-over-budget": "blocking",
-            "record-lint governed-by-gap": "warning",
+            "record-lint test-scope-init": "blocking",
+            "record-lint test-clock-import": "warning",
         }
         [obs] = fact["body"]["observations"]
-        assert "suite-total-claim" in obs["title"]
-        assert obs["files"] == ["README.md"]
+        assert "chunk-ref-missing" in obs["title"]
+        assert "files" not in obs, "a chunk name is not a file"
 
-    def test_the_inner_stage_keeps_only_the_inner_blocking_set(self, tmp_path):
-        """At `inner` only a missing declared deliverable (a dropped
-        requirement) stays a finding; the learnings budget rows that block at
-        the boundary, and every WARNING row, are observations."""
+    def test_the_inner_stage_blocks_on_no_lint_result(self, tmp_path):
         _repo, fact, _result = self._consolidate(tmp_path, _lint(findings=[
-            _lint_finding("chunk-ref-missing", path="chunk 01"),
-            _lint_finding("learnings-over-budget", path=".claude/rules/learnings/core.md"),
-            _lint_finding("governed-by-gap"),
+            _lint_finding("test-scope-conftest", path="tests/conftest.py"),
+            _lint_finding("test-uncacheable", path="tests/test_a.py"),
+            _lint_finding("test-clock-import", path="tests/test_a.py"),
         ]), mode=FINAL_MODE, stage="inner")
-        assert [f["severity"] for f in fact["body"]["findings"]] == ["blocking"]
-        assert "chunk-ref-missing" in fact["body"]["findings"][0]["title"]
-        assert len(fact["body"]["observations"]) == 2
+        assert fact["body"]["findings"] == []
+        assert len(fact["body"]["observations"]) == 3
 
-    def test_a_verify_pass_carries_only_the_blocking_results(self, tmp_path):
+    def test_a_verify_pass_carries_no_lint_result(self, tmp_path):
         """A verify pass keeps only observations that judge a named fix; a lint
-        result judges none, so below the inner BLOCKING set it is dropped —
-        the boundary review re-reads it."""
+        result judges none, so it is dropped — the boundary review re-reads it."""
         repo = tmp_path / "r"
         _init_repo(repo)
         head = _commit_file(repo, "src/app.py", "x = 1\n", "init")
         _set_marker(repo)
         _write_manifest(repo, head, id="rev-verify-lint", mode=VERIFY_MODE,
                         stage="inner", roster=["reviewer"], record_lint=_lint(findings=[
-                            _lint_finding("chunk-ref-missing", path="chunk 01"),
-                            _lint_finding("governed-by-gap"),
+                            _lint_finding("test-scope-conftest", path="tests/conftest.py"),
                         ]))
         _write_partial(repo, "reviewer", head, findings=[])
         result = _run_consolidate(repo)
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         fact = _store_facts(repo, "review")[-1]
-        assert [f["severity"] for f in fact["body"]["findings"]] == ["blocking"]
-        assert fact["body"]["observations"] == []
+        assert fact["body"]["findings"] == [] and fact["body"]["observations"] == []
 
     def test_two_results_of_one_check_at_one_place_keep_both_details(self, tmp_path):
-        """Several missing deliverables on one `**Deliverables:**` line report
-        against the same chunk; titled by check and place alone they merged into
-        one finding and every detail but the first was lost, so the builder met
-        one item per round. One finding per (check, place) now lists them all."""
+        """Titled by check and place alone they merged into one finding and every
+        detail but the first was lost, so the builder met one item per round."""
         _repo, fact, _result = self._consolidate(tmp_path, _lint(findings=[
-            _lint_finding("chunk-ref-missing", path="chunk 01", line=7,
-                          detail="declared deliverable `a.py` does not exist"),
-            _lint_finding("chunk-ref-missing", path="chunk 01", line=7,
-                          detail="declared deliverable `b.py` does not exist"),
+            _lint_finding("test-scope-conftest", path="tests/conftest.py", line=7,
+                          detail="imports `a` at load"),
+            _lint_finding("test-scope-conftest", path="tests/conftest.py", line=7,
+                          detail="imports `b` at load"),
         ]))
         [finding] = fact["body"]["findings"]
-        assert "`a.py`" in finding["recommendation"]
-        assert "`b.py`" in finding["recommendation"]
-
-    def test_two_chunks_whose_check_could_not_run_keep_both_reasons(self, tmp_path):
-        _repo, fact, _result = self._consolidate(tmp_path, _lint(unchecked=[
-            "chunk-ref-missing unchecked — chunk 01's deliverable check did not run",
-            "chunk-ref-missing unchecked — chunk 02's deliverable check did not run",
-        ]))
-        [finding] = fact["body"]["findings"]
-        assert finding["severity"] == "blocking"
-        assert "chunk 01's" in finding["recommendation"]
-        assert "chunk 02's" in finding["recommendation"]
+        assert "`a`" in finding["recommendation"]
+        assert "`b`" in finding["recommendation"]
 
     @pytest.mark.parametrize("entry,expected", [
-        ("chunk-ref-missing unchecked — the plan is unreadable", "blocking"),
-        ("chunk-ref-missing no-subject — no plan; the change-log declares it", None),
-        ("chunk-ref-missing graded chunk 01 of p.md: chunk 01 was inferred", None),
-        ("learnings-over-budget unchecked — git could not resolve the base", "warning"),
-        ("learnings-over-budget, learnings-budget-unreasoned unchecked — unparseable", "warning"),
-        ("governed-by-gap unchecked on p.md — unreadable", None),
-        ("unknown-reopen-target unchecked on f.md — the change log is unreadable", None),
+        ("test-scope-conftest unchecked — the trees could not be listed", "warning"),
+        ("test-clock-fake unchecked — unparseable", None),
+        ("test-uncacheable unchecked — the run carries no verdict", None),
+        ("chunk-ref-missing unchecked — an older plugin's entry", None),
     ])
-    def test_an_unchecked_entry_takes_its_shape_severity(self, tmp_path, entry, expected):
-        """`unchecked` is not a pass: an entry inherits one step below its
-        check's severity, except the three `chunk-ref-missing` shapes — a check
-        that could not run blocks, while a plan-less scope and an inferred
-        subject are assumptions, never failures."""
+    def test_an_unchecked_entry_takes_its_checks_severity_less_one_step(
+        self, tmp_path, entry, expected
+    ):
+        """`unchecked` is not a pass: an entry inherits one step below its check's
+        severity. A pool outage never blocks, and neither does a removed check."""
         _repo, fact, _result = self._consolidate(tmp_path, _lint(unchecked=[entry]))
         findings, observations = fact["body"]["findings"], fact["body"]["observations"]
         if expected is None:
@@ -8087,51 +8075,51 @@ class TestAnAnsweredRecordLintResultIsNotReRaised:
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         return next(f for f in _store_facts(repo, "review") if f["id"] == review_id)
 
-    GAP = _lint_finding("governed-by-gap", detail="data-model carries 8 norms, plan disposes 7")
-    MISSING = _lint_finding("chunk-ref-missing", path="chunk 01",
-                            detail="declared deliverable `x.py` does not exist")
+    WARN = _lint_finding("test-clock-import", detail="reads the clock at import, twice")
+    BLOCK = _lint_finding("test-scope-conftest", path="tests/conftest.py",
+                          detail="imports `myapp` at load")
 
     def test_an_accepted_warning_is_not_re_raised(self, tmp_path):
         repo, head = self._repo(tmp_path)
-        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.GAP]))
+        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.WARN]))
         [finding] = first["body"]["findings"]
         assert _dispositions_mod.record(
             repo, "rev-lint-0001", finding["fid"], _dispositions_mod.ACCEPT,
-            reason="the eighth norm is out of scope",
+            reason="the second read is out of scope",
         )["status"] == "recorded"
 
-        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.GAP]))
+        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.WARN]))
         assert second["body"]["findings"] == []
         [obs] = second["body"]["observations"]
         assert f"rev-lint-0001/{finding['fid']}" in obs["recommendation"]
-        assert "the eighth norm is out of scope" in obs["recommendation"]
+        assert "the second read is out of scope" in obs["recommendation"]
 
     def test_a_filed_warning_is_not_re_raised(self, tmp_path):
         repo, head = self._repo(tmp_path)
-        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.GAP]))
+        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.WARN]))
         fid = first["body"]["findings"][0]["fid"]
         assert _dispositions_mod.record(
             repo, "rev-lint-0001", fid, _dispositions_mod.FILE, backlog_id="#42",
         )["status"] == "recorded"
-        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.GAP]))
+        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.WARN]))
         assert second["body"]["findings"] == []
 
     def test_an_accepted_warning_whose_line_moved_is_not_re_raised(self, tmp_path):
-        """Plans and fragments are edited all through a build, so the line a
+        """A file is edited all through a build, so the line a
         result sits on moves while the result stays the same. The control is the
         changed-detail case below: the file and details decide, the line does
         not."""
         repo, head = self._repo(tmp_path)
-        at_10 = {**self.GAP, "line": 10}
+        at_10 = {**self.WARN, "line": 10}
         first = self._review(repo, head, "rev-lint-0001", _lint(findings=[at_10]))
         _dispositions_mod.record(
             repo, "rev-lint-0001", first["body"]["findings"][0]["fid"],
             _dispositions_mod.ACCEPT, reason="out of scope",
         )
-        at_14 = {**self.GAP, "line": 14}
+        at_14 = {**self.WARN, "line": 14}
         second = self._review(repo, head, "rev-lint-0002", _lint(findings=[at_14]))
         assert second["body"]["findings"] == []
-        other_file = {**self.GAP, "line": 10, "path": ".prawduct/artifacts/q.md"}
+        other_file = {**self.WARN, "line": 10, "path": ".prawduct/artifacts/q.md"}
         third = self._review(repo, head, "rev-lint-0003", _lint(findings=[other_file]))
         assert [f["severity"] for f in third["body"]["findings"]] == ["warning"]
 
@@ -8139,12 +8127,12 @@ class TestAnAnsweredRecordLintResultIsNotReRaised:
         """`--fixed` says the builder fixed it; the lint reporting the identical
         result again is the evidence it was not, so it is raised."""
         repo, head = self._repo(tmp_path)
-        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.GAP]))
+        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.WARN]))
         assert _dispositions_mod.record(
             repo, "rev-lint-0001", first["body"]["findings"][0]["fid"],
             _dispositions_mod.FIXED, paths=[".prawduct/artifacts/p.md"],
         )["status"] == "recorded"
-        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.GAP]))
+        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.WARN]))
         assert [f["severity"] for f in second["body"]["findings"]] == ["warning"]
 
     def test_an_answer_under_another_scope_suppresses_nothing(self, tmp_path):
@@ -8156,7 +8144,7 @@ class TestAnAnsweredRecordLintResultIsNotReRaised:
         def review(review_id, scope):
             _set_marker(repo)
             _write_manifest(repo, head, id=review_id, mode=CUMULATIVE_MODE,
-                            stage="boundary", record_lint=_lint(findings=[self.GAP]),
+                            stage="boundary", record_lint=_lint(findings=[self.WARN]),
                             scope=scope)
             for role in ("correctness", "design", "sustainability"):
                 _write_partial(repo, role, head, findings=[])
@@ -8176,12 +8164,12 @@ class TestAnAnsweredRecordLintResultIsNotReRaised:
 
     def test_a_changed_detail_is_a_new_result(self, tmp_path):
         repo, head = self._repo(tmp_path)
-        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.GAP]))
+        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.WARN]))
         _dispositions_mod.record(
             repo, "rev-lint-0001", first["body"]["findings"][0]["fid"],
             _dispositions_mod.ACCEPT, reason="out of scope",
         )
-        changed = {**self.GAP, "detail": "data-model carries 9 norms, plan disposes 7"}
+        changed = {**self.WARN, "detail": "reads the clock at import, three times"}
         second = self._review(repo, head, "rev-lint-0002", _lint(findings=[changed]))
         assert [f["severity"] for f in second["body"]["findings"]] == ["warning"]
 
@@ -8190,13 +8178,13 @@ class TestAnAnsweredRecordLintResultIsNotReRaised:
         blocker at the gate (`coverage_algebra` reads resolution facts), so the
         next review re-raises the result rather than inventing a weaker way."""
         repo, head = self._repo(tmp_path)
-        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.MISSING]))
+        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.BLOCK]))
         fid = first["body"]["findings"][0]["fid"]
         assert _dispositions_mod.record(
             repo, "rev-lint-0001", fid, _dispositions_mod.ACCEPT,
             reason="built elsewhere", owner_ruling="owner, 2026-11-10",
         )["status"] == "recorded"
-        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.MISSING]))
+        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.BLOCK]))
         assert [f["severity"] for f in second["body"]["findings"]] == ["blocking"]
         assert ca_mod.unresolved_blocking(second, set())
 
@@ -8204,14 +8192,14 @@ class TestAnAnsweredRecordLintResultIsNotReRaised:
         """A `waived` resolution is what the gate accepts as clearing a blocker,
         so an identical result after one is carried as an observation naming it."""
         repo, head = self._repo(tmp_path)
-        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.MISSING]))
+        first = self._review(repo, head, "rev-lint-0001", _lint(findings=[self.BLOCK]))
         fid = first["body"]["findings"][0]["fid"]
         evidence.append_fact(repo, "resolution", f"rev-verify-0001:rev-lint-0001:{fid}", {
             "finding": {"review_id": "rev-lint-0001", "fid": fid},
             "disposition": "waived", "verified_by": "rev-verify-0001",
             "at_tree": "headtree000000000000", "rationale": "owner ruled it out",
         })
-        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.MISSING]))
+        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.BLOCK]))
         assert second["body"]["findings"] == []
         [obs] = second["body"]["observations"]
         assert f"rev-lint-0001/{fid}" in obs["recommendation"]
@@ -8224,16 +8212,16 @@ class TestAnAnsweredRecordLintResultIsNotReRaised:
         _write_manifest(repo, head, id="rev-lint-0001", mode=CUMULATIVE_MODE,
                         stage="boundary", record_lint=_lint())
         _write_partial(repo, "correctness", head, findings=[{
-            "name": f"record-lint governed-by-gap: {self.GAP['path']}",
+            "name": f"record-lint test-clock-import: {self.WARN['path']}",
             "goal": cc.RECORD_LINT_GOAL, "severity": "warning",
-            "recommendation": self.GAP["detail"], "files": [self.GAP["path"]],
+            "recommendation": self.WARN["detail"], "files": [self.WARN["path"]],
         }])
         _write_partial(repo, "design", head, findings=[])
         _write_partial(repo, "sustainability", head, findings=[])
         assert _run_consolidate(repo).returncode == 0
         _dispositions_mod.record(repo, "rev-lint-0001", "R-1", _dispositions_mod.ACCEPT,
                                  reason="spoof")
-        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.GAP]))
+        second = self._review(repo, head, "rev-lint-0002", _lint(findings=[self.WARN]))
         assert [f["severity"] for f in second["body"]["findings"]] == ["warning"]
 
 
@@ -8298,7 +8286,6 @@ class TestScopeAttribution:
         assert manifest["scope_chosen_by"] == "binding"
         assert manifest["scope_unresolved_cause"] is None
         assert manifest["scope_reason"] is None
-        assert manifest["record_lint"]["plan_graded"].endswith("build-plan-mine.md")
 
     def test_an_explicit_scope_still_wins(self, tmp_path):
         repo = self._repo_with_scoped_plan(tmp_path, "fix/mine")
@@ -8307,46 +8294,6 @@ class TestScopeAttribution:
         manifest = self._manifest(repo)
         assert manifest["scope"] == "other"
         assert manifest["scope_chosen_by"] == "explicit-args"
-        assert manifest["record_lint"]["plan_graded"].endswith("build-plan-other.md")
-
-    def test_the_dispatch_line_names_the_subject_and_what_did_not_run(
-        self, tmp_path
-    ):
-        """The dispatch output is what the reviewing agent reads before assessing
-        anything, so it is where a null must not pass for a zero.
-
-        `record-lint clean … checks run: <every check>` was the old line, printed
-        whether or not each check ran — the report that vouched for work nobody
-        did, which is the thing record-lint exists to refuse.
-        """
-        repo = self._repo_with_scoped_plan(tmp_path, "fix/mine")
-        result = _run_begin(repo, "--mode", "chunk", "--chunks", "01")
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "record-lint graded chunk 01 of" in result.stdout
-        assert "build-plan-mine.md" in result.stdout
-        assert "scope mine, binding" in result.stdout
-
-    def test_a_dispatch_with_no_gradable_chunk_says_what_did_not_run(self, tmp_path):
-        """A check with no subject is reported as not-run, not as a clean pass."""
-        repo = tmp_path / "r"
-        _init_repo(repo)
-        _commit_file(repo, "src/app.py", "x = 1\n", "init")
-        (repo / ".prawduct" / "artifacts").mkdir(parents=True)
-        (repo / ".prawduct" / "project-state.yaml").write_text("project_name: t\n")
-        _commit_file(repo, ".prawduct/keep", "", "seed prawduct")
-        (repo / ".prawduct" / "artifacts" / "notes.md").write_text("# Notes\n\nplain\n")
-        # A judgeable file in the diff, or there is no dispatch to attribute:
-        # an interval of `.prawduct/` prose alone is a free edge, and
-        # `critic-begin` now declines it (exit 3) rather than spending a
-        # reviewer the coverage gate never asked for. This test is about what
-        # record-lint REPORTS on a real dispatch, so it needs one.
-        (repo / "src" / "app.py").write_text("x = 2\n")
-
-        result = _run_begin(repo, "--mode", "chunk")
-        assert result.returncode == 0, f"stderr={result.stderr!r}"
-        assert "NOT run: chunk-ref-missing" in result.stdout, result.stdout
-        manifest = self._manifest(repo)
-        assert manifest["record_lint"]["counts"]["chunk-ref-missing"] is None
 
     def test_a_dispatch_says_why_determinism_checks_did_not_run_on_a_language_without_rules(self, tmp_path):
         """A test file in a language without rules answers no count, and adds no
@@ -8481,6 +8428,22 @@ class TestScopeChosenByVocabulary:
         assert manifest["scope_chosen_by"] == expected
         assert manifest["scope_chosen_by"] in SCOPE_CHOSEN_BY_WRITTEN
         assert manifest["scope_chosen_by"] not in SCOPE_CHOSEN_BY_RETIRED
+
+    @pytest.mark.parametrize("fm, extra, expected", [
+        # Bound by its `branch:` alone: there is no scope to find the plan by.
+        ("branch: feat/work\n", (), ".prawduct/artifacts/build-plan-a.md"),
+        ("scope: a\nbranch: feat/other\n", ("--scope", "a"), ".prawduct/artifacts/build-plan-a.md"),
+        ("scope: a\nbranch: feat/other\n", (), None),
+    ])
+    def test_the_manifest_names_the_plan_whose_goals_are_judged(self, tmp_path, fm, extra, expected):
+        repo = self._repo(tmp_path, {"build-plan-a.md": self.PLAN.format(fm=fm)}, "feat/work")
+        result = _run_begin(repo, "--mode", "chunk", *extra)
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        manifest = json.loads((repo / PARTIALS_REL / "manifest.json").read_text())
+        assert manifest["plan"] == expected
+        # The reviewer is sent to that field, and only the field knows the answer.
+        protocol = (ROOT / "skills/critic/cross-checks.md").read_text(encoding="utf-8")
+        assert "the build plan at the manifest's `plan`" in protocol
 
     def test_a_broken_binding_records_no_scope_and_says_why(self, tmp_path):
         """Two claimants are reported, never resolved by precedence: neither
@@ -11439,7 +11402,7 @@ class TestControlCheckIsPersisted:
     """
 
     TITLES = {
-        "Scope-Trace: x": "scope-trace",
+        "Read-Cost: x": "read-cost",
         "foo.py: cross-component-contract — y": "cross-component-contract",
         "rule-unenforced x": "rule-unenforced",
         "Off-by-one in the span walk": None,
@@ -12503,35 +12466,6 @@ class TestTheDispatchProposalLeavesOutTheStubAndSaysWhyItNamedFewer:
             "no chunk named only by a commit subject is proposed: `git log` failed (boom)"
             in result["notes"]
         ), result["notes"]
-
-
-class TestRecordLintGradesTheChunksTheFactNames:
-    """Record-lint runs AFTER the chunk set is resolved, so the deliverables it
-    grades are the chunks the review fact will certify — every one of them, not
-    the plan's first open chunk."""
-
-    def _repo_touching_one_and_two(self, tmp_path: Path) -> Path:
-        # Two adjacent open chunks, so neither is withheld by plan order.
-        return _st8_repo(tmp_path, plan=_ST8_PLAN_TWO)
-
-    def test_no_declared_chunks_grades_the_whole_proposal(self, tmp_path):
-        repo = self._repo_touching_one_and_two(tmp_path)
-        # `final`: a `chunk` dispatch proposing two chunks is refused (exit 8).
-        result = _run_begin(repo, "--mode", "final")
-        assert result.returncode == 0, result.stderr
-        manifest = _st8_manifest(repo)
-        assert manifest["chunks"] == ["01", "02"]
-        lint = manifest["record_lint"]
-        assert lint["chunks_graded"] == ["01", "02"], lint
-        assert lint["chunk_graded"] == "01"
-        assert "record-lint graded chunk 01, 02 of" in result.stdout
-
-    def test_an_explicit_chunk_grades_that_chunk(self, tmp_path):
-        repo = self._repo_touching_one_and_two(tmp_path)
-        result = _run_begin(repo, "--mode", "chunk", "--chunks", "02")
-        assert result.returncode == 0, result.stderr
-        lint = _st8_manifest(repo)["record_lint"]
-        assert (lint["chunks_graded"], lint["chunk_graded"]) == (["02"], "02"), lint
 
 
 class TestAVerifyPassProposesTheChunksItVerifies:

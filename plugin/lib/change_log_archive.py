@@ -287,8 +287,8 @@ def _bucket_header(bucket: str) -> str:
     return (
         f"# Change log archive — {bucket}\n\n"
         "<!-- Entries moved verbatim from .prawduct/change-log.md by "
-        "`prawduct-hook archive-change-log`, newest first. History: plan-backfill and "
-        "record-lint read these alongside the live log; nothing here is release-pending. "
+        "`prawduct-hook archive-change-log`, newest first. History: plan-backfill "
+        "reads these alongside the live log; nothing here is release-pending. "
         "Never edit or delete an entry. -->\n\n"
     )
 
@@ -428,7 +428,7 @@ def load_all_text(prawduct_dir: Path) -> str | None:
     unreadable case; an unreadable archive file is skipped, since the live log
     alone is what those readers saw before archiving existed. Concatenation is
     safe because no reader depends on document position across files —
-    plan-backfill and record-lint decide by tag and by header date.
+    they decide by tag and by header date.
     """
     try:
         parts = [(prawduct_dir / LIVE_NAME).read_text(encoding="utf-8")]

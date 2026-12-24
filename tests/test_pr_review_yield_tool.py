@@ -314,21 +314,21 @@ class TestByCheck:
     def test_findings_are_counted_by_check(self, tmp_path):
         repo = _ledger(tmp_path, [self._row(
             "2026-09-18T12:00:00Z",
-            ["Scope-Trace: x", "foo.py: scope-trace — y", "rule-unenforced z",
-             "The scope-trace: retire rule is polluted", "plain finding"],
+            ["Test-Economy: x", "foo.py: test-economy — y", "rule-unenforced z",
+             "The test-economy: retire rule is polluted", "plain finding"],
             stamped="cross-component-contract",
         )])
         data = yield_tool.report(yield_tool.load(repo, None, None))
         assert data["by_check"] == {
-            "scope-trace / warning": 2,
+            "test-economy / warning": 2,
             "rule-unenforced / warning": 1,
             "cross-component-contract / blocking": 1,
         }
 
     def test_critic_rows_are_read_only_when_asked_and_count_observations(self, tmp_path):
         rows = [
-            self._row("2026-09-18T12:00:00Z", ["scope-trace: pr"]),
-            self._row("2026-09-18T12:30:00Z", ["scope-trace: critic"],
+            self._row("2026-09-18T12:00:00Z", ["test-economy: pr"]),
+            self._row("2026-09-18T12:30:00Z", ["test-economy: critic"],
                       event="review.critic", observations=["read-cost: walks the store"]),
         ]
         repo = _ledger(tmp_path, rows)
@@ -337,16 +337,16 @@ class TestByCheck:
         critic = yield_tool.report(yield_tool.load(repo, None, None, event="review.critic"))
         assert critic["reviews"] == 1
         assert critic["by_check"] == {
-            "scope-trace / warning": 1, "read-cost / observation": 1,
+            "test-economy / warning": 1, "read-cost / observation": 1,
         }
 
     def test_the_human_report_prints_the_by_check_table(self, tmp_path, monkeypatch, capsys):
-        repo = _ledger(tmp_path, [self._row("2026-09-18T12:00:00Z", ["scope-trace: x"])])
+        repo = _ledger(tmp_path, [self._row("2026-09-18T12:00:00Z", ["test-economy: x"])])
         monkeypatch.setattr(sys, "argv", ["pr-review-yield.py", str(repo)])
         assert yield_tool.main() == 0
         out = capsys.readouterr().out
         assert "by check x severity:" in out
-        assert "1  scope-trace / warning" in out
+        assert "1  test-economy / warning" in out
 
 
 class TestAgainstRealLedgerRows:

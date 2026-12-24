@@ -20,10 +20,8 @@ stayed complements over one term-set.
 achieved usable precision — it fired on ordinary conversational prompts, and a
 frequency floor plus a firing threshold narrowed the noise without ending it,
 which is the pattern that trains a reader to ignore the one real catch.
-Requirements-precede-code enforcement moved to a review-time question instead
-(CRT-5M9J): the ``scope-trace:`` check now carried by both the Critic and PR
-review protocols, which asks whether a capability traces to a documented
-requirement and is reachable end-to-end.
+What asks for requirements first now is the alignment pass before a plan exists,
+and the boundary review's check of the work against the plan's goals.
 
 The salience layer survives here because jurisdiction needs it, not because the
 tripwire might return. Note what that means for precision: a defect in

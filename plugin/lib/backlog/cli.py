@@ -1160,9 +1160,8 @@ _CACHE_QUERY_FLAGS: dict[str, frozenset[str]] = {
 def _run_cache_query(rest: list[str], project_dir):
     """Read the local backlog cache — the **agent-facing** door onto ``cachequery``.
 
-    The in-process consumers (the norm and upstream probes, record-lint's
-    retired-claim check, the release-readiness check, ``pick``) call
-    ``cachequery`` directly. The consumers this serves are
+    The in-process consumers (the norm and upstream probes, the
+    release-readiness check, ``pick``) call ``cachequery`` directly. The consumers this serves are
     agents — the backlog skill's find and dedup scans, the janitor's Backlog
     Health block, the bug-report triage — and an agent reaches a Python module
     only by running something.

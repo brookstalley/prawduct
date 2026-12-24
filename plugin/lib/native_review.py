@@ -361,14 +361,16 @@ def _reviewers_still_coming(prawduct_dir: Path) -> bool:
     return critic_marker.review_active(prawduct_dir)[0]
 
 
-def _native_rule() -> str:
+def _native_rule(mode: "str | None") -> str:
     from . import critic_consolidate as cc  # noqa: PLC0415 — lazy, matching the lib's other imports
 
+    is_verify = mode == cc.MODE_TOKEN_TO_VERBOSE["verify-resolutions"]
+    blocking = cc.VERIFY_BLOCKING_SET if is_verify else cc.INNER_BLOCKING_SET
     return (
         "Rate each native finding against the code as reviewed. It is BLOCKING when it names a "
         "concrete failure this change ships — a wrong result, a crash, lost or corrupted data, a "
         "broken contract — that the reviewed code actually produces on an input you can name, or "
-        f"when it is one of the inner BLOCKING set: {cc.INNER_BLOCKING_SET}. Anything else — "
+        f"when it is one of this set: {blocking}. Anything else — "
         "style, a hypothetical with no failing input, a risk the code already guards, a matter of "
         "taste — is an observation. Rate what the code does, not how the finding is worded."
     )
@@ -396,7 +398,8 @@ def _render_brief(review_id: str, manifest: dict, detail: "list[dict] | None",
                   partials: "list[dict]", project: str, sidecar: "dict | None" = None) -> str:
     from . import critic_consolidate as cc  # noqa: PLC0415 — lazy, matching the lib's other imports
 
-    lines = [f"Rate the native review paired with Critic review `{review_id}`.", "", _native_rule(),
+    lines = [f"Rate the native review paired with Critic review `{review_id}`.", "",
+             _native_rule(manifest.get("mode")),
              _reading_line(sidecar or {}), ""]
     if detail:
         lines.append("The native review's findings:")

@@ -259,22 +259,6 @@ def test_risk_review_scope_paths_names_the_files(repo):
     assert set(risk._review_scope_paths(repo, base)) == set(NAMES)
 
 
-@pytest.mark.parametrize("at_tree", [False, True])
-def test_late_requirements_scan_reads_a_quoted_record(repo, at_tree):
-    """A quoted name read raw names no file, so the scan raised `could not read`."""
-    from lib import late_requirements
-    for name in NAMES:
-        path = repo / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("# Doc\n\n## Late requirements\n\n- LR-1: a thing\n", encoding="utf-8")
-    tree = None
-    if at_tree:
-        commit_all(repo, "records")
-        tree = git(repo, "rev-parse", "HEAD^{tree}").strip()
-    found = late_requirements.scan(repo, tree)
-    assert {req.path for req in found} == set(NAMES)
-
-
 def test_record_lint_added_lines_names_a_quoted_file(repo):
     from lib import record_lint
     base_tree = git(repo, "rev-parse", "HEAD^{tree}").strip()
@@ -283,15 +267,6 @@ def test_record_lint_added_lines_names_a_quoted_file(repo):
     head_tree = git(repo, "rev-parse", "HEAD^{tree}").strip()
     by_path = record_lint._added_lines(repo, base_tree, head_tree, NAMES)
     assert by_path == {name: [(1, name)] for name in NAMES}
-
-
-def test_record_lint_resolve_artifact_finds_a_quoted_artifact(repo):
-    from lib import record_lint
-    (repo / "docs").mkdir()
-    artifact = repo / "docs" / "spécifications.md"
-    artifact.write_text("# x\n")
-    commit_all(repo, "artifact")
-    assert record_lint._resolve_artifact(repo, repo / ".prawduct", "spécifications") == artifact
 
 
 def test_learnings_corpus_texts_at_reads_a_non_ascii_area_file(repo):
