@@ -883,10 +883,10 @@ LAST_MEASURED_TOKENS = {
     # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
     # -13 on 2026-12-15 (review-gates-repeat-rounds Chunk 03, #1355): the `files_context` rule
     # covers every cumulative, a carried repeat's carried files included, in fewer words.
-    # +103 on 2026-12-24 (learnings-cut), DECLARED: Goal 1's messages-and-fallbacks bullet and Goal 4's
+    # +107 on 2026-12-24 (learnings-cut), DECLARED: Goal 1's messages-and-fallbacks bullet and Goal 4's
     # stated guarantee: generic learnings rules reviewers quoted most, moved here so the rule files
     # every session loads can drop them.
-    "skills/critic/review-protocol.md": 4434,
+    "skills/critic/review-protocol.md": 4438,
     # +71 on 2026-08-13, ceiling 2000 -> 2250: same pass, same reason. This file
     # is the one every chunk and verify reviewer reads, so it is where the
     # volume-cutting instructions have to live: prior_dispositions (don't
@@ -1037,9 +1037,9 @@ LAST_MEASURED_TOKENS = {
     # test against the SUM.
     # -5 on 2026-12-15 (stale-evidence-pr-gate, #1356): stale or missing evidence is an
     # observation (the PR gate refuses it), shorter than the WARNING rule it replaced. Lowered.
-    # +74 on 2026-12-24 (learnings-cut), DECLARED: the same Goal 1 bullet as review-protocol.md,
+    # +78 on 2026-12-24 (learnings-cut), DECLARED: the same Goal 1 bullet as review-protocol.md,
     # which this file must agree with.
-    "skills/critic/goals-1-3.md": 2831,
+    "skills/critic/goals-1-3.md": 2835,
     # +9 on 2026-08-13: the PR-gate section gained the base-advance transfer —
     # a computed pass the gate can now print, which a reader who only knows
     # "uncovered means run a cumulative" will otherwise re-review straight
@@ -2120,7 +2120,9 @@ LAST_MEASURED_TOKENS = {
     # covers one. A CUT.
     # -14 on 2026-12-24 (preference-rows-decide): a known next PR is no longer a reason to hand the turn
     # back. A CUT.
-    "methodology/session-hygiene.md": 4131,
+    # +21 the same day (learnings-cut), DECLARED: that cut also let a repo that must ask for a PR close
+    # `COMPLETE` with one owed, and left an allowed merge reading as outward-facing. One clause each.
+    "methodology/session-hygiene.md": 4152,
     # First reading, 2026-08-21, taken at birth: a new on-demand guide, so it
     # joins the class above — a READING, no ceiling. `test_every_methodology_guide_is_accounted_for`
     # requires the entry; the decision block above this
@@ -6333,8 +6335,8 @@ class TestCriticSkill:
         # RAISED 4229 -> 4322 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 4322 -> 4336 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 4336 -> 4350 (per-command evidence findable, 2026-12-09) — see LAST_MEASURED_TOKENS. Declared.
-        # RAISED 4345 -> 4435 (learnings-cut, 2026-12-24) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 4435, f"review-protocol.md is ~{tokens} tokens, should be <4435"
+        # RAISED 4345 -> 4439 (learnings-cut, 2026-12-24) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 4439, f"review-protocol.md is ~{tokens} tokens, should be <4439"
 
 
 # =============================================================================
@@ -6652,8 +6654,8 @@ class TestCriticGoals13:
         # RAISED 2650 -> 2656 (narrow-verify, #1277, 2026-12-02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 2656 -> 2749 (test-proportionality Chunk 02) — see LAST_MEASURED_TOKENS. Declared.
         # RAISED 2749 -> 2763 (verify-coverage-judged-none, 2026-12-03) — see LAST_MEASURED_TOKENS. Declared.
-        # RAISED 2758 -> 2832 (learnings-cut, 2026-12-24) — see LAST_MEASURED_TOKENS. Declared.
-        assert tokens < 2832, f"goals-1-3.md is ~{tokens} tokens, should be <2832"
+        # RAISED 2758 -> 2836 (learnings-cut, 2026-12-24) — see LAST_MEASURED_TOKENS. Declared.
+        assert tokens < 2836, f"goals-1-3.md is ~{tokens} tokens, should be <2836"
 
     def test_is_self_contained(self):
         """No follow-the-pointer reads at review time — the acceptance criterion

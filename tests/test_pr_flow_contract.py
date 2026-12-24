@@ -352,7 +352,7 @@ class TestThePreferenceRowsDecideWhoOpensAPr:
         [
             ("methodology/session-digest.md", "Open and merge PRs", "else ask"),
             ("methodology/building.md", "**Open and merge as", "with no row, ask"),
-            ("methodology/session-hygiene.md", "*approve* (", "a PR or merge `project-preferences.md` does not allow"),
+            ("methodology/session-hygiene.md", "*approve* (", "except a PR or merge `project-preferences.md` allows"),
             ("templates/build-plan.md", "`/prawduct:pr create` is gated on it", "with no row, ask"),
             ("skills/janitor/SKILL.md", "- Open and merge PRs", "with no row, ask"),
         ],
@@ -363,6 +363,15 @@ class TestThePreferenceRowsDecideWhoOpensAPr:
         sentence = " ".join(text[text.index(start):][:260].split())
         assert "`project-preferences.md`" in sentence
         assert still_asks in sentence
+
+    def test_a_pr_the_rows_do_not_allow_is_never_closed_as_complete(self):
+        # A turn labelled COMPLETE says nothing is owed, so a branch whose PR
+        # needs the owner's word would be left behind without a mention.
+        text = (PLUGIN / "methodology/session-hygiene.md").read_text()
+        start = "- `COMPLETE` — nothing needs to."
+        assert text.count(start) == 1
+        bullet = " ".join(text[text.index(start):].split("\n\n", 1)[0].split())
+        assert "a PR or merge the rows do not allow is an ask you still owe, so `YOUR TURN`" in bullet
 
     def test_no_shipped_prose_waits_for_the_user_to_ask_for_a_pr(self):
         waits = re.compile(
