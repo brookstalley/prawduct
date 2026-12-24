@@ -23,7 +23,6 @@ Rules that fire while changing the hook, its ops, or a library reader.
 - A `context:fork` skill (no Bash) cannot import `lib/` — its logic is prose the agent executes. So `lib/` carries only the DATA layer the runtime needs; a `lib/` 'logic helper' for the skill is dead code nothing imports
 - Pre-dispatch code in `prawduct-hook` `main()` fails open on a `lib/` ImportError (fall back to env/cwd), else it pre-empts each command's graceful handling — except the host seam (`bin/_host_seam.py`): a tree without it is not a plugin
 - Denormalized/derived fields maintained by independent actors drift — compute them on demand from the source of truth, or validate them mechanically after writes; never trust the cache
-- Never name a `lib/` submodule the same as a function `__init__` re-exports — `lib.foo` then resolves to the function and monkeypatching the module breaks. Use the `_cmd.py` suffix convention; it exists to prevent this collision
 - Detect a structural characteristic by what the project's correctness depends on, not by surface markers (imports, hostnames, filenames)
 - Keep the shared ANSWER to a question (committed, e.g. project-state) separate from personal 'dealt with this nag' state (gitignored, per-clone) — conflating them either leaks dismissals across clones or stops an answer clearing the nag for all
 - 'The framework owns this file' follows the WRITE STRATEGY, not registry membership — files it overwrites every run are framework-owned; place-once files become the user's after creation and must not be swept into framework commits

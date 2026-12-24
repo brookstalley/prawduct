@@ -15,8 +15,8 @@ row restates it at the level of the table rather than replacing it.
 
 from __future__ import annotations
 
+import hashlib
 import os
-import random
 import subprocess
 import sys
 from pathlib import Path
@@ -1294,9 +1294,41 @@ def test_F5_an_interval_read_failing_carries_no_merged_side_and_is_tried_once(re
     assert _states(plan, _facts(first, second), repo)["01"] == "done"  # control
 
 
+class _Stream:
+    """The test's own pick-by-hash stream: the same seed names the same graph, and nothing is
+    drawn from a random source, so a run's result is a function of the repo it reads."""
+
+    def __init__(self, seed: int) -> None:
+        self._seed, self._count = seed, 0
+
+    def _next(self, bound: int) -> int:
+        digest = hashlib.sha256(f"{self._seed}:{self._count}".encode()).digest()
+        self._count += 1
+        return int.from_bytes(digest[:8], "big") % bound
+
+    def choice(self, items: "list"):
+        return items[self._next(len(items))]
+
+    def sample(self, items: "list", k: int) -> "list":
+        pool = list(items)
+        return [pool.pop(self._next(len(pool))) for _ in range(k)]
+
+
+def _assert_history_shapes(repo: Path, shas: "list[str]") -> None:
+    """The graph holds what the property needs: a merge, an octopus, and a fork off a commit
+    older than the six before it. Without them the test would pass over a plain line."""
+    index = {sha: n for n, sha in enumerate(shas)}
+    parents = {sha: _git(repo, "rev-parse", f"{sha}^@").split() for sha in shas[1:]}
+    counts = [len(p) for p in parents.values()]
+    assert 2 in counts and 3 in counts
+    assert any(
+        len(p) == 1 and index[p[0]] < index[sha] - 6 for sha, p in parents.items()
+    )
+
+
 def _random_history(repo: Path, seed: int) -> "list[str]":
     """Criss-cross merges, octopuses and forks off old commits."""
-    rng = random.Random(seed)
+    rng = _Stream(seed)
     tree = _git(repo, "rev-parse", "HEAD^{tree}")
     shas = [_git(repo, "rev-parse", "HEAD")]
     for i in range(24):
@@ -1305,6 +1337,7 @@ def _random_history(repo: Path, seed: int) -> "list[str]":
             parents = [rng.choice(shas)]
         flags = [f for p in parents for f in ("-p", p)]
         shas.append(_git(repo, "commit-tree", tree, *flags, "-m", f"c{i}"))
+    _assert_history_shapes(repo, shas)
     return shas
 
 

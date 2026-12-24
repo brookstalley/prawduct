@@ -18,6 +18,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -669,34 +670,48 @@ def _unpin_project_dir():
             os.environ["CLAUDE_PROJECT_DIR"] = saved
 
 
+#: The deployed stats collector's host, from `lib.collector_endpoint`, which imports nothing:
+#: whatever this file imports is in every test's dependency closure, and the client
+#: (`lib.contribution`) reaches most of `lib/`. None when no collector is pinned.
+try:
+    from lib.collector_endpoint import COLLECTOR_ENDPOINT  # noqa: E402
+except ModuleNotFoundError:
+    # The scratch-project copy of this file (see the clock import above): no plugin beside
+    # it, so no client that could send.
+    COLLECTOR_ENDPOINT = ""
+LIVE_COLLECTOR_HOST = urlsplit(COLLECTOR_ENDPOINT).hostname
+
+
+def refuse_live_collector(monkeypatch) -> None:
+    """Make every urllib request to :data:`LIVE_COLLECTOR_HOST` fail loudly, for this test.
+
+    The guard sits at `urllib.request.OpenerDirector.open`, which every urllib request goes
+    through (`urlopen` and a built opener alike), and judges the request's own URL, so a
+    proxy in the environment does not hide the destination. A test's own local server, and
+    any other host, is untouched."""
+    import urllib.request
+
+    real_open = urllib.request.OpenerDirector.open
+
+    def guarded(self, fullurl, *args, **kwargs):
+        url = fullurl if isinstance(fullurl, str) else fullurl.full_url
+        if LIVE_COLLECTOR_HOST and urlsplit(url).hostname == LIVE_COLLECTOR_HOST:
+            raise AssertionError(
+                f"a test tried to reach the live collector ({LIVE_COLLECTOR_HOST})"
+            )
+        return real_open(self, fullurl, *args, **kwargs)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", guarded)
+
+
 @pytest.fixture(autouse=True)
 def _never_post_to_the_live_collector(monkeypatch):
-    """Refuse, in every test, a stats report bound for the deployed collector.
+    """Refuse, in every test, a request bound for the deployed collector.
 
     `contribution.COLLECTOR_ENDPOINT` is the live collector, and its bundles are
     public. A test that forgot to stub the transport would publish a synthetic
     report to them, and the collector cannot tell it from a real contribution.
-    So the real `_post` is wrapped once, here, for every test: a request to the
-    pinned endpoint's host fails loudly, while a test's own local server is
-    untouched. A test that patches `_post` itself replaces this wrapper.
+    So every test runs under :func:`refuse_live_collector`: a request to the pinned
+    endpoint's host fails loudly, whichever module sends it.
     """
-    from urllib.parse import urlsplit
-
-    try:
-        from lib import contribution
-    except ModuleNotFoundError:
-        # Some tests copy this conftest into fixture repos that carry no plugin;
-        # there is no client there to guard.
-        return
-
-    live_host = urlsplit(contribution.COLLECTOR_ENDPOINT).hostname
-    real_post = contribution._post
-
-    def guarded(url, body):
-        if live_host and urlsplit(url).hostname == live_host:
-            raise AssertionError(
-                f"a test tried to post a stats report to the live collector ({live_host})"
-            )
-        return real_post(url, body)
-
-    monkeypatch.setattr(contribution, "_post", guarded)
+    refuse_live_collector(monkeypatch)

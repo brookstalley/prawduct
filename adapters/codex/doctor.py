@@ -7,10 +7,10 @@ import argparse
 import json
 import os
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from observation import MAX_RECEIPT_AGE, marker_path, read_marker, unavailable_reason
+from observation import MAX_RECEIPT_AGE, marker_path, now, read_marker, unavailable_reason
 
 PINNED_VERSION = "0.156.1"
 
@@ -39,17 +39,19 @@ def _hook_declaration(adapter: Path) -> dict:
             else "local hooks.json declaration unavailable or changed"}
 
 
+
 def _fresh_events(marker: dict | None) -> list[dict]:
     if marker is None:
         return []
     fresh = []
+    current = now()
     for event in marker["events"]:
         if not isinstance(event, dict):
             continue
         try:
             observed = datetime.fromisoformat(event["observed_at"])
             if observed.tzinfo is not None and (timedelta(0) <=
-                    datetime.now(timezone.utc) - observed <= MAX_RECEIPT_AGE):
+                    current - observed <= MAX_RECEIPT_AGE):
                 fresh.append(event)
         except (ValueError, TypeError, KeyError):
             continue

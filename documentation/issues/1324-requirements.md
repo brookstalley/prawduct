@@ -33,7 +33,8 @@ of it.
   imports `re` and `typing.NamedTuple`, and nothing else. It reads no file, environment or clock.
 - **Its import name is `lib`.** The hook and the tests put `plugin/` on `sys.path` and write
   `from lib import standing_block`. `lib` is too generic a name to install into another program's
-  environment, and `plugin/lib/__init__.py` carries a flat API over every governance module.
+  environment, and `plugin/lib/__init__.py` exports nothing (each name is imported from its
+  own module).
 - **Three things inside prawduct import the reader**: `plugin/lib/gates.py`, `plugin/lib/stage_line.py`
   and `cmd_stop` in `plugin/bin/prawduct-hook`. The plugin runs from its installed directory with
   no `pip install`, so those imports can't come to depend on one.
