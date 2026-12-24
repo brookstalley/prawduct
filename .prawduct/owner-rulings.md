@@ -1632,3 +1632,19 @@ accepting that a marked test added in a new file is skipped by the local record 
 `pytest-local` still runs it; landing after #1325, which owns the suite configuration. The owner: yes. (4) The
 owner: "please merge it" (PR #1376). My reading of (3): this settles #1378's design fork in favour of an explicit
 file list, sequenced after #1325; a derived list remains open as a later improvement, not this ruling.
+
+**2026-12-24 (after the 2026-12-23 audit: next program, standing PR authorisation, branch tidy).** Three asks,
+answered "Yes to all". (1) Asked: "Is the next program 'release v3.14.0 as it stands, then the audit's deletions
+1–6, with #1371 dropped from the queue'?", recommended yes, with the alternatives named as deletions first with
+the release after, or the old order (#1371, then release) with the audit shelved. The ask said dropping #1371
+departs from the 2026-12-23 ruling to fix it on its own branch, because the audit's decision 5 removes those
+findings from review. (2) Asked: "Do you give a standing authorisation for this repo: I open PRs into `develop`
+and merge them when gates and CI are green, without asking each time?", with the stated limit that releases,
+anything touching `main`, spend and other repos would still ask. (3) Asked: "May I remove the merged local branch
+`worktree-agent-a49a6b5f281c796d5`?", which points at the v3.13.1 release commit that `origin/main` carries.
+My reading, kept apart from the words: (1) sets the order and adopts the audit's deletions 1–6
+(`.prawduct/.audit-2026-12-23/AUDIT.md`, "Do now") as the program after the release, run as #181 (deletions
+only); it does not decide the structural cut (decision 7) or the question of running it on one long-lived branch
+with per-PR gates waived, which I parked to re-ask with its design. #1371 is held, not closed: it closes or
+returns when decision 5 lands or is refused. (2) covers PRs into `develop` in this repo only; under its own
+limit, promoting v3.14.0 to `main` and tagging it is still asked for at the point of promotion.
