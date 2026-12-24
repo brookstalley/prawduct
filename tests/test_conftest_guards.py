@@ -177,16 +177,25 @@ class TestNonRootMarker:
 
 
 class TestLiveCollectorGuard:
-    """The suite-wide refusal of the deployed collector, which names the host rather than
-    importing the client (the client's reach would be in every test's closure)."""
+    """The suite-wide refusal of the deployed collector, which reads the host from the
+    endpoint's own import-free module rather than importing the client (the client's reach
+    would be in every test's closure)."""
 
-    def test_the_spelled_host_is_the_clients_endpoint(self):
+    def test_the_guard_and_the_client_read_one_endpoint(self):
+        import ast
         from urllib.parse import urlsplit
 
-        from lib import contribution
+        from lib import collector_endpoint, contribution
 
-        assert contribution.COLLECTOR_ENDPOINT, "no collector is pinned; the guard names one"
-        assert urlsplit(contribution.COLLECTOR_ENDPOINT).hostname == conftest.LIVE_COLLECTOR_HOST
+        assert contribution.COLLECTOR_ENDPOINT is collector_endpoint.COLLECTOR_ENDPOINT
+        host = urlsplit(collector_endpoint.COLLECTOR_ENDPOINT).hostname
+        assert host, "no collector is pinned; the guard has nothing to refuse"
+        assert conftest.LIVE_COLLECTOR_HOST == host
+        # The reason the address has its own module: the guard's import must stay a leaf.
+        tree = ast.parse(Path(collector_endpoint.__file__).read_text(encoding="utf-8"))
+        assert not [node for node in ast.walk(tree)
+                    if isinstance(node, (ast.Import, ast.ImportFrom))
+                    and getattr(node, "module", None) != "__future__"]
 
     def test_every_urllib_route_to_the_host_is_refused_and_others_pass(self, monkeypatch):
         """Over a stand-in for the real `open`, so a broken guard reaches no network: the

@@ -97,7 +97,7 @@ class TestLazyIsolation:
         dragged = _clean_import_probe("import lib.core", HEAVY_SUBMODULES)
         assert dragged == set(), (
             f"importing lib.core pulled in heavy modules {sorted(dragged)} — "
-            "lib/__init__.py must not eager-import them (PEP-562 __getattr__)"
+            "lib/__init__.py must import nothing; import each name from its own module"
         )
 
     @pytest.mark.uncacheable("its subject is a fresh interpreter's sys.modules after an import")
@@ -154,8 +154,8 @@ class TestLazyIsolation:
     def test_ledger_does_not_drag_in_heavy(self):
         """`ledger` reaches `plan_index.parse_build_plan_frontmatter_scope` for
         its scope fallback. A module-scope import there would pull that module
-        into every consumer of `ledger`; the existing probes only cover `lib`
-        and `lib.core`, so the coupling would have re-landed green."""
+        into every consumer of `ledger`, and no other probe imports `ledger`, so
+        the coupling would re-land green."""
         dragged = _clean_import_probe("import lib.ledger", HEAVY_SUBMODULES)
         assert dragged == set(), (
             f"importing lib.ledger pulled in heavy modules {sorted(dragged)} — "

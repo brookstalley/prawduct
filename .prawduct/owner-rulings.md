@@ -1621,4 +1621,4 @@ lists for `default`, with a before/after measurement of one run each, without we
 subject is a real process boundary keeps one real child and is declined with a reason rather than faked. I
 read "sweep" as also covering what keeps cacheable tests from being reused (closure breadth), since the same
 measurement reports it; proportionality fixes to prawduct's own gates are written up as findings, not built.
-Landed in `.prawduct/artifacts/build-plan-test-efficiency.md` and `.prawduct/changes/test-efficiency.md`.
+Landed in the plan and change record of scope `test-cache-closure` (branch `chore/test-efficiency`).

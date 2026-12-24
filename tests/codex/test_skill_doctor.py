@@ -332,26 +332,35 @@ def test_a_session_start_removes_receipts_doctor_no_longer_reads(tmp_path, monke
     assert observation.marker_path(repo, "recent").exists()
 
 
-@pytest.mark.parametrize("clock_source", ["def now(:\n", "raise RuntimeError('half installed')\n"],
-                         ids=["syntax-error", "raises"])
-def test_doctor_ages_receipts_on_a_canonical_clock_that_will_not_load(
+@pytest.mark.parametrize("clock_source", [None, "def now(:\n", "raise RuntimeError('half')\n"],
+                         ids=["missing", "syntax-error", "raises"])
+def test_receipts_are_stamped_and_aged_on_a_canonical_clock_that_will_not_load(
         tmp_path, monkeypatch, clock_source):
-    """A diagnostic on a broken install still answers: when the canonical plugin's clock
-    module cannot be loaded, receipts are aged against the wall clock (a stand-in here)."""
-    broken = tmp_path / "broken-plugin"
+    """A broken install still gets receipts and a doctor that reads them: when the canonical
+    plugin's clock module is missing or cannot be loaded, the hooks stamp a receipt, and doctor
+    ages it, by the wall clock (a stand-in here, an hour past the suite clock)."""
     import _entry
 
+    broken = tmp_path / "broken-plugin"
     for name in _entry.REQUIRED_FILES:
         (broken / name).parent.mkdir(parents=True, exist_ok=True)
         (broken / name).write_text("")
-    (broken / "lib" / "clock.py").write_text(clock_source)
+    if clock_source is not None:
+        (broken / "lib" / "clock.py").write_text(clock_source)
     monkeypatch.setenv("PRAWDUCT_CANONICAL_PLUGIN_ROOT", str(broken))
     wall = suite_now(3600)
 
-    class Wall(doctor.datetime):
+    class Wall(observation.datetime):
         @classmethod
         def now(cls, tz=None):
             return wall
 
-    monkeypatch.setattr(doctor, "datetime", Wall)
-    assert doctor._now() == wall
+    monkeypatch.setattr(observation, "datetime", Wall)
+    repo = _repo(tmp_path / "repo")
+    monkeypatch.setenv("PRAWDUCT_HOST", "codex")
+    monkeypatch.setenv("PLUGIN_DATA", str(tmp_path / "state"))
+
+    assert observation.record(repo, _event("stop", repo)) == ""
+    marker = observation.read_marker(repo, "current")
+    assert [event["observed_at"] for event in marker["events"]] == [wall.isoformat()]
+    assert doctor._fresh_events(marker) == marker["events"]

@@ -46,6 +46,8 @@ _BOUNDED_BY_DESIGN: dict[tuple[str, str], str] = {
         "scans the hook in its own pass, skipping the one writer span it owns",
     ("test_source_scans_reach_the_hook.py", "test_it_holds_every_py_file_and_both_executables"):
         "the owner's own check: globs *.py to prove the owner holds every one",
+    ("codex/_as_fresh_child.py", "<module>"):
+        "names the importable modules beside the plugin's scripts; the extensionless hook is not one",
 }
 
 

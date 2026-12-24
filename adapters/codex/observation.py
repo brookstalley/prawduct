@@ -12,11 +12,32 @@ import json
 import os
 import subprocess
 import tempfile
-from datetime import datetime, timedelta
+import importlib.util
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 #: The oldest receipt doctor reads, and the age at which one is removed.
 MAX_RECEIPT_AGE = timedelta(days=1)
+
+
+def now() -> datetime:
+    """The instant a receipt is stamped with and aged against: the canonical plugin's one clock
+    (``lib/clock.py``), so a pinned clock reaches both. The wall clock answers where no canonical
+    plugin is found, or its clock will not load: the hooks still write a receipt and doctor still
+    runs on a broken install, as they did before the adapter read the plugin's clock."""
+    try:
+        from _entry import canonical_plugin
+
+        root = canonical_plugin()
+        if root is not None:
+            path = root / "lib" / "clock.py"
+            spec = importlib.util.spec_from_file_location("_canonical_clock", path)
+            clock = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(clock)
+            return clock.now()
+    except Exception:  # prawduct:allow prawduct/broad-except -- on a canonical clock.py that will not load, for any reason, a receipt is stamped by the wall clock rather than the hook failing
+        pass
+    return datetime.now(timezone.utc)
 
 
 def _checkout(project: Path) -> tuple[Path, str] | None:
@@ -82,8 +103,8 @@ def read_marker(project: Path, session_id: str | None) -> dict | None:
     return data
 
 
-def _remove_expired(directory: Path, now: datetime) -> None:
-    oldest = (now - MAX_RECEIPT_AGE).timestamp()
+def _remove_expired(directory: Path, current: datetime) -> None:
+    oldest = (current - MAX_RECEIPT_AGE).timestamp()
     for path in (*directory.glob("*.json"), *directory.glob(".receipt-*")):
         try:
             if path.stat().st_mtime < oldest:
@@ -103,13 +124,11 @@ def record(project: Path, event, *, source: str | None = None,
     if path is None:
         return why
     previous = None if event.session_boundary is True else read_marker(project, event.session_id)
-    from lib import clock  # the entry point has put the canonical plugin on sys.path
-
-    now = clock.now()
+    stamp = now()
     item = {
         "event": event.event,
         "fields_present": sorted(event.fields_present),
-        "observed_at": now.isoformat(),
+        "observed_at": stamp.isoformat(),
     }
     if event.event == "session_start":
         item.update(source=source, boundary=event.session_boundary, overflow=overflow)
@@ -129,5 +148,5 @@ def record(project: Path, event, *, source: str | None = None,
     except OSError as exc:
         return f"{type(exc).__name__}: {exc}"
     if event.event == "session_start":
-        _remove_expired(path.parent, now)
+        _remove_expired(path.parent, stamp)
     return ""

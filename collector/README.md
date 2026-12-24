@@ -236,8 +236,8 @@ subscription: a checkout flow in the dashboard, under **R2**
    https://<host>/v1/report` and expect `204`. One object appears under `pending/` with no custom
    metadata. `GET https://<host>/bundles/index.json` returns `404` until the first 00:00 UTC flush,
    then lists the day, and `pending/` is empty again.
-7. Pin the endpoint URL as `COLLECTOR_ENDPOINT` in `plugin/lib/contribution.py`, the client's
-   endpoint constant. A live round trip is then recorded in
+7. Pin the endpoint URL as `COLLECTOR_ENDPOINT` in `plugin/lib/collector_endpoint.py`, the
+   client's endpoint constant. A live round trip is then recorded in
    `.prawduct/operator-verification.md`.
 
 **Check on the first live flush.** The flush is safe against overlapping runs only if R2 honours

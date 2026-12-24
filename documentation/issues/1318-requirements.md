@@ -92,7 +92,8 @@ not what testament keys.
 - R2, process history: not needed to explain the drop; the static rule accounts for it.
 - R8: the general shape is a package `__init__` with a module `__getattr__` that calls
   `importlib.import_module`. `determinism_lint.INIT_CHECK` catches only an `__init__` importing every
-  submodule; widening it is listed for #1371, which owns that file. This repo's own guard is
+  submodule, and its message offers lazy loading as the remedy; the change to it, P2's text and
+  the reviewer bullets is listed in the change record for #1371, which owns that file. This repo's own guard is
   `tests/test_lib_lazy_imports.py::TestThePackageCarriesNoEdges`.
 
 ## Who is affected

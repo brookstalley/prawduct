@@ -74,6 +74,7 @@ old interpreter, the exit status the OS reports) runs a real child and says so w
 
 from __future__ import annotations
 
+import atexit
 import errno
 import inspect
 import io
@@ -803,6 +804,7 @@ def _run_python_twin(target: tuple[str, str, list[str]], kwargs: dict) -> int:
         # A child is a new process: the module state the hook holds is fresh for it, and the
         # hook's own comes back after.
         stack.enter_context(_fresh_process_state())
+        memo_was_loaded = _MEMO_MODULE in sys.modules
         try:
             if kind == "path":
                 runpy.run_path(resolved, run_name="__main__")
@@ -816,6 +818,25 @@ def _run_python_twin(target: tuple[str, str, list[str]], kwargs: dict) -> int:
         except Exception:  # prawduct:allow prawduct/broad-except -- the interpreter's own top level
             traceback.print_exc()
             return 1
+        finally:
+            _exit_as_the_child(memo_was_loaded)
+
+
+#: The one plugin module that registers an exit handler (its save of the tree keys it computed).
+_MEMO_MODULE = "lib.tree_key_memo"
+
+
+def _exit_as_the_child(memo_was_loaded: bool) -> None:
+    """Run the exit handler a child's exit ran: the tree-key memo's save, on the twin's own memo
+    state before :func:`_fresh_process_state` puts this process's back, its NOTE on the twin's
+    stderr. A memo module the twin loaded is forgotten after it, so its handler is unregistered
+    too, or it would fire at this process's exit against a repository long gone."""
+    memo = sys.modules.get(_MEMO_MODULE)
+    if memo is None:
+        return
+    memo.flush_all()
+    if not memo_was_loaded:
+        atexit.unregister(memo.flush_all)
 
 
 def _twin_result(args, kwargs: dict, code: int, captured: dict[str, bytes]):
@@ -949,20 +970,16 @@ def run_python(
     children of its own. It runs through the same twin a hook's Python child does
     (:func:`_python_children`), so its own Python children run in this process too and only the
     vouched git children start. ``env`` is the WHOLE environment, as `subprocess.run(env=...)`
-    gives a child (``None`` inherits this process's), unlike :func:`run_hook`'s overlay. The pid
-    and the tree-key memo's exit save are handled as :func:`run_hook` handles them."""
+    gives a child (``None`` inherits this process's), unlike :func:`run_hook`'s overlay. The pid is
+    handled as :func:`run_hook` handles it, and each Python child's tree-key memo is saved at that
+    child's end (:func:`_exit_as_the_child`)."""
     with ExitStack() as stack:
         stack.enter_context(_exited_pid())
         stack.enter_context(_python_children())
-        try:
-            return subprocess.run(
-                [sys.executable, str(script), *args], input=input, cwd=cwd, env=env,
-                capture_output=True, text=True,
-            )
-        finally:
-            memo = sys.modules.get("lib.tree_key_memo")
-            if memo is not None:
-                memo.flush_all()
+        return subprocess.run(
+            [sys.executable, str(script), *args], input=input, cwd=cwd, env=env,
+            capture_output=True, text=True,
+        )
 
 
 def _fresh_script(script: Path) -> types.ModuleType:

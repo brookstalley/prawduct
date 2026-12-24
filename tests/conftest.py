@@ -18,6 +18,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -669,12 +670,16 @@ def _unpin_project_dir():
             os.environ["CLAUDE_PROJECT_DIR"] = saved
 
 
-#: The deployed stats collector's host. Spelled here rather than read from
-#: `lib.contribution.COLLECTOR_ENDPOINT`: whatever this file imports is in every test's
-#: dependency closure, and the client reaches most of `lib/` (it imports `evidence` and
-#: `stats`), so every cached result would be invalidated by an edit to any of them.
-#: `tests/test_conftest_guards.py` holds the two equal.
-LIVE_COLLECTOR_HOST = "prawduct-collector.brooks-76d.workers.dev"
+#: The deployed stats collector's host, from `lib.collector_endpoint`, which imports nothing:
+#: whatever this file imports is in every test's dependency closure, and the client
+#: (`lib.contribution`) reaches most of `lib/`. None when no collector is pinned.
+try:
+    from lib.collector_endpoint import COLLECTOR_ENDPOINT  # noqa: E402
+except ModuleNotFoundError:
+    # The scratch-project copy of this file (see the clock import above): no plugin beside
+    # it, so no client that could send.
+    COLLECTOR_ENDPOINT = ""
+LIVE_COLLECTOR_HOST = urlsplit(COLLECTOR_ENDPOINT).hostname
 
 
 def refuse_live_collector(monkeypatch) -> None:
@@ -685,13 +690,12 @@ def refuse_live_collector(monkeypatch) -> None:
     proxy in the environment does not hide the destination. A test's own local server, and
     any other host, is untouched."""
     import urllib.request
-    from urllib.parse import urlsplit
 
     real_open = urllib.request.OpenerDirector.open
 
     def guarded(self, fullurl, *args, **kwargs):
         url = fullurl if isinstance(fullurl, str) else fullurl.full_url
-        if urlsplit(url).hostname == LIVE_COLLECTOR_HOST:
+        if LIVE_COLLECTOR_HOST and urlsplit(url).hostname == LIVE_COLLECTOR_HOST:
             raise AssertionError(
                 f"a test tried to reach the live collector ({LIVE_COLLECTOR_HOST})"
             )

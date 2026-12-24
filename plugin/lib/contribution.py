@@ -52,7 +52,7 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from . import clock
+from . import clock, collector_endpoint
 from . import evidence, stats
 from .core import (
     DEV_VERSION_MARKER,
@@ -81,11 +81,9 @@ SETTLE_DAYS = 7
 #: The bucket's dev tag reuses the version marker, so a bucket reads like the
 #: versions it holds.
 _DEV_SUFFIX = DEV_VERSION_MARKER
-#: Where reports go: prawduct's collector (`collector/`), deployed on the
-#: owner's Cloudflare account. A plugin constant and never configuration, so no
-#: setting can point a product's reports anywhere else. An empty endpoint
-#: refuses every send.
-COLLECTOR_ENDPOINT = "https://prawduct-collector.brooks-76d.workers.dev/v1/report"
+#: Where reports go (see `collector_endpoint`). Read through this module's name, so a test
+#: that stubs the endpoint stubs it here.
+COLLECTOR_ENDPOINT = collector_endpoint.COLLECTOR_ENDPOINT
 #: The only identifying header a send carries. urllib's default names the
 #: Python version, which is a fingerprint the report itself is built to avoid.
 USER_AGENT = "prawduct"

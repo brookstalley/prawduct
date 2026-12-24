@@ -12,7 +12,7 @@ governed_by:
       - "authority fails closed; advice fails soft → conforms: no gate's verdict changes; the adapter's two clock reads keep their meaning with an unpinned clock"
       - "local-first, no network, no daemon → conforms"
       - "the plugin writes nothing into a governed repo but its own state → conforms: test code, `lib/__init__.py` (no names exported) and two adapter clock reads"
-      - "every fact has one home → conforms: the in-process runner stays `tests/_hook_inproc.py`, the clock stays `lib/clock.py`, each flat-API name is imported from the one module that defines it"
+      - "every fact has one home → conforms: the in-process runner stays `tests/_hook_inproc.py`, the clock stays `lib/clock.py`, each flat-API name is imported from the one module that defines it, and the collector's address moves to `lib/collector_endpoint.py`, which the client and the suite's guard both read"
       - "an independent reviewer never mutates the session it reviews → inapplicable, because no review machinery changes"
       - "Prawduct is written in Python and must never be specific to Python → inapplicable, because only this repo's own tests, its package layout and the Codex adapter change, no gate"
       - "Prawduct guides and reviews; it never implements → inapplicable, because nothing here reaches a governed product"
@@ -41,7 +41,7 @@ prawduct --branch develop --since 1d --limit 400 --json` → `result.tier2.suite
 above 0.9 of the largest). Two edges cause it: `lib/__init__.py`'s lazy `__getattr__` map (testament
 charges a module that `__init__` loads by `importlib.import_module` to `__init__`, which every importer
 of any submodule runs), and the root conftest's autouse guard importing `lib.contribution`, whose
-imports reach 77 modules. A static model of testament's rule (every import statement at any depth)
+imports reach 78 modules. A static model of testament's rule (every import statement at any depth)
 reproduces 105 and predicts 2 with both edges cut. An earlier record (2026-12-09) concluded "lazy
 re-exports would narrow that"; the lazy form is what testament's guide names as the cause.
 
@@ -58,19 +58,26 @@ re-exports would narrow that"; the lazy form is what testament's guide names as 
   (`plugin/lib/buildplan_refs.py`, `plugin/lib/determinism_lint.py`). What would change there is listed
   in the change record.
 
-**Inferred (mine, for the owner's veto):**
+**Inferred (mine, for the owner's veto; asked at the PR, as built):**
 - `lib`'s flat API (`from lib import infer_mode` and 50 other names) is removed rather than kept beside
   explicit imports: nothing in `plugin/` uses it, only tests do, and any form of it keeps the edge. The
   hot-path property it was built for (importing a leaf loads only that leaf) holds more strongly with no
   `__init__` code at all, and `tests/test_lib_lazy_imports.py` is renegotiated to pin that.
-- The conftest's live-collector guard applies itself when `lib.contribution` loads (a `sys.meta_path`
-  hook, testament's own remedy), so a test that never imports the module never carries it.
+- As built, the live-collector guard refuses the collector's host at
+  `urllib.request.OpenerDirector.open` for every test, reading the host from a new module that
+  imports nothing (`lib/collector_endpoint.py`, now the address's one home), instead of wrapping the
+  client's send.
+- The determinism guide's P2 and its detector are left as they are. The lazy form's correction is one
+  change across the guide, the detector, its message and the reviewer bullets, and the detector
+  belongs to #1371, so it is listed in the change record and not made here.
 
 **Decisions made mid-build:**
 - The live-collector guard moved from wrapping `contribution._post` to refusing the collector's host
   at `urllib.request.OpenerDirector.open`: a finder that wrapped the module's load would make the
   conftest the module's importer, which the runner charges to every test in the process. It now also
-  covers `aggregate`'s reads of the collector, and any future transport through urllib.
+  covers `aggregate`'s reads of the collector, and any future transport through urllib. The host it
+  refuses comes from `lib/collector_endpoint.py`, a module that imports nothing and is the
+  address's one home (the client reads it too), so the guard's import stays a leaf.
 - The Codex tests run the adapter from a copy of `adapters/codex/` and `plugin/` outside any repository,
   through a small fresh-child wrapper (`tests/codex/_as_fresh_child.py`) that hides the test process's
   own `lib` for the run, so a test of a broken or missing plugin finds only the plugin it names.
