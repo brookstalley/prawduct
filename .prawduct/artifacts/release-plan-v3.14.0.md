@@ -1,7 +1,8 @@
 # Release Plan — v3.14.0
 
-**Status:** cut on `develop` 2026-12-24, promotion to `main` to follow. Re-derive rather than reading
-this as a measurement: `prawduct-hook check-released v3.14.0`.
+**Status:** COMPLETE as measured 2026-12-24: `main` promoted at `f0ff8a80`, tag and Release
+`v3.14.0` published in one call, `check-released v3.14.0` verified 3 of 3, develop reopened on
+`3.14.1-dev`. Re-derive rather than reading this as a measurement: `prawduct-hook check-released v3.14.0`.
 
 **Version:** v3.14.0, a **minor**. Conservative versioning (`operational-spec.md` `## Direction`)
 makes a minor a recorded decision. The owner's rulings have named this release v3.14.0 since
