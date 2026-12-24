@@ -152,7 +152,7 @@ the owner's call. Two options, recommendation first.
 
 **B1 (recommended): block once per finding set, then record.** The first Stop that produces a
 given set of learnings-budget findings blocks, as today. The hook stores a fingerprint of that
-set — sorted `(check, path, detail-without-byte-counts)` tuples hashed — in a new gitignored,
+set — sorted `(check, path, current size)` tuples hashed — in a new gitignored,
 per-clone marker `.prawduct/.learnings-block-shown` together with the session-start stamp. At a
 later Stop of the **same session** whose findings fingerprint identically, and whose turn closes
 handed over (`standing_block.disposition` = `YOUR TURN`), the findings are:
@@ -163,7 +163,7 @@ handed over (`standing_block.disposition` = `YOUR TURN`), the findings are:
 - recorded with `_record_stop_observation(project_dir, "learnings-budget-standing", ...)`, so
   `stats` counts how often a session ends unpaid.
 
-Any change to the finding set — the file grew again, a new file over — is a new
+Any change to the finding set — the file's size moved, a new file over — is a new
 fingerprint and blocks again. The marker is keyed to the `.session-start` stamp, so a
 new session ignores a stale one and its first matching Stop blocks again. The debt is also
 re-asserted at every session start already: the briefing (`lib/briefing.py`, via

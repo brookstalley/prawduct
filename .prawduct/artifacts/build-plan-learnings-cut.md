@@ -60,8 +60,9 @@ repo's governance is a fact and stays, quoted or not.
 **Tradeoff accepted:** of 16 rule citations found to change behaviour, 4 were generic. Those are lost to the
 builder and kept for the reviewer.
 
-**Inferred:** which rules count as generic. The pull request lists every deleted rule by file, so the
-owner can ask for one back.
+**Inferred, and wider than the ruling's words:** which rules count as generic. The ruling deletes unquoted
+files; this also deletes 77 rules a review had quoted, 12 of them carried by a review check or a guide. The
+pull request marks each one, and the merge waits for the owner's answer.
 
 **Level:** High.
 
