@@ -339,6 +339,12 @@ substrate. The reviewed design that made that choice is
   exception stops expiring visibly** — which is precisely the silent-departure failure the norm
   lifecycle exists to prevent (`docs/norms.md`, "Exceptions expire"). Losing them at cutover was a
   **side effect of the markdown-premise sweep, not a decision** (owner ruling, 2026-07-19).
+  **Narrowed 2026-12-24 (deletion program, `.prawduct/owner-rulings.md`): only `revisit-due` still
+  announces itself at session start.** The owner adopted the audit whose fifth deletion drops the
+  norm-lifecycle advisories, so this is the decision the 2026-07-19 ruling said the first loss was
+  not. `dead-why` and `stalled-transition` are asked on demand by the janitor's Norm Health sweep,
+  on every backend. `revisit-due` stays because the owner restored it on 2026-11-10 and open items
+  carry dates nothing else announces. The three-probe text here is the requirement as it stood.
   **Not met under `backlog_backend: external` (#1327, 2026-12-08), by design for now:** the norm
   items then live in a tracker prawduct cannot read, so the three probes have no store and return
   nothing. Reading the tracker from the hook needs a credential path; that is #1329, wave 3 of

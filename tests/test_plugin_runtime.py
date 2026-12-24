@@ -2939,7 +2939,7 @@ class TestTreeValidatedFreshness:
 
     def test_suite_coupled_state_edit_is_stale(self, tmp_path):
         """COV-4H7N — the tree clause asks the SUITE's question, not the
-        reviewer's. `tests/test_norm_probes.py::TestSilentAgainstThisRepo` reads
+        reviewer's. `tests/test_git_hygiene_merge.py` reads
         the live `project-state.yaml`, so a run recorded before an edit to it
         does not vouch for the tree after it. PR #125 is the live case: that
         edit read `current` and broke develop."""

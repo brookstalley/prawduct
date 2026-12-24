@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 from test_caching_switch import _prefs
 from test_ephemeral_worktree import _hook_module
-from test_testament_cache_probes import repo  # noqa: F401 — `repo` is a fixture
+from test_testament_snapshots import repo  # noqa: F401 — `repo` is a fixture
 
 from lib import caching_switch, evidence
 
@@ -314,9 +314,9 @@ def test_a_suite_name_the_snapshot_cannot_match_cannot_tell(repo):
 
 
 def test_readiness_does_not_print_the_advisorys_notes(repo, capsys):
-    from test_testament_cache_probes import snapshot  # noqa: PLC0415
+    from test_testament_snapshots import snapshot  # noqa: PLC0415
 
-    snapshot(repo, [])  # the snapshot directory exists, so the manifest is read
+    snapshot(repo, 0)  # the snapshot directory exists, so the manifest is read
     (repo / ".testament.toml").write_text('manifest_version = 2\n')  # names no project
 
     current = caching_switch.status(repo)

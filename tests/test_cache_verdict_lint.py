@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from test_caching_switch import _prefs
-from test_testament_cache_probes import repo  # noqa: F401 — `repo` is a fixture
+from test_testament_snapshots import repo  # noqa: F401 — `repo` is a fixture
 
 from lib import cache_verdict_lint as cvl
 from lib import critic_consolidate, evidence, pr_gate, record_lint

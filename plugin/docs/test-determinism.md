@@ -28,9 +28,8 @@ P1, P2 and P7 concern the import graph and scope. P3 through P6, P8, P10 and P11
 hermeticity, which "tests are independent" implies and does not spell out. P9 concerns what the
 runner can see. Measuring any of them is a job for the project's runner (testament is one such
 tool); this page defines the patterns and does not depend on any one. P9 through P11 are found by
-measuring, not by reading a change: the runner's list of what blocks caching names them (where
-the runner is testament, prawduct's `uncacheable-tests` advisory relays that list with each cause's
-pattern). Fix the causes in the order the list gives.
+measuring, not by reading a change: the runner's list of what blocks caching names them (testament prints
+one with `testament cacheability`). Fix the causes in the order the list gives.
 
 ## Declaring a test uncacheable on purpose
 

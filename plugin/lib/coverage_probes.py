@@ -1,18 +1,14 @@
-"""Post-sync advisory probes for structural-coverage — the forcing function that
-keys off what a product *is* to require what it should therefore *have*.
+"""Structural coverage — what a product *is* decides what it should therefore *have*.
 
-The framework's other mechanisms are reactive: the Critic reviews diffs and the
-sibling probes inspect existing files, so an artifact / structural characteristic /
-norm that was *never created* is invisible to all of them. These probes make that
-absence detectable — the coverage chain that a product with no strategy-class
-artifacts is currently missing.
-
-This module owns the chain's two staged nudges: **layer 0**
-(:func:`probe_discovery_not_captured` — structural characteristics never recorded)
-and **layer 1** (:func:`probe_strategy_artifact_missing` — characteristics recorded
-but expected artifacts absent). They partition the shared staging predicate but each
-adds a second condition of its own, so they are mutually exclusive and possibly
-neither — silence from both is the chain not yet engaged, not the chain satisfied.
+The Critic reviews diffs and the sibling probes inspect existing files, so an artifact
+or structural characteristic that was *never created* is invisible to all of them. This
+module makes that absence detectable. It owns the chain's first two layers: **layer 0**
+(structural characteristics never recorded) and **layer 1** (recorded, but expected
+artifacts absent). Layer 0 is an advisory (:func:`probe_discovery_not_captured`); layer 1
+is reported by ``coverage-status`` when the doctor asks, and announced nowhere (owner
+ruling 2026-12-24). They partition the shared staging predicate but each adds a second
+condition of its own, so they are never both active and possibly neither — silence from
+both is the chain not yet engaged, not the chain satisfied.
 
 **Layer 1 — strategy-class artifact coverage.** The seven
 strategy-class artifacts (``docs/norms.md`` § Where Norms Live) split into two
@@ -34,43 +30,28 @@ arms:
   structurally-triggered ones — so universal ∪ triggered = the full seven.
 
 A triggered arm reads only the *recorded* characteristic in
-``classification.structural`` (never a filesystem heuristic): if the
-characteristic is unrecorded, requiring its artifact would be guessing, and that
-gap — a product whose characteristics were never captured — is layer 0's nudge
-(discovery not captured), not this probe's. So a triggered arm fails toward
-silence on anything it cannot read as clearly present.
+``classification.structural`` (never a filesystem heuristic): if the characteristic is
+unrecorded, requiring its artifact would be guessing, and that gap is layer 0's. So a
+triggered arm fails toward silence on anything it cannot read as clearly present.
 
-**The whole probe stages behind layer 0.** It stays silent until the product has
-recorded at least one structural characteristic
-(:func:`structural_characteristics_recorded`) — the shared boundary predicate, which
-layer 0 fires on the negation of *and* on the repo showing product-definition work
-(:func:`layer0_active`). A product that has not captured *what it is* gets the
-upstream nudge (record your characteristics), not the downstream one (author the
-artifacts those characteristics imply); firing both at once would double-nag. Once
-characteristics are recorded, layer 0 clears and layer 1 takes over — the universal
-arms always, the triggered arms per characteristic. This is why the universal arms,
-though expected of every product, are gated too: "every product" means every
-product that has told the framework it *is* a product by recording its
-characteristics.
+**Layer 1 stages behind layer 0.** It is inactive until the product has recorded at
+least one structural characteristic (:func:`structural_characteristics_recorded`) — the
+shared boundary predicate, which layer 0 fires on the negation of *and* on the repo
+showing product-definition work (:func:`layer0_active`). That is why the universal
+arms, though expected of every product, are gated too: "every product" means every
+product that has told the framework it *is* one.
 
 **Coverage is satisfied by the artifact existing — full stop.** Its content may be
 a real spec OR a deliberate ``(not relevant to this project — <reason>)`` stub: for a
 tiny product that genuinely does not need a formal security model, a one-line stub
 recording that conscious decision, where a reader will find it, IS coverage. There is
-no separate suppression / decline list — one mechanism (does the file exist?), and
-the decision lives in the artifact rather than in an inert scalar. The probe owns
-*existence* (a conscious decision was recorded); the Critic and risk calibration own
-*decision quality* (a high-risk product stubbing out its security model, or a repo
-that recorded ``exposes_programmatic_interface`` stubbing out its api-contract, is a
-contradiction they catch — not this probe's concern).
+no separate suppression / decline list. This module owns *existence*; the Critic and
+risk calibration own *decision quality* (a high-risk product stubbing out its security
+model is a contradiction they catch).
 
-The nudge recurs gently: ``info`` priority, re-raised each session until a file
-exists, dismissable per-clone. Resolution is cheap (author the spec, or write the
-stub), which is what keeps a recurring nudge un-annoying.
-
-Registered at the runtime composition root (``bin/prawduct-hook`` ``cmd_clear``),
-like every sibling probe family. Read-only and fail-soft: a probe never executes
-anything and never blocks session start.
+Registered at the runtime composition root (``lib/probe_families``), like every
+sibling probe family. Read-only and fail-soft: a probe never executes anything and
+never blocks session start.
 """
 
 from __future__ import annotations
@@ -240,17 +221,16 @@ def structural_characteristics_recorded(state_path: Path) -> bool:
     present in ``classification.structural``.
 
     This is the **shared staging boundary** between layer 0
-    (:func:`probe_discovery_not_captured`) and layer 1 (the strategy-artifact
-    probe). Layer 0 speaks only on its negation; layer 1 only on its truth — so the
-    two never double-nag (one actionable nudge at a time; docs/norms.md
-    § Enforcement). Both sides key off THIS predicate rather than each re-deciding
+    (:func:`probe_discovery_not_captured`) and layer 1 (:func:`layer_status`).
+    Layer 0 is active only on its negation, layer 1 only on its truth, so they are
+    never both active (docs/norms.md § Enforcement). Both sides key off THIS predicate rather than each re-deciding
     "were characteristics captured?", so the boundary can't drift (transcription
     across surfaces flattens quantifiers).
 
     Note it is a *boundary*, not the whole of either condition — each layer adds its
     own second half (:func:`layer0_active` also requires product-definition work;
-    :func:`layer1_active` also requires a missing artifact), so **both can be
-    silent**: a freshly-onboarded empty repo owes neither nudge.
+    layer 1 also requires a missing artifact), so **neither may be active**: a
+    freshly-onboarded empty repo owes nothing yet.
 
     "Recorded" is defined as ≥1 characteristic present, not all six answered,
     because the template default is ``null`` for every characteristic and ``null``
@@ -308,11 +288,6 @@ def _layer0(*, recorded: bool, expected: bool) -> bool:
     return expected and not recorded
 
 
-def _layer1(*, recorded: bool, missing: list) -> bool:
-    """Layer 1 owns the nudge: characteristics recorded, expected artifacts absent."""
-    return bool(recorded and missing)
-
-
 def layer0_active(codebase: Codebase) -> bool:
     """True when layer 0 — discovery not captured — is this product's live gap.
 
@@ -331,31 +306,14 @@ def layer0_active(codebase: Codebase) -> bool:
     )
 
 
-def layer1_active(codebase: Codebase) -> bool:
-    """True when layer 1 — expected strategy-class artifacts absent — owns the nudge.
-
-    Layer 0's complement on the staging predicate (characteristics recorded), AND at
-    least one expected artifact missing. Homed here for the same reason as
-    :func:`layer0_active`: the report used to reach layer 1 by *falling through*
-    layer 0's condition, so gating layer 0 correctly would have handed a fresh repo
-    to layer 1 — the same disagreement, one layer down, wearing the fix as a
-    disguise.
-    """
-    return _layer1(
-        recorded=structural_characteristics_recorded(_state_path(codebase)),
-        missing=missing_expected_artifacts(codebase),
-    )
-
-
 def layer_status(codebase: Codebase) -> dict:
     """Every layer-0/1 input and verdict, from **one** evaluation of each predicate.
 
     For a caller that needs more than one of them. Calling the individual predicates
     in sequence re-walks the tree: :func:`discovery_expected` bottoms out in an
     ``os.walk`` that short-circuits only when it *finds* source, so the population
-    that pays for the repeat is exactly the one with nothing to find. The probes keep
-    calling the single predicates (each needs one, and neither should pay for the
-    other's scan); the ``coverage-status`` report calls this.
+    that pays for the repeat is exactly the one with nothing to find. The probe keeps
+    calling the single predicate it needs; the ``coverage-status`` report calls this.
 
     Keys: ``structural_recorded``, ``discovery_expected``, ``missing`` (the
     ``(artifact, characteristic|None)`` pairs), ``layer0_active``, ``layer1_active``.
@@ -368,7 +326,7 @@ def layer_status(codebase: Codebase) -> dict:
         "discovery_expected": expected,
         "missing": missing,
         "layer0_active": _layer0(recorded=recorded, expected=expected),
-        "layer1_active": _layer1(recorded=recorded, missing=missing),
+        "layer1_active": bool(recorded and missing),
     }
 
 
@@ -392,85 +350,20 @@ def missing_expected_artifacts(codebase: Codebase) -> list[tuple[str, str | None
     artifact and the triggering flag for a characteristic-triggered one.
 
     This is the coverage expectation table applied to one codebase, and it is the
-    single answer to "what does this product owe?" shared by three surfaces: the
-    layer-1 probe (which nudges), the ``coverage-status`` doctor check (which
-    reports), and the ``coverage-scaffold`` helper (which drops stubs). Homing the
+    single answer to "what does this product owe?" shared by the ``coverage-status``
+    doctor check (which reports) and the ``coverage-scaffold`` helper (which drops stubs). Homing the
     computation here keeps the table from being transcribed across those surfaces
     (transcription flattens quantifiers). Universal artifacts are listed first, then
     the triggered ones, so every consumer renders the missing set in one order.
 
     Independent of the layer-0/1 staging gate: it reports the raw expected set
     (universal always; a triggered artifact only when its characteristic is recorded
-    present), leaving *whether to nudge yet* to :func:`probe_strategy_artifact_missing`.
-    So the scaffold helper can offer the universal stubs even before characteristics
-    are recorded, while the probe still holds its nudge for layer 0.
+    present), leaving whether layer 1 is active yet to :func:`layer_status`. So the
+    scaffold helper can offer the universal stubs even before characteristics are
+    recorded.
     """
     return [(name, None) for name in _missing_universal(codebase)] + [
         (name, characteristic) for name, characteristic in _missing_triggered(codebase)
-    ]
-
-
-def probe_strategy_artifact_missing(state: ProjectState, codebase: Codebase):
-    """Fire when an expected strategy-class artifact file does not exist.
-
-    Universal artifacts are always expected; a characteristic-triggered artifact
-    is expected only when its structural characteristic is recorded present. One
-    stable advisory regardless of *which* artifacts are missing: the id-affecting
-    ``evidence`` is a fixed string (so the advisory keeps its identity across
-    sessions as the missing set shrinks — :func:`compute_id` hashes evidence),
-    while the volatile per-artifact detail lives in ``trigger_summary`` (not
-    id-affecting), mirroring ``norm-registry-unratified``. Each triggered artifact
-    is annotated with the characteristic that requires it, so the reader sees why.
-
-    **Staging gate.** The whole probe stays silent until the product records at
-    least one structural characteristic (:func:`layer1_active`, over
-    :func:`structural_characteristics_recorded`).
-    Until then a product has not yet captured *what it is*, so requiring the
-    artifacts *what it is* would imply is premature — that upstream gap is layer 0's
-    nudge (discovery-not-captured), and firing both layers at once would double-nag a
-    fresh product. Once characteristics are recorded, layer 0 clears and this probe
-    takes over: the universal arms fire regardless of *which* characteristics, the
-    triggered arms per their recorded characteristic.
-    """
-    if not layer1_active(codebase):
-        return []
-    missing = missing_expected_artifacts(codebase)
-    listed = ", ".join(
-        name if characteristic is None else f"{name} (required — {characteristic} recorded)"
-        for name, characteristic in missing
-    )
-    return [
-        AdvisoryCandidate(
-            type="strategy-artifact-missing",
-            evidence=(
-                "one or more expected strategy-class artifacts do not exist",
-            ),
-            # Names the gap; the route out belongs to the two action fields. The old
-            # tail spelled out a slash command and a file-authoring recipe here, which
-            # is relayed straight to the owner — the same defect this probe's own copy
-            # target was raised to fix, one field further up.
-            trigger_summary=(
-                "Strategy-class artifact(s) expected but absent: "
-                + listed
-                + ". Each is satisfied either by a real spec or by a brief recorded "
-                + "decision that it is not relevant to this product."
-            ),
-            # The route out, not just the gap. This advisory's original failure was
-            # announcing seven absent files and offering nothing to do about any of
-            # them — which reads as seven documents owed, when for most products most
-            # of them are not. Coverage is satisfied by a recorded decision, so the
-            # owner's real contribution is the judgement of which apply; the declining
-            # half is named first-class rather than buried as a caveat, because it is
-            # the answer most of these will get and an owner who does not know it is a
-            # valid answer will simply ignore the advisory instead.
-            owner_action=(
-                "Tell me which of these the product actually needs and I will draft them. "
-                "For the rest, a one-line \"not relevant here, because …\" is a complete "
-                "answer — it is the reason that is missing, not the document."
-            ),
-            recommended_action="/prawduct:methodology planning",
-            priority="info",
-        )
     ]
 
 
@@ -539,6 +432,5 @@ def probe_discovery_not_captured(state: ProjectState, codebase: Codebase):
 
 
 def register() -> None:
-    """Register the structural-coverage probes. Idempotent (register_probe overwrites)."""
-    register_probe(FEATURE, "strategy-artifact-missing", PROBE_VERSION, probe_strategy_artifact_missing)
+    """Register the layer-0 probe. Idempotent (register_probe overwrites)."""
     register_probe(FEATURE, "discovery-not-captured", PROBE_VERSION, probe_discovery_not_captured)

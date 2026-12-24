@@ -223,14 +223,14 @@ class TestShow:
 
         prawduct = tmp_path / ".prawduct"
         prawduct.mkdir()
-        # Structural characteristic recorded (staging gate open) + no strategy
-        # artifacts → the coverage probe fires the strategy-artifact-missing advisory.
+        # Product code with no structural characteristic recorded → the coverage
+        # probe fires the discovery-not-captured advisory.
+        (tmp_path / "app.py").write_text("print('hi')\n", encoding="utf-8")
         (prawduct / "project-state.yaml").write_text(
             "schema_version: 6\n"
             "classification:\n"
             "  structural:\n"
-            "    has_human_interface:\n"
-            "      modality: terminal\n",
+            "    has_human_interface: null\n",
             encoding="utf-8",
         )
         # Produce + compact the advisory the production way (register → sync →

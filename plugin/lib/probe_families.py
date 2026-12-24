@@ -42,7 +42,6 @@ def register_all() -> None:
     from .upstream_probes import register as register_upstream
     from .api_versioning_probes import register as register_api_versioning
     from .gitignore_probes import register as register_gitignore
-    from .install_reference_probes import register as register_install_reference
     from .norm_probes import register as register_norm
     from .coverage_probes import register as register_coverage
     from .stale_base_probes import register as register_stale_base
@@ -55,7 +54,6 @@ def register_all() -> None:
     from .stranded_branch_probes import register as register_stranded_branch
     from .evidence_size_probes import register as register_evidence_size
     from .work_unit_probes import register as register_work_unit
-    from .testament_cache_probes import register as register_testament_cache
     from .testament_evidence_probes import register as register_testament_evidence
     from .stage_line_probes import register as register_stage_line
 
@@ -63,9 +61,8 @@ def register_all() -> None:
     register_upstream()  # upstream-bug-reporting receiving-side probe
     register_api_versioning()  # api-design versioning-undecided migration nudge
     register_gitignore()  # session-file .gitignore contract-drift nudge
-    register_install_reference()  # committed install-reference (ref/autoUpdate) drift nudge
-    register_norm()  # norm-lifecycle time-domain probes (docs/norms.md § Enforcement)
-    register_coverage()  # structural-coverage strategy-class artifact probe
+    register_norm()  # dated `revisit:` clocks on backlog items (docs/norms.md § Exceptions expire)
+    register_coverage()  # discovery-not-captured, layer 0 of the structural-coverage chain
     register_stale_base()  # stale remote-base / unpromoted-release-prep nudge (COV-7K4N)
     register_gitattributes()  # change-log merge=union recommendation (top-append conflicts)
     register_change_record()  # change record still on the single-file log: move onto fragments
@@ -76,6 +73,5 @@ def register_all() -> None:
     register_evidence_size()  # clone-shared evidence store over its size threshold (#953)
     register_stranded_branch()  # #843: a branch checked out nowhere with commits no remote has; a finished, pushed, unmerged one
     register_work_unit()  # plan-unbound-legacy: a plan governing through the retiring legacy window (#1050)
-    register_testament_cache()  # causes that alone keep tests uncacheable, from testament's offline snapshot
     register_testament_evidence()  # testament in use, but no declared suite command runs it
     register_stage_line()  # #1309: the stage line's self-report sample is complete, for the owner's check decision

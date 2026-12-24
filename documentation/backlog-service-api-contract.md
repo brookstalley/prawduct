@@ -129,7 +129,8 @@ the four markdown-premise advisory probes retire on the same switch — the back
 (`legacy-backlog-format`, `backlog-service-migration-required`, `legacy-section-schema`,
 `backlog-overdue-grooming`). (It was seven until W1, when `dead-why` and `stalled-transition` began
 using the switch to *choose* a backend rather than to retire; `revisit-due` followed on 2026-11-10,
-reading open issues' `revisit:` clocks from the backlog cache. `post-sync-advisory-spec.md` §8.2
+reading open issues' `revisit:` clocks from the backlog cache. The first two were removed on
+2026-12-24. `post-sync-advisory-spec.md` §8.2
 owns the enumeration and carries the amendments.)
 a frozen file must not generate nudges, and `external-backlog-detected` keeps its independent
 premise. Retirement is not silence — an advisory named every backlog check left without an
