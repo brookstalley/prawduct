@@ -29,7 +29,7 @@ Every unit of work follows **understand → plan → build → verify → Critic
 - `/prawduct:methodology discovery` — before discovery (new product, or unfilled `project-state.yaml` sections)
 - `/prawduct:methodology planning` — before designing artifacts or a build plan
 - `/prawduct:methodology building` — before writing any code against a plan
-- `/prawduct:methodology reflection` — at work boundaries and before `/clear`
+- `/prawduct:methodology reflection` — at work boundaries
 - `/prawduct:methodology session-hygiene` — when closing a turn that ends a work cycle or leaves work outstanding
 - `/prawduct:methodology delegation` — before splitting work across subagents
 

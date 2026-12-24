@@ -8,8 +8,11 @@ closes: [brookstalley/prawduct#908, brookstalley/prawduct#1070]
 ---
 Every session that changed judgeable code had to write `.prawduct/.session-reflected`. The Stop hook
 graded the text by keywords ("expected", "actual", "root cause" or "no defect"), and `/clear` copied
-it into the generated handoff. An audit of the mechanism found nothing that used what was written, so
-the mechanism is removed and nothing replaces it.
+it into the generated handoff. An audit matched 8% of the reflections
+carried to a next session to something reused there, against 41% of forward notes, and reading the
+matches by hand put real use near 2%, so the mechanism is removed. The
+few that helped are lost unless the agent writes the fact in its forward notes. The story behind a
+learnings rule goes in the commit message that adds it, and the learnings-format gate says so.
 
 The Stop hook's other gates are unchanged, so changed code with no build plan no longer blocks a Stop
 by itself. The session's authored work span, which the reflection gate shared, stays: the Critic gate,
