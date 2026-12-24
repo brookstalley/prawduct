@@ -312,15 +312,13 @@ class TestObservedStages:
         evidence_file.write_text('{"run": 2}')
         assert _end_turn(measured, "Stage: testing")["observed"]["observed_testing"] is True
 
-    @pytest.mark.parametrize("source", ["marker", "findings", "reflection"])
-    def test_critic_from_a_review_or_a_reflection(self, measured, source):
+    @pytest.mark.parametrize("source", ["marker", "findings"])
+    def test_critic_from_a_review(self, measured, source):
         prawduct = measured / ".prawduct"
         if source == "marker":
             assert critic_marker.write_marker(prawduct)
-        elif source == "findings":
-            critic_consolidate.findings_cache_path(prawduct).write_text("{}")
         else:
-            (prawduct / ".session-reflected").write_text("reflected")
+            critic_consolidate.findings_cache_path(prawduct).write_text("{}")
         assert _end_turn(measured, "Stage: critic")["observed"]["observed_critic"] is True
 
 

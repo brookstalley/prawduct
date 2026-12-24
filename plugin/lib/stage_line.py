@@ -37,7 +37,7 @@ LABEL = "Stage line"
 BRIEFING_LINE = (
     "Stage line: on — directly above each closing line, with a blank line between, write "
     "`Stage: <stages>`: what THIS turn did, from understanding, planning, building, testing "
-    "and critic (reflecting counts as critic), joined with ` + ` in that order; "
+    "and critic, joined with ` + ` in that order; "
     "`Stage: none` outside a build cycle. Never carry the last turn's stage forward "
     "(prawduct's methodology/session-hygiene.md § The stage line)"
 )
@@ -110,9 +110,6 @@ _PLANNING_NAME_WORDS = ("requirements", "design")
 # conventional report (``docs/test-report-contract.md``), so a run made outside
 # the recorder but wired to the contract still counts.
 _TESTING_FILES = (".test-evidence.json", ".test-report.xml")
-# Beside the findings view (named by its owner, ``critic_consolidate``): the
-# reflection, whose write this turn means reflecting, which counts as critic.
-_REFLECTION_FILE = ".session-reflected"
 
 
 class _GitFailed(Exception):
@@ -241,12 +238,9 @@ def observed_stages(project_dir: Path, before: dict, after: dict, since: float) 
         "building": any(coverage_algebra.is_judgeable_path(p) for p in changed - planning),
         "testing": _written_since([prawduct_dir / n for n in _TESTING_FILES], since),
         # A review live within its time limit (a crashed one's stale marker does
-        # not count), one consolidated this turn, or a reflection written.
+        # not count), or one consolidated this turn.
         "critic": critic_marker.review_active(prawduct_dir)[0]
-        or _written_since(
-            [critic_consolidate.findings_cache_path(prawduct_dir), prawduct_dir / _REFLECTION_FILE],
-            since,
-        ),
+        or _written_since([critic_consolidate.findings_cache_path(prawduct_dir)], since),
     }
     return tuple(s for s in OBSERVABLE if seen[s])
 

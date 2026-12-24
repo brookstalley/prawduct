@@ -57,7 +57,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from _hook_inproc import run_hook  # noqa: E402
-from conftest import SHAPED_REFLECTION, scrubbed_env, set_suite_clock, suite_now  # noqa: E402
+from conftest import scrubbed_env, set_suite_clock, suite_now  # noqa: E402
 from lib.evidence import SCHEMA_VERSION  # noqa: E402
 from kernel_v3_harness import (  # noqa: E402
     _commit_all,
@@ -97,18 +97,6 @@ def _stop(repo: Path) -> subprocess.CompletedProcess:
         "stop", cwd=repo, input="{}",
         env={"HOME": str(home), "CLAUDE_PROJECT_DIR": str(repo), "PATH": "/usr/bin:/bin"},
     )
-
-
-def _write_reflection(repo: Path) -> None:
-    """Satisfy the reflection gate so Stop-gate assertions isolate the
-    Critic gate (the reflection gate is not under test here).
-
-    The text comes from `conftest.SHAPED_REFLECTION` because that gate grades
-    SHAPE now, not length: a fixture sentence written to look like a reflection
-    no longer satisfies it, and forty local variants would be forty things to
-    re-edit the next time the shape moves.
-    """
-    (repo / ".prawduct" / ".session-reflected").write_text(SHAPED_REFLECTION)
 
 
 def _write_active_build_plan(repo: Path) -> None:
@@ -190,7 +178,6 @@ class TestV2EraStateIgnored:
         _write_active_build_plan(repo)
         _session_start(repo)
         _write_edit(repo, "more.py", "z = 1\n")
-        _write_reflection(repo)
 
         result = _stop(repo)
         assert result.returncode == 2, (
@@ -198,9 +185,6 @@ class TestV2EraStateIgnored:
         )
         assert "CRITIC REVIEW" in result.stderr
         assert "/prawduct:critic" in result.stderr
-        # Isolation: the reflection gate was satisfied — the block above is
-        # the Critic gate's, not a bystander's.
-        assert "REFLECTION:" not in result.stderr
 
     def test_gate_reads_leave_no_migration_footprint(self, tmp_path):
         # The C9 tier-1 claim, observed: waking up on the new plugin costs
@@ -276,7 +260,6 @@ class TestSchemaAheadFailsClosed:
         _write_active_build_plan(repo)
         _session_start(repo)
         _write_edit(repo, "more.py", "z = 1\n")
-        _write_reflection(repo)
 
         result = _stop(repo)
         assert result.returncode == 2
@@ -362,7 +345,6 @@ class TestSequentialSessions:
         _session_start(repo)  # session 2
         _write_edit(repo, "more.py", "z = 1\n")
         _run_review(repo, "chunk")
-        _write_reflection(repo)
 
         stopped = _stop(repo)  # pre-commit: dirty tree, reviewed verbatim
         assert stopped.returncode == 0, (
@@ -392,7 +374,6 @@ class TestSequentialSessions:
         set_suite_clock(monkeypatch, 60)
         _session_start(repo)  # session 2
         _write_edit(repo, "more.py", "z = 1\n")
-        _write_reflection(repo)
         _commit_all(repo, "chunk 2, never reviewed")
 
         stopped = _stop(repo)

@@ -49,6 +49,11 @@ def _quiet_git(monkeypatch) -> None:
     monkeypatch.setattr(briefing, "_git_session_commits", lambda d: [])
 
 
+def _machine_says(pr: Path, text: str) -> None:
+    """Give the machine half of the handoff something to say: a work item."""
+    (pr / "project-state.yaml").write_text(f"work_in_progress:\n  description: {text}\n")
+
+
 # =============================================================================
 # The channel — notes reach the next session, first
 # =============================================================================
@@ -71,16 +76,14 @@ class TestForwardChannel:
         pr = _prawduct(tmp_path)
         _quiet_git(monkeypatch)
         (pr / ".handoff-notes.md").write_text("forward intent")
-        (pr / ".session-reflected").write_text("backward reflection about the session")
-        (pr / "project-state.yaml").write_text(
-            "work_in_progress:\n  description: ship it\n"
-        )
+        _machine_says(pr, "ship it")
+        monkeypatch.setattr(briefing.gitstate, "_get_session_changed_files", lambda d: ["a.py"])
 
         briefing.generate_session_handoff(tmp_path)
         text = (pr / ".session-handoff.md").read_text()
         assert text.index("## Notes For The Next Session") < text.index("## Work In Progress")
         assert text.index("## Notes For The Next Session") < text.index(
-            "## Previous Session Reflection"
+            "## Files Changed This Session"
         )
 
     def test_empty_notes_file_contributes_nothing(self, tmp_path, monkeypatch):
@@ -96,11 +99,11 @@ class TestForwardChannel:
         # agent never wrote one, and continuity must still work.
         pr = _prawduct(tmp_path)
         _quiet_git(monkeypatch)
-        (pr / ".session-reflected").write_text("what happened this session")
+        _machine_says(pr, "what happened this session")
 
         assert briefing.generate_session_handoff(tmp_path).written is True
         text = (pr / ".session-handoff.md").read_text()
-        assert "## Previous Session Reflection" in text
+        assert "## Work In Progress" in text
         assert "## Notes For The Next Session" not in text
 
 
@@ -114,14 +117,14 @@ class TestPreservationNet:
         (pr / ".session-handoff.md").write_text(
             "# Session Handoff\n\nHand-written: the migration is half-applied.\n"
         )
-        (pr / ".session-reflected").write_text("machine has plenty to say this time")
+        _machine_says(pr, "machine has plenty to say this time")
 
         assert briefing.generate_session_handoff(tmp_path).written is True
         text = (pr / ".session-handoff.md").read_text()
         assert "## Preserved: Hand-Authored Handoff" in text
         assert "the migration is half-applied" in text
         # The regression: it used to survive ONLY when the machine had nothing.
-        assert "## Previous Session Reflection" in text
+        assert "## Work In Progress" in text
 
     def test_undecodable_hand_authored_handoff_is_preserved_lossily(
         self, tmp_path, monkeypatch
@@ -139,7 +142,7 @@ class TestPreservationNet:
         (pr / ".session-handoff.md").write_bytes(
             b"# Session Handoff\n\nHand-written \xff\xfe: the migration is half-applied.\n"
         )
-        (pr / ".session-reflected").write_text("machine has plenty to say")
+        _machine_says(pr, "machine has plenty to say")
 
         assert briefing.generate_session_handoff(tmp_path).written is True
         text = (pr / ".session-handoff.md").read_text()
@@ -155,7 +158,7 @@ class TestPreservationNet:
         _quiet_git(monkeypatch)
         handoff = pr / ".session-handoff.md"
         handoff.write_text("# Session Handoff\n\nirreplaceable hand-written context\n")
-        (pr / ".session-reflected").write_text("machine has plenty to say")
+        _machine_says(pr, "machine has plenty to say")
 
         real_read = pathlib.Path.read_text
 
@@ -213,25 +216,25 @@ class TestPreservationNet:
         # handoff inside the new one, unbounded.
         pr = _prawduct(tmp_path)
         _quiet_git(monkeypatch)
-        (pr / ".session-reflected").write_text("round one reflection")
+        _machine_says(pr, "round one work")
 
         briefing.generate_session_handoff(tmp_path)
         first = (pr / ".session-handoff.md").read_text()
         assert briefing.HANDOFF_MARKER_PREFIX in first
 
-        (pr / ".session-reflected").write_text("round two reflection")
+        _machine_says(pr, "round two work")
         briefing.generate_session_handoff(tmp_path)
         second = (pr / ".session-handoff.md").read_text()
         assert "## Preserved: Hand-Authored Handoff" not in second
-        assert "round one reflection" not in second
-        assert "round two reflection" in second
+        assert "round one work" not in second
+        assert "round two work" in second
 
     def test_marker_names_the_notes_file(self, tmp_path, monkeypatch):
         # The marker is read by an agent that opened the wrong file — it has to
         # say where forward notes actually go, or it just labels the mistake.
         pr = _prawduct(tmp_path)
         _quiet_git(monkeypatch)
-        (pr / ".session-reflected").write_text("something to say")
+        _machine_says(pr, "something to say")
 
         briefing.generate_session_handoff(tmp_path)
         assert ".handoff-notes.md" in (pr / ".session-handoff.md").read_text()
@@ -301,7 +304,7 @@ class TestNotesConsumption:
         pr = _prawduct(tmp_path)
         _quiet_git(monkeypatch)
         (pr / ".handoff-notes.md").write_bytes(b"\xff\xfe not utf-8 \x00")
-        (pr / ".session-reflected").write_text("some other section has content")
+        _machine_says(pr, "some other section has content")
 
         result = briefing.generate_session_handoff(tmp_path)
         assert result.written is True, "other sections still produce a handoff"
@@ -327,7 +330,7 @@ class TestNotesConsumption:
         pr = _prawduct(tmp_path)
         _quiet_git(monkeypatch)
         (pr / ".handoff-notes.md").write_text("\n  \n")
-        (pr / ".session-reflected").write_text("machine has something to say")
+        _machine_says(pr, "machine has something to say")
 
         result = briefing.generate_session_handoff(tmp_path)
         assert result.notes_state == briefing.NOTES_EMPTY
@@ -471,12 +474,12 @@ class TestInheritedNotes:
         (pr / ".handoff-notes.md").write_text("  \n")
         # Something else to say, so the handoff is rewritten rather than left in
         # place: an untouched file would hold the note whatever the code did.
-        (pr / ".session-reflected").write_text("the second session's reflection")
+        _machine_says(pr, "the second session's work")
 
         result = briefing.generate_session_handoff(tmp_path)
         assert result.notes_state == briefing.NOTES_EMPTY
         text = (pr / ".session-handoff.md").read_text()
-        assert "the second session's reflection" in text
+        assert "the second session's work" in text
         assert briefing.INHERITED_NOTES_HEADING in text
         assert "keep me" in text
 
@@ -520,7 +523,7 @@ class TestInheritedNotes:
             (pr / ".handoff-notes.md").unlink()
             if content is not None:
                 (pr / ".handoff-notes.md").write_bytes(content)
-            (pr / ".session-reflected").write_text("so the handoff is rewritten")
+            _machine_says(pr, "so the handoff is rewritten")
             briefing.generate_session_handoff(tmp_path)
             text = (pr / ".session-handoff.md").read_text()
             assert sentence in text, content
@@ -539,9 +542,9 @@ class TestInheritedNotes:
         (pr / ".handoff-notes.md").write_bytes(b"\xff\xfe latin-1 paste")
         # Something else to say, so this boundary rewrites the handoff rather
         # than leaving the old one (and its notes) in place.
-        (pr / ".session-reflected").write_text("B's reflection")
+        _machine_says(pr, "B's work")
         assert run_plugin_hook("clear", tmp_path).returncode == 0
-        assert "B's reflection" in (pr / ".session-handoff.md").read_text()
+        assert "B's work" in (pr / ".session-handoff.md").read_text()
         (pr / ".handoff-notes.md").unlink()
         assert run_plugin_hook("clear", tmp_path).returncode == 0
         assert "A's merge warning" in (pr / ".session-handoff.md").read_text()
@@ -566,13 +569,13 @@ class TestInheritedNotes:
         assert text.count(briefing.NOTES_END) == 1
 
     def test_fence_lines_elsewhere_in_the_handoff_are_never_read(self, tmp_path, monkeypatch):
-        # A reflection (or review finding) quoting a fence line sits after the
+        # A commit subject (or review finding) quoting a fence line sits after the
         # notes section; it neither hides the real notes nor invents any.
         pr = _prawduct(tmp_path)
         _quiet_git(monkeypatch)
         quoted = f"{briefing.NOTES_BEGIN.format(7)}\nfake\n{briefing.NOTES_END}"
         (pr / ".handoff-notes.md").write_text("the real note")
-        (pr / ".session-reflected").write_text(f"I quoted the fences:\n{quoted}")
+        monkeypatch.setattr(briefing, "_git_session_commits", lambda d: [quoted])
         briefing.generate_session_handoff(tmp_path)
         assert briefing._read_inherited_notes(pr) == briefing.InheritedNotes(
             "the real note", 0, briefing.INHERIT_CARRIED
@@ -581,7 +584,7 @@ class TestInheritedNotes:
         (pr / ".handoff-notes.md").write_text("nothing beyond the plan")
         (pr / ".session-handoff.md").write_text(
             f"# Session Handoff\n\n{briefing.HANDOFF_MARKER}\n\n"
-            f"## Previous Session Reflection\n{quoted}\n"
+            f"## Commits This Session\n{quoted}\n"
         )
         assert briefing._read_inherited_notes(pr).state == briefing.INHERIT_NONE
 
@@ -589,7 +592,7 @@ class TestInheritedNotes:
         # Agent notes are markdown with `##` headings; only the fences delimit them.
         pr = _prawduct(tmp_path)
         _quiet_git(monkeypatch)
-        (pr / ".session-reflected").write_text("a reflection after the notes")
+        _machine_says(pr, "a section after the notes")
         (pr / ".handoff-notes.md").write_text("## Release\n- step one\n\n## Issues\n- #1246 open")
         briefing.generate_session_handoff(tmp_path)
 
@@ -619,7 +622,7 @@ class TestInheritedNotes:
             f"{briefing.NOTES_HEADING}\nold-format note\n"
         )
         assert briefing._read_inherited_notes(pr).state == briefing.INHERIT_LOST
-        (pr / ".session-reflected").write_text("so the handoff is rewritten")
+        _machine_says(pr, "so the handoff is rewritten")
         briefing.generate_session_handoff(tmp_path)
         text = handoff.read_text()
         assert "## Earlier Notes Not Carried" in text

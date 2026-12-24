@@ -133,7 +133,7 @@ Claude Code harness (external)
   │  fires lifecycle hooks (python3, one process per event); backgrounds Agent subagents
   ├─ SessionStart  → identity/version banner · guidance digest (injected as context)
   │                → briefing (every source) · session reset (boundary sources only)
-  ├─ Stop          → governance gates (Critic coverage + reflection) + consolidation backstop
+  ├─ Stop          → governance gates (Critic coverage) + consolidation backstop
   └─ SubagentStop  → (scoped to critic-reviewer) consolidate when all reviewers reported
   │
   ▼
@@ -300,7 +300,7 @@ question — **was the transcript restored?**
 
 | | Sources | What the hook does |
 |---|---|---|
-| **Boundary** | `startup`, `clear` | orientation **+** the reset (generate the handoff, consume the forward notes, archive the reflection, delete `.gates-waived`, re-capture the three session anchors) **+** the two boundary-dependent readers below |
+| **Boundary** | `startup`, `clear` | orientation **+** the reset (generate the handoff, consume the forward notes, delete `.gates-waived`, re-capture the three session anchors) **+** the two boundary-dependent readers below |
 | **Continuation** | `resume`, `compact`, `fork` | orientation **only**: briefing, advisories, session-file untracking, the state-size and preferences checks, the subagent briefing |
 
 Statements sort into **three** categories, not two — the middle one is the easy mistake:
@@ -309,7 +309,7 @@ Statements sort into **three** categories, not two — the middle one is the eas
 2. **Boundary-dependent readers** — they destroy nothing, but *interpret* session state as belonging
    to a session that has **finished**. Two qualify: the critic-active marker sweep (it may delete a
    marker once its writer's process is judged gone — the first of the two questions it asks) and the previous-session gate check (it
-   reads `.session-reflected`/`.gates-waived`/the change baseline and reports them as a completed
+   reads `.gates-waived`/the change baseline and reports them as a completed
    session's record). Both are boundary-only. However read-only such a statement looks, it is not
    orientation — and sorting purely on "does it destroy evidence" puts it in the wrong column, which
    is exactly what the first cut of this split did.
@@ -366,14 +366,14 @@ plan's first draft). It restores the transcript *and* allocates a new session id
 session is frequently still running — making it the source where a boundary reset would destroy a
 **live** session's evidence rather than a finished one's.
 
-### The two model-owned session files
+### The model-owned session file
 
 Session/gate state is machine-written by default — the model reads it, code writes it. Models do
 write into `.prawduct/` elsewhere (reviewer subagents emit their own review partials), but those are
-inputs to a machine consolidation step. Two files are different: they are narrative, and the machine
-cannot synthesize them — `.session-reflected` (backward — what happened) and `.handoff-notes.md`
-(forward — what the next session needs to know). The handoff pair's contract, which is the lock-in
-that matters more than either file's format:
+inputs to a machine consolidation step. One file is different: it is narrative, and the machine
+cannot synthesize it — `.handoff-notes.md` (forward — what the next session needs to know). The
+contract between it and the generated handoff is the lock-in that matters more than either file's
+format:
 
 | | `.handoff-notes.md` | `.session-handoff.md` |
 |---|---|---|

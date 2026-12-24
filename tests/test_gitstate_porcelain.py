@@ -4,7 +4,7 @@ Git quotes paths containing spaces (`` M "my doc.md"``) and renders renames as
 ``R  old -> new``. The previous ``line.split()[-1]`` parse returned ``doc.md"``
 for the quoted form, so the ``.endswith(".md")`` doc-only check failed on the
 trailing quote and a doc-only session touching a space-containing path was
-falsely blocked by the Critic/reflection gates. These tests pin the shared
+falsely blocked by the Critic gate. These tests pin the shared
 ``parse_porcelain_line`` helper and exercise each consumer with the messy
 inputs real repos produce — per the learning "test each input path with the
 messy inputs real systems produce, not just the clean canonical marker".
@@ -67,7 +67,7 @@ def _repo(tmp_path: Path, *, baseline: str = "") -> Path:
 
 class TestDocOnlyWithQuotedPaths:
     """A doc-only session touching a space-containing .md path must classify
-    as doc-only — the regression that falsely blocked the reflection gate.
+    as doc-only — the regression that falsely fired a Stop gate.
     The Stop hook's doc-only reader is ``gates.session_work_span``, which
     reads this module's porcelain parse when the session has no base-tree
     marker (these fixtures write none), so the quoted-path parse is pinned

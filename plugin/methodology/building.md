@@ -4,7 +4,7 @@ How deep the governance goes is determined by the work's size and type.
 
 ## Sessions and Work Cycles
 
-A **session** is one Claude Code invocation. Only `startup` and `/clear` begin one; `resume`, `compact` and `fork` are continuations — the transcript survives, so they brief but reset nothing. The git baseline, reflection gate, and Critic gate all scope to the session.
+A **session** is one Claude Code invocation. Only `startup` and `/clear` begin one; `resume`, `compact` and `fork` are continuations — the transcript survives, so they brief but reset nothing. The git baseline and the Critic gate scope to the session.
 
 A **work cycle** is one unit of work with its own governance: understand → plan → build → verify → Critic → reflect.
 
@@ -14,7 +14,7 @@ A **work cycle** is one unit of work with its own governance: understand → pla
 
 **Working in a git worktree.** Run the work cycle (including `/prawduct:critic` and `/prawduct:pr`) *from the worktree*, where the gates resolve `.prawduct/` state to it. One edge: entering a worktree *mid*-cycle leaves the SessionStart markers in the primary checkout (gate readers fail safe) — launch, or `/clear`, in the worktree.
 
-The stop hook is a final safety net: a shaped reflection if judgeable code changed, Critic if it was built against a plan, advisory **compliance canary** checks run. Per-work-cycle governance is the methodology's responsibility, not the hook's.
+The stop hook is a final safety net: Critic if judgeable code was built against a plan, advisory **compliance canary** checks run. Per-work-cycle governance is the methodology's responsibility, not the hook's.
 
 ## Work-Scaled Governance
 
@@ -107,15 +107,15 @@ Test each behaviour once, at the cheapest level that observes it (Test Disciplin
 
 Scale to chunk significance. When you can't verify, say so (Principle 5).
 
-**Gate waivers.** When a gate is genuinely N/A, write `.prawduct/.gates-waived` as `{"critic": "reason", "reflection": "..."}`. String reasons required. Auto-cleared at `/clear` or startup. Doc-only edits are skipped automatically.
+**Gate waivers.** When a gate is genuinely N/A, write `.prawduct/.gates-waived` as `{"critic": "reason"}`. A string reason is required. Auto-cleared at `/clear` or startup. Doc-only edits are skipped automatically.
 
-**In-flight background work auto-defers — don't waive.** When the gate would block only because harness-tracked background work (`Workflow`/`Task`) is still producing the diff, the Stop hook defers and re-arms when it lands. An *untrackable* wait (CI, a remote queue) blocks unless the turn, still working, closes on `DO NOT CLEAR`, which defers reflection and Critic only (`session-hygiene.md`).
+**In-flight background work auto-defers — don't waive.** When the gate would block only because harness-tracked background work (`Workflow`/`Task`) is still producing the diff, the Stop hook defers and re-arms when it lands. An *untrackable* wait (CI, a remote queue) blocks unless the turn, still working, closes on `DO NOT CLEAR`, which defers the Critic only (`session-hygiene.md`).
 
 **Critic review.** Commit each chunk as `<type>(<scope>): … (Chunk <id>)`, or pass the review `--chunks 01,02`, or `--chunks none` for part of an unfinished one: a `final`/`cumulative` with neither stops to ask. Run `/prawduct:critic` (no args) — the SKILL infers the mode (`prawduct-hook infer-critic-mode`). A chunk's `Critic mode:` in the plan, or an explicit mode, overrides it; report overrides. Its fact is what completes the chunks it covers (`methodology/planning.md` "Chunk state"). A short plan owes fewer runs than one per chunk — `review-cycle.md`'s "When Review Is Required" row states which and when.
 
 **Resolve findings.** Consolidate before reading `.critic-findings.json` where the digest says to; inline reviews consolidate themselves. **Disposition every finding in one pass while a blocker remains:** batch the fixes and land them in the order the review's close and the gate's remedy print (`gates.FIX_ORDER`; why: `review-cycle.md` § Verify-resolutions anchoring and demotion). Fix-commit-verify per finding multiplies rounds. A likely-duplicate group (`same_defect_as`, named in NEXT-ACTION) is probably one defect: handle each group once (one fix or one decision); every id still gets its own resolution or disposition. Once zero blocking remain the review is over — then fix, accept, or file; mid-plan, NEXT-ACTION says when a fix rides the next review. Accept (won't-fix, reasoned) is the default. Record it as a fact (`prawduct-hook disposition`), then `render-dispositions` into the entry — never hand-count. Re-run the gate, don't infer a round from stale output. Document disagreements with rationale.
 
-**Reflect — now, not at session end.** Append to `.prawduct/.session-reflected`: what you expected vs. what actually happened, and the root cause or "no defect" — the two lines the gate grades — then what the chunk delivered, what the Critic caught, what surprised you. A paragraph is enough. Add a rule under `.claude/rules/learnings/` only if this cycle produced one.
+**Reflect — now, not at session end.** When something went wrong, find the root cause and put the lesson where it fires (`methodology/reflection.md`). Otherwise write nothing.
 
 **Operator verification.** Visual / live-integration chunks: enqueue in `.prawduct/operator-verification.md` and mark `Visual change: yes` — it re-checks a form the owner has seen, never a first look (`methodology/discovery.md` "See it first"). `/prawduct:pr create` blocks on pending entries when `operator_verification_required: true`.
 
@@ -125,11 +125,11 @@ Scale to chunk significance. When you can't verify, say so (Principle 5).
 
 **Complete required governance at chunk boundaries, then signal — never *ask* whether to prepare a handoff; prepare it and say so.** At a chunk boundary, or when the user switches tasks, complete in order:
 
-1. **Critic** (if medium+ and not run yet) on the uncommitted chunk — resolve blocking findings. 2. **Commit** (tests passing). 3. **Persist** pending decisions/plans to artifact files. 4. **Backlog** — file/close affected items via `/prawduct:backlog`. 5. **Reflection** — confirm `.prawduct/.session-reflected` has an entry for this chunk; add a synthesis only if a cross-cutting pattern emerged. 6. **Handoff notes** — read `.prawduct/.handoff-notes.md` before rewriting it, then reconcile to what the *next* session needs: where you stopped, what you'd do next, what would bite them. Never blind-append; the Stop hook flags a missing one.
+1. **Critic** (if medium+ and not run yet) on the uncommitted chunk — resolve blocking findings. 2. **Commit** (tests passing). 3. **Persist** pending decisions/plans to artifact files. 4. **Backlog** — file/close affected items via `/prawduct:backlog`. 5. **Handoff notes** — read `.prawduct/.handoff-notes.md` before rewriting it, then reconcile to what the *next* session needs: where you stopped, what you'd do next, what would bite them. Never blind-append; the Stop hook flags a missing one.
 
-**A chunk boundary ends the turn only when the plan is done, the next chunk needs the user, or the work cycle has reached what one review can cover** (§ above); otherwise carry on to the next chunk after steps 1-6. When the turn does end, close it with the closing line. Say `SAFE TO CLEAR` only when steps 1-6 above are done and nothing is outstanding, in flight included — that binding is what this file owes the line. A decision awaiting the user is not outstanding once step 6 records it. Its shape, trigger and failure modes are `methodology/session-hygiene.md`, and the session digest injects them into every session.
+**A chunk boundary ends the turn only when the plan is done, the next chunk needs the user, or the work cycle has reached what one review can cover** (§ above); otherwise carry on to the next chunk after steps 1-5. When the turn does end, close it with the closing line. Say `SAFE TO CLEAR` only when steps 1-5 above are done and nothing is outstanding, in flight included — that binding is what this file owes the line. A decision awaiting the user is not outstanding once step 5 records it. Its shape, trigger and failure modes are `methodology/session-hygiene.md`, and the session digest injects them into every session.
 
-The `/clear` hook regenerates `.prawduct/.session-handoff.md` — never hand-edit it — from your notes (first), `prawduct-hook plan status`, reflection, Critic findings and changed files. `prawduct-hook handoff preview` shows what the next session would get.
+The `/clear` hook regenerates `.prawduct/.session-handoff.md` — never hand-edit it — from your notes (first), `prawduct-hook plan status`, Critic findings and changed files. `prawduct-hook handoff preview` shows what the next session would get.
 
 ## Investigated Changes
 
@@ -159,7 +159,7 @@ Research scales to impact: medium (pervasive pattern, non-core dep) → quick in
 
 **Parallel chunks:** launch independent chunks as separate subagents. **Worktree-isolated (`isolation: "worktree"`) subagents read HEAD** — uncommitted artifacts are invisible; commit first or inline it in the prompt, say the prompt outranks any file. **Shared-worktree subagents share your git *index*** — `git rm` stages into *yours*, and `git add <paths>` does not scope a later `git commit`; use `git commit -- <paths>`. Prefer isolation for independent chunks. The canary may fire O(agents × edits) — expected.
 
-**Who integrates:** you, or an integrator subagent holding the one integration branch, where delegate branches merge and the heavy run happens; Critic, reflection, state and the done decision stay with you. A scratch worktree is unbound; it builds, you govern.
+**Who integrates:** you, or an integrator subagent holding the one integration branch, where delegate branches merge and the heavy run happens; Critic, state and the done decision stay with you. A scratch worktree is unbound; it builds, you govern.
 
 **A delegate's "Done" on a removal or a sweep arrives with its evidence**: ask for the falsifying output in the brief (the grep for the removed symbol returning nothing, the recount against the source you named), read it when the report lands, and don't repeat the sweep.
 

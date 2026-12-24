@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH
+from conftest import TEST_NOW_EPOCH
 
 from lib import briefing, gates, gitstate, work_unit
 
@@ -1067,18 +1067,16 @@ class TestSummarizeCriticFindings:
 # generate_session_handoff
 # --------------------------------------------------------------------------- #
 class TestGenerateSessionHandoff:
-    def test_assembles_wip_and_reflection_sections(self, tmp_path, monkeypatch):
+    def test_assembles_the_wip_section(self, tmp_path, monkeypatch):
         pr = _prawduct(tmp_path)
         (pr / "project-state.yaml").write_text(
             "work_in_progress:\n  description: ship it\n  current_chunk: C3\n"
         )
-        (pr / ".session-reflected").write_text("learned a thing during this session here")
         monkeypatch.setattr(briefing.gitstate, "_get_session_changed_files", lambda d: [])
         briefing.generate_session_handoff(tmp_path)
         text = (pr / ".session-handoff.md").read_text()
         assert "## Work In Progress" in text and "ship it" in text
         assert "**Current chunk**: C3" in text
-        assert "## Previous Session Reflection" in text and "learned a thing" in text
 
     def test_no_content_writes_nothing(self, tmp_path, monkeypatch):
         pr = _prawduct(tmp_path)
@@ -1106,7 +1104,7 @@ class TestCheckPreviousSessionGates:
 
     def _patch(self, monkeypatch, *, judgeable=True, changed=None,
                waivers=None, build_plan=True, tmp_path=None):
-        # Both halves read the session's WORK span (the helper cmd_stop's gates
+        # It reads the session's WORK span (the helper cmd_stop's gates
         # read), so the span is the one input: `judgeable` and the changed paths.
         if changed is None:
             changed = ["x.py"] if judgeable else []
@@ -1131,50 +1129,24 @@ class TestCheckPreviousSessionGates:
         self._patch(monkeypatch, judgeable=False, build_plan=False)
         assert briefing._check_previous_session_gates(tmp_path) == []
 
-    def test_missing_reflection_warns(self, tmp_path, monkeypatch):
+    def test_doc_only_work_is_silent(self, tmp_path, monkeypatch):
         _prawduct(tmp_path)
-        self._patch(monkeypatch, build_plan=False)  # isolate reflection gate
-        assert "reflection not captured" in briefing._check_previous_session_gates(tmp_path)
-
-    def test_doc_only_skips_reflection(self, tmp_path, monkeypatch):
-        _prawduct(tmp_path)
-        self._patch(monkeypatch, judgeable=False, changed=["README.md"], build_plan=False)
+        self._patch(monkeypatch, judgeable=False, changed=["README.md"], tmp_path=tmp_path)
         assert briefing._check_previous_session_gates(tmp_path) == []
-
-    def test_reflection_waiver_skips(self, tmp_path, monkeypatch):
-        _prawduct(tmp_path)
-        self._patch(monkeypatch, waivers={"reflection": "n/a"}, build_plan=False)
-        assert briefing._check_previous_session_gates(tmp_path) == []
-
-    def test_shaped_reflection_no_warning(self, tmp_path, monkeypatch):
-        pr = _prawduct(tmp_path)
-        (pr / ".session-reflected").write_text(SHAPED_REFLECTION)
-        self._patch(monkeypatch, build_plan=False)
-        assert briefing._check_previous_session_gates(tmp_path) == []
-
-    def test_a_shapeless_sixty_characters_warns(self, tmp_path, monkeypatch):
-        """The advisory grades SHAPE, as the Stop gate does — sixty characters
-        with no expected/actual and no root-cause line passed the old floor and
-        blocks at session end, which is the advisory/gate divergence this pins."""
-        pr = _prawduct(tmp_path)
-        (pr / ".session-reflected").write_text("x" * 60)
-        self._patch(monkeypatch, build_plan=False)
-        assert "reflection not captured" in briefing._check_previous_session_gates(tmp_path)
 
     def test_committed_work_with_clean_porcelain_still_warns(self, tmp_path, monkeypatch):
         """A session that committed its code has clean porcelain and a non-empty
         work span; the Stop gate blocks on the span, so the advisory must too."""
         _prawduct(tmp_path)
-        self._patch(monkeypatch, judgeable=True, build_plan=False)
-        assert "reflection not captured" in briefing._check_previous_session_gates(tmp_path)
+        self._patch(monkeypatch, judgeable=True, tmp_path=tmp_path)
+        assert "Critic review not recorded" in briefing._check_previous_session_gates(tmp_path)
 
     def test_a_bound_all_ticked_plan_arms_the_critic_advisory(self, tmp_path, monkeypatch):
         """Was `test_build_plan_with_code_and_no_findings_warns_critic`, over a
         stubbed `_has_active_build_plan_file`. A bound live plan arms the
         advisory however many boxes are ticked — a tick cannot disarm it (ST2),
         which the old unticked count did. The unbound case is the control."""
-        pr = _prawduct(tmp_path)
-        (pr / ".session-reflected").write_text(SHAPED_REFLECTION)  # silence reflection gate
+        _prawduct(tmp_path)
         self._patch(monkeypatch, build_plan=True, tmp_path=tmp_path)
         assert "Critic review not recorded" in briefing._check_previous_session_gates(tmp_path)
         monkeypatch.setattr(briefing.work_unit, "resolve", lambda d, **_k: _UNBOUND)
@@ -1183,8 +1155,7 @@ class TestCheckPreviousSessionGates:
     def test_the_advisory_and_the_stop_gate_share_one_arming_predicate(self, tmp_path, monkeypatch):
         """The briefing asks `plan_status.gate_arms` — the function `cmd_stop`
         asks — so stubbing it to False silences the advisory on a bound plan."""
-        pr = _prawduct(tmp_path)
-        (pr / ".session-reflected").write_text(SHAPED_REFLECTION)
+        _prawduct(tmp_path)
         self._patch(monkeypatch, build_plan=True, tmp_path=tmp_path)
         monkeypatch.setattr(briefing.plan_status, "gate_arms", lambda b: False)
         assert briefing._check_previous_session_gates(tmp_path) == []
@@ -1193,8 +1164,7 @@ class TestCheckPreviousSessionGates:
         """Authority fails closed: two plans claiming the branch is not "no
         plan", so the advisory the Stop gate mirrors still fires. The unbound
         case beside it is the control."""
-        pr = _prawduct(tmp_path)
-        (pr / ".session-reflected").write_text(SHAPED_REFLECTION)
+        _prawduct(tmp_path)
         self._patch(monkeypatch, build_plan=False)
         monkeypatch.setattr(briefing.work_unit, "resolve", lambda d, **_k: _BROKEN)
         assert "Critic review not recorded" in briefing._check_previous_session_gates(tmp_path)
@@ -1202,8 +1172,7 @@ class TestCheckPreviousSessionGates:
         assert briefing._check_previous_session_gates(tmp_path) == []
 
     def test_critic_waiver_skips_critic_gate(self, tmp_path, monkeypatch):
-        pr = _prawduct(tmp_path)
-        (pr / ".session-reflected").write_text(SHAPED_REFLECTION)
+        _prawduct(tmp_path)
         self._patch(monkeypatch, build_plan=True, waivers={"critic": "n/a"}, tmp_path=tmp_path)
         assert briefing._check_previous_session_gates(tmp_path) == []
 

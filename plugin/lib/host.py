@@ -22,8 +22,8 @@ than a patch at every call site:
   Stop hook's blocking exit.
 
 The experimental Codex adapter (``adapters/codex/``) uses this seam for
-SessionStart context and Stop responses. Its Stop runs the reflection gate only,
-and names every gate it leaves out (:func:`codex_stop_coverage`).
+SessionStart context and Stop responses. Its Stop runs no session-end gate, and
+names every gate it leaves out (:func:`codex_stop_coverage`).
 
 ``PRAWDUCT_HOST`` names the host, ``claude`` when unset. A host adapter's hook
 registration sets it explicitly rather than prawduct detecting the host from
@@ -31,7 +31,7 @@ its environment, because hosts export each other's variables for compatibility
 (Codex exports ``CLAUDE_PLUGIN_ROOT``), so detection would guess wrong. An
 unknown name fails closed: each hook entry point asks
 :func:`unknown_host_reason` and refuses to run. Claude has full gate coverage;
-Codex has an experimental SessionStart and a reflection-only Stop.
+Codex has an experimental SessionStart and a Stop that runs no session-end gate.
 
 This module imports nothing from ``lib``. The hook entry points load it by file
 path before ``lib`` is importable, because it is what tells them where ``lib``
@@ -63,7 +63,7 @@ BLOCK_EXIT = 2
 #: The registry gates the Codex Stop runs. Every other id in
 #: ``hooks/gates.json`` is reported uncovered, so a new gate is named there
 #: the day it is registered.
-CODEX_COVERED_STOP_GATES = frozenset({"reflection", "host"})
+CODEX_COVERED_STOP_GATES = frozenset({"host"})
 #: Checks the full Stop records without blocking. They have no registry entry,
 #: so they are named here.
 CODEX_UNCOVERED_STOP_CHECKS = ("clear-verdict", "clear-reason", "close-pointer")
@@ -713,7 +713,7 @@ def codex_stop_coverage() -> list[str]:
     Never raises: error paths append it to the block they are reporting, so an
     unreadable registry is a line in the notice.
     """
-    title = "Prawduct experimental Codex Phase 1 Stop: reflection only."
+    title = "Prawduct experimental Codex Phase 1 Stop: no session-end gate runs."
     try:
         uncovered = codex_uncovered_stop_gates()
     except (OSError, ValueError, KeyError, TypeError) as exc:

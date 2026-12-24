@@ -859,7 +859,7 @@ files to touch previews first. That framing is descriptive — the binding rule 
   `subagent-stop` reads `cwd`/`agent_type`). Every payload key, host environment variable,
   structured hook response and the Stop's blocking exit is read or written in one module,
   `plugin/lib/host.py`, chosen by `PRAWDUCT_HOST`: `claude` (the default when unset), or
-  `codex`, which is experimental and whose `stop` runs the reflection gate only, naming every gate it
+  `codex`, which is experimental and whose `stop` runs no session-end gate, naming every gate it
   leaves out. Plain text the hooks print in place (the briefing, the banner, the Stop's notes ahead of
   its block) is not routed there: Claude reads it where it is printed, and the Codex adapter
   (`adapters/codex/`) captures it. An unknown value blocks

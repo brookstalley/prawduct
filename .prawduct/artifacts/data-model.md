@@ -508,7 +508,7 @@ Committed, harness-loaded — except in a repo that keeps its learnings out of g
 (migrated with `learnings-migrate --local`), where the tree is gitignored and lives only in the
 checkout; the harness loads it from disk either way. `core.md` holds cross-cutting "When X, do Y because Z" rules, one per
 heading; each `<area>.md` carries `paths:` frontmatter and loads when a matching file is read.
-Narrative lives in `.session-reflected`, not beside the rule. (Pre-v2: `.prawduct/learnings.md` +
+Narrative lives in the commit message, not beside the rule. (Pre-v2: `.prawduct/learnings.md` +
 `learnings-detail.md`, relaid by `learnings-migrate`; a legacy repo reads UNMIGRATED until then.) Intent: the rule
 is the durable, index-surfaced artifact; the narrative is a deep-read reference, kept out of the
 hot path. Cross-linked to principles and backlog ids.
@@ -589,9 +589,9 @@ release-pending entries into fragments.
   (`active` | `resolved` | `dismissed`), and dismissal/resolution metadata. Reconciled against the
   committed answer store on each sync; dismissals are sticky per-clone.
 - **Session/gate state** — `.session-start`, `.session-base-tree`, `.session-git-baseline`,
-  `.session-reflected`, `.gates-waived`, `.session-handoff.md`, `.test-evidence.json` — all
+  `.gates-waived`, `.session-handoff.md`, `.test-evidence.json` — all
   gitignored, all reset at session `clear`. They hold the current session's identity, its diff
-  baseline, its reflection, its gate waivers, and its most recent test-run evidence.
+  baseline, its gate waivers, and its most recent test-run evidence.
 
 ## Relationships
 

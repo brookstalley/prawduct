@@ -27,10 +27,6 @@ from lib import learnings_files as lf  # noqa: E402
 #: "add a rule"/"capture learnings"/"concise standing rules").
 CARRIERS = {
     "methodology/reflection.md": "one `- ` line",
-    # No number here on purpose: this message is the REFLECTION gate's, and a
-    # character count in it reads as a length the reflection must meet
-    # (`test_reflection_gate.py::test_it_never_mentions_a_character_count`).
-    "bin/prawduct-hook": "as ONE line — the rules gate",
     "skills/janitor/SKILL.md": "as one-line rules",
     "docs/principles.md": "as one-line rules",
     "docs/project-state-keys.md": "Every rule is ONE line of at most 250 characters",

@@ -46,7 +46,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from conftest import SHAPED_REFLECTION, TEST_NOW_EPOCH, scrubbed_env  # noqa: E402
+from conftest import TEST_NOW_EPOCH, scrubbed_env  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = REPO_ROOT / "plugin"
@@ -131,10 +131,10 @@ def _change_code(repo: Path) -> None:
     _git(repo, "commit", "-q", "-m", "c2")
 
 
-def _plan_repo(tmp: Path, *, reflected: bool = True) -> Path:
-    """Judgeable code changed on a branch a build plan claims, and the Critic
-    waived. Reflected, the Stop gate passes at exit 0 and the missing forward
-    note is its advisory; unreflected, the same advisory rides the block."""
+def _plan_repo(tmp: Path, *, waived: bool = True) -> Path:
+    """Judgeable code changed on a branch a build plan claims. With the Critic
+    waived, the Stop gate passes at exit 0 and the missing forward note is its
+    advisory; unwaived, the same advisory rides the Critic's block."""
     repo = _repo(tmp)
     _git(repo, "checkout", "-q", "-b", "feature/x")
     artifacts = repo / ".prawduct" / "artifacts"
@@ -149,9 +149,8 @@ def _plan_repo(tmp: Path, *, reflected: bool = True) -> Path:
     (prawduct / ".session-git-baseline").write_text(_git(repo, "status", "--porcelain"))
     (prawduct / ".session-base-tree").write_text(_git(repo, "rev-parse", "HEAD^{tree}"))
     _change_code(repo)
-    if reflected:
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
-    (prawduct / ".gates-waived").write_text(json.dumps({"critic": "golden fixture"}))
+    if waived:
+        (prawduct / ".gates-waived").write_text(json.dumps({"critic": "golden fixture"}))
     return repo
 
 
@@ -322,8 +321,7 @@ class TestStop:
 
     @pytest.mark.parametrize("payload", sorted(_STOP_PAYLOADS))
     def test_blocking(self, tmp_path, payload):
-        repo = _repo(tmp_path)
-        _change_code(repo)
+        repo = _plan_repo(tmp_path, waived=False)
         _check(f"stop_block_{payload}", _stop(tmp_path, repo, _STOP_PAYLOADS[payload]), tmp_path)
 
     @pytest.mark.parametrize("payload", sorted(_STOP_PAYLOADS))
@@ -334,7 +332,7 @@ class TestStop:
     def test_a_block_carries_its_advisories_and_canary(self, tmp_path):
         """The block reason's later sections, in order: the advisories (here
         the missing forward note) and the compliance canary (a broad except)."""
-        repo = _plan_repo(tmp_path, reflected=False)
+        repo = _plan_repo(tmp_path, waived=False)
         (repo / "code.py").write_text(_BROAD_EXCEPT)
         result = _stop(tmp_path, repo, {})
         assert result["exit"] == 2
@@ -351,8 +349,7 @@ class TestStop:
         _check("stop_advisory_canary", result, tmp_path)
 
     def test_garbage_stdin_reads_as_no_payload(self, tmp_path):
-        repo = _repo(tmp_path)
-        _change_code(repo)
+        repo = _plan_repo(tmp_path, waived=False)
         _check("stop_block_garbage", _stop(tmp_path, repo, "not json"), tmp_path)
 
     def test_redirected_into_a_worktree(self, tmp_path):

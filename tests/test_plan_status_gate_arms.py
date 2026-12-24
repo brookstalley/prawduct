@@ -99,7 +99,7 @@ def test_a_build_plan_key_edit_cannot_disarm_a_bound_live_plan(tmp_path, spellin
     """#856, at the predicate both gates read. With a bound live plan, no spelling
     of "project-state.yaml's `build_plan:` is gone or finished" — absent, null, or
     every chunk `status: complete` — may disarm: `gate_arms` reads the binding, never
-    the state key, so the Critic and reflection gates keep full strength.
+    the state key, so the Critic gate keeps full strength.
 
     The hook-level twin (both gates, through `cmd_stop`, five spellings) is
     `tests/test_build_plan_key_gates.py`; the inverse — an unbound checkout whose

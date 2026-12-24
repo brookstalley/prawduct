@@ -47,7 +47,7 @@ from lib import learnings_files as lf  # noqa: E402
 from lib import ledger  # noqa: E402
 from lib import telemetry  # noqa: E402
 from _hook_inproc import run_hook  # noqa: E402
-from conftest import SHAPED_REFLECTION, scrubbed_env  # noqa: E402 — one home for the shape
+from conftest import scrubbed_env  # noqa: E402
 
 HOOK = _ROOT / "bin" / "prawduct-hook"
 LEDGER_REL = ".prawduct/.governance-ledger.jsonl"
@@ -85,10 +85,8 @@ def _corpus(*rules: str) -> str:
 def _repo(tmp_path: Path, *, rules: tuple[str, ...] = ()) -> Path:
     """A committed repo whose only live gate is the budget block.
 
-    No build plan (the Critic gate needs one) and a SHAPED reflection (the
-    reflection gate keys on the session's code changes, plan or no plan, and
-    grades shape), so the exit code is free to mean what the assertions below
-    say it means.
+    No build plan (the Critic gate needs one), so the exit code is free to mean
+    what the assertions below say it means.
     """
     repo = tmp_path / "repo"
     repo.mkdir(parents=True)
@@ -101,7 +99,6 @@ def _repo(tmp_path: Path, *, rules: tuple[str, ...] = ()) -> Path:
     _git(repo, "commit", "-q", "-m", "c1")
     prawduct = repo / ".prawduct"
     prawduct.mkdir(exist_ok=True)
-    (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
     (prawduct / ".session-start").write_text("")
     _base_tree(repo)
     return repo

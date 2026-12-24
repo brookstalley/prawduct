@@ -1,4 +1,4 @@
-"""The Stop hook's learnings cutover floor — the reflection gate's sibling (R4).
+"""The Stop hook's learnings cutover floor (R4).
 
 A repo still holding `.prawduct/learnings.md` and no `.claude/rules/learnings/`
 gets **nothing** loaded by the harness: to every session it reads exactly like a
@@ -39,7 +39,6 @@ _ROOT = Path(__file__).resolve().parent.parent / "plugin"
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from conftest import SHAPED_REFLECTION  # noqa: E402 — one home for the shape
 
 _hook_loader = importlib.machinery.SourceFileLoader(
     "prawduct_hook_learnings_cutover", str(_ROOT / "bin" / "prawduct-hook")
@@ -80,16 +79,11 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def _repo(tmp_path: Path) -> Path:
-    """A committed repo with a satisfied reflection gate and no build plan.
+    """A committed repo with no build plan.
 
     No build plan on purpose: the CRITIC gate needs one to block, so its absence
-    leaves this gate as the only other thing that can fire and every assertion
-    below reads the blocker it means. The reflection gate stopped needing one
-    (#685) — it fires on judgeable code whether or not a plan is active — so it
-    is silenced here the only way left, by writing a reflection that satisfies
-    its shape check. `SHAPED_REFLECTION` is that text, and it lives in
-    `conftest.py` because the shape is a governance decision every Stop-gate
-    fixture in this suite has to track.
+    leaves this gate as the only one that can fire and every assertion
+    below reads the blocker it means.
     """
     repo = tmp_path / "repo"
     repo.mkdir(parents=True)
@@ -100,7 +94,6 @@ def _repo(tmp_path: Path) -> Path:
     _git(repo, "commit", "-q", "-m", "c1")
     prawduct = repo / ".prawduct"
     prawduct.mkdir()
-    (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
     return repo
 
 
@@ -630,7 +623,6 @@ class TestEveryLearningsCheckAtStop:
         repo = tmp_path / "fresh"
         (repo / ".prawduct").mkdir(parents=True)
         _git(repo, "init", "-q", "-b", "main")
-        (repo / ".prawduct" / ".session-reflected").write_text(SHAPED_REFLECTION)
         d = repo / ".claude" / "rules" / "learnings"
         d.mkdir(parents=True)
         (d / "core.md").write_text("# core\n\n- a rule\n")
@@ -656,67 +648,6 @@ class TestEveryLearningsCheckAtStop:
         assert len(emitted) == 5, emitted
         missing = [c for c in emitted if f'"{c}"' not in gate]
         assert not missing, f"Gate 1c has no outcome for {missing}"
-
-
-class TestTheReflectionNudgeDoesNotRecreateTheLegacyFile:
-    """The Stop hook must not direct the agent to write the file it blocks on.
-
-    Both messages come out of `cmd_stop` into the same blocker list, seventy
-    lines apart: the reflection blocker said "also add it to
-    `.prawduct/learnings.md`" while the cutover floor blocks any repo holding
-    that file. An agent obeying the first recreates the corpus, `resolve()`
-    flips to `both`, the next session's floor fires, and `learnings-migrate`
-    refuses the state outright — governance manufacturing the defect it gates.
-    """
-
-    @staticmethod
-    def _reflection_blocks(tmp_path: Path) -> Path:
-        repo = _repo(tmp_path)
-        (repo / ".prawduct" / ".session-reflected").unlink()
-        artifacts = repo / ".prawduct" / "artifacts"
-        artifacts.mkdir()
-        (artifacts / "build-plan.md").write_text(
-            "# Plan\n\n## Status\n\n- [ ] Chunk 01: work\n"
-        )
-        _touch_code(repo)
-        return repo
-
-    def test_it_points_at_the_rules_files(self, tmp_path, capsys):
-        repo = self._reflection_blocks(tmp_path)
-        _rules(repo)
-        rc, err = _stop(repo, capsys)
-        assert rc == 2
-        assert "REFLECTION:" in err
-        assert ".claude/rules/learnings/core.md" in err
-        assert ".prawduct/learnings.md" not in err
-
-    def test_it_names_the_area_files_too(self, tmp_path, capsys):
-        # A rule about one area belongs in that area's file, not in the file
-        # every session pays for.
-        repo = self._reflection_blocks(tmp_path)
-        _rules(repo)
-        _, err = _stop(repo, capsys)
-        assert "area file under .claude/rules/learnings/ whose `paths:` cover it" in err
-
-    def test_an_unreadable_layout_leaves_a_path_free_pointer(
-        self, tmp_path, capsys, monkeypatch
-    ):
-        """The fallback names no path at all. A hardcoded second opinion about
-        the layout is precisely what the one-resolver rule exists to remove —
-        so when the resolver cannot answer, this says less rather than guessing.
-        """
-        from lib import learnings_files
-
-        repo = self._reflection_blocks(tmp_path)
-        monkeypatch.setattr(
-            learnings_files,
-            "resolve",
-            lambda d: (_ for _ in ()).throw(RuntimeError("resolve-boom")),
-        )
-        _, err = _stop(repo, capsys)
-        assert "REFLECTION:" in err
-        assert "this repo's learnings rules files" in err
-        assert ".prawduct/learnings.md" not in err
 
 
 class TestOneGitignorePredicate:

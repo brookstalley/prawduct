@@ -19,7 +19,7 @@
           {
             "type": "command",
             "command": "python3 \"${PLUGIN_ROOT}/stop.py\"",
-            "statusMessage": "Prawduct: experimental reflection check"
+            "statusMessage": "Prawduct: experimental Stop notice"
           }
         ]
       }

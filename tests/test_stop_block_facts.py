@@ -14,7 +14,7 @@ answer to be queryable, so:
 
 Recording is advice: it never changes the Stop exit code, and a deferred gate
 records nothing because it did not block. Fixture shape mirrors
-``tests/test_reflection_gate.py``: a real git repo, the hook called in-process.
+``tests/test_session_work_span.py``: a real git repo, the hook called in-process.
 """
 
 from __future__ import annotations
@@ -34,8 +34,8 @@ _ROOT = Path(__file__).resolve().parent.parent / "plugin"
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from conftest import SHAPED_REFLECTION  # noqa: E402
 from lib import evidence  # noqa: E402
+from lib import gates as lib_gates  # noqa: E402
 
 _hook_loader = importlib.machinery.SourceFileLoader(
     "prawduct_hook_stop_block_facts", str(_ROOT / "bin" / "prawduct-hook")
@@ -87,6 +87,17 @@ def _commit_code(repo: Path) -> None:
     _git(repo, "commit", "-q", "-m", "c2")
 
 
+def _arm_critic(repo: Path, monkeypatch) -> None:
+    """An active plan and an uncovered verdict, so judgeable work blocks."""
+    artifacts = repo / ".prawduct" / "artifacts"
+    artifacts.mkdir()
+    (artifacts / "build-plan.md").write_text("# Build Plan\n\n## Status\n- [ ] Chunk 01: Demo\n")
+    monkeypatch.setattr(
+        lib_gates, "session_review_verdict",
+        lambda *_a, **_k: {"status": "uncovered", "reason": "no composed review coverage"},
+    )
+
+
 def _stop_facts(repo: Path) -> list[dict]:
     return [
         f
@@ -101,32 +112,37 @@ def _stop(repo: Path, message: "str | None" = None) -> int:
 
 
 class TestABlockedStopIsRecorded:
-    def test_one_fact_per_blocking_gate(self, tmp_path, capsys):
+    def test_one_fact_per_blocking_gate(self, tmp_path, capsys, monkeypatch):
         repo = _repo(tmp_path)
+        _arm_critic(repo, monkeypatch)
         _commit_code(repo)
         assert _stop(repo) == 2
         facts = _stop_facts(repo)
-        assert [f["body"]["gate"] for f in facts] == ["reflection"]
-        assert facts[0]["body"]["guard"] == "stop-gate:reflection"
+        assert [f["body"]["gate"] for f in facts] == ["critic"]
+        assert facts[0]["body"]["guard"] == "stop-gate:critic"
         assert facts[0]["body"]["co_gates"] == []
 
-    def test_gates_blocking_one_stop_share_its_id_and_name_each_other(self, tmp_path, capsys):
-        """Reflection and the unmigrated-learnings gate block together: two
+    def test_gates_blocking_one_stop_share_its_id_and_name_each_other(
+        self, tmp_path, capsys, monkeypatch
+    ):
+        """The Critic and the unmigrated-learnings gate block together: two
         facts, one Stop."""
         repo = _repo(tmp_path)
+        _arm_critic(repo, monkeypatch)
         (repo / ".prawduct" / "learnings.md").write_text("# L\n\n## a rule\n")
         _commit_code(repo)
         assert _stop(repo) == 2
         facts = _stop_facts(repo)
         gates = sorted(f["body"]["gate"] for f in facts)
-        assert gates == ["learnings-unmigrated", "reflection"]
+        assert gates == ["critic", "learnings-unmigrated"]
         assert len({f["body"]["stop"] for f in facts}) == 1
         by_gate = {f["body"]["gate"]: f["body"] for f in facts}
-        assert by_gate["reflection"]["co_gates"] == ["learnings-unmigrated"]
-        assert by_gate["learnings-unmigrated"]["co_gates"] == ["reflection"]
+        assert by_gate["critic"]["co_gates"] == ["learnings-unmigrated"]
+        assert by_gate["learnings-unmigrated"]["co_gates"] == ["critic"]
 
-    def test_two_blocked_stops_are_two_events(self, tmp_path, capsys):
+    def test_two_blocked_stops_are_two_events(self, tmp_path, capsys, monkeypatch):
         repo = _repo(tmp_path)
+        _arm_critic(repo, monkeypatch)
         _commit_code(repo)
         _stop(repo)
         _stop(repo)
@@ -395,18 +411,22 @@ class TestAClearGateRecordsWhyItFired:
         assert _observed_fact(repo, "clear-reason")["reason"] == "in-this-message"
         assert "clear-reason" not in capsys.readouterr().err
 
-    def test_a_self_citation_beside_a_blocking_gate_is_recorded_apart(self, tmp_path, capsys):
-        """Reflection still blocks; the self-citation rides no block fact."""
+    def test_a_self_citation_beside_a_blocking_gate_is_recorded_apart(
+        self, tmp_path, capsys, monkeypatch
+    ):
+        """The Critic still blocks; the self-citation rides no block fact."""
         repo = _repo(tmp_path)
+        _arm_critic(repo, monkeypatch)
         _commit_code(repo)
         assert _stop(repo, SELF_CITING_TURN) == 2
         (block,) = _stop_facts(repo)
-        assert block["body"]["gate"] == "reflection"
+        assert block["body"]["gate"] == "critic"
         assert block["body"]["co_gates"] == []
         assert _observed_fact(repo, "clear-reason")["reason"] == "in-this-message"
 
-    def test_a_gate_with_no_reason_records_none(self, tmp_path, capsys):
+    def test_a_gate_with_no_reason_records_none(self, tmp_path, capsys, monkeypatch):
         repo = _repo(tmp_path)
+        _arm_critic(repo, monkeypatch)
         _commit_code(repo)
         assert _stop(repo) == 2
         (fact,) = _stop_facts(repo)
@@ -603,13 +623,13 @@ class TestNothingIsRecordedWithoutABlock:
     def test_a_clean_stop_records_nothing(self, tmp_path, capsys):
         repo = _repo(tmp_path)
         _commit_code(repo)
-        (repo / ".prawduct" / ".session-reflected").write_text(SHAPED_REFLECTION)
         assert _stop(repo, SAFE_TURN) == 0
         assert _stop_facts(repo) == []
 
-    def test_a_deferred_gate_records_nothing(self, tmp_path, capsys):
-        """RUNNING + DO NOT CLEAR defers the reflection gate: it did not block."""
+    def test_a_deferred_gate_records_nothing(self, tmp_path, capsys, monkeypatch):
+        """RUNNING + DO NOT CLEAR defers the Critic gate: it did not block."""
         repo = _repo(tmp_path)
+        _arm_critic(repo, monkeypatch)
         _commit_code(repo)
         assert _stop(repo, DNC_TURN) == 0
         assert _stop_facts(repo) == []
@@ -618,6 +638,7 @@ class TestNothingIsRecordedWithoutABlock:
 class TestRecordingIsAdvice:
     def test_a_store_failure_keeps_the_block_and_says_so(self, tmp_path, capsys, monkeypatch):
         repo = _repo(tmp_path)
+        _arm_critic(repo, monkeypatch)
         _commit_code(repo)
         monkeypatch.setattr(
             evidence, "append_fact",
@@ -660,6 +681,7 @@ class TestEdges:
 
     def test_an_unexpected_error_while_recording_keeps_the_block(self, tmp_path, capsys, monkeypatch):
         repo = _repo(tmp_path)
+        _arm_critic(repo, monkeypatch)
         _commit_code(repo)
 
         def boom(*a, **k):
@@ -694,8 +716,8 @@ class TestEdges:
     def test_evidence_list_shows_both(self, tmp_path, capsys):
         repo = _repo(tmp_path)
         evidence.append_session_start(repo)
-        evidence.append_stop_block(repo, ["reflection"])
+        evidence.append_stop_block(repo, ["critic"])
         assert evidence.evidence_cmd(repo, ["list"]) == 0
         out = capsys.readouterr().out
         assert "session-start" in out
-        assert "guard=stop-gate:reflection" in out
+        assert "guard=stop-gate:critic" in out

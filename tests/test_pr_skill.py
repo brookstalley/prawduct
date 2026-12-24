@@ -20,7 +20,7 @@ import pytest
 
 from _hook_inproc import Answer, run_hook as _run_in_process, write_mock_git
 
-from conftest import SHAPED_REFLECTION, scrubbed_env
+from conftest import scrubbed_env
 
 REPO_ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK_PATH = REPO_ROOT / "bin" / "prawduct-hook"
@@ -78,8 +78,6 @@ class TestStopAsksNothingOfAPr:
     def test_a_pr_with_no_evidence_file_does_not_block_and_runs_no_gh(self, tmp_path: Path):
         prawduct = tmp_path / ".prawduct"
         prawduct.mkdir()
-        # Satisfy the reflection gate so nothing else can block this Stop.
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         gh_log = tmp_path.parent / "gh_calls.log"
 
         result = run_hook("stop", tmp_path, gh_log=gh_log)
@@ -115,7 +113,6 @@ class TestStopAsksNothingOfAPr:
         is no gate left for it to waive."""
         prawduct = tmp_path / ".prawduct"
         prawduct.mkdir()
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".gates-waived").write_text(json.dumps({"pr": "merge is not happening today"}))
 
         result = run_hook("stop", tmp_path)
@@ -140,8 +137,8 @@ class TestStopAsksNothingOfAPr:
         assert "pr" not in module._WAIVER_KEY_BY_GATE.values()
         assert "pr" in module._RETIRED_WAIVER_KEYS
         # A rewritten waiver file drops the retired key rather than carrying it.
-        footer = module._waiver_footer(["critic"], False, {"pr": "old", "reflection": "kept"})
-        assert '"pr"' not in footer and '"reflection"' in footer
+        footer = module._waiver_footer(["critic"], False, {"pr": "old", "learnings": "kept"})
+        assert '"pr"' not in footer and '"learnings"' in footer
 
     def test_the_gate_registry_names_no_pr_gate(self):
         registry = json.loads((REPO_ROOT / "hooks" / "gates.json").read_text())

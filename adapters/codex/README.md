@@ -11,15 +11,13 @@ invalid canonical root fails the hook with an experimental unavailability notice
 on stderr before any session state changes. `startup` and `clear` create a session boundary;
 `resume` and `compact` continue it. Missing or other sources are refused before
 session state changes. Stop runs `python3 "${PLUGIN_ROOT}/stop.py"` and evaluates
-reflection only. Every Stop names each gate this experimental Phase 1 spike does
+no session-end gate. Every Stop names each gate this experimental Phase 1 spike does
 not cover, read from the canonical `plugin/hooks/gates.json`. When the canonical
 plugin is missing or broken, Stop blocks with the reason. Both hooks are silent in
 a repository without `.prawduct/`. Both need the Python version the canonical
 plugin needs: they re-run under one when it is installed, and otherwise
-SessionStart says governance is off and Stop fails without blocking. Commits that
-another session makes in the same checkout count as this session's, and a move
-into another worktree is not announced. A missing reflection blocks with exit 2 and stderr until `.prawduct/.session-reflected`
-contains the required reflection lines.
+SessionStart says governance is off and Stop fails without blocking. A move
+into another worktree is not announced.
 
 The hook emits an experimental briefing, the existing banner, governance digest,
 session briefing, and `core.md` learnings. A context overflow notice is placed

@@ -1,11 +1,11 @@
 """A turn that is still working defers the session-end gates; a turn that
 hands the session over may not say DO NOT CLEAR.
 
-The Stop hook fires at every turn end; its reflection and Critic gates are about
+The Stop hook fires at every turn end; its Critic gate is about
 SESSION end. A turn whose close says ``RUNNING`` and ``DO NOT CLEAR`` — on the
 one line the methodology now prescribes, or in the older three-paragraph
-block sessions on an older digest still write — is the agent's own statement that it is still working, so those
-two gates defer through the same exit-0 path the in-flight-background-work
+block sessions on an older digest still write — is the agent's own statement that it is still working, so that
+gate defers through the same exit-0 path the in-flight-background-work
 deferral uses. Every other gate keeps blocking, and every uncertain reading of
 the turn keeps blocking, because this relaxes an authority gate and authority
 fails closed.
@@ -40,7 +40,6 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SHAPED_REFLECTION
 from lib import gates, host, standing_block
 from test_plugin_runtime import _make_session_start, run_plugin_hook
 
@@ -809,12 +808,12 @@ class TestTurnDeclaresInFlight:
         )
 
     def test_deferred_gate_ids_are_the_registrys_session_end_gates(self):
-        """The set names real gate ids, and only the two session-end ones — a
+        """The set names real gate ids, and only the session-end one — a
         typo here would silently defer nothing, a widening would defer a gate the
         ruling kept blocking."""
         registry = json.loads((PLUGIN / "hooks" / "gates.json").read_text())
         ids = {g["id"] for g in registry["gates"]}
-        assert gates.VERDICT_DEFERRED_GATES == {"reflection", "critic"}
+        assert gates.VERDICT_DEFERRED_GATES == {"critic"}
         assert gates.VERDICT_DEFERRED_GATES <= ids
 
 
@@ -823,15 +822,12 @@ class TestTurnDeclaresInFlight:
 # ---------------------------------------------------------------------------
 
 
-def _plan_repo(tmp_path: Path, *, reflected: bool) -> Path:
-    """Active plan + code diff: the Critic gate blocks. ``reflected=False`` makes
-    the reflection gate block too."""
+def _plan_repo(tmp_path: Path) -> Path:
+    """Active plan + code diff: the Critic gate blocks."""
     prawduct = tmp_path / ".prawduct"
     artifacts = prawduct / "artifacts"
     artifacts.mkdir(parents=True)
     (artifacts / "build-plan.md").write_text("# Build Plan\n\n## Status\n- [ ] Chunk 1\n")
-    if reflected:
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
     (prawduct / ".session-git-baseline").write_text("")
     _make_session_start(prawduct)
     return prawduct
@@ -845,7 +841,7 @@ def _blocked_section(stderr: str) -> str:
 
 class TestStopDefersOnTheVerdict:
     def test_dnc_defers_the_critic_gate(self, tmp_path):
-        _plan_repo(tmp_path, reflected=True)
+        _plan_repo(tmp_path)
         result = run_plugin_hook(
             "stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(DNC_TURN)
         )
@@ -856,41 +852,39 @@ class TestStopDefersOnTheVerdict:
         assert "background task" not in result.stderr
         assert "deferred: [prawduct" in result.stderr and "critic-review" in result.stderr
 
-    def test_a_one_line_dnc_close_defers_both_gates(self, tmp_path):
+    def test_a_one_line_dnc_close_defers_the_gate(self, tmp_path):
         """The close the digest now prescribes: one line, last."""
-        _plan_repo(tmp_path, reflected=False)
+        _plan_repo(tmp_path)
         result = run_plugin_hook(
             "stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(DNC_LINE)
         )
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert "says RUNNING and closed on DO NOT CLEAR" in result.stderr
-        assert "gate: reflection" in result.stderr
         assert "gate: critic-review" in result.stderr
 
     def test_a_one_line_safe_close_defers_nothing(self, tmp_path):
         """Control for the test above: the same fixture blocks on SAFE TO CLEAR."""
-        _plan_repo(tmp_path, reflected=False)
+        _plan_repo(tmp_path)
         result = run_plugin_hook(
             "stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(SAFE_LINE)
         )
         assert result.returncode == 2, (result.stdout, result.stderr)
         assert "GATES DEFERRED" not in result.stderr
 
-    def test_asks_after_a_dnc_close_still_defer_both_gates(self, tmp_path):
+    def test_asks_after_a_dnc_close_still_defer_the_gate(self, tmp_path):
         """The asks come last now; the close above them still defers."""
-        _plan_repo(tmp_path, reflected=False)
+        _plan_repo(tmp_path)
         result = run_plugin_hook(
             "stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(DNC_ASKS)
         )
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert "says RUNNING and closed on DO NOT CLEAR" in result.stderr
-        assert "gate: reflection" in result.stderr
         assert "gate: critic-review" in result.stderr
 
     def test_a_fenced_quotation_of_the_layout_defers_nothing(self, tmp_path):
         """A turn that quotes the close-then-asks layout in a fence and closes
-        COMPLETE · SAFE TO CLEAR is a session end: both gates still block."""
-        _plan_repo(tmp_path, reflected=False)
+        COMPLETE · SAFE TO CLEAR is a session end: the gate still blocks."""
+        _plan_repo(tmp_path)
         result = run_plugin_hook(
             "stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(FENCED_LAYOUT_THEN_SAFE)
         )
@@ -900,7 +894,7 @@ class TestStopDefersOnTheVerdict:
     def test_a_blockquoted_layout_then_a_safe_close_defers_nothing(self, tmp_path):
         """The finding's class at the layer it was reported: a quoted layout
         (here a blockquote, which no fence check sees) must not defer."""
-        _plan_repo(tmp_path, reflected=False)
+        _plan_repo(tmp_path)
         text = f"The new shape:\n\n> {_DNC_CLOSE}\n\n> **Needs you:**\n> 1. {_ASK}\n\n{SAFE_LINE}"
         result = run_plugin_hook(
             "stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(text)
@@ -911,7 +905,7 @@ class TestStopDefersOnTheVerdict:
     def test_a_blockquoted_layout_then_prose_defers_nothing(self, tmp_path):
         """The case a close-after-the-header check cannot see: the quoted layout
         is followed by prose, not by the turn's own close."""
-        _plan_repo(tmp_path, reflected=False)
+        _plan_repo(tmp_path)
         text = (f"The new shape:\n\n> {_DNC_CLOSE}\n\n> **Needs you:**\n> 1. {_ASK}\n\n"
                 "Does that read better?")
         result = run_plugin_hook(
@@ -922,38 +916,25 @@ class TestStopDefersOnTheVerdict:
 
     def test_the_same_asks_without_the_header_defer_nothing(self, tmp_path):
         """Control for the test above: only the header opens the asks block."""
-        _plan_repo(tmp_path, reflected=False)
+        _plan_repo(tmp_path)
         result = run_plugin_hook(
             "stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(DNC_ASKS_NO_HEADER)
         )
         assert result.returncode == 2, (result.stdout, result.stderr)
         assert "GATES DEFERRED" not in result.stderr
 
-    def test_dnc_defers_the_reflection_gate(self, tmp_path):
-        # No build plan, so no Critic gate: reflection is the only blocker.
-        prawduct = tmp_path / ".prawduct"
-        prawduct.mkdir()
-        (prawduct / ".session-git-baseline").write_text("")
-        _make_session_start(prawduct)
-        blocked = run_plugin_hook("stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(SAFE_TURN))
-        assert blocked.returncode == 2 and "REFLECTION" in blocked.stderr, blocked.stderr
-        result = run_plugin_hook("stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(DNC_TURN))
-        assert result.returncode == 0, (result.stdout, result.stderr)
-        assert re.search(r"deferred: \[prawduct[^\n]*gate: reflection", result.stderr)
-
-    def test_dnc_defers_both_gates_together(self, tmp_path):
-        _plan_repo(tmp_path, reflected=False)
+    def test_a_bold_dnc_close_defers_the_gate(self, tmp_path):
+        _plan_repo(tmp_path)
         result = run_plugin_hook(
             "stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(DNC_BOLD_TURN)
         )
         assert result.returncode == 0, (result.stdout, result.stderr)
-        assert "gate: reflection" in result.stderr
         assert "gate: critic-review" in result.stderr
 
     def test_deferral_rearms_on_the_next_turn(self, tmp_path):
         """Stateless: a DO NOT CLEAR Stop followed by a SAFE TO CLEAR Stop on the
         same fixture blocks — the verdict defers, it does not waive."""
-        _plan_repo(tmp_path, reflected=True)
+        _plan_repo(tmp_path)
         first = run_plugin_hook("stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(DNC_TURN))
         assert first.returncode == 0, first.stderr
         second = run_plugin_hook("stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(SAFE_TURN))
@@ -984,7 +965,7 @@ class TestStopStillBlocks:
         ],
     )
     def test_blocks_exactly_as_before(self, tmp_path, stdin):
-        _plan_repo(tmp_path, reflected=True)
+        _plan_repo(tmp_path)
         result = run_plugin_hook("stop", tmp_path, git_status=_CODE_DIFF, stdin=stdin)
         assert result.returncode == 2, (result.stdout, result.stderr)
         assert "CRITIC" in _blocked_section(result.stderr)
@@ -992,7 +973,7 @@ class TestStopStillBlocks:
 
     @pytest.mark.non_root
     def test_unreadable_transcript_with_no_field_blocks(self, tmp_path):
-        _plan_repo(tmp_path, reflected=True)
+        _plan_repo(tmp_path)
         transcript = tmp_path / "t.jsonl"
         transcript.write_text("\x00 not json\n")
         transcript.chmod(0o000)
@@ -1016,7 +997,6 @@ class TestStopStillBlocks:
         artifacts.mkdir(parents=True)
         (artifacts / "build-plan.md").write_text("# Build Plan\n\n## Status\n- [ ] Chunk 1\n")
         (prawduct / "learnings.md").write_text("# L\n\n## a rule\n")
-        (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
         (prawduct / ".session-git-baseline").write_text("")
         _make_session_start(prawduct)
         result = run_plugin_hook(
@@ -1070,9 +1050,9 @@ class TestClearVerdictGate:
         assert "CLEAR VERDICT" not in result.stderr
 
     def test_a_handed_over_dnc_defers_no_session_end_gate(self, tmp_path):
-        """The old dodge: YOUR TURN + DO NOT CLEAR used to defer the Critic and
-        reflection gates. Now both fire beside the contradiction."""
-        _plan_repo(tmp_path, reflected=False)
+        """The old dodge: YOUR TURN + DO NOT CLEAR used to defer the Critic
+        gate. Now it fires beside the contradiction."""
+        _plan_repo(tmp_path)
         result = run_plugin_hook(
             "stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(ASK_DNC_TURN)
         )
@@ -1080,13 +1060,12 @@ class TestClearVerdictGate:
         blocked = _blocked_section(result.stderr)
         assert "gate: clear-verdict" not in blocked
         assert "gate: critic-review" in blocked
-        assert "gate: reflection" in blocked
         assert "GATES DEFERRED" not in result.stderr
 
     def test_background_work_defers_the_gates_and_the_contradiction_blocks_nothing(self, tmp_path):
         """In-flight work defers every session-end blocker, and the
         contradiction no longer blocks in their place."""
-        _plan_repo(tmp_path, reflected=True)
+        _plan_repo(tmp_path)
         stdin = _payload(
             COMPLETE_DNC_TURN,
             background_tasks=[{"id": "t-1", "type": "subagent", "agent_type": "Explore"}],
@@ -1140,7 +1119,7 @@ class TestClearVerdictGate:
     def test_a_self_citation_does_not_keep_a_deferred_stop_blocked(self, tmp_path):
         """Background work defers every session-end blocker, and the
         self-citation no longer blocks in their place."""
-        _plan_repo(tmp_path, reflected=True)
+        _plan_repo(tmp_path)
         stdin = _payload(
             _block("YOUR TURN", "SAFE TO CLEAR", "the questions are in this message."),
             background_tasks=[{"id": "t-1", "type": "subagent", "agent_type": "Explore"}],
@@ -1155,7 +1134,7 @@ class TestClearVerdictGate:
         registry = json.loads((PLUGIN / "hooks" / "gates.json").read_text())
         ids = {g["id"] for g in registry["gates"]}
         assert ids, "the registry read came back empty"
-        assert "reflection" in ids  # control: a blocking gate is listed
+        assert "critic" in ids  # control: a blocking gate is listed
         assert "clear-reason" not in ids
         assert "clear-verdict" not in ids
 
@@ -1309,7 +1288,7 @@ class TestABlockSaysHowToAnswerIt:
         assert "before the asks" in sentence, sentence
 
     def test_a_gate_block_says_it_before_the_items(self, tmp_path):
-        _plan_repo(tmp_path, reflected=True)
+        _plan_repo(tmp_path)
         result = run_plugin_hook("stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(SAFE_TURN))
         assert result.returncode == 2, (result.stdout, result.stderr)
         assert_block_says_how_to_answer(result.stderr)
@@ -1318,7 +1297,7 @@ class TestABlockSaysHowToAnswerIt:
 
     def test_a_turn_that_does_not_block_is_not_told(self, tmp_path):
         """Control: the deferred Stop exits 0 and prints no block, so no answer line."""
-        _plan_repo(tmp_path, reflected=True)
+        _plan_repo(tmp_path)
         result = run_plugin_hook("stop", tmp_path, git_status=_CODE_DIFF, stdin=_payload(DNC_TURN))
         assert result.returncode == 0, (result.stdout, result.stderr)
         assert "Do not repeat your answer" not in result.stderr + result.stdout

@@ -2256,7 +2256,7 @@ def chunks_first_built_in(
 
 
 def gate_arms(binding: "work_unit.Binding") -> bool:
-    """Whether the Stop hook's Critic and reflection gates arm for this checkout (ST2).
+    """Whether the Stop hook's Critic gate arms for this checkout (ST2).
 
     The one predicate both the Stop hook and the briefing's previous-session
     check read, so the two never disagree. It is binding-derived and reads no
@@ -2267,9 +2267,8 @@ def gate_arms(binding: "work_unit.Binding") -> bool:
     disarm it; only archiving the plan (or the branch losing its claim) does.
 
     So nothing commit-derived may feed it — not :func:`built_chunks`, not
-    :func:`built_not_done_notice`. A chunk's last commit lands BEFORE its review
-    and its reflection; a gate reading commits once switched the blocking gates
-    off for the whole complete-but-unmerged window, silently.
+    :func:`built_not_done_notice`. A chunk's last commit lands BEFORE its
+    review; a gate reading commits once switched the blocking gate off for the whole complete-but-unmerged window, silently.
     """
     if binding.state == "broken":
         return True

@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 
 from _hook_inproc import run_hook
-from conftest import SHAPED_REFLECTION, scrubbed_env, suite_now
+from conftest import scrubbed_env, suite_now
 from lib import boundary_coverage as bc
 from lib import critic_consolidate, critic_mode, gates, pr_gate
 from test_cumulative_gate import _commit, _fact, _git, _resolution, _run_gate, _tree
@@ -363,7 +363,6 @@ class TestStatusReaders:
 
 def _arm_stop(repo: Path) -> None:
     prawduct = repo / ".prawduct"
-    (prawduct / ".session-reflected").write_text(SHAPED_REFLECTION)
     (prawduct / ".session-git-baseline").write_text("")
     ts = suite_now() - timedelta(seconds=60)
     (prawduct / ".session-start").write_text(ts.strftime("%Y-%m-%dT%H:%M:%SZ"))

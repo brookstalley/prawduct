@@ -238,13 +238,11 @@ class TestSingleReadingCurrentChunk:
             tmp_path,
             "# Build Plan — Done (2026-07-26)\n\n## Status\n\n- [x] Chunk 01: A\n",
         )
-        (tmp_path / ".prawduct" / ".session-reflected").write_text("did the thing")
         briefing.generate_session_handoff(tmp_path)
         handoff = (tmp_path / ".prawduct" / ".session-handoff.md").read_text()
         assert "## Work In Progress" in handoff
         assert "**Current chunk**: finished\n" in handoff
         assert "**Current chunk**: Chunk" not in handoff
-        assert "did the thing" in handoff
 
     def test_handoff_names_the_open_chunk_of_an_unfinished_plan(self, tmp_path: Path):
         """The control for the test above: the same plan with its box unticked

@@ -64,7 +64,7 @@ if str(_PLUGIN_ROOT) not in sys.path:
 #:   clocks equal, a commit made after a session starts is in that session (the walk's bound is
 #:   `moved_at < started_at`, so an equal instant counts as in-session). History that must
 #:   PRECEDE the session is dated before it explicitly (:func:`pre_session_git_env`, or
-#:   `test_reflection_gate.py`'s `_Session`, which pins its start ten minutes ahead). Every commit
+#:   `test_session_work_span.py`'s `_Session`, which pins its start ten minutes ahead). Every commit
 #:   made under it carries the SAME date, as commits made within one second already did: a test
 #:   about commit-time ORDER sets its own dates. Noon UTC, so a local calendar date read from it
 #:   is the same day in every zone from UTC-11 to UTC+11; not epoch 0, which reads as "no
@@ -616,23 +616,6 @@ V2_MANIFEST = {
     "commit_reviewed": "abc", "files_reviewed": ["x.py"],
     "scope": "demo", "model": "opus",
 }
-
-
-#: A `.session-reflected` body that SATISFIES the Stop hook's reflection gate.
-#:
-#: The gate grades shape, not length (`lib/gates.reflection_shape`): the text
-#: must name what was expected and what was actual, plus a root cause or its
-#: explicit absence. Every fixture that wants the reflection gate quiet writes
-#: this string, from ONE definition — the shape is a governance decision that
-#: will move again, and forty hand-written variants of it is forty edits and
-#: thirty-nine chances to write one that no longer passes.
-#:
-#: A fixture that wants the gate to FIRE writes its own text and says why, so
-#: the two intents are never confused by a reader skimming for this name.
-SHAPED_REFLECTION = (
-    "Expected the chunk to land with the suite green; actual: it did, "
-    "no surprises. No defect.\n"
-)
 
 
 @pytest.fixture(autouse=True, scope="session")

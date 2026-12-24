@@ -165,13 +165,14 @@ class TestBundledData:
     def test_gates_json_well_formed(self):
         data = json.loads(GATES_JSON.read_text())
         gates = data["gates"]
-        assert {g["id"] for g in gates} >= {"reflection", "critic"}
+        assert {g["id"] for g in gates} >= {"learnings-unmigrated", "critic"}
         # The PR-review gate left with the PR reviewer (#1129); an entry would
         # attribute blocks to a gate that can no longer fire.
         assert "pr" not in {g["id"] for g in gates}
         # #301 retired the trivial gate; a registry entry would announce and
         # attribute a gate that can no longer fire.
         assert "trivial" not in {g["id"] for g in gates}
+        assert "reflection" not in {g["id"] for g in gates}
         for g in gates:
             assert g["name"] and g["since"] and g["summary"]
             parts = g["since"].split(".")
@@ -179,7 +180,7 @@ class TestBundledData:
 
     def test_parse_gates_reads_registry(self, banner):
         ids = {g["id"] for g in banner.parse_gates(ROOT)}
-        assert {"reflection", "critic"} <= ids
+        assert {"learnings-unmigrated", "critic"} <= ids
 
 
 # =============================================================================
@@ -543,7 +544,7 @@ class TestGateAttributionHelpers:
     def test_load_registry_reads_real_gates(self, hook_mod):
         reg = hook_mod._load_gate_registry()
         assert reg["critic"]["name"] == "critic-review"
-        assert reg["reflection"]["since"] == "1.0.0"
+        assert reg["learnings-unmigrated"]["since"] == "3.6.0"
 
     def test_manifest_version_matches_file(self, hook_mod):
         assert hook_mod._plugin_manifest_version() == PLUGIN_VERSION
@@ -891,7 +892,7 @@ def test_every_attributed_gate_id_has_a_registry_row():
 
     attributed = literal_ids | set(record_lint._BUDGET_CHECKS)
     # Reachability: the scan must have found the sites it exists to check.
-    assert {"reflection", "critic", "learnings-unmigrated", "learnings-over-budget", "host"} <= attributed
+    assert {"critic", "learnings-unmigrated", "learnings-over-budget", "host"} <= attributed
     registered = {g["id"] for g in json.loads(GATES_JSON.read_text())["gates"]}
     missing = sorted(attributed - registered)
     assert not missing, (

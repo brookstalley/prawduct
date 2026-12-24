@@ -2294,7 +2294,7 @@ class TestLearningsFormat:
         _rules(repo, "core.md", ["- short rule", "", "The story of how we learned it."])
 
         found = _checks(self._lint_budget(repo, base), "learnings-rule-body")
-        assert len(found) == 1 and ".session-reflected" in found[0]["detail"]
+        assert len(found) == 1 and "commit message" in found[0]["detail"]
 
     def test_a_frozen_corpus_passes_what_it_already_held(self, tmp_path):
         """Not compacted yet: the old long rules and bodies are not this

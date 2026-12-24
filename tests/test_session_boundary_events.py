@@ -4,8 +4,8 @@
 point, and its SessionStart matcher (`startup|resume|clear`) could not tell them
 apart. So `claude --resume` — a *continuation*, where the transcript is restored
 and nothing was lost — ran a full boundary reset: it folded `.handoff-notes.md`
-into a handoff for a session that had not ended, archived `.session-reflected`
-away mid-session, and re-captured all three session anchors (which silently
+into a handoff for a session that had not ended, and re-captured all three
+session anchors (which silently
 NARROWS the session Critic gate's jurisdiction to work done after the resume).
 
 The split is by matcher, not by parsing the event payload — the matcher already
@@ -89,7 +89,6 @@ DOCUMENTED_SOURCES = ("startup", "resume", "clear", "compact", "fork")
 # Session-scoped evidence a continuation must never destroy.
 SESSION_EVIDENCE = (
     ".handoff-notes.md",
-    ".session-reflected",
     ".session-start",
     ".session-git-baseline",
     ".session-base-tree",
@@ -113,7 +112,6 @@ def _seed_session(tmp_path: Path) -> Path:
         "- **Language**: Python\n"
     )
     (prawduct / ".handoff-notes.md").write_text("forward notes: pick up chunk 02\n")
-    (prawduct / ".session-reflected").write_text("reflection: the chunk went fine\n")
     (prawduct / ".session-start").write_text("2026-07-27T06:00:00Z")
     (prawduct / ".session-git-baseline").write_text(" M some/file.py\n")
     (prawduct / ".session-base-tree").write_text("a" * 40)
@@ -160,22 +158,6 @@ class TestBriefOnlyPreservesSessionEvidence:
         assert res.returncode == 0, res.stderr
         assert not (prawduct / ".session-handoff.md").is_file(), (
             "a continuation must not generate a session handoff"
-        )
-
-    def test_resume_leaves_the_live_reflection_where_the_gate_reads_it(self, tmp_path):
-        """A continuation must not move the running session's reflection out from
-        under it — the reflection gate would then see nothing.
-
-        The archive half is a re-introduction guard: nothing writes that file
-        any longer, and a continuation is the worst place for a revival, because
-        the session it would empty is still running.
-        """
-        prawduct = _seed_session(tmp_path)
-        res = run_plugin_hook("clear", tmp_path, "--session-start", "--brief-only")
-        assert res.returncode == 0, res.stderr  # see note above: no free pass on exit 2
-        assert "the chunk went fine" in (prawduct / ".session-reflected").read_text()
-        assert not (prawduct / "reflections.md").exists(), (
-            "nothing archives reflections any more — a continuation least of all"
         )
 
     def test_boundary_still_resets_without_the_flag(self, tmp_path):
@@ -236,83 +218,44 @@ class TestBriefOnlyStillOrients:
 
 
 # =============================================================================
-# The handoff is the ONLY thing that carries a reflection across a boundary
+# What a boundary deletes, and what it keeps because nothing carried it
 # =============================================================================
 
 
-class TestTheHandoffIsTheOnlyCarrier:
-    """The reflections archive is gone; the generated handoff replaced it.
-
-    That makes an ORDERING the whole contract: `_boundary_close_session`
-    generates the handoff — which reads `.session-reflected` — and only then
-    unlinks the file. Swap the two statements and the boundary still exits 0,
-    still deletes the file, and hands the next session a handoff with no
-    reflection in it: a silent permanent loss with nothing on stderr. Nothing but
-    a test can see that, because both orders are locally coherent.
-    """
-
-    def test_the_handoff_carries_the_reflection_and_the_file_is_then_gone(self, tmp_path):
+class TestWhatTheBoundaryDeletes:
+    def test_a_leftover_reflection_is_deleted_and_never_handed_on(self, tmp_path):
+        """Nothing writes `.session-reflected` any more. One an earlier version
+        left behind goes at the next boundary, and its text goes nowhere."""
         prawduct = _seed_session(tmp_path)
+        (prawduct / ".session-reflected").write_text("reflection: the chunk went fine\n")
         res = run_plugin_hook("clear", tmp_path, "--session-start")
         assert res.returncode == 0, res.stderr
-
-        handoff = prawduct / ".session-handoff.md"
-        assert handoff.is_file(), "a boundary must generate the handoff"
-        text = handoff.read_text()
-        # The ORDER pin: this text is only reachable while the file still exists,
-        # so a delete moved ahead of the generation turns exactly this red.
-        assert "## Previous Session Reflection" in text
-        assert "the chunk went fine" in text
-
-        assert not (prawduct / ".session-reflected").is_file(), (
-            "the boundary consumes the reflection once the handoff has carried it"
-        )
-
-    def test_an_unreadable_reflection_is_kept_and_named(self, tmp_path):
-        """Deletion keys on DELIVERY, never on "a handoff was attempted".
-
-        The archive used to be the second carrier; with it gone, an unreadable
-        reflection that the boundary deleted anyway would be lost permanently
-        and silently (the file is gitignored). A Critic review found the
-        delete unconditional; this pins the rule the notes already follow.
-        """
-        prawduct = _seed_session(tmp_path)
-        (prawduct / ".session-reflected").write_bytes(b"\xff\xfe not utf-8 \x80")
-        res = run_plugin_hook("clear", tmp_path, "--session-start")
-        assert res.returncode == 0, res.stderr
-        assert (prawduct / ".session-reflected").is_file(), (
-            "an unreadable reflection must be KEPT — nothing carried it"
-        )
+        assert not (prawduct / ".session-reflected").exists()
         handoff = (prawduct / ".session-handoff.md").read_text()
-        assert "## Previous Session Reflection" not in handoff
-        # Continuity fact for the incoming agent, on stdout.
-        assert "did NOT reach this handoff" in res.stdout
-        assert "not valid UTF-8" in res.stdout
+        assert "pick up chunk 02" in handoff, "control: the forward notes were carried"
+        assert "the chunk went fine" not in handoff + res.stdout + res.stderr
+        assert not (prawduct / "reflections.md").exists()
 
-    def test_a_handoff_that_cannot_be_written_keeps_the_reflection(self, tmp_path):
-        """The write path fails soft; the reflection must not pay for it."""
+    def test_a_handoff_that_cannot_be_written_keeps_the_notes(self, tmp_path):
+        """The write path fails soft; the forward notes must not pay for it."""
         prawduct = _seed_session(tmp_path)
         # A directory where the handoff file goes: the atomic write raises.
         (prawduct / ".session-handoff.md").mkdir()
         res = run_plugin_hook("clear", tmp_path, "--session-start")
         assert res.returncode == 0, res.stderr
-        assert (prawduct / ".session-reflected").is_file(), (
-            "a reflection whose handoff was never written must be KEPT"
+        assert (prawduct / ".handoff-notes.md").is_file(), (
+            "notes whose handoff was never written must be KEPT"
         )
-        assert "did NOT reach this handoff" in res.stdout
-        # And the other session files still go: the keep is targeted, not a stall.
+        # And the session files still go: the keep is targeted, not a stall.
         # (`.gates-waived`, not `.session-start` — the clear re-stamps the latter
         # right after the boundary, so its presence says nothing about deletion.)
         assert not (prawduct / ".gates-waived").is_file()
 
-    def test_a_handoff_generation_that_raises_keeps_the_reflection(self, tmp_path, monkeypatch, capsys):
-        """The arm the original finding named FIRST: `_briefing()` (an
-        incomplete install) or `generate_session_handoff` raising. The boundary
-        catches it and must then keep the reflection — nothing carried it. In-
-        process, because a raise inside the hook cannot be staged from outside;
-        red-verified against `handoff = HandoffResult(False, absent, absent)`
-        initialised before the try, which the exception arm would then consume.
-        """
+    def test_a_handoff_generation_that_raises_keeps_the_notes(self, tmp_path, monkeypatch, capsys):
+        """`_briefing()` (an incomplete install) or `generate_session_handoff`
+        raising: the boundary catches it and must keep the notes, because
+        nothing carried them. In-process, because a raise inside the hook cannot
+        be staged from outside."""
         prawduct = _seed_session(tmp_path)
 
         def _raise():
@@ -320,32 +263,12 @@ class TestTheHandoffIsTheOnlyCarrier:
 
         monkeypatch.setattr(_hook, "_briefing", _raise)
         _hook._boundary_close_session(tmp_path, prawduct)
-        out = capsys.readouterr()
-        assert (prawduct / ".session-reflected").is_file(), (
-            "a reflection whose handoff generation raised must be KEPT"
+        assert (prawduct / ".handoff-notes.md").is_file(), (
+            "notes whose handoff generation raised must be KEPT"
         )
-        assert "could not generate the session handoff" in out.err
-        assert "did NOT reach this handoff" in out.out
+        assert "could not generate the session handoff" in capsys.readouterr().err
         # The keep is targeted: the rest of the boundary still runs.
         assert not (prawduct / ".gates-waived").is_file()
-
-    def test_the_boundary_writes_no_reflections_archive(self, tmp_path):
-        """The archive step is deleted, not relocated (discovery §5).
-
-        Paired with the test above so the two cannot both be satisfied by a
-        boundary that does nothing: that one proves the reflection was READ and
-        delivered, this one that it was not also written to a second home.
-        """
-        prawduct = _seed_session(tmp_path)
-        res = run_plugin_hook("clear", tmp_path, "--session-start")
-        assert res.returncode == 0, res.stderr
-        assert not (prawduct / "reflections.md").exists(), (
-            "no reflections archive may be written at a session boundary"
-        )
-        assert "could not archive .session-reflected" not in res.stderr, (
-            "the boundary must not narrate an archive step it no longer has: "
-            f"{res.stderr}"
-        )
 
 
 # =============================================================================
@@ -1033,23 +956,33 @@ class TestBoundaryDependentInterpretation:
         )
 
     def test_continuation_does_not_warn_about_the_running_session(self, tmp_path):
-        """`_check_previous_session_gates` reads `.session-reflected` /
-        `.gates-waived` / the change baseline and reports them as a *finished*
+        """`_check_previous_session_gates` reads `.gates-waived` and the change
+        baseline and reports them as a *finished*
         session's record. On a continuation they belong to the session still
         running, so the warning would blame work that has not reached its close —
         repeatedly, since `compact` can fire many times in one session."""
         prawduct = _seed_session(tmp_path)
-        # Mid-session state that WOULD trip the gate check at a boundary: a
-        # too-short reflection, with the waiver file removed so nothing excuses it.
-        (prawduct / ".session-reflected").write_text("wip\n")
+        # Mid-session state that WOULD trip the gate check at a boundary: an
+        # unreviewed change under an active plan, with the waiver file removed
+        # so nothing excuses it. No base tree, so the span is the porcelain's.
+        (prawduct / "artifacts" / "build-plan.md").write_text(
+            "# Build Plan\n\n## Status\n- [ ] Chunk 1\n"
+        )
         (prawduct / ".gates-waived").unlink()
+        (prawduct / ".session-base-tree").unlink()
 
-        res = run_plugin_hook("clear", tmp_path, "--session-start", "--brief-only")
+        res = run_plugin_hook(
+            "clear", tmp_path, "--session-start", "--brief-only", git_status=" M src/app.py"
+        )
         assert res.returncode == 0, res.stderr
         assert "Previous session had unmet governance" not in res.stdout, (
             "a continuation must not report the running session as a previous "
             "session with unmet gates"
         )
+        # Control: at a boundary the same state is a finished session's.
+        res = run_plugin_hook("clear", tmp_path, "--session-start", git_status=" M src/app.py")
+        assert res.returncode == 0, res.stderr
+        assert "Previous session had unmet governance" in res.stdout, res.stdout
 
 
 # =============================================================================

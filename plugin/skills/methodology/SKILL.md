@@ -11,7 +11,7 @@ This repo is governed by **Prawduct** — it turns product ideas into well-built
 - `building` → `${CLAUDE_SKILL_DIR}/../../methodology/building.md` — read before writing any code against a build plan. Then match rigor to risk and run `/prawduct:critic` after medium+ work, as the plan's "Done when" steps direct.
 - `discovery` → `${CLAUDE_SKILL_DIR}/../../methodology/discovery.md` — ask the fewest questions that most change the outcome. If the repo has existing docs/code but a template-default `project-state.yaml` (the **DISCOVERY NOT CAPTURED** nudge), run the guide's reconciliation mode — backfill from the material, don't re-interview.
 - `planning` → `${CLAUDE_SKILL_DIR}/../../methodology/planning.md` — artifact templates ship at `${CLAUDE_SKILL_DIR}/../../templates/`; generate in dependency order.
-- `reflection` → `${CLAUDE_SKILL_DIR}/../../methodology/reflection.md` — reflect at work boundaries, not only session end; close the loop from observation to changed behavior.
+- `reflection` → `${CLAUDE_SKILL_DIR}/../../methodology/reflection.md` — reflect at work boundaries; close the loop from observation to changed behavior.
 - `session-hygiene` → `${CLAUDE_SKILL_DIR}/../../methodology/session-hygiene.md` — how a turn ends: the one closing line (`RUNNING`·`YOUR TURN`·`COMPLETE`, then `SAFE TO CLEAR`·`DO NOT CLEAR`, then a reason) with any asks for the user after it, ending the turn, what a live review or an in-flight delegate does to the clear verdict, and the forward notes.
 - `delegation` → `${CLAUDE_SKILL_DIR}/../../methodology/delegation.md` — before splitting work across subagents, and when a tangent arrives mid-chunk.
 - `principles` → `${CLAUDE_SKILL_DIR}/../../docs/principles.md`
@@ -33,7 +33,7 @@ Every unit of work follows **understand → plan → build → verify → Critic
 - `/prawduct:methodology session-hygiene` — when closing a turn that ends a work cycle or leaves work outstanding
 - `/prawduct:methodology delegation` — before splitting work across subagents
 
-The principles guide every decision — read the full set, where the count and the groups are defined rather than restated, with `/prawduct:methodology principles`. How the agent communicates and acts while applying them — advisor first (expert take before compliance), verify don't guess, stress-test before agreeing, frame decisions — is the stance block in the always-injected session digest (`methodology/session-digest.md`). Governance is enforced structurally: the plugin's Stop hook runs the Critic + reflection gates at session end, so judgeable code changed this session with no shaped reflection blocks the session, as does a change against an active build plan with no review.
+The principles guide every decision — read the full set, where the count and the groups are defined rather than restated, with `/prawduct:methodology principles`. How the agent communicates and acts while applying them — advisor first (expert take before compliance), verify don't guess, stress-test before agreeing, frame decisions — is the stance block in the always-injected session digest (`methodology/session-digest.md`). Governance is enforced structurally: the plugin's Stop hook runs the Critic gate at session end, so judgeable code changed this session against an active build plan with no review blocks the session.
 
 Operational procedures — runbooks for incident response, deploy/rollback, release, disaster
 recovery, maintenance and field service — are authored with `/prawduct:runbook`, against the
