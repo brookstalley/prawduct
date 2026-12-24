@@ -91,10 +91,19 @@ raises, restates or re-derives them.
   directory holding a `pyproject.toml`, `setup.py` or `setup.cfg`) or under its `src/`, outside a
   test directory; a tree put on the import path some other way is not seen. An import
   under `if TYPE_CHECKING:` is exempt. Under P2 an autouse fixture counts when it is in a `conftest.py`
-  and imports any first-party module, and a package `__init__` counts when it imports every one of
+  and imports a first-party module, and a package `__init__` counts when it imports every one of
   its submodules and has at least three. P3 counts in conftests, fakes and helpers, whether the
   clock is called or handed on (`default_factory=datetime.now`), but not in a test module's own
   tests. Interval clocks (`time.monotonic`, `time.perf_counter`) are not ambient reads.
+- Under P1 and an autouse P2, an import counts only if it adds a dependency. One the conftest already
+  loads by another top-level import, its own or that of a conftest above it in the same project, adds
+  none. The imports a change adds do not excuse each other, so two new ones that load each other are
+  both reported. Nor does a product import that may not run (in a branch, a `try` or a function), or a
+  module name two projects in the repo share.
+- An import guarded by `if "app.db" in sys.modules:`, or by a `sys.modules.get(...)` that found the
+  module, runs only where a test already loaded that module, so it does not count. This is how an autouse
+  fixture resets or patches a module without making every test load it. Any other condition still counts:
+  a fixture that skips the tests with some marker runs for all the rest.
 - A changed code file under a test tree that is not Python is never counted as passed: the review
   record answers no count for it, and `/prawduct:janitor`'s scan lists it. It adds no line to the
   review, where it would repeat on every change.
