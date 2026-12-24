@@ -31,9 +31,11 @@ A review dispatched by an older version still consolidates, and old facts still 
 ## Consumer note
 A large or risky Critic review now runs two reviewers instead of three. Reviews no longer raise findings
 about a build plan's file paths or norm list, a change fragment's format, late-requirement records or
-retired phrases; the PR check still refuses a malformed change fragment. They also no longer ask for a
-recorded reason behind a new dependency or pattern, whether you investigated a change's consumers, for
-missing error handling or logging, or whether a capability traces to a requirement. In a verify round, a fix with no
-test is an observation, not a blocker. `prawduct-hook verify-records` still runs, but `--chunk` and
+retired phrases; the PR check still refuses a malformed change fragment. They also no longer ask
+why a dependency or pattern was chosen (an unlisted dependency or an unrecorded architectural decision still
+blocks), whether you investigated a change's consumers, about missing error handling or logging, about
+collections that grow without limit, or whether a capability traces to a requirement. They still raise a
+broad catch that logs nothing, a read whose cost grows with the data, and a new capability whose failure
+nobody could notice. In a verify round, a fix with no test is an observation, not a blocker. `prawduct-hook verify-records` still runs, but `--chunk` and
 `--scope` do nothing and will be removed in the next major version. A `Retires:` line on a norm is no
 longer read, and a `prawduct:allow prawduct/retired-claim-survives` comment can be deleted.

@@ -174,7 +174,7 @@ Allowed values: `code` | `doc-only` | `cleanup` | `designer-handoff` | `cumulati
 
 ### Forward-References to Not-Yet-Created Files
 
-The Critic's ref-drift check (Goal 2) verifies backticked file paths in the current chunk's section exist on disk. A chunk that *creates* a file legitimately names a nonexistent path — prefix it with the word **`new`** on the same line ("new `skills/foo/bar.md`") and the verifier skips the existence check for it. Paths in future-chunk sections are never checked. Omit the prefix on a created file and you'll get a spurious BLOCKING ref-drift finding; the fix is the one-word prefix, not weakening the check.
+No review checks that the paths a plan names exist. To check one chunk's yourself, run `prawduct-hook verify-chunk-refs <chunk>`; it skips a path written after the word **`new`** ("new `skills/foo/bar.md`"), which is how a chunk names a file it will create.
 
 ### Foreign API Verification
 

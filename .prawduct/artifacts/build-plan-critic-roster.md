@@ -58,12 +58,12 @@ weakened" as a blocker at every stage, and every gate outside review.
 **Constraints:** deletions only, no new backlog items. A review dispatched by the old version and
 consolidated by the new one still completes: the roster is read from its own manifest.
 
-**Inferred:** Goals 5 and 6 go with the role that held them, in every mode, except the goals-and-rulings
+**Inferred, then confirmed by the owner:** Goals 5 and 6 go with the role that held them, in every mode, except the goals-and-rulings
 check. `retired-claim-survives` goes with the other record checks, although a 2026-11 ruling closed #641
 by pointing at it; it has raised nothing in this repo's store. The `Retires:` field it read goes with it:
 an amendment now corrects every copy of the old phrase itself. Goal 6's one bullet that kept finding real
-defects, a new capability with no way to detect its failure, stays in Goal 5 and still blocks. All three
-are listed for the owner's veto.
+defects, a new capability with no way to detect its failure, stays in Goal 5 and still blocks. The owner
+said yes to all three on 2026-12-24 (`.prawduct/owner-rulings.md`).
 
 **Level:** High.
 

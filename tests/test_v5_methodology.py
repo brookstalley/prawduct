@@ -1933,7 +1933,7 @@ LAST_MEASURED_TOKENS = {
     # +20 on 2026-12-17 (review-loop-gaps Chunk 02, owner ruling 2026-12-17), DECLARED: "Chunk state" states
     # `--chunks none`, the one exception to its own span rule; this section is the rule's cited home.
     # -16 on 2026-12-24 (quiet-advisories): the missing-artifact advisory is gone; doctor's check is named.
-    "methodology/planning.md": 5978,
+    "methodology/planning.md": 5924,
     # 4529 -> 4644 on 2026-08-19, and this is the new control's FIRST firing:
     # the assertion went red the moment the file changed without its reading,
     # carrying the number to write. Cause — Critic R-7, the unpriceable-ledger
