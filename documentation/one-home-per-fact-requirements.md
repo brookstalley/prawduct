@@ -46,7 +46,7 @@ This matters most for agents. An agent that greps for a module name and finds a 
 ### Why prawduct makes it worse
 
 - **Checks reward writing, and nothing rewards consolidating.**
-  - The reflection gate blocks session end until a reflection is captured.
+  - The reflection gate blocked session end until a reflection was captured (removed 2026-12-24).
   - The Critic's drift check (`skills/critic/review-protocol.md` § Everything Is Coherent) grades a description that no longer matches the code as a WARNING. The cheapest fix is to update the copy, which keeps the copy alive.
   - The janitor's Artifact Fitness theme does look for redundant documentation, but only a human can start the janitor.
 - **Principle 13 (Coherent Artifacts) depends on diligence.** It asks the builder to check whether other artifacts need updating whenever one changes. That works for five documents. It doesn't work for five hundred, because the number of pairs to check grows much faster than the number of documents.
@@ -148,7 +148,7 @@ The closed document must record where each item went. Closing with nothing to mo
 
 **R11 — Home before writing:** Before a builder adds a statement to any governance doc, it must name the statement's kind and home. If the home is code, a test or a config file, the statement goes there or nowhere.
 - `methodology/building.md` § The Build Cycle must state this next to the comment rule, because that's where a builder is when it's about to write.
-- A check that something was written, the reflection gate included, must accept a record of where the content went, or one line saying there was nothing new.
+- A check that something was written must accept a record of where the content went, or one line saying there was nothing new.
 
 ## Dependencies
 

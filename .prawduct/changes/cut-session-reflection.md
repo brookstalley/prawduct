@@ -12,8 +12,8 @@ it into the generated handoff. An audit of the mechanism found nothing that used
 the mechanism is removed and nothing replaces it.
 
 The Stop hook's other gates are unchanged, so changed code with no build plan no longer blocks a Stop
-by itself. The session's authored work span, which the reflection gate shared, stays: the Critic gate, the learnings gates, the dropped-commit note and the forward-note advisory
-read it. The `RUNNING` · `DO NOT CLEAR` close now defers one gate, the Critic's. The experimental
+by itself. The session's authored work span, which the reflection gate shared, stays: the Critic gate,
+the learnings gates, the dropped-commit note and the forward-note advisory read it. The `RUNNING` · `DO NOT CLEAR` close now defers one gate, the Critic's. The experimental
 Codex Stop ran only the reflection gate, so it runs none, never blocks on one, and says so.
 
 `methodology/reflection.md` stays as the learning-loop guide: when to look back, how to find a root

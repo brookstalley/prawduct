@@ -79,8 +79,8 @@ say yes; corroborated by the existing briefing worktree warning). This is the HI
 open assumption in `artifacts/build-plan-worktree-compat.md`.
 
 **Verify (from inside the worktree):**
-- `prawduct-hook` resolves `.prawduct/` to the worktree: `.critic-findings.json`,
-  `.session-reflected`, and `.test-evidence.json` written here are the ones the
+- `prawduct-hook` resolves `.prawduct/` to the worktree: `.critic-findings.json`
+  and `.test-evidence.json` written here are the ones the
   Stop gate and `check-cumulative-critic` read (no false block).
 - `/prawduct:critic` runs and records findings in the worktree's `.prawduct/`.
 - `/prawduct:pr create` finds the cumulative record and proceeds — no
