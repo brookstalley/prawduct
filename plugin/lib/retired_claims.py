@@ -335,6 +335,13 @@ def _matches(
     ``excluded`` defaults to the lines of every ``Retires:`` field in ``text``,
     so a declaration is never its own survivor — in a file or in an issue body
     alike. The state file passes its own ``retires:`` spans instead."""
+    folded = text.casefold()
+    # Most files hold no copy of most phrases, so the pattern runs only where the phrase's key word
+    # is, and the line index is built only for a text with a match.
+    present = [d for d in declarations if _key_word(d.phrase).casefold() in folded]
+    found_in = [(d, list(_pattern(d.phrase).finditer(text))) for d in present]
+    if not any(matches for _decl, matches in found_in):
+        return []
     lines = text.splitlines()
     if excluded is None:
         excluded = {
@@ -345,8 +352,8 @@ def _matches(
         starts.append(starts[-1] + len(line))
     hits: list[tuple[int, _Declaration]] = []
     seen: set[tuple[int, str]] = set()
-    for decl in declarations:
-        for found in _pattern(decl.phrase).finditer(text):
+    for decl, matches in found_in:
+        for found in matches:
             index = bisect.bisect_right(starts, found.start()) - 1
             if index in excluded or (index, decl.phrase) in seen:
                 continue
