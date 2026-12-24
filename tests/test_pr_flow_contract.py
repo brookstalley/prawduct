@@ -341,6 +341,27 @@ class TestEveryRerunRunsTheFlakyTestsBullet:
             assert "Step 1d's **Flaky tests** bullet on it" in line, line[:120]
 
 
+class TestThePreferenceRowsDecideWhoOpensAPr:
+    """An owner who set `PR creation` or `PR merge` to `automatic` was still
+    asked, because the always-injected digest said not to open a PR unless asked
+    and only `/prawduct:pr` read the rows. Each guide that says when to open or
+    merge a PR defers to them, and keeps the ask where no row allows it."""
+
+    @pytest.mark.parametrize(
+        ("guide", "start", "still_asks"),
+        [
+            ("session-digest.md", "- **Feature-branch medium+ work.**", "allows, else ask"),
+            ("building.md", "**Open and merge as `project-preferences.md`", "with no row, ask"),
+        ],
+    )
+    def test_the_guide_defers_to_the_rows(self, guide, start, still_asks):
+        text = (PLUGIN / "methodology" / guide).read_text()
+        assert text.count(start) == 1
+        rule = " ".join(text[text.index(start):].split("\n- ")[0].split("\n\n")[0].split())
+        assert "`project-preferences.md`" in rule
+        assert still_asks in rule
+
+
 class TestStepOneNamesTheRecorder:
     """Step 1 tells the caller to run the suite; it must also name the command
     that RECORDS one, because the two are the same command and only one of them

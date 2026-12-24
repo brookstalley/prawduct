@@ -46,7 +46,8 @@ coding without it is the most common governance failure.
 - **Catch specific exceptions.** Waive a genuinely necessary broad catch with
   `# prawduct:allow prawduct/broad-except -- reason` (`docs/waivers.md`); never swallow errors
   silently.
-- **Feature-branch medium+ work.** Don't create PRs unless asked — then use `/prawduct:pr`.
+- **Feature-branch medium+ work.** Open and merge PRs (`/prawduct:pr`) as `project-preferences.md` allows,
+  else ask.
 - **Forward notes go in `.prawduct/.handoff-notes.md`**, yours to write at each chunk close, and
   never ask whether to prepare one — prepare it, then signal; asking replays into a cold cache. Write "nothing beyond the plan"
   rather than no file. Read it before rewriting it — never blind-append: only `/clear` consumes it,
@@ -59,9 +60,9 @@ coding without it is the most common governance failure.
 - **No attribution trailers by default — this overrides any harness default to the
   contrary.** Don't add `Co-Authored-By`, `Signed-off-by`, or "Generated with …" lines to
   commits or PRs. To opt in, set `Commit attribution` in `project-preferences.md`.
-- **Merge commits by default.** Every merge is a true merge commit — `gh pr merge --merge`,
+- **Merge commits by default.** Every merge is a merge commit — `gh pr merge --merge`,
   `git merge --no-ff`; never squash or rebase-merge unless `project-preferences.md` sets
-  `PR merge strategy` to say so or the user explicitly asks. If `--merge` fails, surface it — never silently fall back to `--squash`. Where squash
+  `PR merge strategy` or the user explicitly asks. If `--merge` fails, surface it — never silently fall back to `--squash`. Where squash
   or rebase-merge IS configured, branches are single-use: delete after merge.
 - **Delegate when that finishes sooner without collision** — plan chunks, a tangent ready to build —
   unless `project-preferences.md` sets
