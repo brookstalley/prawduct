@@ -1,0 +1,106 @@
+---
+artifact: build-plan
+version: 2
+scope: untracked-learnings-base
+branch: fix/untracked-learnings-base
+base: develop
+working-branches: []
+last_validated: 2026-12-25
+depends_on:
+  - artifact: architecture
+governed_by:
+  - artifact: architecture
+    dispositions:
+      - "authority fails closed; advice fails soft → conforms: with no session-start record the gate cannot be sure, so a file over the default cap still blocks and a deleted record clears nothing; the write at session start is on the advice side and fails soft with a note"
+      - "Prawduct must never be specific to Python → inapplicable, because the gate reads rules files and project state, never product code"
+      - "every fact has one home → conforms: `budget_in_force` stays the one home for the ceiling in force, and the Stop gate and `learnings-compact` both ask it"
+      - "the plugin writes nothing into a governed repo except its own state; local-first → conforms: the record is prawduct's own gitignored session state under `.prawduct/`, written atomically, and no network call is added"
+      - "an independent reviewer never mutates the session it reviews; Prawduct never implements; method is advice → inapplicable, because none of those surfaces change"
+  - artifact: nonfunctional-requirements
+    dispositions:
+      - "review wall-clock is a P0 constraint → inapplicable, because no review path changes"
+      - "proportionality ratchets both ways → conforms: no control is added; an existing gate's comparison gains the witness it lacked for files git does not track, and what it buys is the false block it removes"
+      - "state-file growth is an advisory → conforms under that norm's owner exception of 2026-09-24: the learnings gate still blocks, and `core.md`'s cap still moves only with an `owner_approved` date"
+      - "review rigor is stage-keyed → inapplicable, because no review's severity or scope changes"
+  - artifact: observability-strategy
+    dispositions:
+      - "text emitted into a governed product names no prawduct-internal identifier → conforms: the new messages give the reason in plain words and name no requirement, chunk or backlog id"
+      - "severity prefixes and channel split; single ledger writer → conforms: a failed write is a `NOTE:` on stderr, SessionStart's stdout does not change, and the ledger is not touched"
+partition: 01 delegated — one Opus-class delegate at high effort in an isolated worktree; the coordinator integrates on this branch
+---
+
+# Build plan: the learnings budget gate has a base for files git does not track
+
+## Goals
+
+**Response taken:** Proceed, citing #1394 and the owner's instruction of 2026-12-25 in `.prawduct/owner-rulings.md`
+("Please launch an opus/high subagent to fix 1394"). The owner said to fix it and who builds it. The owner did not rule on
+the design.
+
+**Why:** the `learnings-over-budget` Stop gate reads both sides of its comparison from git's base tree. A rules file git
+does not track has no entry there, so it always reads as grown from nothing. A `project-state.yaml` git does not track has
+none either, so an `owner_approved:` raise never counts and the 12 KB default always governs. A repo that gitignores both,
+which a public repo with private learnings does on purpose, is blocked every session once `core.md` passes 12 KB, with
+nothing edited, and the remedy the gate names cannot work. `learnings-compact` asks the same question the same way.
+
+**Success:** in a repo that gitignores `.claude/rules/` and `.prawduct/project-state.yaml`, a session that begins on the
+fixed plugin is not charged for a rules file it did not grow, and a raise that was present when the session began counts.
+The cap is still enforced there: growth during the session past the budget blocks, and a raise written during the session
+does not count until the next one. A repo that tracks both files behaves as before.
+
+**What stays:** both rules the gate enforces. Growth is charged against the session's start. A raise counts only once it
+predates the session, so an agent cannot raise the cap in the session that needs it. No cap's value changes.
+
+**Constraints:**
+- `.session-base-tree` keeps its content and meaning; several gates read it as a bare tree id.
+- Session start stays fast and never breaks (`nonfunctional-requirements.md`): no git call per rules file, no heavy import
+  on the boundary path, a failed write is a note, and SessionStart's stdout is byte-identical.
+- One home for the ceiling in force, so the Stop gate and `learnings-compact` cannot disagree.
+
+**The record is a persisted format, so its questions are listed before its fields.** It must answer three: what size was
+this rules file when the session began; which budgets did project state declare then; and was a record taken at all. Its
+readers are the Stop gate and `learnings-compact`, both through `record_lint`. It is session state: rewritten at every
+session boundary, kept across a continuation, read by no later session and no other version. A record this code cannot
+read counts as no record.
+
+**Inferred (the coordinator's design, proposed, not the owner's):**
+- For a file git does not track, the base is what was recorded when the session began. Chosen over two simpler fixes. One
+  lets today's declaration govern whenever the state file is untracked, which lets an agent raise the cap in the session
+  that needs it. The other reports an untracked rules file as unchecked, which leaves the cap unenforced in those repos;
+  a note nobody read is how `core.md` regrew before the gate measured against HEAD.
+- With no record (a session that began before this fix, a failed write, a deleted record) the verdict is today's: a file
+  over the default cap blocks. #1394 asked for this case to say so without blocking. The architecture norm says a gate
+  that cannot be sure prefers to block, and a record whose absence clears the gate could be deleted to clear it. What
+  changes there is the message: it says what is unknown and what clears it (the next session start, or bringing the file
+  under the cap), and does not offer a raise that cannot count.
+- #1193 (growth that arrived through a pull) is not fixed here: same gate, different cause.
+
+**Level:** Medium. The delegate's report on where the record lives, and on what an already-onboarded repo sees when the
+plugin starts writing it, is what would raise it.
+
+## Verification Strategy
+
+Regression tests in a fixture repo that gitignores its rules and its project state, shown red against the unfixed code
+first: the unedited over-cap file with a raise present at session start, growth during the session, a raise written during
+the session, no record, a deleted record, a rules file created during the session, and the ceiling `learnings-compact`
+computes. This repo tracks its own rules, so a run against it shows only that tracked behaviour did not move. The
+delegate runs narrow selections and the whole-tree guards; the declared suite runs once on this branch, at the boundary.
+
+## Build Chunks
+
+### Chunk 01: a session-start record stands in for the base of a file git does not track
+
+- **Description:** the session boundary records, for the learnings gate, the size of each rules file and the declared
+  budgets that the base tree cannot supply; `_check_learnings_budget` and the ceiling in force read that record where the
+  tree has no entry; with no record the finding stands and its message says what clears it.
+- **Depends on:** none
+- **Deliverables:** `plugin/lib/record_lint.py`; `plugin/lib/learnings_compact.py`; the session-boundary write in
+  `plugin/bin/prawduct-hook`; the session-file lists and ignore entries if the record is a new file; the prose that
+  restates the rule (`plugin/docs/project-state-keys.md` and wherever a whole-repo grep finds it);
+  `.prawduct/changes/untracked-learnings-base.md`
+- **Tests:** the cases in the verification strategy; existing tracked-repo tests unchanged
+- **Acceptance criteria:** the success line above, and the no-record case as inferred
+- **Done when:**
+  1. Acceptance criteria met; the declared suite runs once on this branch and is recorded (the boundary run)
+  2. Committed as `fix(untracked-learnings-base): … (Chunk 01)`, then `/prawduct:critic cumulative` run and blocking
+     findings resolved
