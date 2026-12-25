@@ -186,7 +186,8 @@ class TestPairingDecision:
             tmp_path, "verify-resolutions", version=DEV, verified_mode=mode,
         )
         assert not paired
-        assert "first verify-resolutions round" in reason and "cumulative or chunk" in reason
+        assert reason == cc.NATIVE_REVIEW_LATER_VERIFY
+        assert "follows another verify-resolutions round" in reason
 
     @pytest.mark.parametrize("verified", [None, "", 7, "a mode nobody wrote"])
     def test_a_verified_review_whose_mode_cannot_be_read_still_pairs(self, tmp_path, verified):
@@ -1963,7 +1964,7 @@ class TestAVerifyPassClearsANativeBlocker:
         assert second["manifest"]["verifies"] == first["id"]
         assert "native_review" not in second["manifest"]
         [note] = [n for n in second["notes"] if n.startswith("native review not paired")]
-        assert "first verify-resolutions round" in note
+        assert note == f"native review not paired: {cc.NATIVE_REVIEW_LATER_VERIFY}"
 
 
 class TestTheDataModelNamesTheNativeFactKeys:

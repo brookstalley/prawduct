@@ -19,7 +19,8 @@ review's blocking findings included, because those are findings of the earlier r
 it off. Released builds never paired and still do not.
 
 What is given up: a defect that a second or later fix introduces is not read by the native review until
-the branch's next boundary review.
+the branch's next paired boundary review. A repeat boundary review that carries files forward from the
+last one does not pair, as before.
 
 ## Consumer note
 On a development build, the second and later fix rounds of a review are shorter and no longer wait for a

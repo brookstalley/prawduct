@@ -4118,8 +4118,8 @@ NATIVE_REVIEW_FORBIDDEN = ("--fix", "--comment", "--post", "max", "ultra")
 NATIVE_REVIEW_INNER_MODES = ("chunk", "verify-resolutions")
 #: Why a second or later fix round does not pair: the dispatch says it in a note.
 NATIVE_REVIEW_LATER_VERIFY = (
-    "only the first verify-resolutions round after a cumulative or chunk review "
-    "pairs, and this one follows another verify-resolutions round"
+    "this verify-resolutions round follows another verify-resolutions round, "
+    "and only the first one pairs"
 )
 
 

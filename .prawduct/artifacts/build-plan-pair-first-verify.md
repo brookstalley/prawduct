@@ -53,7 +53,7 @@ how a later verify round checks the fixes to them: they are findings of the earl
 already hold (mode, the review each verifies, and whether a `native` block is present).
 
 **Tradeoff accepted (owner, 2026-12-25):** defects a second or later fix introduces are no longer read by the native
-review before the next boundary review. In simulation over the trial's rounds the shape keeps 58 of the 72 blocking
+review before the next paired boundary review (a repeat boundary review that carries files forward does not pair). In simulation over the trial's rounds the shape keeps 58 of the 72 blocking
 findings raised on rounds that would have happened anyway. The simulation used the data that suggested the shape.
 
 **Inferred:**
@@ -61,6 +61,10 @@ findings raised on rounds that would have happened anyway. The simulation used t
   review this round verifies is not itself a verify round", which leaves everything the ruling did not name as it was.
 - A later verify round's dispatch says in a note why it did not pair, as a development build's unpaired `cumulative` does.
 - The audit's suggestion that a native finding outside product source never gates is not built: the owner was not asked.
+- The rule reads only the verified review's mode, which is wider than the ruling's "the same run of fixes" in two ways the
+  review named. Work dispatched as a verify round after a verify round that left nothing open does not pair. And a first
+  verify round that closed with its native list unread still ends the pairing for the rounds after it. Both follow the
+  ruling's words; #1372's checkpoint should count unread first rounds apart from first rounds that found nothing.
 
 **Level:** Medium.
 
