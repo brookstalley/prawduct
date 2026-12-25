@@ -462,9 +462,8 @@ class TestReach:
 
         def same_second(project_dir):
             store = real(project_dir)
-            for fact in store.get("facts") or []:
-                fact["ts"] = "2026-11-13T00:00:00Z"
-            return store
+            stamped = [{**f, "ts": "2026-11-13T00:00:00Z"} for f in store.get("facts") or []]
+            return {**store, "facts": stamped}
 
         monkeypatch.setattr(compare.evidence, "read_facts", same_second)
         assert compare.main([str(repo)]) == 0
