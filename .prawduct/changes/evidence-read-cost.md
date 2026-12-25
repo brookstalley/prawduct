@@ -23,9 +23,14 @@ On this repo's 21 MB store the Stop hook went from 3.7 s to 2.6 s, session start
 
 Callers now share the facts they read. The test suite fails any test whose code writes to one.
 
+A new review fact no longer carries a copy of the record check's results (`record_lint`), which no code
+read. What the check found is still on the fact, as findings and observations with `source: record-lint`.
+Facts already in a store keep the copy and read as before.
+
 Part of #1398, which stays open: what one read costs still grows with the store. The options for
-bounding that, with one proposed, are in `documentation/issues/1398-design.md`.
+bounding that, and the owner's decision to wait, are in `documentation/issues/1398-design.md`.
 
 ## Consumer note
 The Stop hook, session start, `/prawduct:pr`'s hygiene check and `test-status` are faster in a repo with
-a large evidence store. Nothing about the store changes.
+a large evidence store. New review facts are smaller; nothing in an existing store is
+rewritten.

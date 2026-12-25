@@ -8342,9 +8342,8 @@ def build_fact_body(
         "findings": findings,
         "counts": {"blocking": blocking, "warning": warning, "note": note},
         # What the reviewer DEMOTED — real, worth reading, and deliberately not
-        # work the record demands. Carried on the same terms as ``record_lint``
-        # below: data ABOUT the review, not a finding IN it. It never reaches
-        # ``counts``, so it cannot move a verdict, and no gate reads it —
+        # work the record demands. Data ABOUT the review, not a finding IN it: it
+        # never reaches ``counts``, so it cannot move a verdict, and no gate reads it —
         # ``coverage_algebra`` walks ``findings`` alone. What it buys is an id a
         # later verify pass can name, and a demotion rate that is a query over
         # the store rather than a number the reviewer asserts about its own output.
@@ -8359,9 +8358,8 @@ def build_fact_body(
         # `not-resolved`; readers keep accepting them, and nothing writes them.
         "scope_chosen_by": manifest.get("scope_chosen_by"),
         # Why no scope was recorded, when none was: a short cause code (the
-        # set is `_unresolved_scope_cause`'s), queryable from the store like
-        # `record_lint` below, and the work-unit binding's own sentence beside
-        # it. Facts from before `scope_reason` carry the code alone.
+        # set is `_unresolved_scope_cause`'s), queryable from the store,
+        # and the work-unit binding's own sentence beside it. Facts from before `scope_reason` carry the code alone.
         "scope_unresolved_cause": manifest.get("scope_unresolved_cause"),
         "scope_reason": manifest.get("scope_reason"),
         "base_extended_from": manifest.get("base_extended_from"),
@@ -8372,13 +8370,11 @@ def build_fact_body(
         # fields carries `chunk` alone; its fact keeps that reading.
         **_fact_chunk_fields(manifest),
         "base_reviewed": manifest.get("base_reviewed"),
-        # The record-lint control's YIELD, carried from the dispatch manifest
-        # into the fact so it is queryable rather than printed and forgotten
-        # (`nonfunctional-requirements.md` § Direction — a control born after
-        # 2026-07-29 emits its yield at birth, or it can only ever be defended
-        # on principle instead of retired on evidence). No gate reads this copy:
-        # its results reach `findings` above, through `record_lint_partial`.
-        "record_lint": manifest.get("record_lint"),
+        # The manifest's `record_lint` block is deliberately not copied here:
+        # every gate parses every fact, and nothing read the copy. What the
+        # control yielded stays a query over the store: a result this review
+        # recorded is an entry above whose `source` is `RECORD_LINT_SOURCE`. An
+        # older fact may still carry the block; nothing may depend on it.
         # A cumulative's span, the review it was bounded from, and why it ran
         # full when it did — so review-stats can split the two and the decline
         # codes are countable. Absent on every other mode, and on a fact from
