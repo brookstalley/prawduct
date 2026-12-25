@@ -75,6 +75,22 @@ read counts as no record.
   under the cap), and does not offer a raise that cannot count.
 - #1193 (growth that arrived through a pull) is not fixed here: same gate, different cause.
 
+**Decisions made mid-build:**
+- The record is a new session file, `.prawduct/.session-learnings-base.json`, because no existing one can carry it without
+  changing what its readers get. It holds each rules file's path and size and the declared budgets without their `reason`
+  text. An already-onboarded repo sees it as untracked, with the usual `.gitignore` drift advisory, until
+  `prawduct-hook update-gitignore` adds the line. Settled by the constraint on `.session-base-tree` and by how every earlier
+  session file was added.
+- A rules file that is untracked but not ignored is also measured from its recorded size, so one left uncommitted across a
+  session boundary is charged from that size and not from 0. Settled by "growth is charged against the session's start".
+- Inferred, the goals did not settle it: with a record present, a rules file git does not track that differs from the record
+  makes the Stop gate run, so a session that grows only an ignored rules file is charged. Without this the fix would let
+  such a session exit clean and the next start record the grown size as its base. With no record no trigger is added: a
+  session that changed nothing is not newly blocked because of an upgrade or a lost file. The record is a local file, so a
+  session that would delete it could as easily rewrite it; that is out of this gate's reach, as it is for the base-tree marker.
+- SessionStart's goldens change by one number, the count of session entries a repo with no `.gitignore` is missing. Every
+  earlier session file moved that count the same way.
+
 **Level:** Medium. The delegate's report on where the record lives, and on what an already-onboarded repo sees when the
 plugin starts writing it, is what would raise it.
 
