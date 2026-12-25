@@ -535,17 +535,84 @@ def access_drop_failure(item, drops: "list[str]") -> "str | None":
     )
 
 
+# --- a fact read from the evidence store is shared, so nothing may write to it ----
+#
+# `evidence.read_facts` hands every caller in a process the same fact dicts, so a caller that
+# writes to one changes what the next gate reads. Whether any does is OBSERVED across the whole
+# suite rather than tested caller by caller: the parses a test's code was given are kept, and
+# when the test ends each is compared with a fresh parse of the same bytes. The module is looked
+# up in `sys.modules`, never imported, so no test's import closure grows by it.
+
+#: `(evidence module, parse)` for each parse handed out during the current test.
+_STORE_PARSES: "list[tuple]" = []
+
+
+def _keep_store_parse(evidence, parse) -> None:
+    """Keep ``parse`` for the end of the test. One begun from the last one holds the same fact
+    dicts and more, so it takes that one's place: a test that appends in a loop costs one check."""
+    if any(kept is parse for _module, kept in _STORE_PARSES):
+        return
+    if _STORE_PARSES:
+        last = _STORE_PARSES[-1][1]
+        if last.facts and parse.facts and parse.facts[0] is last.facts[0]:
+            _STORE_PARSES.pop()
+    _STORE_PARSES.append((evidence, parse))
+
+
+def watch_store_parses() -> bool:
+    """Observe every parse the loaded `lib.evidence` hands out. True when this call began it."""
+    evidence = sys.modules.get("lib.evidence")
+    real = getattr(evidence, "_parse_store", None)
+    if real is None or getattr(real, "observes_store_parses", False):
+        return False
+
+    def observed(path, raw):
+        parse = real(path, raw)
+        _keep_store_parse(evidence, parse)
+        return parse
+
+    observed.observes_store_parses = True
+    evidence._parse_store = observed
+    return True
+
+
+def store_write_failure(item, parses: "list[tuple]") -> "str | None":
+    """The failure for a test whose code wrote to a fact it was given, or None."""
+    for evidence, parse in parses:
+        fresh = evidence._StoreParse(parse.path, parse.raw, None)
+        evidence._parse_lines(fresh, evidence._store_text(parse.raw))
+        if fresh.facts == parse.facts:
+            continue
+        written = [
+            f"{was['kind']} {was['id']}" for was, now in zip(fresh.facts, parse.facts) if was != now
+        ]
+        return (
+            f"{item.nodeid} ran code that wrote to a fact `evidence.read_facts` gave it "
+            f"({', '.join(written[:3])}). Every reader in the process shares that dict, so the "
+            "next gate would read the change as evidence; build a new dict instead."
+        )
+    return None
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_setup(item):
     _ACCESS_DROPS.clear()
+    _STORE_PARSES.clear()
+    watch_store_parses()
     return (yield)
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_teardown(item, nextitem):
     result = yield
-    failure = access_drop_failure(item, list(_ACCESS_DROPS))
+    if watch_store_parses():
+        # The module was first loaded by this test, so nothing watched it: its last parse stands in.
+        kept = sys.modules["lib.evidence"]._kept_parse
+        if kept is not None:
+            _keep_store_parse(sys.modules["lib.evidence"], kept)
+    failure = access_drop_failure(item, _ACCESS_DROPS) or store_write_failure(item, _STORE_PARSES)
     _ACCESS_DROPS.clear()
+    _STORE_PARSES.clear()
     if failure:
         pytest.fail(failure, pytrace=False)
     return result

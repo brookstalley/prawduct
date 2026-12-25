@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,7 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
 
 sys.path.insert(0, str(ROOT))
-from lib import evidence  # noqa: E402
+from lib import evidence, gitstate  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 from _hook_inproc import run_hook  # noqa: E402
 
@@ -123,6 +124,99 @@ class TestStoreLocation:
         repo_b = _make_repo(tmp_path, "b")
         evidence.append_fact(repo_a, "review", "r-a", {})
         assert evidence.read_facts(repo_b)["status"] == "empty"
+
+    @staticmethod
+    def _make_again(repo, base):
+        shutil.rmtree(repo)
+        _make_repo(base)
+
+    @staticmethod
+    def _make_a_linked_worktree(repo, base):
+        shutil.rmtree(repo)
+        _git(_make_repo(base, "primary"), "worktree", "add", "-q", str(repo))
+
+    @staticmethod
+    def _repoint_the_worktree(repo, base):
+        """The same `.git` file, naming a git directory whose own pointer changed."""
+        TestStoreLocation._make_a_linked_worktree(repo, base)
+        evidence.store_path(repo)
+        git_dir = Path((repo / ".git").read_text().removeprefix("gitdir: ").strip())
+        (git_dir / "commondir").write_text(str(_make_repo(base, "elsewhere") / ".git") + "\n")
+
+    @staticmethod
+    def _swap_the_symlink(repo, base):
+        """Two repositories alike to the byte, and the path moved from one to the other."""
+        repo.rename(base / "first")
+        repo.symlink_to(base / "first")
+        evidence.store_path(repo)
+        _make_repo(base, "second")
+        repo.unlink()
+        repo.symlink_to(base / "second")
+
+    @staticmethod
+    def _remove_git(repo, base):
+        shutil.rmtree(repo / ".git")
+
+    @staticmethod
+    def _corrupt_head(repo, base):
+        (repo / ".git" / "HEAD").write_text("not a head\n")
+
+    @staticmethod
+    def _remove_objects(repo, base):
+        shutil.rmtree(repo / ".git" / "objects")
+
+    @staticmethod
+    def _link_head(repo, base):
+        """The same bytes, through a link git does not accept as a HEAD."""
+        head = repo / ".git" / "HEAD"
+        head.rename(repo / ".git" / "moved")
+        head.symlink_to("moved")
+
+    @pytest.mark.parametrize("change", [
+        "_make_again", "_make_a_linked_worktree", "_repoint_the_worktree", "_swap_the_symlink",
+        "_remove_git", "_corrupt_head", "_link_head", "_remove_objects",
+    ])
+    @pytest.mark.parametrize("inside_another_repo", [False, True])
+    def test_a_path_whose_repository_changed_is_answered_as_git_answers_it(
+        self, tmp_path, change, inside_another_repo
+    ):
+        """git itself is the oracle. Inside another repository, a path that stops being one
+        of its own belongs to the outer one."""
+        base = _make_repo(tmp_path, "outer") if inside_another_repo else tmp_path
+        repo = _make_repo(base)
+        assert evidence.store_path(repo) == evidence.store_path(repo)
+        getattr(self, change)(repo, base)
+        common = gitstate.git_common_dir(repo)
+        expected = common / "prawduct" / "evidence.jsonl" if common else None
+        for _ask in range(2):
+            assert evidence.store_path(repo) == expected
+
+    def test_a_variable_that_aims_git_elsewhere_is_obeyed(self, tmp_path, monkeypatch):
+        repo, other = _make_repo(tmp_path), _make_repo(tmp_path, "other")
+        evidence.store_path(repo)
+        monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+        assert evidence.store_path(repo) == other.resolve() / ".git/prawduct/evidence.jsonl"
+
+    def test_a_relative_path_follows_the_working_directory(self, tmp_path, monkeypatch):
+        for name in ("one", "two"):
+            repo = _make_repo(tmp_path, name)
+            monkeypatch.chdir(repo)
+            for _ask in range(2):
+                assert evidence.store_path(Path(".")) == repo.resolve() / ".git/prawduct/evidence.jsonl"
+
+    def test_git_is_asked_once_for_a_repository_and_again_for_a_new_one(self, tmp_path, monkeypatch):
+        asked = []
+        real = gitstate.git_common_dir
+        monkeypatch.setattr(gitstate, "git_common_dir", lambda p: asked.append(p) or real(p))
+        repo = _make_repo(tmp_path)
+        worktree = tmp_path / "linked"
+        _git(repo, "worktree", "add", "-q", str(worktree))
+        for _ask in range(3):
+            assert evidence.store_path(repo) == evidence.store_path(worktree)
+        assert asked == [repo, worktree]
+        for _ask in range(2):
+            assert evidence.store_path(tmp_path) is None
+        assert asked == [repo, worktree, tmp_path, tmp_path], "a path with no repository was remembered"
 
 
 # ---------------------------------------------------------------------------

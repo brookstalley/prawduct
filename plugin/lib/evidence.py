@@ -296,11 +296,78 @@ def store_path(project_dir: Path) -> Path | None:
     """The clone-shared store path, or ``None`` outside a git repo (callers
     fail loud with their own attribution — there is no fallback location; a
     per-worktree fallback would silently reintroduce the split this store
-    exists to fix)."""
+    exists to fix).
+
+    git is asked once per repository and process, not once per call: a command
+    asks for this path many times over, and each ask is a git child. What is
+    kept is not the answer but git's agreement with :func:`_repository_at`'s
+    reading, so the path is read from the disk every time."""
+    here = _repository_at(project_dir)
+    if here is not None and here in _confirmed_repositories:
+        return Path(here[0]) / STORE_SUBDIR / STORE_BASENAME
     common = gitstate.git_common_dir(project_dir)
     if common is None:
         return None
+    if here is not None and here[0] == str(common):
+        _confirmed_repositories.add(here)
     return common / STORE_SUBDIR / STORE_BASENAME
+
+
+#: The :func:`_repository_at` readings git gave the same common directory for in
+#: this process.
+_confirmed_repositories: "set[tuple]" = set()
+
+
+def _repository_at(project_dir: Path) -> "tuple | None":
+    """The repository whose ``.git`` stands in ``project_dir``, read from the
+    disk as it is now: ``(common dir, git dir, .git file, commondir file, HEAD)``,
+    the first two resolved and the last three the files' bytes (``None`` where
+    there is no such file). ``None`` when only git can say which repository this
+    is, and :func:`store_path` then asks it.
+
+    The tuple holds everything git picks the common directory by when it starts
+    here. A ``.git`` in the starting directory is the first thing it looks at,
+    before any parent and whatever ``GIT_CEILING_DIRECTORIES`` says; it is
+    either the git directory or a file naming it (a linked worktree, a
+    submodule); a ``commondir`` file in the git directory names the common one;
+    and git passes over a directory without a valid ``HEAD``, ``objects`` and
+    ``refs``. So a repository made again at the same path, turned into a linked
+    worktree, hollowed out or reached through a moved symlink either reads
+    differently here, or is one whose common directory is this one.
+
+    ``None`` for a variable that aims git elsewhere
+    (:data:`gitstate.REPO_LOCATING_ENV`), and for a directory that holds no
+    ``.git`` of its own, where the answer depends on every parent.
+
+    What this does not read is git's reasons to refuse a repository outright (an
+    owner it does not trust, a format it does not know). One arising after git
+    answered is met by the next git call; it could never move the store."""
+    if any(name in os.environ for name in gitstate.REPO_LOCATING_ENV):
+        return None
+    git_dir = os.path.join(project_dir, ".git")
+    pointer = shared = None
+    try:
+        if not os.path.isdir(git_dir):
+            if not os.path.isfile(git_dir):
+                return None
+            pointer = Path(git_dir).read_bytes()
+            if not pointer.startswith(b"gitdir: "):
+                return None
+            named = os.fsdecode(pointer[len(b"gitdir: "):].rstrip(b"\r\n"))
+            git_dir = os.path.join(project_dir, named)
+        git_dir = common = os.path.realpath(git_dir)
+        if os.path.isfile(os.path.join(git_dir, "commondir")):
+            shared = Path(git_dir, "commondir").read_bytes()
+            common = os.path.realpath(os.path.join(git_dir, os.fsdecode(shared.rstrip(b"\r\n"))))
+        head_file = os.path.join(git_dir, "HEAD")
+        if os.path.islink(head_file):
+            return None  # git judges a linked HEAD by where it points, not by its bytes
+        head = Path(head_file).read_bytes()
+        if not all(os.access(os.path.join(common, part), os.X_OK) for part in ("objects", "refs")):
+            return None
+    except (OSError, ValueError):
+        return None
+    return common, git_dir, pointer, shared, head
 
 
 def _plugin_root() -> Path:
