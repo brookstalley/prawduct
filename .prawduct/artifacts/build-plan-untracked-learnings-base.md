@@ -88,8 +88,23 @@ read counts as no record.
   such a session exit clean and the next start record the grown size as its base. With no record no trigger is added: a
   session that changed nothing is not newly blocked because of an upgrade or a lost file. The record is a local file, so a
   session that would delete it could as easily rewrite it; that is out of this gate's reach, as it is for the base-tree marker.
+  SUPERSEDED 2026-12-25 by the cumulative review (R-1): the no-record half departed from "authority fails closed" while the
+  disposition above said `conforms`. A session with no usable record could grow an ignored rules file, exit clean, and have
+  the next start record the grown size. Now: with no usable record, a rules file git does not track that is over its default
+  ceiling makes the gate run, and the gate blocks. A no-record repo whose rules are under their ceilings stays silent.
 - SessionStart's goldens change by one number, the count of session entries a repo with no `.gitignore` is missing. Every
   earlier session file moved that count the same way.
+
+**Decisions made at the review (2026-12-25, `rev-20261225T151749Z-7dcb378c`):**
+- The record carries digests, never the name or path of a file the repo ignores (R-8): an already-onboarded repo has no
+  ignore line for the record yet, so a commit of everything would publish those names. Settled by the same reason those
+  repos ignore the files.
+- The record also holds the legacy corpus file's size (R-5, R-7), so a local migration is not charged as growth from nothing,
+  and the unit hashes of each untracked rules file (R-3, R-6), so `learning.written` counts the rules a session added and
+  not the whole corpus. The second closes #1399.
+- Every remedy says a fresh session or `/clear` (R-2): a resume keeps the old record.
+- Not settled by the goals, put to the owner (R-4): that the session-start record is the base at all, and that the no-record
+  case blocks where #1394 asked for it not to.
 
 **Level:** Medium. The delegate's report on where the record lives, and on what an already-onboarded repo sees when the
 plugin starts writing it, is what would raise it.
