@@ -83,6 +83,10 @@ RULE_LINE_MAX = 250
 #: agent-authored raises in five days is what "raise with a reason" measured to be.
 CORE_CAP_KB = 12
 
+#: An area file's default ceiling, in KB. It loads only on a matching read, so it is
+#: larger than core.md's and a ``learnings_budgets`` entry with a reason raises it.
+AREA_CAP_KB = 16
+
 #: What a scaffolded ``core.md`` opens with. The instruction is here rather
 #: than in a pointer because this file is the one thing every session reads. It
 #: asks for a citation only where a rule changed the work, not a rule-by-rule
@@ -485,11 +489,19 @@ def resolve(project_dir: str | Path) -> Layout:
 #: What git's base tree cannot say about the session's start, under
 #: ``.prawduct/``; written by ``record_lint.record_session_base``. A file of its own
 #: because every file the boundary already rewrites is read whole as one value: a
-#: timestamp, a tree id, or the lines of a ``git status``. Its reader is here
-#: rather than beside its writer because every Stop needs it, and this module is
+#: timestamp, a tree id, or the lines of a ``git status``. Its readers are here
+#: rather than beside its writer because every Stop needs them, and this module is
 #: already loaded there.
 SESSION_BASE_BASENAME = ".session-learnings-base.json"
-SESSION_BASE_SCHEMA = 1
+SESSION_BASE_SCHEMA = 2
+
+
+def path_digest(name: str) -> str:
+    """How the session record refers to a file: by the sha256 of its repo-relative
+    path, or of its bare name where a budget is declared by name. A repo whose
+    ``.gitignore`` does not list the record yet commits it with ``git add -A``, and
+    the names of files it chose to ignore must not go with it."""
+    return hashlib.sha256(name.encode("utf-8", "surrogateescape")).hexdigest()
 
 
 def read_session_base(prawduct_dir: Path) -> "dict | None":
@@ -504,61 +516,77 @@ def read_session_base(prawduct_dir: Path) -> "dict | None":
         return None
     if not isinstance(record, dict) or record.get("schema") != SESSION_BASE_SCHEMA:
         return None
-    sizes, budgets = record.get("sizes"), record.get("budgets")
-    if not isinstance(sizes, dict) or not all(
-        size is None or type(size) is int for size in sizes.values()
-    ):
-        return None
-    in_base_tree = record.get("in_base_tree")
-    if not isinstance(in_base_tree, list) or not all(isinstance(r, str) for r in in_base_tree):
-        return None
-    if budgets is not None and not (
-        isinstance(budgets, dict) and all(isinstance(e, dict) for e in budgets.values())
+
+    def texts(value: object) -> bool:
+        return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+    sizes, units, budgets = (record.get(key) for key in ("sizes", "units", "budgets"))
+    if not (
+        isinstance(sizes, dict)
+        and all(size is None or type(size) is int for size in sizes.values())
+        and isinstance(units, dict)
+        and all(hashes is None or texts(hashes) for hashes in units.values())
+        and texts(record.get("in_base_tree"))
+        and (
+            budgets is None
+            or isinstance(budgets, dict) and all(isinstance(e, dict) for e in budgets.values())
+        )
     ):
         return None
     return record
 
 
-def untracked_rules_changed(project_dir: Path, prawduct_dir: Path, files: "list[Path]") -> bool:
-    """Whether a rules file git does not track differs from the boundary's record:
-    another size, or no entry. ``git status`` never lists an ignored file, so this is
-    the only sign that a session grew one. It decides whether the size check runs,
-    never what the check answers.
+def at_session_start(record: "dict | None", rel: str, field: str, missing: object) -> object:
+    """What ``record`` says of ``rel`` in ``field`` (``sizes`` or ``units``):
+    its value, ``missing`` when the file did not exist, or ``None`` when the record
+    cannot say: there is none, it could not read the file, or it left the file to
+    the base tree."""
+    if record is None:
+        return None
+    digest = path_digest(rel)
+    return None if digest in record["in_base_tree"] else record[field].get(digest, missing)
+
+
+def untracked_rules_owe_check(project_dir: Path, prawduct_dir: Path, files: "list[Path]") -> bool:
+    """Whether a rules file git does not track gives Stop a reason to run the size
+    check. ``git status`` never lists an ignored file, so nothing else shows that a
+    session grew one. It decides whether the check runs, never what it answers.
+
+    With the boundary's record of the file: it is another size, or it is new. Without
+    one (no usable record, or an entry the boundary could not size): it is over its
+    default ceiling. Growth cannot be ruled out there, and the next boundary would
+    record the grown size as the base, so silence would pass it for good.
 
     Every Stop asks, so an unchanged corpus costs a read and a stat per file, and
-    git is asked, once, only about a file that differs. Unable to say, git leaves the
-    check to run.
-
-    **With no record the answer is False**, and so is one for a file the record could
-    not size. A session with no record, no judgeable work and no rules change git can
-    see is therefore not charged: the alternative blocks a session that changed
-    nothing because the plugin was upgraded or the record was lost.
+    git is asked, once, only about files that meet the above. When git cannot
+    answer, the check runs.
     """
     record = read_session_base(prawduct_dir)
-    if record is None:
-        return False
-    sizes, in_base_tree = record["sizes"], set(record["in_base_tree"])
-    differing = []
+    in_base_tree = set(record["in_base_tree"]) if record else set()
+    asked = []
     for path in files:
         rel = path.relative_to(project_dir).as_posix()
-        if rel in in_base_tree or (rel in sizes and sizes[rel] is None):
+        if path_digest(rel) in in_base_tree:
             continue
         try:
             size = path.stat().st_size
         except OSError:
-            size = None
-        if size is None or sizes.get(rel) != size:
-            differing.append(rel)
-    if not differing:
+            asked.append(rel)
+            continue
+        start = at_session_start(record, rel, "sizes", -1)
+        cap_kb = CORE_CAP_KB if path.name == CORE_NAME else AREA_CAP_KB
+        if size > cap_kb * 1024 if start is None else size != start:
+            asked.append(rel)
+    if not asked:
         return False
     try:
         listed = subprocess.run(  # noqa: S603 — list-form argv, no shell (project preference)
-            ["git", "ls-files", "-z", "--", *differing], cwd=str(project_dir),
+            ["git", "ls-files", "-z", "--", *asked], cwd=str(project_dir),
             capture_output=True, timeout=30, encoding="utf-8", errors="surrogateescape",
         )
     except (OSError, subprocess.SubprocessError):
         return True
-    return listed.returncode != 0 or not set(differing) <= set(listed.stdout.split("\0"))
+    return listed.returncode != 0 or not set(asked) <= set(listed.stdout.split("\0"))
 
 
 def scaffold_core(project_dir: str | Path) -> Path:

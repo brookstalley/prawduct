@@ -438,8 +438,10 @@ def validate(project_dir: Path, ws: dict) -> Result:
             else:
                 res.refusals.append(
                     f"{name} would be {size}B, over its {limit}B budget: move rules to "
-                    "another area file. A raise of `learnings_budgets` counts only once it "
-                    "predates the session, so this session cannot use one made in it"
+                    "another area file. A raise of `learnings_budgets` counts only if it was "
+                    "on record when this session began (committed, or declared by then where "
+                    "git does not hold project-state.yaml); any other counts after a fresh "
+                    "session or `/clear`"
                 )
                 continue
         res.outputs[_file_rel(name)] = content
