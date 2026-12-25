@@ -56,6 +56,11 @@ remove under 6% of consumer review rounds. #181 stays open for its four change-l
 decided and nothing is scheduled for it.
 Lands in: the pairing predicate in `plugin/lib/critic_consolidate.py` on its own branch, with #1372 updated; each of the two
 repos' `project-preferences.md` and rulings file; a comment on #928; a comment on #181.
+Found the same day while landing (2), and recorded here so the answer is not read for more than it holds: one of the two
+repos had already set `PR creation` and `PR merge` to automatic that day, on the owner's word in its own session, so nothing
+lands there from this entry. In the other, the ruling my recommendation leaned on says in its own text that it does not change
+the PR rows, and that repo's later grants were each for one piece of work. The reason I gave the owner for that repo was
+wrong. Its row is not changed on this answer, and the question goes back to him with the facts corrected.
 
 **2026-12-24 (#1371, the test-scope checks' false blockers).** "Yea", to: "Do you accept this limit: the check may
 miss a module that loads more code when a name is imported from it?" Accepted with it, as asked: any further miss of
