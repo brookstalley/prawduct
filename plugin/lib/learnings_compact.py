@@ -399,8 +399,8 @@ def validate(project_dir: Path, ws: dict) -> Result:
         return res
 
     # Build the files, against the SAME ceilings the Stop gate will apply to
-    # this session (`record_lint.budget_in_force`): the session's base marker,
-    # else HEAD, so a raise not yet in the base is not counted here either.
+    # this session (`record_lint.budget_in_force`), so a raise made since it
+    # began is not counted here either.
     prawduct_dir = project_dir / ".prawduct"
     budgets = record_lint.parse_learnings_budgets(
         record_lint._read_text(prawduct_dir / "project-state.yaml") or ""
@@ -439,7 +439,7 @@ def validate(project_dir: Path, ws: dict) -> Result:
                 res.refusals.append(
                     f"{name} would be {size}B, over its {limit}B budget: move rules to "
                     "another area file. A raise of `learnings_budgets` counts only once it "
-                    "was committed before this session began, so this session cannot use one"
+                    "predates the session, so this session cannot use one made in it"
                 )
                 continue
         res.outputs[_file_rel(name)] = content

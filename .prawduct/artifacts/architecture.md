@@ -295,7 +295,7 @@ question — **was the transcript restored?**
 
 | | Sources | What the hook does |
 |---|---|---|
-| **Boundary** | `startup`, `clear` | orientation **+** the reset (generate the handoff, consume the forward notes, delete `.gates-waived`, re-capture the three session anchors) **+** the two boundary-dependent readers below |
+| **Boundary** | `startup`, `clear` | orientation **+** the reset (generate the handoff, consume the forward notes, delete `.gates-waived`, re-capture the session anchors) **+** the two boundary-dependent readers below |
 | **Continuation** | `resume`, `compact`, `fork` | orientation **only**: briefing, advisories, session-file untracking, the state-size and preferences checks, the subagent briefing |
 
 Statements sort into **three** categories, not two — the middle one is the easy mistake:
