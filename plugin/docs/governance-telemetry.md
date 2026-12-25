@@ -129,8 +129,8 @@ All three nest under a `learning` key, under the same envelope:
   reports itself unchecked.
 - **The base of a file git does not hold is the session record.** The boundary
   records the unit hashes of each rules file the base tree has no entry for, and
-  a unit found there is not new. A file git does not track, with nothing
-  recorded, gets no events at all, and neither does one git cannot say it tracks.
+  a unit found there is not new. A file neither
+  of them can answer for gets no events at all, even one staged or committed since.
   The Stop hook says so on stderr: guessing would log the whole corpus as written.
 - **`session`** is the `.session-start` marker's mtime as UTC ISO
   (`evidence._session_epoch`) — nullable, never invented.

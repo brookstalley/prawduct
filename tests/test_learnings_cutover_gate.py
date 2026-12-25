@@ -759,7 +759,8 @@ class TestTheBudgetBlockerIsDerivedFromItsFindings:
         rc, err = _stop(repo, capsys)
         assert rc == 2
         assert BUDGET_UNREASONED in err
-        assert "the fix is one `reason:` line" in err
+        assert "the fix is one `reason:` line, or deleting the entry" in err
+        assert "raises a budget" not in err
         # The over-budget diagnosis must not appear: no file is over anything.
         assert BUDGET_OVER not in err
         assert "grew this session" not in err
@@ -794,6 +795,23 @@ class TestTheBudgetBlockerIsDerivedFromItsFindings:
         assert BUDGET_OVER in err
         assert "gate: learnings-over-budget" in err
         assert BUDGET_UNREASONED not in err
+
+    def test_the_owner_is_offered_only_where_the_owner_can_help(self, tmp_path, capsys):
+        """core.md alone waits on the owner, and an area file is not loaded by every
+        session: neither is said of one."""
+        repo = _repo(tmp_path)
+        _rules(repo, "core.md", "area.md")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "corpus")
+        _base_tree(repo)
+        d = repo / ".claude" / "rules" / "learnings"
+        (d / "area.md").write_text("x" * (17 * 1024))
+        _rc, area = _stop(repo, capsys)
+        assert BUDGET_OVER in area
+        assert "owner" not in area and "Every session" not in area
+        (d / "core.md").write_text("x" * (17 * 1024))
+        _rc, both = _stop(repo, capsys)
+        assert "or ask the owner" in both
 
     def test_both_checks_at_once_render_as_two_blockers(self, tmp_path, capsys):
         repo = _repo(tmp_path)

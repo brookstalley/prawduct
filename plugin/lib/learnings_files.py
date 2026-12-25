@@ -43,6 +43,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 #: The rules directory, repo-relative. Named ``learnings/`` rather than a flat
 #: prefix under ``.claude/rules/`` so a repo's own hand-written rules files stay
@@ -536,21 +537,90 @@ def read_session_base(prawduct_dir: Path) -> "dict | None":
     return record
 
 
-def at_session_start(record: "dict | None", rel: str, field: str, missing: object) -> object:
-    """What ``record`` says of ``rel`` in ``field`` (``sizes`` or ``units``):
-    its value, ``missing`` when the file did not exist, or ``None`` when the record
-    cannot say: there is none, it could not read the file, or it left the file to
-    the base tree."""
-    if record is None:
-        return None
-    digest = path_digest(rel)
-    return None if digest in record["in_base_tree"] else record[field].get(digest, missing)
+#: The four answers to "what was this rules file when the session began?".
+START_TREE = "tree"  # git's base tree holds it
+START_RECORD = "record"  # the boundary's record sized it, because the tree does not
+START_NEW = "new"  # a usable record and the tree both lack it: created this session
+START_UNKNOWN = "unknown"  # neither can say, whatever git tracks now
+
+
+class SessionStart(NamedTuple):
+    state: str
+    #: Bytes when the session began; ``None`` when unknown, or when the base tree
+    #: holds it and the caller did not ask for that tree.
+    size: "int | None"
+    #: The rule hashes the record adds to the base tree's; ``None`` when nobody
+    #: knows which rules the file held, so none of its rules may be called new.
+    units: "tuple[str, ...] | None"
+
+
+def tree_sizes(project_dir: Path, tree: str, rels: "list[str]") -> "dict[str, int]":
+    """The byte size of each of ``rels`` that ``tree`` holds, from one git call
+    however many are asked: session start runs this. Raises ``OSError`` when git
+    cannot say, since a guess would pass for what the session began with. The tree
+    itself is asked for first: git answers "missing" for every path of one it does
+    not hold."""
+    from . import evidence  # noqa: PLC0415 — lazy; a quiet Stop asks no tree
+
+    asked = [tree, *(f"{tree}:{rel}" for rel in rels)]
+    rc, out, err = evidence.run_git(
+        project_dir, "cat-file", "--batch-check", strip=False,
+        input="".join(f"{name}\n" for name in asked),
+    )
+    lines = out.split("\n")[:-1]
+    if rc != 0 or len(lines) != len(asked) or lines[0] == f"{tree} missing":
+        raise OSError(f"git could not read the base tree {tree[:12]}: {err.strip() or 'no answer'}")
+    return {
+        rel: int(line.rsplit(" ", 1)[1])
+        for rel, line in zip(rels, lines[1:]) if line != f"{tree}:{rel} missing"
+    }
+
+
+def session_starts(
+    project_dir: Path, record: "dict | None", rels: "list[str]", tree: str = ""
+) -> "dict[str, SessionStart]":
+    """What each of ``rels`` was when the session began: the ONE place that is
+    worked out, so the Stop trigger, the size check and the telemetry cannot
+    disagree. ``tree`` is the base tree, asked with one git call; without it, the
+    record alone says which files that tree holds.
+
+    What git tracks NOW is never asked. A file staged or committed since is still
+    one nobody can vouch for, and calling it new would charge or log its whole
+    corpus to a session that edited none of it. A tree git cannot read answers for
+    nothing, and neither does a file absent from the record while the legacy corpus
+    could not be read there: it may be that corpus, moved.
+    """
+    try:
+        held = tree_sizes(project_dir, tree, rels) if tree else {}
+    except OSError:
+        held = {}
+    unknown = SessionStart(START_UNKNOWN, None, None)
+    starts = {}
+    for rel in rels:
+        digest = path_digest(rel)
+        if rel in held:
+            starts[rel] = SessionStart(START_TREE, held[rel], ())
+        elif record is None:
+            starts[rel] = unknown
+        elif digest in record["in_base_tree"]:
+            starts[rel] = unknown if tree else SessionStart(START_TREE, None, ())
+        elif digest in record["sizes"]:
+            size, units = record["sizes"][digest], record["units"].get(digest)
+            starts[rel] = unknown if size is None else SessionStart(
+                START_RECORD, size, None if units is None else tuple(units)
+            )
+        elif record["sizes"].get(path_digest(LEGACY_REL), 0) is None:
+            starts[rel] = unknown
+        else:
+            starts[rel] = SessionStart(START_NEW, 0, ())
+    return starts
 
 
 def untracked(project_dir: Path, rels: "list[str]") -> "set[str]":
-    """The ``rels`` git does not track, ignored or not, from one git call; none
+    """The ``rels`` git does not track now, ignored or not, from one git call; none
     when nothing is asked. All of them when git cannot answer, so a caller never
-    takes git as the witness for a file it did not vouch for."""
+    takes git as holding a copy it did not vouch for. It says nothing about the
+    session's start (:func:`session_starts`)."""
     if not rels:
         return set()
     try:
@@ -568,31 +638,31 @@ def untracked_rules_owe_check(project_dir: Path, prawduct_dir: Path, files: "lis
     check. ``git status`` never lists an ignored file, so nothing else shows that a
     session grew one. It decides whether the check runs, never what it answers.
 
-    With the boundary's record of the file: it is another size, or it is new. Without
-    one (no usable record, or an entry the boundary could not size): it is over its
-    default ceiling. Growth cannot be ruled out there, and the next boundary would
-    record the grown size as the base, so silence would pass it for good.
+    By :func:`session_starts`: a file whose start is known owes it at another size;
+    one whose start is unknown owes it over its DEFAULT ceiling. Growth cannot be
+    ruled out there, and the next boundary would record the grown size as the base,
+    so silence would pass it for good. A lower ceiling declared in project-state is
+    not seen by this test: that would read the file on every quiet Stop.
 
     Every Stop asks, so an unchanged corpus costs a read and a stat per file, and
     git is asked, once, only about files that meet the above. When git cannot
     answer, the check runs.
     """
+    paths = {path.relative_to(project_dir).as_posix(): path for path in files}
     record = read_session_base(prawduct_dir)
-    in_base_tree = set(record["in_base_tree"]) if record else set()
     asked = []
-    for path in files:
-        rel = path.relative_to(project_dir).as_posix()
-        if path_digest(rel) in in_base_tree:
+    for rel, start in session_starts(project_dir, record, list(paths)).items():
+        if start.state == START_TREE:
             continue
+        cap_kb = CORE_CAP_KB if paths[rel].name == CORE_NAME else AREA_CAP_KB
         try:
-            size = path.stat().st_size
+            size = paths[rel].stat().st_size
         except OSError:
             asked.append(rel)
             continue
-        start = at_session_start(record, rel, "sizes", -1)
-        cap_kb = CORE_CAP_KB if path.name == CORE_NAME else AREA_CAP_KB
-        if size > cap_kb * 1024 if start is None else size != start:
+        if size > cap_kb * 1024 if start.state == START_UNKNOWN else size != start.size:
             asked.append(rel)
+    # One git tracks is left to the session's own span, which shows what was written.
     return bool(untracked(project_dir, asked))
 
 

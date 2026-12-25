@@ -417,20 +417,6 @@ def _git_text(project_dir: Path, tree: str, rel: str) -> "str | None":
     return out if rc == 0 else None
 
 
-def _git_size(project_dir: Path, tree: str, rel: str) -> int:
-    """``rel``'s size in bytes in ``tree``; 0 when absent.
-
-    Sized by ``cat-file -s`` and never from :func:`_git_text`, whose output
-    ``run_git`` strips, so a length taken from it is short by the trailing
-    newline.
-    """
-    rc, out, _err = evidence.run_git(project_dir, "cat-file", "-s", f"{tree}:{rel}")
-    try:
-        return int(out.strip()) if rc == 0 else 0
-    except ValueError:
-        return 0
-
-
 def _effective_kb(name: str, budgets: dict) -> int:
     """The ceiling that governs one rules file, in KB.
 
@@ -456,22 +442,6 @@ def _state_rel(project_dir: Path, prawduct_dir: Path) -> str:
         return (prawduct_dir / "project-state.yaml").relative_to(project_dir).as_posix()
     except ValueError:
         return _STATE_REL
-
-
-def _absent_from(project_dir: Path, tree: str, rels: "list[str]") -> "set[str]":
-    """The ``rels`` that ``tree`` has no entry for, from one git call however
-    many are asked: session start runs this. Raises ``OSError`` when git cannot
-    say, since a guess would be recorded as the session's start. The tree itself is
-    asked for first: git answers "missing" for every path of one it does not hold."""
-    asked = [tree, *(f"{tree}:{rel}" for rel in rels)]
-    rc, out, err = evidence.run_git(
-        project_dir, "cat-file", "--batch-check", strip=False,
-        input="".join(f"{name}\n" for name in asked),
-    )
-    lines = out.split("\n")[:-1]
-    if rc != 0 or len(lines) != len(asked) or lines[0] == f"{tree} missing":
-        raise OSError(f"git could not read the base tree {tree[:12]}: {err.strip() or 'no answer'}")
-    return {rel for rel, line in zip(rels, lines[1:]) if line == f"{tree}:{rel} missing"}
 
 
 def record_session_base(project_dir: Path, prawduct_dir: Path, base_tree: str) -> None:
@@ -507,7 +477,8 @@ def record_session_base(project_dir: Path, prawduct_dir: Path, base_tree: str) -
     if legacy.is_file():
         files[learnings_files.LEGACY_REL] = legacy
     asked = [state_rel, *files]
-    absent = _absent_from(project_dir, base_tree, asked) if base_tree else set(asked)
+    held = learnings_files.tree_sizes(project_dir, base_tree, asked) if base_tree else {}
+    absent = set(asked) - set(held)
 
     sizes: "dict[str, int | None]" = {}
     units: "dict[str, list[str] | None]" = {}
@@ -597,11 +568,10 @@ def _check_learnings_budget(
     that was not declared when the interval began (:func:`budgets_at`) does not
     count for it, so growth and the raise that would excuse it cannot land together.
 
-    **A file the base tree has no entry for** is measured against the boundary's
-    record (:func:`record_session_base`); one that record does not name is new. With
-    no record, a file git does not track, ignored or not, has no base at all: over its
-    ceiling it is still a finding, because a gate that cannot tell must not pass, and
-    the finding says so.
+    **What a file is measured against** is :func:`learnings_files.session_starts`'
+    answer, and the text follows its state. One whose start is unknown has no base at
+    all: over its ceiling it is still a finding, because a gate that cannot tell must
+    not pass, and the finding says so.
     """
     findings: list[dict] = []
     unchecked: list[str] = []
@@ -680,99 +650,90 @@ def _check_learnings_budget(
     record = learnings_files.read_session_base(prawduct_dir)
 
     core_rel = f"{learnings_files.RULES_DIR_REL}/{learnings_files.CORE_NAME}"
-    # The legacy corpus file's size when the interval began, None when there was none:
-    # its rule text where the record says it, its plain bytes where the base tree does.
-    legacy_rel = learnings_files.LEGACY_REL
-    legacy_base = None
-    legacy_recorded = legacy_unsized = False
-    if _git_text(project_dir, base_tree, legacy_rel) is not None:
-        legacy_base = _git_size(project_dir, base_tree, legacy_rel)
-    elif record and learnings_files.path_digest(legacy_rel) in record["sizes"]:
-        legacy_base = record["sizes"][learnings_files.path_digest(legacy_rel)]
-        legacy_recorded = legacy_base is not None
-        legacy_unsized = not legacy_recorded
-
-    rows = []
+    paths = {}
     for path in layout.files:
         try:
-            rel = path.relative_to(project_dir).as_posix()
-            now = path.stat().st_size
+            paths[path.relative_to(project_dir).as_posix()] = (path, path.stat().st_size)
         except (ValueError, OSError) as exc:
             unchecked.append(
                 f"{_BUDGET_CHECKS[0]} unchecked on {path.name} — "
                 f"{type(exc).__name__}: {exc}"
             )
             no_answer.add(_BUDGET_CHECKS[0])
-            continue
-        base_text = _git_text(project_dir, base_tree, rel)
-        # The boundary's record, asked only where the base tree has no entry; None
-        # when it cannot say either.
-        recorded = None
-        if base_text is None:
-            recorded = learnings_files.at_session_start(record, rel, "sizes", 0)
-        if rel == core_rel and legacy_unsized and not recorded:
-            recorded = None  # it may be that corpus, moved: "grown from 0B" would be a guess
-        kb_now = _effective_kb(path.name, budgets)
-        kb_base = _effective_kb(path.name, base_budgets)
-        rows.append({
+    legacy_rel = learnings_files.LEGACY_REL
+    state_rel = _state_rel(project_dir, prawduct_dir)
+    starts = learnings_files.session_starts(project_dir, record, [*paths, legacy_rel], base_tree)
+    # The legacy corpus file when the interval began: its rule text where the record
+    # says it, its plain bytes where the base tree does.
+    legacy = starts.pop(legacy_rel)
+    held = (learnings_files.START_TREE, learnings_files.START_RECORD)
+    migration = legacy.state in held and not (
+        core_rel in starts and starts[core_rel].state in held
+    )
+    rows = [
+        {
             "rel": rel,
             "name": path.name,
             "now": now,
-            "base": (
-                _git_size(project_dir, base_tree, rel) if base_text is not None else recorded or 0
-            ),
-            "at_base": base_text is not None or bool(
-                record and learnings_files.path_digest(rel) in record["sizes"]
-            ),
-            "recorded": recorded is not None,
-            "witnessed": base_text is not None or recorded is not None,
+            "start": starts[rel].state,
+            "base": starts[rel].size or 0,
             "budget": budget_in_force(path.name, budgets, base_budgets),
-            "raise_pending": kb_now > kb_base,
-        })
+            "raise_pending": (
+                _effective_kb(path.name, budgets) > _effective_kb(path.name, base_budgets)
+            ),
+        }
+        for rel, (path, now) in paths.items()
+    ]
 
-    migration = legacy_base is not None and not any(
-        r["rel"] == core_rel and r["at_base"] for r in rows
-    )
-
-    # Only an over-ceiling file's message asks this, and only of what has no witness.
-    state_rel = _state_rel(project_dir, prawduct_dir)
-    unwitnessed = [r["rel"] for r in rows if not r["witnessed"] and r["now"] > r["budget"]]
-    # Whether a raise has to be committed to count, for the messages that offer one.
-    state_in_tree = True
+    # For the messages alone: whether git holds a copy to restore a cut rule from, and
+    # whether a raise has to be committed to count. Asked only about what is over.
+    asked = [
+        r["rel"] for r in rows
+        if r["now"] > r["budget"] and r["start"] == learnings_files.START_UNKNOWN
+    ]
+    commit_raise = budgets_recorded = True
     if any(r["now"] > r["budget"] for r in rows):
-        state_in_tree = _git_text(project_dir, base_tree, state_rel) is not None
-        if not state_in_tree and (record or {}).get("budgets") is None:
-            unwitnessed.append(state_rel)
-    no_base = learnings_files.untracked(project_dir, unwitnessed)
-    commit_raise = state_in_tree or (state_rel in unwitnessed and state_rel not in no_base)
+        commit_raise = _git_text(project_dir, base_tree, state_rel) is not None
+        budgets_recorded = commit_raise or (record or {}).get("budgets") is not None
+        if not commit_raise:
+            asked.append(state_rel)
+    no_copy = learnings_files.untracked(project_dir, asked)
+    commit_raise = commit_raise or (state_rel in asked and state_rel not in no_copy)
     fresh = "a fresh session or `/clear`"
+
+    def rule_text(path: Path, measure, plain: int) -> int:
+        """``measure`` of a file's text, or its ``plain`` size when it cannot be
+        read: what cannot be measured is charged in full, never as nothing."""
+        text = _read_text(path)
+        return plain if text is None else measure(text)
 
     for r in rows:
         grew = r["now"] > r["base"]
         over = r["now"] > r["budget"]
-        if r["recorded"]:
-            since = f"{r['base']}B when this session began (" + (
-                "recorded then, because git's tree does not hold it)" if r["at_base"]
-                else "it did not exist then)"
-            )
-        else:
-            since = f"{r['base']}B at the base tree (the commit this session is measured from" + (
-                ")" if r["at_base"] else ", which does not hold it)"
-            )
+        since = f"{r['base']}B " + {
+            learnings_files.START_TREE: "at the base tree (the commit this session is measured from)",
+            learnings_files.START_RECORD: (
+                "when this session began (recorded then, because git's tree does not hold it)"
+            ),
+            learnings_files.START_NEW: "when this session began (it did not exist then)",
+        }.get(r["start"], "")
         target = f"bring it to {max(r['base'], r['budget'])}B or less"
         also = ""
         if migration and r["rel"] == core_rel:
             # The migration commit: judged on the corpus total. Area files are
             # sized as usual below.
             legacy_now = project_dir / learnings_files.LEGACY_REL
-            total_base = legacy_base + sum(x["base"] for x in rows)
-            if legacy_recorded:
+            legacy_now_size = legacy_now.stat().st_size if legacy_now.is_file() else 0
+            total_base = legacy.size + sum(x["base"] for x in rows)
+            if legacy.state == learnings_files.START_RECORD:
                 from . import learnings_migrate  # noqa: PLC0415 — lazy; only a migration session asks
 
                 # A file the record holds was not written by the move: plain bytes, as recorded.
-                total_now = learnings_migrate.moved_bytes(_read_text(legacy_now) or "") + sum(
-                    x["now"] if x["at_base"] else
-                    learnings_migrate.rule_text_bytes(_read_text(project_dir / x["rel"]) or "")
+                total_now = rule_text(
+                    legacy_now, learnings_migrate.moved_bytes, legacy_now_size
+                ) + sum(
+                    x["now"] if x["start"] in held else
+                    rule_text(project_dir / x["rel"], learnings_migrate.rule_text_bytes, x["now"])
                     for x in rows
                 )
                 since = (
@@ -781,9 +742,7 @@ def _check_learnings_budget(
                     "is not counted)"
                 )
             else:
-                total_now = sum(x["now"] for x in rows) + (
-                    legacy_now.stat().st_size if legacy_now.is_file() else 0
-                )
+                total_now = sum(x["now"] for x in rows) + legacy_now_size
                 since = (
                     f"{total_base}B at the base tree (the commit this session is measured from), "
                     f"{legacy_rel} included, to {total_now}B now across every rules file (the "
@@ -793,7 +752,7 @@ def _check_learnings_budget(
             # Moving a rule shrinks core.md and not the total, so the two are said apart.
             target = f"bring it to {r['budget']}B or less"
             also = f". Taking {total_now - total_base}B out of that total clears it too"
-        elif over and r["rel"] in no_base:
+        elif over and r["start"] == learnings_files.START_UNKNOWN:
             # The `no_base` key keeps the Stop hook from heading this "grew this session".
             findings.append({
                 **_finding(
@@ -803,11 +762,16 @@ def _check_learnings_budget(
                     f"{r['now']}B, over its {r['budget']}B budget. Neither git nor "
                     f".prawduct/{learnings_files.SESSION_BASE_BASENAME} says what "
                     "size it was when this session began, so this gate cannot tell whether it "
-                    f"grew. To record it, start {fresh} (a resume or a compact does not): from "
-                    "then on it is charged only if it grows, and a raise "
-                    f"{'committed' if commit_raise else 'declared'} by then counts"
+                    f"grew. Ask the user to start {fresh}: only they can, and a resume or a "
+                    "compact does not record it. From then on it is charged only if it grows, "
+                    f"and a raise {'committed' if commit_raise else 'declared'} by then counts"
                     + (f" (the one in {_STATE_REL} does not yet)" if r["raise_pending"] else "")
-                    + f". Or bring it under {r['budget']}B now, by merging, retiring or moving a rule.",
+                    + (
+                        ". Git has no copy of this file, so a rule cut from it is gone: copy it "
+                        "somewhere first if you instead bring it "
+                        if r["rel"] in no_copy else ". Or bring it "
+                    )
+                    + f"under {r['budget']}B now, by merging, retiring or moving a rule.",
                 ),
                 "no_base": True,
             })
@@ -822,7 +786,7 @@ def _check_learnings_budget(
                 )
             else:
                 remedy += "one to another area file"
-                if migration and not r["at_base"]:
+                if migration and r["start"] not in held:
                     remedy += (
                         f". Rules a migration moves into an area file count as new: {legacy_rel} "
                         "is credited to core.md alone"
@@ -833,10 +797,10 @@ def _check_learnings_budget(
                     f" A raise of {key}, with a reason, cannot pay for this session: it counts "
                     f"from the next one ({commit_first} {fresh})."
                 )
-            elif state_rel in no_base:
+            elif not budgets_recorded:
                 pending = (
-                    f" Git does not track {_STATE_REL} and its budgets were not recorded "
-                    f"when this session began, so the raise in it counts only after {fresh}."
+                    f" The budgets in {_STATE_REL} were not recorded when this session began, "
+                    f"so the raise in it does not count until the next one: {commit_first} {fresh}."
                 )
             else:
                 pending = (

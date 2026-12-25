@@ -224,19 +224,10 @@ class TestWithoutARecord:
         result = _run(repo, "stop")
         assert result.returncode == 2, result.stderr
         assert "cannot tell whether it grew" in result.stderr
-        assert "a fresh session or `/clear`" in result.stderr
+        assert "Ask the user to start a fresh session or `/clear`" in result.stderr
         assert "grown from" not in result.stderr and "grew this session" not in result.stderr
-
-    def test_a_tracked_file_the_base_tree_lacks_is_new(self, tmp_path):
-        """Committed since the session began: git does answer for it."""
-        repo = _repo(tmp_path, ignore="")
-        base = _git(repo, "rev-parse", "HEAD^{tree}")
-        _rules(repo, CORE, CAP + 1)
-        _git(repo, "add", "-A")
-        _git(repo, "commit", "-q", "-m", "rules")
-
-        findings, _, _ = record_lint._check_learnings_budget(repo, repo / ".prawduct", base)
-        assert "grown from 0B at the base tree" in findings[0]["detail"]
+        no_copy, cut = result.stderr.index("Git has no copy"), result.stderr.index("now, by merging")
+        assert no_copy < cut, "said before the cut is offered, not after"
 
     def test_deleting_the_record_does_not_clear_a_finding(self, tmp_path):
         """And the check does not write a new one, which would reset the base
@@ -496,17 +487,18 @@ class TestRulesWritten:
         assert "`learning.written` was not recorded" in result.stderr
 
     def test_git_failing_to_say_what_it_tracks_records_nothing(self, tmp_path, monkeypatch):
-        """Every query that could tell an ignored or untracked file from a tracked
-        one fails; a guess would log the corpus as written."""
-        repo, _core = self._corpus(tmp_path)
+        """The base tree holds this corpus and git cannot say so: a guess would log
+        it as written."""
+        repo, _core = self._corpus(tmp_path, ignore="")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "rules")
+        _begin_session(repo)
         (repo / ".prawduct" / RECORD).unlink()
         (repo / "code.py").write_text("x = 2\n")
         real = subprocess.run
 
         def broken(cmd, *args, **kwargs):
-            if isinstance(cmd, list) and cmd[:1] == ["git"] and (
-                "check-ignore" in cmd or cmd[1:4] == ["ls-files", "-z", "--"]
-            ):
+            if isinstance(cmd, list) and "--batch-check" in cmd:
                 return subprocess.CompletedProcess(cmd, 128, "", "fatal: broken")
             return real(cmd, *args, **kwargs)
 
@@ -514,6 +506,88 @@ class TestRulesWritten:
         result = _run(repo, "stop")
         assert _written(repo) == [], result.stderr
         assert "`learning.written` was not recorded" in result.stderr
+
+
+_AREA_REL = f"{learnings_files.RULES_DIR_REL}/area.md"
+# Few rules and long ones: each new rule is an append to the ledger.
+_BEFORE, _ADDED = "- old rule {} " + "x" * 900 + "\n", "- a rule added this session\n"
+
+
+class TestTheFourStarts:
+    """What a rules file was when the session began is one of four answers, and the
+    trigger, the block and the telemetry all take the same one. ``tracked`` is what
+    git says NOW, which must not change an answer about then."""
+
+    def _file(self, tmp_path: Path, git_now: str, state: str) -> Path:
+        ignore = {"ignored": ".claude/rules/\n"}.get(git_now, "")
+        repo = _repo(tmp_path, ignore=ignore + ".prawduct/.*\n")
+        area = repo / _AREA_REL
+        area.parent.mkdir(parents=True)
+        old = "".join(_BEFORE.format(i) for i in range(20))
+        assert len(old) > AREA_BUDGET
+        if state != "new":
+            area.write_text(old)
+        if state == "tree":
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "rules")
+        _begin_session(repo)
+        record = repo / ".prawduct" / RECORD
+        if state == "no-record":
+            record.unlink()
+        elif state == "unreadable-entry":
+            digest = learnings_files.path_digest(_AREA_REL)
+            fields = json.loads(record.read_text())
+            assert digest in fields["sizes"] and digest in fields["units"]
+            record.write_text(_with(sizes={digest: None}, units={digest: None})(record.read_text()))
+        area.write_text(old + _ADDED)
+        if git_now == "tracked":
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "rules, committed since")
+        return repo
+
+    @pytest.mark.parametrize(
+        ("state", "git_now"),
+        [
+            (state, git_now)
+            for state in ("tree", "record", "new", "no-record", "unreadable-entry")
+            for git_now in ("tracked", "ignored", "neither")
+            if state != "tree" or git_now == "tracked"
+        ],
+    )
+    def test_every_reader_takes_the_same_one(self, tmp_path, state, git_now):
+        repo = self._file(tmp_path, git_now, state)
+        size = len((repo / _AREA_REL).read_text())
+        base = (repo / ".prawduct" / ".session-base-tree").read_text()
+        said, start, events = {
+            "tree": (f"grown from {size - len(_ADDED)}B at the base tree", "tree", 1),
+            "record": (f"grown from {size - len(_ADDED)}B when this session began", "record", 1),
+            "new": ("grown from 0B when this session began (it did not exist then)", "new", 21),
+            "no-record": ("cannot tell whether it grew", "unknown", 0),
+            "unreadable-entry": ("cannot tell whether it grew", "unknown", 0),
+        }[state]
+
+        record = learnings_files.read_session_base(repo / ".prawduct")
+        starts = learnings_files.session_starts(repo, record, [_AREA_REL], base)
+        assert starts[_AREA_REL].state == start
+        # The trigger speaks for what the session's own span cannot show.
+        assert _owes_check(repo) is (git_now != "tracked")
+
+        result = _run(repo, "stop")
+        assert result.returncode == 2, result.stderr
+        assert said in result.stderr
+        assert ("grew this session" in result.stderr) is (start != "unknown")
+        assert ("Git has no copy" in result.stderr) is (start == "unknown" and git_now != "tracked")
+        assert len(_written(repo)) == events
+
+    def test_staging_an_old_file_does_not_make_it_new(self, tmp_path):
+        """A session with no record (open when the plugin updated): nobody edited
+        this file, and `git add` is not an edit."""
+        repo = self._file(tmp_path, "neither", "no-record")
+        _git(repo, "add", "-A")
+        result = _run(repo, "stop")
+        assert result.returncode == 2 and "cannot tell whether it grew" in result.stderr
+        assert "grown from 0B" not in result.stderr
+        assert _written(repo) == []
 
 
 class TestALocalMigration:
@@ -567,6 +641,14 @@ class TestALocalMigration:
         result = _run(repo, "stop")
         assert result.returncode == 2, result.stderr
         assert "gate: learnings-over-budget" in result.stderr
+
+    def test_a_moved_file_that_cannot_be_read_is_charged_in_full(self, tmp_path):
+        """What cannot be measured is not zero bytes of rules."""
+        repo = self._migrated(tmp_path, "- a rule we had\n" * 1000)
+        core = repo / learnings_files.RULES_DIR_REL / CORE
+        core.write_bytes(core.read_bytes() + b"- caf\xe9\n" * 200)
+        (detail,) = _over(repo)
+        assert "grown from" in detail
 
     @pytest.mark.parametrize("mapped", [False, True], ids=["core", "areas"])
     def test_both_sides_of_the_move_measure_the_same(self, tmp_path, mapped):
