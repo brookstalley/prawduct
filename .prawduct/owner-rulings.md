@@ -27,6 +27,22 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-25 (#1394: the migration-session limit, and what the learnings gate does when git cannot answer).**
+"Yes to all", answering two asks, each put as a choice with a recommendation:
+(1) "#1394: accept the migration-session cases as a stated limit, or have the migration logic reworked next?", recommended
+accept, with the cases stated: in a session that folds an old `.prawduct/learnings.md` into the new layout while there is no
+session record, the gate can call the move growth; two of the three cases behave the same on `develop`; a miss costs one
+wrong block message or one session's growth uncharged; the rework would be its own change under #1402.
+(2) "#1394: when git itself cannot answer the size query, should the learnings gate report the file as unchecked in a note (as
+built), or block?", recommended the note, with the cost stated: rules can grow unchecked in a session where git is failing,
+which includes the no-record case the owner's ruling of the same day would otherwise block.
+Landed: (1) as the accept recorded on that review finding and in the Goals of
+`.prawduct/artifacts/build-plan-untracked-learnings-base.md`; (2) as a ruling beneath "Authority fails closed" in
+`.prawduct/artifacts/architecture.md` § Direction and in that plan's disposition of the norm.
+My reading, kept apart from the words: "yes" to a choice between two options is taken as yes to the recommended one in
+each, as the owner's "Yes to all" earlier that day was. So (1) is accept the limit, with the rework left on #1402 and not
+scheduled, and (2) is the note.
+
 **2026-12-25 (the four asks on #1394 and #1398; what a gate's block must give an agent).**
 "Yes to all, making sure that the gates provide enough context for an agent to understand what to do, or to file issues if
 prawduct is wrong", answering four asks:
