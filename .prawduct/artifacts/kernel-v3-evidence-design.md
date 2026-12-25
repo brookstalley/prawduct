@@ -97,8 +97,9 @@ semantics]
   future kind can coexist but never satisfy a gate it wasn't written for.
 - **Growth posture** (recorded decision, Critic ch.01): the store is
   unbounded-but-tiny — one line per review/resolution, a few per working day
-  per repo (since #653, also one per recorded suite run), and readers re-parse
-  the file per call, which is fine at that
+  per repo (since #653, also one per recorded suite run), and a process parses
+  the file once: each later call re-reads the bytes and reuses the parse while
+  they are unchanged (#1398). One full parse per process is fine at that
   scale. No pruning tooling until a real store needs it (the ledger's
   stance) — and any future compaction must respect composition: never drop a
   fact on a path the PR gate can still need (in practice facts older than the

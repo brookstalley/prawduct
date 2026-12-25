@@ -148,7 +148,8 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   by v3.8.1 and earlier only — `chunks[0]` or null, or alone on a fact from before `chunks`; new facts
   omit it, and `plan_status.fact_chunks` is the reader rule for both), `findings[]` (each with a
   stable `fid`, `goal`, `severity`, `title`, `recommendation`, and — on a test-failure finding —
-  `failed_tests`, the ids it rates, omitted when none; optionally (#847) `scope`
+  `failed_tests`, the ids it rates, omitted when none; `check`, the slug of the control it is a
+  firing of (#548), absent when it is a firing of none; optionally (#847) `scope`
   (`instance`|`class`|`none`), `closure` (one sentence: the property that decides a class's
   membership) and `members[]` (`{id, site, note?}`, ids unique within the finding) — each absent
   when the reviewer gave none, and a malformed part dropped at consolidation, never refused),
@@ -172,12 +173,23 @@ clone that wrote them are `guard-refusal`, `test-run`, `test-command-run` and `s
   native`, its `native_index`, `rating` and, when it rates a lower Critic item higher, that item's
   id as `duplicate_of`; it gates and resolves like any other. A native observation is an
   `observations` entry with the same keys. A Critic entry the native review rated too carries a
-  `native` list of `{index, rating}`. An observation is carried on `record_lint`'s terms: data
-  *about* the review, not a finding *in* it. It never reaches `counts`, composition walks
+  `native` list of `{index, rating}`. An observation is data *about* the
+  review, not a finding *in* it. It never reaches `counts`, composition walks
   `findings` alone, and so no gate can read one. What it buys is an id the builder can answer
   against, so declining an observation stops costing the reasoning — before it had one, the only
   discharges were to FIX it (moving the tree, buying a round) or to say nothing. The two id
   namespaces are disjoint (`R-1` against `O-1`), which is what lets one join key address both.
+  **`record_lint` (old facts only):** a fact may carry a copy of its dispatch manifest's
+  `record_lint` block (per-check results and counts). New facts omit it, since no reader took it
+  from a fact and every gate parsed it (owner ruling, 2026-12-25, `.prawduct/owner-rulings.md`; #1398).
+  Nothing rewrites the old ones, so a reader tolerates both shapes and may depend on neither. What a
+  check found stays queryable: a result the review recorded is a `findings` or `observations` entry
+  with `source: record-lint` and the check's slug in `check`, kept when a reviewer raised the same
+  thing. A check that gave no answer has the `source` and no `check`, because it did not fire. An entry
+  on an older fact names its check only in its title. A check that found nothing, or a result a verify pass dropped, leaves
+  no trace on the fact.
+  No envelope `schema` moves: the field was optional and unread, so a reader of either version
+  answers the same with or without it, while a bump would make every older plugin block on new facts.
   `duration_seconds` is the reviewers' own **estimate** (the slowest partial's), never a clock.
   **`dispatched_at` (optional, UTC ISO-8601)** is the clock: the stamp `critic-begin`'s dispatch
   mark recorded, read by `critic-consolidate` when it mints the fact (`review_dispatch.peek`, the

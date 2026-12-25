@@ -134,6 +134,8 @@ PROCESS_STATE = (
     ("lib.critic_marker", "LAST_ROSTER_ERROR", None),
     ("lib.evidence", "_ATTRIBUTED_BAD_TIMEOUTS", set),
     ("lib.evidence", "_ATTRIBUTED_BAD_TREES", set),
+    ("lib.evidence", "_confirmed_repositories", set),
+    ("lib.evidence", "_kept_parse", None),
     ("lib.plan_status", "_INTERVAL_READS", dict),
     ("lib.record_progress", "_PROBED", dict),
     ("lib.tree_key_memo", "_MEMOS", dict),
@@ -822,7 +824,9 @@ def _run_python_twin(target: tuple[str, str, list[str]], kwargs: dict) -> int:
             _exit_as_the_child(memo_was_loaded)
 
 
-#: The one plugin module that registers an exit handler (its save of the tree keys it computed).
+#: The plugin module whose exit handler does something a test can see (its save of the tree keys
+#: it computed). `lib.evidence` registers one too, which only drops the parse
+#: :data:`PROCESS_STATE` already resets.
 _MEMO_MODULE = "lib.tree_key_memo"
 
 

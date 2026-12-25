@@ -1280,6 +1280,8 @@ class TestStatusNamesUnsentFacts:
     def test_no_notes_ref_adds_no_subprocess_to_status(self, repo, monkeypatch, capsys):
         head = _git(repo, "rev-parse", "HEAD")
         _review_on(repo, "r-1", head)
+        # The command is its own process, so it has not yet asked git about this repository.
+        monkeypatch.setattr(evidence, "_confirmed_repositories", set())
         calls = TestIngestCost()._spy(monkeypatch)
         assert evidence.evidence_cmd(repo, ["status"]) == 0
         assert calls, "the spy saw nothing — it would pass any implementation"

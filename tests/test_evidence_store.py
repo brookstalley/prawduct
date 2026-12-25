@@ -23,7 +23,10 @@ sibling store tests (``test_governance_ledger.py``).
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,7 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent / "plugin"
 HOOK = ROOT / "bin" / "prawduct-hook"
 
 sys.path.insert(0, str(ROOT))
-from lib import evidence  # noqa: E402
+from lib import evidence, gitstate  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 from _hook_inproc import run_hook  # noqa: E402
 
@@ -121,6 +124,99 @@ class TestStoreLocation:
         repo_b = _make_repo(tmp_path, "b")
         evidence.append_fact(repo_a, "review", "r-a", {})
         assert evidence.read_facts(repo_b)["status"] == "empty"
+
+    @staticmethod
+    def _make_again(repo, base):
+        shutil.rmtree(repo)
+        _make_repo(base)
+
+    @staticmethod
+    def _make_a_linked_worktree(repo, base):
+        shutil.rmtree(repo)
+        _git(_make_repo(base, "primary"), "worktree", "add", "-q", str(repo))
+
+    @staticmethod
+    def _repoint_the_worktree(repo, base):
+        """The same `.git` file, naming a git directory whose own pointer changed."""
+        TestStoreLocation._make_a_linked_worktree(repo, base)
+        evidence.store_path(repo)
+        git_dir = Path((repo / ".git").read_text().removeprefix("gitdir: ").strip())
+        (git_dir / "commondir").write_text(str(_make_repo(base, "elsewhere") / ".git") + "\n")
+
+    @staticmethod
+    def _swap_the_symlink(repo, base):
+        """Two repositories alike to the byte, and the path moved from one to the other."""
+        repo.rename(base / "first")
+        repo.symlink_to(base / "first")
+        evidence.store_path(repo)
+        _make_repo(base, "second")
+        repo.unlink()
+        repo.symlink_to(base / "second")
+
+    @staticmethod
+    def _remove_git(repo, base):
+        shutil.rmtree(repo / ".git")
+
+    @staticmethod
+    def _corrupt_head(repo, base):
+        (repo / ".git" / "HEAD").write_text("not a head\n")
+
+    @staticmethod
+    def _remove_objects(repo, base):
+        shutil.rmtree(repo / ".git" / "objects")
+
+    @staticmethod
+    def _link_head(repo, base):
+        """The same bytes, through a link git does not accept as a HEAD."""
+        head = repo / ".git" / "HEAD"
+        head.rename(repo / ".git" / "moved")
+        head.symlink_to("moved")
+
+    @pytest.mark.parametrize("change", [
+        "_make_again", "_make_a_linked_worktree", "_repoint_the_worktree", "_swap_the_symlink",
+        "_remove_git", "_corrupt_head", "_link_head", "_remove_objects",
+    ])
+    @pytest.mark.parametrize("inside_another_repo", [False, True])
+    def test_a_path_whose_repository_changed_is_answered_as_git_answers_it(
+        self, tmp_path, change, inside_another_repo
+    ):
+        """git itself is the oracle. Inside another repository, a path that stops being one
+        of its own belongs to the outer one."""
+        base = _make_repo(tmp_path, "outer") if inside_another_repo else tmp_path
+        repo = _make_repo(base)
+        assert evidence.store_path(repo) == evidence.store_path(repo)
+        getattr(self, change)(repo, base)
+        common = gitstate.git_common_dir(repo)
+        expected = common / "prawduct" / "evidence.jsonl" if common else None
+        for _ask in range(2):
+            assert evidence.store_path(repo) == expected
+
+    def test_a_variable_that_aims_git_elsewhere_is_obeyed(self, tmp_path, monkeypatch):
+        repo, other = _make_repo(tmp_path), _make_repo(tmp_path, "other")
+        evidence.store_path(repo)
+        monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+        assert evidence.store_path(repo) == other.resolve() / ".git/prawduct/evidence.jsonl"
+
+    def test_a_relative_path_follows_the_working_directory(self, tmp_path, monkeypatch):
+        for name in ("one", "two"):
+            repo = _make_repo(tmp_path, name)
+            monkeypatch.chdir(repo)
+            for _ask in range(2):
+                assert evidence.store_path(Path(".")) == repo.resolve() / ".git/prawduct/evidence.jsonl"
+
+    def test_git_is_asked_once_for_a_repository_and_again_for_a_new_one(self, tmp_path, monkeypatch):
+        asked = []
+        real = gitstate.git_common_dir
+        monkeypatch.setattr(gitstate, "git_common_dir", lambda p: asked.append(p) or real(p))
+        repo = _make_repo(tmp_path)
+        worktree = tmp_path / "linked"
+        _git(repo, "worktree", "add", "-q", str(worktree))
+        for _ask in range(3):
+            assert evidence.store_path(repo) == evidence.store_path(worktree)
+        assert asked == [repo, worktree]
+        for _ask in range(2):
+            assert evidence.store_path(tmp_path) is None
+        assert asked == [repo, worktree, tmp_path, tmp_path], "a path with no repository was remembered"
 
 
 # ---------------------------------------------------------------------------
@@ -1148,6 +1244,161 @@ class TestStoreGrowthAdvisory:
         monkeypatch.setattr(evidence, "TREE_COUNT_ADVISORY", 3)
         assert evidence._cmd_status(repo) == 0
         assert "NOTE:" not in capsys.readouterr().out
+
+
+class TestReusedParse:
+    """A process parses the store once and reuses the parse only while the bytes
+    it came from are the bytes on disk, so every read answers as a first one."""
+
+    @pytest.fixture
+    def store(self, tmp_path, monkeypatch):
+        path = tmp_path / "evidence.jsonl"
+        monkeypatch.setattr(evidence, "store_path", lambda _project_dir: path)
+        monkeypatch.setattr(evidence, "_kept_parse", None)
+        return path
+
+    @staticmethod
+    def _line(kind, fact_id, schema=1, **body):
+        record = {"schema": schema, "kind": kind, "id": fact_id, "body": body}
+        return json.dumps(record, ensure_ascii=False)
+
+    def _mixed_store(self):
+        """A store holding one fact of every kind, and one line of each sort the
+        reader excludes, sets aside or tolerates; and the answer owed for it."""
+        kept, hashed, lines = [], [], []
+
+        def add(line, *, fact=False, in_digest=True):
+            lines.append(line)
+            if fact:
+                kept.append(json.loads(line))
+            if in_digest:
+                hashed.append(line.strip())
+
+        for kind in sorted(evidence.KNOWN_KINDS):
+            add(self._line(kind, f"{kind}-1", note="é"), fact=True,
+                in_digest=kind not in evidence.OBSERVATIONAL_KINDS)
+        add(self._line("from-a-newer-minor", "n-1"), fact=True)
+        add(self._line("review", "review-1", note="a second append of one id"))
+        add('{"schema": 1, "kind": "review", "id": "torn')
+        add("[1, 2]")
+        add('{"kind": "review", "id": "no-schema", "body": {}}')
+        add(self._line("review", "below-floor", schema=0))
+        add('{"schema": 1, "kind": "review", "id": "no-body"}')
+        add("   ", in_digest=False)
+        ahead = len(lines) + 1
+        add(self._line("test-run", "ahead-1", schema=2))
+        add("  " + self._line("review", "review-2") + "  ", fact=True)
+        digest = hashlib.sha256("".join(f"{line}\n" for line in hashed).encode()).hexdigest()
+        answer = {
+            "status": "ok",
+            "facts": kept,
+            "schema_ahead": [{"line": ahead, "schema": 2, "kind": "test-run", "id": "ahead-1"}],
+            "excluded": 5,
+            "duplicates": 1,
+            "coverage_fingerprint": digest,
+        }
+        return "".join(f"{line}\n" for line in lines).encode(), answer
+
+    def test_every_read_gives_the_whole_answer(self, store, capsys):
+        raw, answer = self._mixed_store()
+        store.write_bytes(raw)
+        assert evidence.read_facts(store) == answer
+        said = capsys.readouterr().err
+        assert said.count("evidence: excluding") == 5 and "schema 2" in said
+        assert evidence.read_facts(store) == answer
+        assert capsys.readouterr().err == said, "a reused parse went quiet about a bad line"
+
+    @pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+    def test_a_store_that_grew_reads_as_if_read_whole(self, store, capsys, newline):
+        raw, answer = self._mixed_store()
+        raw = raw.replace(b"\n", newline)
+        store.write_bytes(raw)
+        evidence.read_facts(store)
+        said = capsys.readouterr().err
+        ends = [i + 1 for i, byte in enumerate(raw) if byte == ord("\n")]
+        # At each line's end, and one and nine bytes short of it: a reader can
+        # meet the file while another process's line is only partly there.
+        for cut in sorted({0, *ends, *(e - 1 for e in ends), *(max(e - 9, 0) for e in ends)}):
+            store.write_bytes(raw[:cut])
+            evidence.read_facts(store)
+            capsys.readouterr()
+            store.write_bytes(raw)
+            assert evidence.read_facts(store) == answer, f"grown from byte {cut}"
+            assert capsys.readouterr().err == said, f"grown from byte {cut}"
+
+    def test_only_unseen_lines_are_decoded(self, store, monkeypatch):
+        decoded = []
+        loads = json.loads
+        monkeypatch.setattr(
+            evidence.json, "loads", lambda text: decoded.append(text) or loads(text))
+        store.write_text("".join(self._line("review", f"r-{n}") + "\n" for n in range(5)))
+        evidence.read_facts(store)
+        assert len(decoded) == 5
+        evidence.read_facts(store)
+        assert len(decoded) == 5, "an unchanged store was parsed again"
+        assert evidence.append_fact(store.parent, "review", "r-5", {})["status"] == "appended"
+        evidence.read_facts(store)
+        assert len(decoded) == 6, "one append cost more than its own line"
+
+    def test_a_line_this_module_did_not_write_is_seen(self, store):
+        """Another process's append reaches this one only as bytes in the file."""
+        store.write_text(self._line("review", "r-1") + "\n")
+        evidence.read_facts(store)
+        with open(store, "a") as fh:
+            fh.write(self._line("resolution", "s-1") + "\n")
+        assert [f["id"] for f in evidence.read_facts(store)["facts"]] == ["r-1", "s-1"]
+
+    def test_a_rewrite_the_stat_does_not_show_is_seen(self, store):
+        store.write_text(self._line("review", "r-1") + "\n")
+        evidence.read_facts(store)
+        before = store.stat()
+        store.write_text(self._line("review", "r-2") + "\n")
+        os.utime(store, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = store.stat()
+        assert (after.st_size, after.st_mtime_ns, after.st_ino) == (
+            before.st_size, before.st_mtime_ns, before.st_ino), "fixture: the stat moved"
+        assert [f["id"] for f in evidence.read_facts(store)["facts"]] == ["r-2"]
+
+    def test_a_store_cut_short_emptied_or_removed_is_seen(self, store):
+        first = self._line("review", "r-1") + "\n"
+        store.write_text(first + self._line("review", "r-2") + "\n")
+        evidence.read_facts(store)
+        store.write_text(first)
+        assert [f["id"] for f in evidence.read_facts(store)["facts"]] == ["r-1"]
+        store.write_text("")
+        assert evidence.read_facts(store)["facts"] == []
+        store.unlink()
+        assert evidence.read_facts(store)["status"] == "empty"
+
+    def test_bytes_that_stop_decoding_fail_as_a_first_read_does(self, store):
+        good = (self._line("review", "r-1") + "\n").encode()
+        store.write_bytes(good + b"\xff\n")
+        first = evidence.read_facts(store)
+        assert first["status"] == "error" and first["facts"] == []
+        store.write_bytes(good)
+        assert evidence.read_facts(store)["status"] == "ok"
+        store.write_bytes(good + b"\xff\n")
+        assert evidence.read_facts(store) == first, "the kept parse answered for unreadable bytes"
+
+    def test_a_store_that_cannot_be_read_is_an_error_with_a_parse_in_hand(
+        self, store, monkeypatch
+    ):
+        store.write_text(self._line("review", "r-1") + "\n")
+        evidence.read_facts(store)
+
+        def refuse(_self):
+            raise PermissionError("denied")
+
+        monkeypatch.setattr(Path, "read_bytes", refuse)
+        assert evidence.read_facts(store)["status"] == "error"
+
+    def test_what_a_caller_does_to_its_lists_stays_with_it(self, store):
+        raw, answer = self._mixed_store()
+        store.write_bytes(raw)
+        read = evidence.read_facts(store)
+        read["facts"].clear()
+        read["schema_ahead"][0]["kind"] = "changed"
+        assert evidence.read_facts(store) == answer
 
 
 class TestDedupedGuardRefusal:
