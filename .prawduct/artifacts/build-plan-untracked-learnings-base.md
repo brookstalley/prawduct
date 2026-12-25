@@ -11,7 +11,7 @@ depends_on:
 governed_by:
   - artifact: architecture
     dispositions:
-      - "authority fails closed; advice fails soft → conforms: with no session-start record the gate cannot be sure, so a file over the default cap still blocks and a deleted record clears nothing; the write at session start is on the advice side and fails soft with a note"
+      - "authority fails closed; advice fails soft → conforms: with no session-start record the gate cannot be sure, so a file over the default cap still blocks and a deleted record clears nothing; the write at session start is on the advice side and fails soft with a note. RULING NEEDED for one case, put to the owner on 2026-12-25: when git itself cannot answer the size query, this gate reports the file as `unchecked` in a note and does not block, where the base blocked it as grown from 0B; with no record that includes an ignored file the owner's ruling of that day would block"
       - "Prawduct must never be specific to Python → inapplicable, because the gate reads rules files and project state, never product code"
       - "every fact has one home → conforms: `budget_in_force` stays the one home for the ceiling in force, and the Stop gate and `learnings-compact` both ask it"
       - "the plugin writes nothing into a governed repo except its own state; local-first → conforms: the record is prawduct's own gitignored session state under `.prawduct/`, written atomically, and no network call is added"
@@ -203,9 +203,24 @@ delegate runs narrow selections and the whole-tree guards; the declared suite ru
 - R-1 (blocking, from the paired native review) is fixed: a git failure is not a start state. When the tree's size query
   fails, the files it was answerable for are reported as `unchecked` with the error, as on `develop`, and are never given
   the no-record block. Settled by what the base already did. This restores behaviour; it adds no state.
+  CORRECTED 2026-12-25 by the fifth round (`rev-20261225T173242Z-12e39635`, O-1): "as on `develop`" and "restores behaviour"
+  are true only of a base tree that does not resolve at all. Once the tree resolves, `develop` reads a failed or timed-out
+  query for one file as "absent, 0 bytes" and blocks an over-cap file as "grown from 0B". So this fix MOVES that case from
+  a block with a false message to a note, and it is the coordinator's choice, not the base's: the block could not be
+  cleared by its own remedy, this gate has no waiver, and the gate's two existing unchecked arms already say "unchecked is
+  not a pass, and it is never silent". It narrows the owner's no-record ruling in one case (no record and git failing), so
+  it is put to the owner and the merge waits for the answer.
 - O-1 raised the start-state class again, so the stop rule above applies: it goes to the owner as a limit and the
   migration arm is not patched here. The limit: in a session that folds a legacy corpus into the new layout, the size gate
   treats a `core.md` whose start is unknown as new. The reachable member needs a repo holding both layouts, a session
   with no record, and the legacy file folded in by hand in that session; the gate then calls the move growth. That member
   and the area-file one are the same on `develop`. The third is new here and needs a failed `stat` at the boundary. Put to
   the owner on 2026-12-25; tracked on #1402 with the tracked-migration false block, which is the same arm.
+
+**Decisions made at the fifth round (2026-12-25, `rev-20261225T173242Z-12e39635`, 0 findings, 3 observations):** R-1 recorded
+fixed; the PR gate reads satisfied.
+- O-1: the reason given for R-1's fix was wrong; corrected above, and the choice goes to the owner.
+- O-2 joins the owner's limit, unpatched: a tracked rules file deleted but uncommitted at session start, then restored, is
+  in neither list of the record, so if the size query also fails it is called new. The same on `develop`.
+- O-3 accepted: the size query can raise on a blob whose object is missing, which needs a damaged object store; Stop then
+  says the budget check could not run and blocks nobody.
