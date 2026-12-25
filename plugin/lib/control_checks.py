@@ -10,6 +10,10 @@ with a stable token, and this module turns that token into a field once, at
 consolidation, from a closed registry. Reviewers write nothing new, so the
 budgeted reviewer payloads do not grow.
 
+A record-lint result needs no token: code wrote it, so consolidation puts its
+check's slug in the same field directly. Those slugs are ``record_lint``'s, not
+this registry's.
+
 **The registry is closed.** :data:`KNOWN_CHECKS` holds every token a reviewer
 surface instructs, and ``tests/test_control_yield_tokens.py`` fails if a
 protocol instructs a token missing from it or the registry names one no

@@ -1045,7 +1045,7 @@ def read_facts(project_dir: Path) -> dict:
     from, minus the lines the coverage verdict cannot read (below), and
     ``None`` whenever there was none to parse (no repo, no store, unreadable).
     Deterministic over what was parsed rather than over the bytes on disk:
-    ``read_text`` applies universal-newline translation, so on a CRLF store the
+    :func:`_store_text` applies universal-newline translation, so on a CRLF store the
     digest is of the normalized text — which is the right subject, since it is
     the parse the caller is keying a function of.
 

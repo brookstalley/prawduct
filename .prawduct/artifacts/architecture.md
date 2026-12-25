@@ -168,7 +168,7 @@ The flagship multi-process flow, and the clearest expression of invariant 1.
   answered here so no reviewer re-derives them. They never refuse a dispatch; consolidation rates each
   result into the review at the severity `record_lint.SEVERITY` assigns for the review's stage
   (`record_lint_partial`), so a blocking one gates as a finding of the review that carried it, and
-  an entry made from one carries `source: record-lint` on the review fact, so the control's own yield
+  an entry made from one carries `source: record-lint` and its `check` on the review fact, so the control's own yield
   is a query rather than an argument. None grades a governance record, by owner ruling (2026-12-24):
   a record's form is refused by the gate that owns it. Cost is proportional to the diff: the test-scope arm lists both
   trees' file names (never their contents) and reads only the changed test files and package

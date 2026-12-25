@@ -7510,7 +7510,8 @@ def merge_findings(partials: list[dict]) -> list[dict]:
     ``check`` is the control the finding is a firing of, derived here from
     the title token by :func:`control_checks.derive_check` and never written
     by a reviewer (#548). Absent, never ``null``, when the title opens with
-    no registered token.
+    no registered token. A record-lint result brings its own
+    (:func:`_lint_mark`).
 
     ``scope``, ``closure`` and ``members`` (#847 D1) are carried as
     :func:`finding_scope_fields` normalizes them, each absent when the
@@ -7520,6 +7521,7 @@ def merge_findings(partials: list[dict]) -> list[dict]:
     from . import control_checks  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
     merged: dict[tuple, dict] = {}
+    marks: dict[tuple, dict] = {}
     dropped: list[str] = []
     for partial in partials:
         for f in partial.get("findings", []):
@@ -7546,8 +7548,7 @@ def merge_findings(partials: list[dict]) -> list[dict]:
             if tests:
                 # What `_waive_inherited_failures` matches against the base run.
                 entry["failed_tests"] = tests
-            if partial.get("role") == RECORD_LINT_SOURCE:
-                entry["source"] = RECORD_LINT_SOURCE
+            marks.setdefault(key, {}).update(_lint_mark(partial, f))
             scope_fields, warnings = finding_scope_fields(f)
             entry.update(scope_fields)
             dropped += warnings
@@ -7557,7 +7558,7 @@ def merge_findings(partials: list[dict]) -> list[dict]:
             ):
                 merged[key] = entry
     _warn_dropped(dropped)
-    findings = list(merged.values())
+    findings = [{**entry, **marks[key]} for key, entry in merged.items()]
     for idx, entry in enumerate(findings, start=1):
         entry["fid"] = f"R-{idx}"
     return findings
@@ -7572,6 +7573,20 @@ RECORD_LINT_GOAL = "Nothing Is Missing"
 #: role, so no reviewer partial can carry it: only consolidation can mint an
 #: entry a later review treats as a prior record-lint result.
 RECORD_LINT_SOURCE = "record-lint"
+
+
+def _lint_mark(partial: dict, item: dict) -> dict:
+    """What marks ``item`` as a record-lint result: ``source``, and the slug of
+    the ``check`` that fired. Empty for a reviewer's item, whatever keys it
+    wrote, because the role is what consolidation alone can mint. The merges
+    put it on whichever duplicate stands: a result a reviewer also raised is
+    still one the check fired on."""
+    if partial.get("role") != RECORD_LINT_SOURCE:
+        return {}
+    mark = {"source": RECORD_LINT_SOURCE}
+    if item.get("check"):
+        mark["check"] = item["check"]
+    return mark
 
 
 _TRAILING_LINE_RE = re.compile(r":\d+$")
@@ -7710,8 +7725,11 @@ def record_lint_partial(manifest: dict, store: "dict | None" = None) -> dict:
                 details[0] if len(details) == 1
                 else "; ".join(f"({n}) {d}" for n, d in enumerate(details, start=1))
             ),
-            "source": RECORD_LINT_SOURCE,
         }
+        # An entry's `check` counts a firing of that control, so a check that
+        # gave no answer carries none: its title says which one it was.
+        if where != "unchecked":
+            entry["check"] = check
         if group["files"]:
             entry["files"] = list(group["files"])
         prior = None
@@ -7912,12 +7930,14 @@ def merge_observations(partials: list[dict]) -> list[dict]:
     from . import control_checks  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
     merged: dict[tuple, dict] = {}
+    marks: dict[tuple, dict] = {}
     for partial in partials:
         for o in partial.get("observations") or []:
             files = [
                 x for x in (o.get("files") or []) if isinstance(x, str) and x.strip()
             ]
             key = (o["goal"], o["name"], tuple(files))
+            marks.setdefault(key, {}).update(_lint_mark(partial, o))
             if key in merged:
                 continue
             entry = {
@@ -7930,13 +7950,11 @@ def merge_observations(partials: list[dict]) -> list[dict]:
             check = control_checks.derive_check(o["name"])
             if check is not None:
                 entry["check"] = check
-            if partial.get("role") == RECORD_LINT_SOURCE:
-                entry["source"] = RECORD_LINT_SOURCE
             about = observation_about(o)
             if about is not None:
                 entry["about"] = {"review_id": about[0], "fid": about[1]}
             merged[key] = entry
-    observations = list(merged.values())
+    observations = [{**entry, **marks[key]} for key, entry in merged.items()]
     for idx, entry in enumerate(observations, start=1):
         entry["oid"] = f"O-{idx}"
     return observations
@@ -8373,8 +8391,9 @@ def build_fact_body(
         # The manifest's `record_lint` block is deliberately not copied here:
         # every gate parses every fact, and nothing read the copy. What the
         # control yielded stays a query over the store: a result this review
-        # recorded is an entry above whose `source` is `RECORD_LINT_SOURCE`. An
-        # older fact may still carry the block; nothing may depend on it.
+        # recorded is an entry above whose `source` is `RECORD_LINT_SOURCE` and
+        # whose `check` names the check that fired. An older fact may still carry
+        # the block and lack that field; nothing may depend on either.
         # A cumulative's span, the review it was bounded from, and why it ran
         # full when it did — so review-stats can split the two and the decline
         # codes are countable. Absent on every other mode, and on a fact from
