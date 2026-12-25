@@ -391,11 +391,13 @@ STOP_BLOCK_ANSWER = (
 
 def _stop_block_opening() -> list[str]:
     """The lines every Stop block reason starts with: the heading and
-    :data:`STOP_BLOCK_ANSWER`. The one owner, so no block can leave it out."""
+    :data:`STOP_BLOCK_ANSWER`. The one owner for :func:`_stop_block_reason`, which
+    every block a gate raises goes through. The block for a crashed Stop under the
+    experimental Codex host does not: ``main`` writes its own text."""
     return ["", "BLOCKED — resolve before ending session:", STOP_BLOCK_ANSWER, ""]
 
 
-#: How to answer a gate that is itself wrong, said once in every Stop block, after
+#: How to answer a gate that is itself wrong, said once in every block a gate raises, after
 #: the blockers and how to waive them. Without it an agent facing a false block has
 #: only the ask it cannot meet, and prawduct never hears of it. It grants the report
 #: by name because :data:`STOP_BLOCK_ANSWER` asks for nothing but the items.
@@ -4018,11 +4020,19 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                 _lt_record = _lt_lf.read_session_base(prawduct_dir)
                 for _lt_hashes in (_lt_record or {}).get("units", {}).values():
                     _lt_base.update(_lt_hashes or ())
-                _lt_starts = _lt_lf.session_starts(
-                    project_dir, _lt_record,
-                    [_p.relative_to(project_dir).as_posix() for _p in _lt_files], _budget_base,
+                _lt_rels = [_p.relative_to(project_dir).as_posix() for _p in _lt_files]
+                _lt_starts, _lt_git_error = _lt_lf.session_starts(
+                    project_dir, _lt_record, _lt_rels, _budget_base,
                 )
-                _lt_unknown = {_r for _r, _start in _lt_starts.items() if _start.units is None}
+                _lt_unanswered = [_r for _r in _lt_rels if _r not in _lt_starts]
+                if _lt_unanswered:
+                    stop_advisories.append(_LogOnlyAdvisory(
+                        "NOTE: `learning.written` was not recorded for "
+                        f"{len(_lt_unanswered)} rules file(s): {_lt_git_error}"
+                    ))
+                _lt_unknown = [
+                    _r for _r in _lt_rels if _r in _lt_starts and _lt_starts[_r].units is None
+                ]
                 if _lt_unknown:
                     stop_advisories.append(_LogOnlyAdvisory(
                         f"NOTE: `learning.written` was not recorded for {len(_lt_unknown)} "
@@ -4032,7 +4042,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                     ))
                 for _lt_path in _lt_files:
                     _lt_rel = _lt_path.relative_to(project_dir).as_posix()
-                    if _lt_rel in _lt_unknown:
+                    if _lt_rel in _lt_unknown or _lt_rel in _lt_unanswered:
                         continue
                     for _lt_unit in _lt_lf.rule_units(
                         _lt_path.read_text(encoding="utf-8")
