@@ -25,7 +25,10 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import warnings
 from pathlib import Path
+
+import pytest
 
 _TESTS_DIR = Path(__file__).resolve().parent
 _PLUGIN = _TESTS_DIR.parent / "plugin"
@@ -113,7 +116,7 @@ class TestRootConftestImport:
             {"tests/conftest.py": "import pytest\nfrom myapp import core\n"},
         )
         assert _sites(findings) == [(determinism_lint.CONFTEST_CHECK, "tests/conftest.py", 2)]
-        assert "`myapp.core`" in findings[0]["detail"]
+        assert "`myapp`" in findings[0]["detail"]
         assert unchecked == []
 
     def test_test_only_and_third_party_imports_are_not(self, tmp_path):
@@ -161,8 +164,8 @@ class TestRootConftestImport:
         assert _sites(findings) == [(determinism_lint.CONFTEST_CHECK, "conftest.py", 1)]
 
     def test_a_monorepo_subproject_is_first_party(self, tmp_path):
-        """A directory holding a `pyproject.toml` is a project root of its own: arrt
-        keeps its package at `arrt/src/arrt`, which the repo root alone never sees."""
+        """A directory holding a `pyproject.toml` is a project root of its own: one product here
+        keeps its package at `app/src/app`, which the repo root alone never sees."""
         repo, changed, base_tree, head_tree = _change(
             tmp_path,
             {
@@ -454,8 +457,6 @@ class TestNothingIsSilentlyPassed:
         assert findings == []
         [reason] = unchecked
         assert "tests/conftest.py" in reason
-        # The reader's version, because valid syntax newer than it reads the same way.
-        assert f"Python {sys.version_info.major}.{sys.version_info.minor}" in reason
         [graded] = record_lint.graded({"findings": [], "unchecked": unchecked})
         assert (graded["check"], graded["severity"]) == (determinism_lint.CONFTEST_CHECK, "warning")
 
@@ -915,11 +916,6 @@ class TestHypothesisHeuristic:
         assert determinism_lint.scan_tree(repo)["tool_state"] == []
 
 
-# ---------------------------------------------------------------------------
-# An import that adds no dependency is not a site
-# ---------------------------------------------------------------------------
-
-
 def _autouse(body: str, *, top: str = "") -> str:
     """A conftest with one autouse fixture ``fix`` whose body is ``body``; the body's
     first line is line 5, and ``top`` is line 2."""
@@ -927,7 +923,10 @@ def _autouse(body: str, *, top: str = "") -> str:
     return f"import pytest\n{top}\n@pytest.fixture(autouse=True)\ndef fix(request):\n{indented}"
 
 
-class TestAnImportAlreadyLoadedAddsNothing:
+class TestAnImportTheConftestAlreadyLoads:
+    """A new import counts only if the conftest's unchanged top-level imports do not
+    already load what it asks for: then no test depends on more."""
+
     #: `myapp.app` loads `myapp.services`, whose `__init__` loads `spend` by a relative import.
     PRODUCT = {
         "myapp/app.py": "from myapp.services import container\n",
@@ -936,134 +935,213 @@ class TestAnImportAlreadyLoadedAddsNothing:
         "myapp/services/spend.py": "Spend = 1\n",
     }
 
-    def test_a_root_conftest_import_its_other_imports_load_is_not_reported(self, tmp_path):
-        """The module is new in the same change, as a service extracted from another is."""
+    def _lines(self, tmp_path, old, new, product=None):
+        findings, _ = _run(
+            tmp_path, {**self.PRODUCT, **(product or {}), "tests/conftest.py": old}, {"tests/conftest.py": new},
+        )
+        return [f["line"] for f in findings]
+
+    def test_a_module_split_out_of_one_already_loaded_is_not_reported(self, tmp_path):
+        """The calibrated shape: the module is new in the same change."""
         base = {**self.PRODUCT, "tests/conftest.py": "from myapp.app import container\n"}
-        head = {"tests/conftest.py": base["tests/conftest.py"] + "from myapp.services.spend import Spend\n"}
         del base["myapp/services/spend.py"]
-        base["myapp/services/__init__.py"] = ""
+        base["myapp/services/__init__.py"] = "Spend = 1\n"
         findings, _ = _run(tmp_path, base, {
-            **head,
             "myapp/services/__init__.py": self.PRODUCT["myapp/services/__init__.py"],
             "myapp/services/spend.py": self.PRODUCT["myapp/services/spend.py"],
+            "tests/conftest.py": base["tests/conftest.py"] + "from myapp.services.spend import Spend\n",
         })
         assert findings == []
 
-    def test_one_that_grows_the_dependency_set_is_still_reported(self, tmp_path):
-        """The control, on the same conftest: nothing it loads imports `myapp.db`."""
+    def test_one_that_loads_something_more_is_still_reported(self, tmp_path):
+        old = "import myapp.app\n"
+        assert self._lines(tmp_path, old, old + "import myapp.services.spend\nimport myapp.db\n") == [3]
+
+    def test_an_autouse_import_is_judged_the_same_way(self, tmp_path):
+        assert self._lines(
+            tmp_path, "import pytest\nimport myapp.app\n",
+            _autouse("import myapp.services.spend\nimport myapp.db", top="import myapp.app"),
+        ) == [6]
+
+    def test_the_imports_a_change_adds_do_not_excuse_each_other(self, tmp_path):
+        assert self._lines(tmp_path, "\n", "import myapp.app\nimport myapp.services.spend\n") == [1, 2]
+
+    def test_nor_does_a_nested_conftests_added_import(self, tmp_path):
+        """Its top-level import is not a site of its own, and is new all the same."""
         findings, _ = _run(
-            tmp_path,
-            {**self.PRODUCT, "tests/conftest.py": "from myapp.app import container\n"},
-            {"tests/conftest.py": "from myapp.app import container\nfrom myapp.db import Y\n"},
+            tmp_path, {**self.PRODUCT, "tests/conftest.py": "\n", "tests/sub/conftest.py": "\n"},
+            {"tests/sub/conftest.py": _autouse("import myapp.services.spend", top="import myapp.app")},
         )
-        assert _sites(findings) == [(determinism_lint.CONFTEST_CHECK, "tests/conftest.py", 2)]
-        assert "`myapp.db`" in findings[0]["detail"]
+        assert _sites(findings) == [(determinism_lint.AUTOUSE_CHECK, "tests/sub/conftest.py", 5)]
 
-    def test_new_imports_do_not_excuse_each_other(self, tmp_path):
-        """`myapp.app` loads `myapp.services.spend`, but both are new: moving one alone
-        would leave the other, so the round names both."""
+    def test_nor_does_one_the_change_put_under_a_condition(self, tmp_path):
+        assert self._lines(
+            tmp_path, "import myapp.app\n", "import sys\nif sys.platform:\n    import myapp.app\nimport myapp.services\n",
+        ) == [4]
+
+    def test_an_unedited_import_does_not_excuse_itself(self, tmp_path):
+        """It is introduced here because deleting the conftest above makes this one the root."""
         findings, _ = _run(
-            tmp_path,
-            {**self.PRODUCT, "tests/conftest.py": "\n"},
-            {"tests/conftest.py": "import myapp.app\nimport myapp.services.spend\n"},
+            tmp_path, {"tests/conftest.py": "\n", "tests/sub/conftest.py": "import myapp.core\n"},
+            {"tests/conftest.py": None},
         )
-        assert [f["line"] for f in findings] == [1, 2]
+        assert _sites(findings) == [(determinism_lint.CONFTEST_CHECK, "tests/sub/conftest.py", 1)]
 
-    def test_a_product_import_that_may_not_run_loads_nothing(self, tmp_path):
-        """Only an import that surely runs excuses another: not one in a function, a
-        branch, a `try`, or under `TYPE_CHECKING`."""
-        findings, _ = _run(
-            tmp_path,
-            {
-                "myapp/app.py": (
-                    "import os\nfrom typing import TYPE_CHECKING\n"
-                    "if TYPE_CHECKING:\n    import myapp.db\n"
-                    "if os.name == 'nt':\n    import myapp.db\n"
-                    "try:\n    import absent_extra\n    import myapp.db\nexcept ImportError:\n    pass\n"
-                    "def later():\n    import myapp.db\n"
-                ),
-                "tests/conftest.py": "import myapp.app\n",
-            },
-            {"tests/conftest.py": "import myapp.app\nimport myapp.db\n"},
-        )
-        assert _sites(findings) == [(determinism_lint.CONFTEST_CHECK, "tests/conftest.py", 2)]
+    @pytest.mark.parametrize("old, app", [
+        ("import myapp.app\n", "try:\n    import myapp.db\nexcept ImportError:\n    pass\n"),
+        ("import myapp.app\n", "def later():\n    import myapp.db\n"),
+        ("import sys\nif sys.platform == 'win32':\n    import myapp.app\n", "import myapp.db\n"),
+    ])
+    def test_an_import_not_sure_to_run_excuses_nothing(self, tmp_path, old, app):
+        assert self._lines(tmp_path, old, old + "import myapp.db\n", {"myapp/app.py": app}) == [old.count("\n") + 1]
 
-    def test_a_name_two_projects_share_is_not_guessed(self, tmp_path):
-        """Two projects ship a `myapp`; which one the conftest loads is not readable, so
-        nothing is said to be loaded by it."""
-        findings, _ = _run(
-            tmp_path,
-            {
-                "pyproject.toml": "[project]\n", "other/pyproject.toml": "[project]\n",
-                "other/myapp/__init__.py": "", "other/myapp/app.py": "",
-                "myapp/app.py": "import myapp.db\n",
-                "tests/conftest.py": "import myapp.app\n",
-            },
-            {"tests/conftest.py": "import myapp.app\nimport myapp.db\n"},
-        )
-        assert _sites(findings) == [(determinism_lint.CONFTEST_CHECK, "tests/conftest.py", 2)]
+    @pytest.mark.parametrize("names", [
+        "heavy = 1\n", "heavy: int = 1\n", "light, heavy = 1, 2\n", "def heavy():\n    pass\n",
+        "class heavy:\n    pass\n", "from json import loads as heavy\n", "heavy = 1\ndel heavy\nheavy = 2\n",
+        "heavy = 1\nif heavy:\n    def close(heavy):\n        del heavy\n",
+        "heavy = 1\nif heavy:\n    class Close:\n        heavy = 2\n        del heavy\n",
+    ])
+    def test_a_name_a_loaded_module_defines_is_not_reported(self, tmp_path, names):
+        old = "import myapp.names\n"
+        assert self._lines(
+            tmp_path, old, old + "from myapp.names import heavy\n",
+            {"myapp/names.py": names, "myapp/names.graphqls": "", "myapp/names": ""},
+        ) == []
 
-    def test_an_autouse_import_the_conftests_above_it_load_is_not_reported(self, tmp_path):
-        base = {**self.PRODUCT, "tests/conftest.py": "import myapp.app\n", "tests/sub/conftest.py": "\n"}
-        findings, _ = _run(tmp_path, base, {
-            "tests/conftest.py": _autouse("from myapp.services import spend", top="import myapp.app"),
-            "tests/sub/conftest.py": _autouse("import myapp.services.spend\nimport myapp.db"),
-        })
-        assert _sites(findings) == [(determinism_lint.AUTOUSE_CHECK, "tests/sub/conftest.py", 6)]
+    #: What makes a module answer for a name it does not hold, by loading `myapp.db`.
+    LAZY = "def __getattr__(name):\n    import myapp.db\n    return myapp.db\n"
 
-    def test_a_conftest_above_the_project_is_not_counted_on(self, tmp_path):
-        """pytest loads conftests from its root directory down, and a project run on its
-        own has its root below the repository's conftest."""
-        findings, _ = _run(
-            tmp_path,
-            {
-                "conftest.py": "import inner.core\n", "sub/pyproject.toml": "[project]\n",
-                "sub/inner/__init__.py": "", "sub/inner/core.py": "",
-                "sub/tests/conftest.py": "\n",
-            },
-            {"sub/tests/conftest.py": _autouse("import inner.core")},
-        )
-        assert _sites(findings) == [(determinism_lint.AUTOUSE_CHECK, "sub/tests/conftest.py", 5)]
+    @pytest.mark.parametrize("names, name", [
+        ("", "heavy"),
+        ("heavy: int\n", "heavy"),
+        ("if len(__name__):\n    heavy = 1\n", "heavy"),
+        ("def __getattr__(name):\n    from myapp import db\n    return db\n", "heavy"),
+        ("from myapp.core import *\n", "X"),
+        ("from myapp.core import *\n", "*"),
+        ("heavy = 1\n__all__ = ['db']\n", "*"),
+        ("heavy = 1\ndef (:\n", "heavy"),
+        ("heavy = 1\ndel heavy\n" + LAZY, "heavy"),
+        ("light = heavy = 1\nif light:\n    del (light, heavy)\n" + LAZY, "heavy"),
+        ("heavy = 1\nif heavy:\n    class Close:\n        global heavy\n        del heavy\n" + LAZY, "heavy"),
+        ("import sys\nheavy = 1\nsys.modules[__name__] = object()\n", "heavy"),
+    ])
+    def test_a_name_no_loaded_module_plainly_defines_is_reported(self, tmp_path, names, name):
+        """Taking it may load something."""
+        old = "import myapp.names\n"
+        assert self._lines(
+            tmp_path, old, f"{old}from myapp.names import {name}\n", {"myapp/names.py": names},
+        ) == [2]
 
-    def test_narrowing_the_conftest_introduces_nothing(self, tmp_path):
-        """Removing the module-level import that covered an old autouse import is the
-        fix the check asks for, so it must not turn the old one into a new site."""
-        old = _autouse("import myapp.db", top="import myapp.db")
-        findings, _ = _run(
-            tmp_path, {"tests/conftest.py": old}, {"tests/conftest.py": _autouse("import myapp.db")},
-        )
-        assert findings == []
+    @pytest.mark.parametrize("product", [
+        {"myapp/heavy.py": ""}, {"myapp/heavy/part.py": ""}, {"myapp/heavy.c": ""},
+        {"myapp/heavy.py": "", "myapp/__init__.py": "heavy = 1\ndel heavy\n"},
+        {"myapp/__init__.py": "heavy = 1\n"},
+    ])
+    def test_a_name_taken_from_a_package_is_reported_unless_it_is_a_loaded_module(self, tmp_path, product):
+        """It may be a submodule, and the package's source does not settle which. The last
+        case loads nothing and is reported all the same: telling it apart is not attempted."""
+        old = "import myapp.core\n"
+        assert self._lines(
+            tmp_path, old, old + "from myapp import heavy\nfrom myapp import core\n", product,
+        ) == [2]
+
+    #: Ways a package can bind the name of its own submodule `db`, and one that does not.
+    BINDS_DB = [
+        "", "db = 1\n", "from .core import X as db\n", "from . import db\n",
+        "try:\n    db = 1\nexcept OSError:\n    pass\n", "def (:\n",
+    ]
+
+    @pytest.mark.parametrize("init", BINDS_DB)
+    def test_a_name_taken_from_a_package_does_not_prove_its_submodule_loaded(self, tmp_path, init):
+        old = "from myapp import db\n"
+        assert self._lines(tmp_path, old, old + "import myapp.db\n", {"myapp/__init__.py": init}) == [2]
+
+    @pytest.mark.parametrize("init", BINDS_DB)
+    def test_importing_the_submodule_by_its_full_name_does(self, tmp_path, init):
+        old = "import myapp.db\n"
+        assert self._lines(
+            tmp_path, old, old + "from myapp.db import Y\nfrom myapp import db\n", {"myapp/__init__.py": init},
+        ) == []
+
+    @pytest.mark.parametrize("terms", [2000, 200_000])
+    def test_a_product_module_with_a_huge_expression_does_not_stop_the_check(self, tmp_path, terms):
+        """One parses and is too deep to walk by recursion; the other does not parse."""
+        old = "import myapp.app\n"
+        assert self._lines(
+            tmp_path, old, old + "import myapp.db\n", {"myapp/app.py": "X = " + "+".join(["1"] * terms) + "\n"},
+        ) == [2]
+
+    def test_a_name_two_projects_share_is_not_followed(self, tmp_path):
+        old = "import common\n"
+        assert self._lines(tmp_path, old, old + "import myapp.db\n", {
+            "one/pyproject.toml": "", "one/common.py": "import myapp.db\n",
+            "two/pyproject.toml": "", "two/common.py": "",
+        }) == [2]
+
+    def test_an_old_import_of_the_package_is_not_taken_for_the_new_one(self, tmp_path):
+        """Both name `myapp`; the new one is reported although it comes first."""
+        old = "from myapp import core\n"
+        assert self._lines(tmp_path, old, "from myapp import db\n" + old) == [1]
+
+    def test_a_harmless_new_import_does_not_hide_another_from_the_same_package(self, tmp_path):
+        """Two replace one, so one of them is new: it is the one that loads more."""
+        old = "import myapp.web\nfrom myapp import core\n"
+        new = "import myapp.web\nfrom myapp import db\nfrom myapp import web\n"
+        assert self._lines(tmp_path, old, new) == [2]
+
+    def test_what_the_parser_only_warns_about_in_the_product_is_not_repeated(self, tmp_path):
+        old = "import myapp.app\n"
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert self._lines(
+                tmp_path, old, old + "import myapp.db\n", {"myapp/app.py": "import myapp.db\nP = '\\d'\n"},
+            ) == []
 
 
-class TestAnImportOnlyWhenAlreadyLoaded:
-    def _reported(self, tmp_path, body):
+class TestAnImportOnlyOnceAModuleIsLoaded:
+    def _lines(self, tmp_path, body):
         findings, _ = _run(tmp_path, {"tests/conftest.py": "\n"}, {"tests/conftest.py": _autouse(body)})
         return [f["line"] for f in findings]
 
-    def test_an_import_behind_a_loaded_module_is_not_reported(self, tmp_path):
-        """The calibrated shape: the fixture patches a module only where a test loaded it."""
-        assert self._reported(tmp_path, (
+    def test_the_calibrated_shape_is_not_reported(self, tmp_path):
+        """The fixture patches a module only where a test loaded it."""
+        assert self._lines(tmp_path, (
             "import sys\n"
             "if request.node.get_closest_marker('real'):\n    return\n"
             "tokens = sys.modules.get('vendor.tokens')\n"
             "if tokens is not None and hasattr(tokens, 'new_id'):\n"
+            "    import uuid\n"
             "    from myapp import core\n"
         )) == []
 
     def test_the_other_spellings_of_that_guard(self, tmp_path):
-        assert self._reported(tmp_path, (
+        assert self._lines(tmp_path, (
             "import sys\n"
             "if 'myapp.db' in sys.modules:\n    import myapp.db\n"
-            "if (web := sys.modules.get('myapp.web')):\n    import myapp.web\n"
-            "loaded = 'myapp.core' in sys.modules\n"
-            "if not loaded:\n    yield\n    return\n"
-            "import myapp.core\n"
+            "elif sys.modules.get('myapp.core'):\n    import myapp.core\n"
+            "if (web := sys.modules.get('myapp.web')) is not None:\n    import myapp.web\n"
+            "app: object = sys.modules.get('myapp.app')\nif app:\n    import myapp.app\n"
         )) == []
 
-    def test_a_condition_that_does_not_ask_what_is_loaded_still_counts(self, tmp_path):
-        """Each of these runs its import in a test that loaded nothing: an opt-out
-        marker, the guard reversed, a guard an `or` lets past, and a name set twice."""
-        assert self._reported(tmp_path, (
+    def test_an_import_that_loses_its_guard_is_reported(self, tmp_path):
+        guarded = _autouse("import sys\nif 'myapp.db' in sys.modules:\n    import myapp.db\n")
+        findings, _ = _run(
+            tmp_path, {"tests/conftest.py": guarded}, {"tests/conftest.py": _autouse("import sys\nimport myapp.db\n")},
+        )
+        assert [f["line"] for f in findings] == [6]
+
+    def test_a_guarded_import_does_not_stand_in_for_one_without_the_guard(self, tmp_path):
+        """Both name `myapp`, and the new one is reported."""
+        guarded = "import sys\nif 'myapp.db' in sys.modules:\n    from myapp import db\n"
+        findings, _ = _run(
+            tmp_path, {"tests/conftest.py": _autouse(guarded)},
+            {"tests/conftest.py": _autouse(guarded + "from myapp import core\n")},
+        )
+        assert [f["line"] for f in findings] == [8]
+
+    def test_any_other_condition_still_counts(self, tmp_path):
+        """Each of these imports in a test that loaded nothing, or may."""
+        assert self._lines(tmp_path, (
             "import sys\n"                                                     # line 5
             "if not request.node.get_closest_marker('docker'):\n"
             "    import myapp.core\n"                                          # 7
@@ -1071,41 +1149,48 @@ class TestAnImportOnlyWhenAlreadyLoaded:
             "    import myapp.db\n"                                            # 9
             "if 'myapp.web' in sys.modules or request.param:\n"
             "    import myapp.web\n"                                           # 11
-            "db = request.param\n"
-            "if not db:\n"
-            "    db = sys.modules.get('myapp.db')\n"
-            "if db is not None:\n"
-            "    from myapp import helpers\n"                                  # 16
-        )) == [7, 9, 11, 16]
+            "if 'vendor' in sys.modules:\n"
+            "    pass\n"
+            "else:\n"
+            "    import myapp.a\n"                                             # 15
+            "b = sys.modules.get('vendor')\n"
+            "b = request.param\n"
+            "if b is not None:\n"
+            "    import myapp.b\n"                                             # 19
+            "c = sys.modules.get('vendor')\n"
+            "if c is None:\n"
+            "    import myapp.c\n"                                             # 22
+            "d = sys.modules.get('vendor')\n"
+            "if request is not None:\n"
+            "    import myapp.d\n"                                             # 25
+        )) == [7, 9, 11, 15, 19, 22, 25]
 
 
 class TestOneFindingPerModuleImported:
     def test_two_statements_importing_one_module_are_one_finding(self, tmp_path):
-        findings, _ = _run(tmp_path, {"tests/conftest.py": "\n"}, {"tests/conftest.py": _autouse(
-            "from myapp.core import X\nfrom myapp.core import X as other\nfrom myapp import db"
+        findings, _ = _run(tmp_path, {}, {"tests/conftest.py": (
+            "from myapp.core import X\nfrom myapp.core import X as Y\nfrom myapp.db import Y as Z\n"
         )})
-        assert [f["line"] for f in findings] == [5, 7]
+        assert [f["line"] for f in findings] == [1, 3]
+        assert findings[0]["detail"].endswith("`from myapp.core import X as Y`, `from myapp.core import X`")
+        assert "the new imports" not in findings[1]["detail"]
 
-    def test_one_statement_importing_two_modules_is_one_finding_naming_both(self, tmp_path):
-        findings, _ = _run(
-            tmp_path, {"tests/conftest.py": "\n"}, {"tests/conftest.py": "from myapp import core, db\n"},
-        )
-        [finding] = findings
-        assert "`myapp.core` and `myapp.db`" in finding["detail"]
+    def test_a_findings_text_changes_only_when_another_import_joins_it(self, tmp_path):
+        """A recorded answer to it is matched by the text, and answers for what it names."""
+        one, two, three = (f"from myapp.core import X as {name}\n" for name in "ABC")
+        texts = []
+        for i, new in enumerate([one + two, "import os\n\n" + two + one, one + two + three]):
+            (tmp_path / str(i)).mkdir()
+            findings, _ = _run(tmp_path / str(i), {}, {"tests/conftest.py": new})
+            texts.append([f["detail"] for f in findings])
+        assert texts[0] == texts[1] != texts[2]
 
-    def test_a_second_submodule_of_the_same_package_is_new(self, tmp_path):
-        """The module is the submodule loaded, not the package named after `from`, so an
-        old import of one does not stand in for a new import of the other."""
-        findings, _ = _run(
-            tmp_path,
-            {"tests/conftest.py": _autouse("from myapp import core")},
-            {"tests/conftest.py": _autouse("from myapp import core\nfrom myapp import db")},
-        )
-        assert _sites(findings) == [(determinism_lint.AUTOUSE_CHECK, "tests/conftest.py", 6)]
+    def test_the_same_module_in_two_fixtures_is_two(self, tmp_path):
+        one = _autouse("import myapp.core")
+        findings, _ = _run(tmp_path, {}, {"tests/conftest.py": one + one.replace("def fix", "def other")})
+        assert len(findings) == 2
 
-    def test_a_waiver_on_one_statement_covers_the_module_it_imports(self, tmp_path):
-        findings, _ = _run(tmp_path, {"tests/conftest.py": "\n"}, {"tests/conftest.py": _autouse(
-            "from myapp.core import X  # prawduct:allow prawduct/test-scope -- the guard every test needs\n"
-            "from myapp.core import X as other\n"
-        )})
-        assert findings == []
+
+def test_the_unchecked_line_names_the_python_that_could_not_read_the_file(tmp_path):
+    _findings, unchecked = _run(tmp_path, {}, {"tests/conftest.py": "def (:\n"})
+    assert f"Python {sys.version_info.major}.{sys.version_info.minor}" in unchecked[0]
