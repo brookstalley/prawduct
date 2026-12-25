@@ -103,6 +103,14 @@ read counts as no record.
   and the unit hashes of each untracked rules file (R-3, R-6), so `learning.written` counts the rules a session added and
   not the whole corpus. The second closes #1399.
 - Every remedy says a fresh session or `/clear` (R-2): a resume keeps the old record.
+- Inferred while fixing R-7: a local migration's own layout bytes (the header, blank lines, heading markers and the
+  unsorted banner it writes) are left out of the corpus total where the legacy file's size came from the record. Without
+  that every real migration "grew" by a few hundred bytes and blocked. It errs toward not charging: a little real growth in
+  that one session can pass. A tracked repo's migration has the same false block on `develop` and keeps it here, because
+  this plan does not move tracked behaviour; it is filed on its own.
+- A migration that maps rules into an area file over its budget blocks in an ignored repo as it does in a tracked one. Before
+  the new trigger an ignored repo's migration-only session was not checked at all. Settled by "the cap is still enforced
+  there".
 - Not settled by the goals, put to the owner (R-4): that the session-start record is the base at all, and that the no-record
   case blocks where #1394 asked for it not to.
 
