@@ -1,10 +1,11 @@
-"""A development build's boundary review, and every inner ``chunk`` and
-``verify-resolutions`` review, start the host's native review beside the
-Critic (#1130, #1166, #1355), and nothing else does.
+"""A development build's boundary review, every inner ``chunk`` review, and the
+first ``verify-resolutions`` review of a run of fixes start the host's native
+review beside the Critic (#1130, #1166, #1355, #1372), and nothing else does.
 
 ``critic-begin`` decides the pairing once, in code: a ``cumulative``, ``chunk``
-or ``verify-resolutions`` review, a development build (``-dev`` in the plugin version), and
-no ``native_review_pairing: false`` opt-out. When it pairs, the manifest carries a
+or ``verify-resolutions`` review, a development build (``-dev`` in the plugin version),
+no ``native_review_pairing: false`` opt-out, and, for a ``verify-resolutions`` review, a
+verified review that is not itself one. When it pairs, the manifest carries a
 ``native_review`` block — the exact arguments, the wrapper prompt and the text
 path — that the coordinator dispatches verbatim. When it does not, the manifest
 has no block and the Critic dispatch is unchanged.
@@ -165,11 +166,42 @@ class TestPairingDecision:
         assert not paired
         assert "final" in reason
 
-    @pytest.mark.parametrize("mode", ["chunk", "verify-resolutions"])
-    def test_every_inner_correctness_review_pairs(self, tmp_path, mode):
-        """Every one, on a development build (owner, 2026-12-23): once a
-        native BLOCKING gates, a round that skipped it would gate on less."""
-        assert cc.native_review_pairing(tmp_path, mode, version=DEV) == (True, "paired")
+    def test_every_chunk_review_pairs(self, tmp_path):
+        assert cc.native_review_pairing(tmp_path, "chunk", version=DEV) == (True, "paired")
+
+    @pytest.mark.parametrize("verified", ["cumulative", "chunk", "final"])
+    def test_the_first_verify_round_of_a_run_of_fixes_pairs(self, tmp_path, verified):
+        """The round that checks the fixes to a boundary or chunk review's
+        findings (owner, 2026-12-25): the fix round the native review is kept on."""
+        mode = cc.MODE_TOKEN_TO_VERBOSE[verified]
+        assert cc.native_review_pairing(
+            tmp_path, "verify-resolutions", version=DEV, verified_mode=mode,
+        ) == (True, "paired")
+
+    def test_a_verify_round_that_follows_a_verify_round_does_not_pair(self, tmp_path):
+        """The native review raised as many blocking findings on a fifth fix
+        round as on a first, so pairing every one left the loop with no end."""
+        mode = cc.MODE_TOKEN_TO_VERBOSE["verify-resolutions"]
+        paired, reason = cc.native_review_pairing(
+            tmp_path, "verify-resolutions", version=DEV, verified_mode=mode,
+        )
+        assert not paired
+        assert "first verify-resolutions round" in reason and "cumulative or chunk" in reason
+
+    @pytest.mark.parametrize("verified", [None, "", 7, "a mode nobody wrote"])
+    def test_a_verified_review_whose_mode_cannot_be_read_still_pairs(self, tmp_path, verified):
+        """Only a verified review known to be a verify round ends the pairing:
+        an unreadable fact must not end the measurement silently."""
+        assert cc.native_review_pairing(
+            tmp_path, "verify-resolutions", version=DEV, verified_mode=verified,
+        ) == (True, "paired")
+
+    @pytest.mark.parametrize("mode", ["cumulative", "chunk"])
+    def test_the_verified_review_matters_to_a_verify_round_only(self, tmp_path, mode):
+        verify = cc.MODE_TOKEN_TO_VERBOSE["verify-resolutions"]
+        assert cc.native_review_pairing(
+            tmp_path, mode, version=DEV, verified_mode=verify,
+        ) == (True, "paired")
 
     @pytest.mark.parametrize("mode", ["chunk", "verify-resolutions"])
     def test_an_inner_review_still_honours_release_and_opt_out(self, tmp_path, mode):
@@ -1901,7 +1933,7 @@ class TestAVerifyPassClearsANativeBlocker:
         assert [u["fid"] for u in blocked["verdict"]["unresolved"]] == [native["fid"]]
         (repo / "src" / "app.py").write_text("x = 2  # the crash on x, fixed\n")
         verify = _begin(repo, "verify-resolutions", monkeypatch, DEV)
-        assert verify["manifest"].get("native_review"), "every verify pass pairs"
+        assert verify["manifest"].get("native_review"), "the first verify pass after a boundary review pairs"
         manifest = verify["manifest"]
         for role in manifest["roster"]:
             cc.partial_path(repo / ".prawduct", role, manifest["id"]).write_text(json.dumps({
@@ -1913,6 +1945,25 @@ class TestAVerifyPassClearsANativeBlocker:
         assert cc.consolidate(repo, trigger="explicit") == 0  # its native run never started: no wait
         _git(repo, "commit", "-qam", "fix the crash")
         assert gates.branch_coverage_verdict(repo)["status"] == "covered"
+
+    def test_the_verify_pass_after_that_one_does_not_pair(self, rated_round, monkeypatch):
+        """One branch, the real dispatch twice: the round that verifies a
+        boundary review pairs, and the round that verifies that round does not
+        and says why."""
+        repo, result = rated_round
+        assert cc.consolidate(repo, trigger="explicit", wait_for_native=False) == 0
+        (repo / "src" / "app.py").write_text("x = 2  # a first fix\n")
+        first = _begin(repo, "verify-resolutions", monkeypatch, DEV)
+        assert first["manifest"]["verifies"] == result["id"]
+        assert first["manifest"].get("native_review")
+        _critic_partials(repo, first["manifest"])
+        assert cc.consolidate(repo, trigger="explicit", wait_for_native=False) == 0
+        (repo / "src" / "app.py").write_text("x = 3  # a second fix\n")
+        second = _begin(repo, "verify-resolutions", monkeypatch, DEV)
+        assert second["manifest"]["verifies"] == first["id"]
+        assert "native_review" not in second["manifest"]
+        [note] = [n for n in second["notes"] if n.startswith("native review not paired")]
+        assert "first verify-resolutions round" in note
 
 
 class TestTheDataModelNamesTheNativeFactKeys:
