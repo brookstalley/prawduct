@@ -1,9 +1,12 @@
 # Native review paired with the Critic — the experiment (#1130)
 
-On a development build of the plugin (a `-dev` version), every `cumulative`, `chunk` and
-`verify-resolutions` Critic review (one in six inner reviews until #1355; #1166) also starts the
-host's native `/code-review` at `high` over the same interval, unless the repo sets
-`native_review_pairing: false`. Each native run is recorded as a `native.review` ledger event, and
+On a development build of the plugin (a `-dev` version), a Critic review also starts the host's
+native `/code-review` at `high` over the same interval, unless the repo sets
+`native_review_pairing: false`. Which reviews pair is decided in one place, `native_review_pairing`
+in `plugin/lib/critic_consolidate.py`, and described under that key in
+`plugin/docs/project-state-keys.md`. The rule has changed during the trial (#1166, #1355, #1372), so
+a review with no `native` block may be one that was never meant to pair: check the rule in force at
+its date before reading it as a run that failed. Each native run is recorded as a `native.review` ledger event, and
 its text is kept per clone in `.prawduct/.native-reviews/`. Since #1355 the wrapper rates its
 findings and the ones it rates BLOCKING gate (`../native-review-rating/`). The build plans and their decisions are `.prawduct/artifacts/build-plan-native-review-paired.md`
 and `build-plan-native-review-inner.md`. The host facts the design rests on are in

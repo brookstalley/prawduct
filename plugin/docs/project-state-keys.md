@@ -540,8 +540,10 @@ boundary_review: per_release
 ## native_review_pairing (development builds only, on by default)
 
 Only a development build of the plugin (a `-dev` version) reads this key. There, every
-`cumulative`, `chunk` and `verify-resolutions` review also starts the host's native `/code-review`
-over the same interval, at `high` (#1130, #1355). The native review runs beside the Critic's
+`cumulative` and `chunk` review also starts the host's native `/code-review` over the same
+interval, at `high` (#1130, #1355). So does a `verify-resolutions` review when the review it verifies
+is not itself a `verify-resolutions` review: the first fix round pairs, and the fix rounds after it
+do not, and say so at dispatch (#1372). The native review runs beside the Critic's
 reviewers and rates its own findings against theirs; once every reviewer has reported,
 consolidation waits up to five minutes for that rated list, so the round's record holds both. An
 item it rates BLOCKING is a BLOCKING finding of the round (`source: native`), cleared like any

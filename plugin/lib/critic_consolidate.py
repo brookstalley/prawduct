@@ -4086,9 +4086,10 @@ def _chunks_ambiguous_reason(proposal) -> str:
 
 # --- The paired native review (#1130) ------------------------------------------
 #
-# On a development build, every boundary review and every inner `chunk` and
-# `verify-resolutions` review also runs the host's native `/code-review` over
-# the same interval (#1130, #1355). The native review is a second instrument the
+# On a development build, every boundary review, every inner `chunk` review and
+# the first `verify-resolutions` review of a run of fixes also runs the host's
+# native `/code-review` over the same interval (#1130, #1355, #1372). The native
+# review is a second instrument the
 # dispatch starts beside the reviewers. Its wrapper rates its findings against
 # the Critic's (#1355), and consolidation waits for that rated list, up to a
 # limit, so the round's record holds both; an item rated BLOCKING gates like a
@@ -4108,25 +4109,41 @@ NATIVE_REVIEW_LEVEL = "high"
 #: a level the host reserves for an explicit request — ``max``, and ``ultra``,
 #: the cloud review. The validator refuses a manifest carrying one.
 NATIVE_REVIEW_FORBIDDEN = ("--fix", "--comment", "--post", "max", "ultra")
-#: The inner reviews that pair. Every one does, on a development build: once a
-#: native BLOCKING gates, a round that skipped the native review would gate on
-#: less than its neighbours, and the owner ruled the every-round pairing a trial
-#: whose cost per round is recorded so it can be weighed (2026-12-23). It
-#: replaced a one-in-six sample by review id (#1166).
+#: The inner reviews that can pair, on a development build. Every `chunk`
+#: review does. A `verify-resolutions` review does only when the review it
+#: verifies is not itself one (:func:`native_review_pairing`): the native review
+#: finds real defects in a fix, and finds as many in the fix to those, so
+#: pairing every fix round left the loop with no end. The owner ruled the
+#: pairing a trial whose cost per round is recorded so it can be weighed.
 NATIVE_REVIEW_INNER_MODES = ("chunk", "verify-resolutions")
+#: Why a second or later fix round does not pair: the dispatch says it in a note.
+NATIVE_REVIEW_LATER_VERIFY = (
+    "this verify-resolutions round follows another verify-resolutions round, "
+    "and only the first one pairs"
+)
 
 
 def native_review_pairing(
     prawduct_dir: Path, mode_token: str, *, version: "str | None" = None,
+    verified_mode: object = None,
 ) -> "tuple[bool, str]":
     """Whether this dispatch pairs a native review, and why not when it does
-    not. Pairs every ``cumulative``, ``chunk`` and ``verify-resolutions``
-    review on a development build (``version``, default the running plugin's),
-    in a repo that has not set ``native_review_pairing: false``.
+    not. Pairs every ``cumulative`` and ``chunk`` review, and a
+    ``verify-resolutions`` review that does not follow another one, on a
+    development build (``version``, default the running plugin's), in a repo
+    that has not set ``native_review_pairing: false``.
 
-    Only an explicit ``false`` opts out: pairing is the development build's
-    default, so a misspelt value keeps the measurement running rather than
-    ending it silently.
+    ``verified_mode`` is the recorded mode of the review a
+    ``verify-resolutions`` dispatch verifies, and is read for that mode only.
+    A verify round whose verified review is itself a verify round is a second
+    or later fix round and does not pair. The findings a paired round rated
+    BLOCKING are findings of its fact, so the unpaired rounds after it still
+    check their fixes.
+
+    Only an explicit ``false`` opts out, and only a verified review known to be
+    a verify round ends the pairing: it is the development build's default, so
+    a misspelt value or an unreadable mode keeps the measurement running rather
+    than ending it silently.
     """
     from . import core  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
@@ -4141,6 +4158,8 @@ def native_review_pairing(
     )
     if state == core.YAML_SCALAR_VALUE and (raw or "").strip().lower() == "false":
         return False, f"project-state.yaml sets {NATIVE_REVIEW_PAIRING_KEY}: false"
+    if mode_token == "verify-resolutions" and mode_token_of(verified_mode) == mode_token:
+        return False, NATIVE_REVIEW_LATER_VERIFY
     return True, "paired"
 
 
@@ -5988,8 +6007,12 @@ def begin_review(
     # The paired native review (#1130), decided here once so the dispatch fires
     # on code's answer and not on a skill remembering to. A development build's
     # boundary review that does not pair says why, since a silent skip reads as a
-    # native review that never landed; a released build says nothing new.
-    paired, pairing_reason = native_review_pairing(prawduct_dir, mode_token)
+    # native review that never landed, and so does a verify round left unpaired
+    # because it follows another; a released build says nothing new.
+    paired, pairing_reason = native_review_pairing(
+        prawduct_dir, mode_token,
+        verified_mode=((verify_anchor or {}).get("body") or {}).get("mode"),
+    )
     if paired and files_carried:
         # The native review takes a commit range, and a carried repeat's only
         # range is the whole bundle, wider than its subject. The fact's
@@ -6013,7 +6036,9 @@ def begin_review(
     else:
         from . import core  # noqa: PLC0415 — lazy, matching this module's other lib imports
 
-        if mode_token == "cumulative" and core.is_dev_build():
+        if (mode_token == "cumulative" and core.is_dev_build()) or (
+            pairing_reason == NATIVE_REVIEW_LATER_VERIFY
+        ):
             notes.append(f"native review not paired: {pairing_reason}")
     # Rendered once: the CLI prints this list to the fork, and a reviewer the
     # fork hands the review to reads the same list here, since it never sees

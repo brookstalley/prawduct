@@ -1,11 +1,11 @@
 """The paired native review's record (#1130).
 
-On a development build, ``critic-begin`` pairs every ``cumulative``,
-``chunk`` and ``verify-resolutions`` review with the host's native
-``/code-review`` over the same interval (the pairing decision, the range
-and the manifest block are ``critic_consolidate.native_review_pairing``,
-``native_review_range`` and ``native_review_block``). This module is what
-happens to the native run after that:
+On a development build, ``critic-begin`` pairs a review with the host's native
+``/code-review`` over the same interval. Which reviews pair is
+``critic_consolidate.native_review_pairing``'s answer and is stated nowhere
+else in code (the range and the manifest block are ``native_review_range``
+and ``native_review_block``). This module is what happens to the native run
+after that:
 
 - **At dispatch** :func:`write_dispatch` writes a sidecar beside the text the
   wrapper will write. The manifest cannot carry the run's record: consolidation

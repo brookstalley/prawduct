@@ -188,7 +188,8 @@ The CLI groups by responsibility. Every subcommand is read-only unless marked mu
   manifest's `reviewer_model` and prints it as a `reviewer model:` line — absent, the reviewer
   ceiling is assumed and a note says so; `--tier` never moves it; on a development build's
   `cumulative`, `chunk` or `verify-resolutions`, a `native review paired` line tells the fork to
-  dispatch the manifest's `native_review` wrapper, and one that does not pair says why in a note;
+  dispatch the manifest's `native_review` wrapper; a `cumulative` that does not pair says why in a
+  note, and so does a `verify-resolutions` left unpaired because it follows another one;
   `--span release`, with `--mode cumulative` only (added 2026-11-26, #1232), is the release batch
   review: run on the integration base's own checkout at its tip with a clean tree, its interval is
   the release anchor → HEAD (from the oldest owed entry's first parent instead when one sits at or
