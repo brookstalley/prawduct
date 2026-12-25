@@ -27,6 +27,16 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-24 (#1371, the test-scope checks' false blockers).** "Yea", to: "Do you accept this limit: the check may
+miss a module that loads more code when a name is imported from it?" Accepted with it, as asked: any further miss of
+this kind is the same known limit, and the branch merges into `develop` once one more review finds nothing else
+blocking and CI is green. The reasons given: `test-scope-conftest` and `test-scope-autouse` protect test speed and
+reuse, not correctness, so a miss costs reruns while the tests still pass; `determinism-scan` still lists the import; and
+Python lets a module run any code when a name is taken from it, so no check that only reads source can rule it out.
+It answers `rev-20261225T034347Z-5b52334e/R-1` (a deleted name, with a lazy `__getattr__` attached by a helper in another
+file). The severities ruled on 2026-11-24 (#1243) stand. Lands in `plugin/docs/test-determinism.md`, the module's docstring
+and the plan's Goals (`build-plan-test-scope-false-blockers.md`).
+
 **2026-12-17 (the review-loop-gaps PR; the review of PR #1118 posted).** "1. yes 2. yes, and please
 apologize (on my behalf) for being so slow getting to it, I didn't notice the PR", answering two asks:
 (1) Push `fix/review-loop-gaps` and open its PR into `develop`, merging once its gates pass. Ruled yes.

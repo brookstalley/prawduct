@@ -173,7 +173,8 @@ The flagship multi-process flow, and the clearest expression of invariant 1.
   refused by the gate that owns it. Cost is proportional to the diff: the test-scope arm lists both
   trees' file names (never their contents) and reads only the changed test files and package
   `__init__.py` files at both trees, and pays nothing when the
-  change touches neither. It also **hands the reviewer the rules its payload cannot carry** — the dispatch
+  change touches neither; a new or edited conftest import also reads the product modules that conftest's other
+  imports load, to tell whether the new one adds a dependency. It also **hands the reviewer the rules its payload cannot carry** — the dispatch
   directives (`critic_consolidate`'s `FINDING_SCOPE_DIRECTIVE`, `VERIFY_RATES_BLOCKING_ONLY_DIRECTIVE`,
   `RESOLUTION_IS_A_CLAIM_DIRECTIVE`), printed per mode. They are instruction text, never data: no
   gate reads them, and a mode's total load — payload file plus whatever its dispatch prints — is

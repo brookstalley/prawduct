@@ -51,6 +51,18 @@ The Critic's reviewer-raised WARNING findings score 137/187 = 73% [66–79].
 Nearly all of record-lint's false BLOCKINGs are `chunk-ref-missing` findings. They come from review
 rounds in 2026-11 and early 2026-12, and most predate that check's 2026-12-08 fixes.
 
+**Today's record-lint over the same 20 cases (2026-12-24, #1371).** One still raises a BLOCKING finding, and
+it is real but minor. `baseline` reads the recorded findings, so its row above does not move; this is each
+case put to the current code, at the trees it was reviewed at:
+
+| Check | cases | judged not real | still blocks |
+|---|---|---|---|
+| `chunk-ref-missing` | 16 | 15 | none: the check left review |
+| `learnings-over-budget` | 1 | 0 | none: the check left review |
+| `test-scope-conftest`, `test-scope-autouse` | 3 | 2 | 1, the one judged real (minor) |
+
+Real and not minor is therefore 0 of 1, and not real is 0 of 1: too few to give a precision.
+
 ## Recommendation and ruling
 
 Recommended: let a native BLOCKING gate at both stages. Its precision matches or beats the Critic's own

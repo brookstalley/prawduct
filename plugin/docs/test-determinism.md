@@ -95,6 +95,27 @@ raises, restates or re-derives them.
   its submodules and has at least three. P3 counts in conftests, fakes and helpers, whether the
   clock is called or handed on (`default_factory=datetime.now`), but not in a test module's own
   tests. Interval clocks (`time.monotonic`, `time.perf_counter`) are not ambient reads.
+- A new conftest import does not count when that conftest's unchanged top-level imports already load every
+  module it asks for, since no test then depends on more. The imports a change adds do not excuse each other, and
+  an import that may not run (inside a branch, a `try`, a `with` or a function) excuses nothing. A name taken from
+  a module must be one its source plainly defines, by `def`, `class`, assignment or import, and that source must
+  mention neither `__getattr__` nor `sys.modules`, with which taking a name can load something.
+- A known limit: a module can be made to load more code when a name is imported from it in ways its own source does
+  not show, such as a helper elsewhere that gives it a `__getattr__`. The check may miss such an import. A miss costs
+  test reruns, not a wrong result, and `prawduct-hook determinism-scan` still lists the import.
+- `from app import db` can load a module or take a value, and the check does not try to tell which. Such a line
+  counts as loading `app`, not `app.db`, and a new one counts unless `import app.db` or `from app.db import …`
+  already loads that module. So a harmless import written that way can still be reported. Waive it, or, where the
+  name is a value the package defines, write `import app` and use `app.NAME`.
+- One limit: an import line edited to take something else from the same package (`from app import core` to
+  `from app import core, db`) is matched to the old line and not reported.
+- An autouse import does not count under `if "app.db" in sys.modules:`, or under an `if` on a
+  `sys.modules.get("app.db")` that found the module, called in the condition or on the line directly above.
+  Name the module you import: the guard is taken at its word, so one on a module every test loads hides a real
+  dependency. Any other condition still counts: a fixture that skips the tests with some marker runs for all the
+  rest. The guard suits a fixture that resets what a test has loaded. It does not suit a patch every test relies
+  on, because a module the test imports later is never patched and nothing says so: make that fixture opt-in, pin
+  the value by an environment variable, or waive the import.
 - A changed code file under a test tree that is not Python is never counted as passed: the review
   record answers no count for it, and `/prawduct:janitor`'s scan lists it. It adds no line to the
   review, where it would repeat on every change.

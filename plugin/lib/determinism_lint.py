@@ -23,6 +23,11 @@ in what a change ADDS (the catalogue, its remedies and what a reviewer judges in
 **Introduced, not present.** Each site is keyed by what it is — the file, the importer,
 the imported module, or the API and the text of the line that reads it — never by line
 number, and only a site whose key the base did not carry is reported, at its own line.
+A new import in a conftest is dropped when the conftest's unchanged top-level imports
+already load what it asks for (:func:`_adding_nothing`): it makes no test depend on more.
+What a module does when a name is taken from it is judged by its own source alone. One made
+to load more by other means can be missed, a limit the owner accepted (2026-12-24): it costs
+test reruns, not a wrong result, and :func:`scan_tree` still lists the import.
 A product's existing sites therefore never block an unrelated change; the whole-tree
 listing (:func:`scan_tree`) is the janitor's, which advises. A renamed file is compared
 with its old path, so a move introduces nothing. A change can also create a site in a
@@ -48,7 +53,8 @@ A trailing waiver on the previous statement does not reach the next one. The rea
 must say why the site stays on purpose; one without a reason waives nothing.
 
 **Cost is the diff.** One renames diff, one name-and-object listing per side, one
-batched blob read per side. Only Python files under a test tree, package
+batched blob read per side, and one more per level of the product's imports when a
+conftest gains an import. Only Python files under a test tree, package
 ``__init__.py`` files and conftests are parsed.
 """
 
@@ -56,6 +62,8 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
+import warnings
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
@@ -272,13 +280,26 @@ def _siblings(directory: str, listing) -> "set[str]":
 
 
 class _Site:
-    __slots__ = ("check", "key", "line", "detail")
+    """``node`` is the import statement of a conftest site, else ``None``."""
 
-    def __init__(self, check: str, key: tuple, line: int, detail: str):
+    __slots__ = ("check", "key", "line", "detail", "node")
+
+    def __init__(
+        self, check: str, key: tuple, line: int, detail: str,
+        node: "ast.Import | ast.ImportFrom | None" = None,
+    ):
         self.check = check
         self.key = key
         self.line = line
         self.detail = detail
+        self.node = node
+
+
+def _parse(source: str, path: str) -> ast.Module:
+    """Raises one of ``_PARSE_ERRORS``. What the parser only warns about is the product's."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return ast.parse(source, filename=path)
 
 
 def _is_type_checking(test: ast.expr) -> bool:
@@ -317,6 +338,59 @@ def _imported_modules(node: "ast.Import | ast.ImportFrom") -> list[str]:
     if node.level or not node.module:
         return []
     return [node.module]
+
+
+def _source_module(node: ast.ImportFrom, package: str) -> str:
+    """The module after ``from``, a relative one resolved against ``package``, the
+    package of the file the statement is in."""
+    parts = package.split(".") if node.level else []
+    above = parts[: max(0, len(parts) - (node.level - 1))] if node.level else []
+    return ".".join([*above, *([node.module] if node.module else [])])
+
+
+def _surely_loads(node: "ast.Import | ast.ImportFrom", package: str = "") -> "set[str]":
+    """The modules an import statement is sure to load, its packages included. Not
+    ``a.b`` for ``from a import b``: whether ``b`` is a module or a value is ``a``'s to say."""
+    named = [a.name for a in node.names] if isinstance(node, ast.Import) else [_source_module(node, package)]
+    return {".".join(name.split(".")[: i + 1]) for name in named for i in range(name.count(".") + 1) if name}
+
+
+def _asks_if_loaded(test: ast.expr, before: "ast.stmt | None") -> bool:
+    """A condition true only when a module is in ``sys.modules``: ``"x" in sys.modules``
+    or a ``sys.modules.get("x")`` that found it, alone or joined to more by ``and``. The
+    ``get`` may be bound to a name by ``before``, the statement directly above."""
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+        return any(_asks_if_loaded(value, before) for value in test.values)
+    if isinstance(test, ast.Compare) and len(test.ops) == 1:
+        right = test.comparators[0]
+        if isinstance(test.ops[0], ast.In):
+            return _dotted(right) == "sys.modules"
+        if not (isinstance(test.ops[0], ast.IsNot) and isinstance(right, ast.Constant) and right.value is None):
+            return False
+        test = test.left
+    if isinstance(test, ast.NamedExpr):
+        test = test.value
+    elif isinstance(test, ast.Name) and isinstance(before, (ast.Assign, ast.AnnAssign)):
+        targets = before.targets if isinstance(before, ast.Assign) else [before.target]
+        if any(isinstance(target, ast.Name) and target.id == test.id for target in targets):
+            test = before.value
+    return isinstance(test, ast.Call) and _dotted(test.func) == "sys.modules.get" and len(test.args) == 1
+
+
+def _only_if_loaded(fn) -> "set[ast.AST]":
+    """The nodes of a fixture that run only once ``sys.modules`` holds some module. The
+    guard is taken at its word: whether something else always loads that module is not
+    asked."""
+    guarded: set[ast.AST] = set()
+    for parent in ast.walk(fn):
+        for name in ("body", "orelse", "finalbody"):
+            block = getattr(parent, name, None)
+            if not isinstance(block, list):
+                continue  # a lambda's or a conditional expression's
+            for before, node in zip([None, *block], block):
+                if isinstance(node, ast.If) and _asks_if_loaded(node.test, before):
+                    guarded.update(inner for stmt in node.body for inner in ast.walk(stmt))
+    return guarded
 
 
 def _aliases(tree: ast.Module) -> "dict[str, str]":
@@ -426,7 +500,7 @@ def _is_autouse_fixture(fn) -> bool:
 def python_sites(path: str, source: str, listing, first_party: "set[str]") -> "list[_Site]":
     """Every site of every rule in one Python file. Raises one of ``_PARSE_ERRORS``
     when the file cannot be parsed."""
-    tree = ast.parse(source, filename=path)
+    tree = _parse(source, path)
     lines = source.splitlines()
     sites: list[_Site] = []
 
@@ -449,6 +523,7 @@ def python_sites(path: str, source: str, listing, first_party: "set[str]") -> "l
                         f"the root conftest imports `{module}` at module level, so every "
                         "test under it depends on that module and everything it imports; "
                         "import it inside the fixtures that need it",
+                        node,
                     ))
 
     scopes = _Scopes(tree)
@@ -458,15 +533,19 @@ def python_sites(path: str, source: str, listing, first_party: "set[str]") -> "l
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) or not _is_autouse_fixture(fn):
                 continue
             qualname = scopes.qualname.get(fn, fn.name)
+            guarded = _only_if_loaded(fn)
             for node in ast.walk(fn):
-                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                if isinstance(node, (ast.Import, ast.ImportFrom)) and node not in guarded:
                     for module in _imported_modules(node):
                         if first_party_of(module):
                             sites.append(_Site(
                                 AUTOUSE_CHECK, (path, qualname, module), node.lineno,
                                 f"autouse fixture `{qualname}` imports `{module}`, so every "
                                 "test beneath this conftest depends on that module; make "
-                                "the fixture opt-in, or import lazily where a test needs it",
+                                "the fixture opt-in, or import lazily where a test needs it, "
+                                "or, if it only resets what a test loaded, put the import "
+                                "under `if \"<that module>\" in sys.modules:`",
+                                node,
                             ))
 
     package = _package_of_init(path, first_party, listing)
@@ -667,6 +746,135 @@ def _unwaived(sites: "list[_Site]", source: str) -> "list[_Site]":
     return [s for s in sites if not _waived(lines, s.line)]
 
 
+def _module_files(listing) -> "dict[str, list[str]]":
+    """Dotted name → the Python files that could provide it."""
+    roots = _project_roots(listing)
+    files: dict[str, list[str]] = {}
+    for path in listing:
+        rel = _importable(path, roots) if path.endswith(".py") else None
+        if rel:
+            name = rel[:-1] if rel[-1] == "__init__.py" else (*rel[:-1], rel[-1][:-3])
+            files.setdefault(".".join(name), []).append(path)
+    return files
+
+
+def _bound(node: ast.stmt) -> "set[str]":
+    """The names a statement in a module's body plainly defines: by ``def``, ``class``,
+    assignment or import. Not what a ``*`` brings, nor what only ``__getattr__`` finds."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return {node.name}
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return {alias.asname or alias.name.split(".")[0] for alias in node.names} - {"*"}
+    if isinstance(node, ast.Assign):
+        targets = node.targets
+    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        targets = [node.target]
+    else:
+        return set()
+    return {
+        name.id for target in targets for name in ast.walk(target)
+        if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store)
+    }
+
+
+def _loaded_by(project_dir: Path, listing: "dict[str, str]", modules: "set[str]") -> "tuple[set[str], set[str]]":
+    """Every module that importing ``modules`` is sure to load, read through the product's
+    code, and every name that can be taken from one of them without loading more. Only a
+    statement directly in a module's body is sure to run, and a module two files could provide, or whose file
+    cannot be read, leads nowhere and defines nothing."""
+    module_files = _module_files(listing)
+    loaded: set[str] = set()
+    defined: set[str] = set()
+    pending = set(modules)
+    while pending:
+        loaded |= pending
+        files = {name: module_files[name][0] for name in pending if len(module_files.get(name, ())) == 1}
+        sources = _blobs(project_dir, listing, sorted(files.values())) or {}
+        pending = set()
+        for name, path in files.items():
+            source = sources.get(path, "")
+            try:
+                body = _parse(source, path).body
+            except _PARSE_ERRORS:
+                continue
+            is_package = _parts(path)[-1] == "__init__.py"
+            # A name taken from a package may be a submodule. One taken from a module loads
+            # nothing, unless the module can answer for a name it does not hold.
+            settled = not is_package and not any(word in source for word in ("__getattr__", "sys.modules"))
+            for node in body:
+                if isinstance(node, (ast.Import, ast.ImportFrom)):
+                    pending |= _surely_loads(node, name if is_package else name.rpartition(".")[0])
+                if settled:
+                    defined.update(f"{name}.{each}" for each in _bound(node))
+        pending -= loaded
+    return loaded, defined
+
+
+def _adding_nothing(
+    project_dir: Path, listing: "dict[str, str]", imports: "list[_Site]", head: str, base: str, path: str
+) -> "list[_Site]":
+    """Those of one conftest's changed imports that make no test depend on more, because
+    its top-level imports the change left alone load every module they ask for. Those run
+    for every test beneath it; a changed import excuses nothing, itself included."""
+    changed = {site.line for site in imports}
+
+    def top_level(source: str) -> "list[ast.Import | ast.ImportFrom]":
+        return [node for node in _parse(source, path).body if isinstance(node, (ast.Import, ast.ImportFrom))]
+
+    try:
+        old = {ast.unparse(node) for node in top_level(base)}
+    except _PARSE_ERRORS:
+        return []
+    kept = {
+        module for node in top_level(head)
+        if not getattr(node, "level", 0) and node.lineno not in changed and ast.unparse(node) in old
+        for module in _surely_loads(node)
+    }
+    if not kept:
+        return []
+    loaded, defined = _loaded_by(project_dir, listing, kept)
+    return [
+        site for site in imports
+        if loaded >= _surely_loads(site.node) and (
+            isinstance(site.node, ast.Import)
+            or all(f"{site.node.module}.{a.name}" in loaded | defined for a in site.node.names)
+        )
+    ]
+
+
+def _introduced(
+    project_dir: Path, listing: "dict[str, str]", path: str,
+    head_sites: "list[_Site]", base_sites: "list[_Site]", head: str, base: str,
+) -> "list[_Site]":
+    """The head sites that no base site of the same key accounts for, one for one, without
+    the imports that add nothing. An import whose text the base has is matched first and
+    one that adds nothing next, so neither hides a new import of the same package."""
+    def ident(site: _Site) -> tuple:
+        return site.check, (path, *site.key[1:])
+
+    def text(site: _Site) -> tuple:
+        return ident(site), ast.unparse(site.node) if site.node else ""
+
+    left = Counter(map(ident, base_sites))
+    texts = Counter(map(text, base_sites))
+    rest: list[_Site] = []
+    for site in head_sites:
+        if texts[text(site)] > 0:
+            texts[text(site)] -= 1
+            left[ident(site)] -= 1
+        else:
+            rest.append(site)
+    imports = [site for site in rest if site.node]
+    nothing = _adding_nothing(project_dir, listing, imports, head, base, path) if imports else []
+    new: list[_Site] = []
+    for site in nothing + [site for site in rest if site not in nothing]:
+        if left[ident(site)] > 0:
+            left[ident(site)] -= 1
+        elif site not in nothing:
+            new.append(site)
+    return new
+
+
 def check(
     project_dir: Path, paths: "list[str] | None", base_tree: str, head_tree: str
 ) -> "tuple[list[dict], list[str], set[str]]":
@@ -726,26 +934,29 @@ def check(
             continue
         # Waived sites leave BOTH sides before matching, so an old waived read never
         # stands in for a new unwaived one with the same key.
-        base_keys: Counter = Counter()
-        old = old_path[path]
-        if old in base_src:
-            try:
-                for site in _unwaived(
-                    python_sites(old, base_src[old], base_listing, base_fp), base_src[old]
-                ):
-                    base_keys[(site.check, (path, *site.key[1:]))] += 1
-            except _PARSE_ERRORS:
-                pass  # an unparseable base has no sites to subtract: every head site is new
-        for site in head_sites:
-            ident = (site.check, site.key)
-            if base_keys[ident] > 0:
-                base_keys[ident] -= 1
-                continue
-            findings.append(_finding(site, path))
+        old = base_src.get(old_path[path], "")
+        try:
+            base_sites = _unwaived(python_sites(old_path[path], old, base_listing, base_fp), old)
+        except _PARSE_ERRORS:
+            base_sites = []  # an unparseable base has no sites to subtract: every head site is new
+        new = _introduced(project_dir, head_listing, path, head_sites, base_sites, source, old)
+        places: dict = {}
+        for site in new:
+            places.setdefault((site.check, site.key) if site.node else id(site), []).append(site)
+        for sites in places.values():
+            finding = _finding(sites[0], path)
+            if len(sites) > 1:
+                # One module imported twice in one place has one fix. A recorded answer is
+                # matched by this text, so it names each import: another one joining them
+                # is not answered yet.
+                named = sorted(f"`{ast.unparse(site.node)}`" for site in sites)
+                finding["detail"] += f"; the new imports of it here: {', '.join(named)}"
+            findings.append(finding)
     if unparsed:
         unchecked.append(
-            f"{CONFTEST_CHECK} unchecked on {', '.join(unparsed)} — the file does not "
-            "parse as Python, so its test-scope and test-clock checks did not run"
+            f"{CONFTEST_CHECK} unchecked on {', '.join(unparsed)} — Python "
+            f"{sys.version_info.major}.{sys.version_info.minor}, which runs this check, cannot "
+            "parse it, so its test-scope and test-clock checks did not run"
         )
     # A partial run answers nothing as a count (record-lint's `_count`: no_answer wins).
     # Files in a language without rules make it partial without a line of their own.
