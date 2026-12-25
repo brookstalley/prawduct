@@ -25,6 +25,8 @@ still judged by git's tree. The record names files only by hash.
 - **`learnings-migrate --local` is not growth, and leaves no room for any.** The rule text it moves is
   measured the same way before and after, so one rule added on top is charged.
 - **An untracked file with nothing recorded gets no `learning.written` events**, and Stop says so.
+- **Every Stop block says how to report a gate that is wrong**, with `/prawduct:report-bug`, and the
+  learnings gate's own blocks say where their "before" came from and what size clears them.
 
 ## Consumer note
 If your repo ignores its learnings or `project-state.yaml`, a session no longer blocks on a rules file

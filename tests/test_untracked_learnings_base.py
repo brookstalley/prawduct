@@ -588,6 +588,81 @@ class TestALocalMigration:
         assert sum(after) == before > 0
 
 
+class TestWhatTheBlockTellsAnAgent:
+    """Each text names what the gate measured, where the "before" came from, and a
+    way out that works in this repo: what has to be committed is said only where
+    git holds the file."""
+
+    @pytest.mark.parametrize("tracked", [True, False], ids=["tracked", "ignored"])
+    def test_a_grown_area_file(self, tmp_path, tracked):
+        repo = _repo(tmp_path, **({"ignore": ""} if tracked else {}))
+        _rules(repo, "area.md", 100)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "--allow-empty", "-m", "rules")
+        _begin_session(repo)
+        _rules(repo, "area.md", AREA_BUDGET + 1)
+
+        (detail,) = _over(repo)
+        assert f"{AREA_BUDGET + 1}B, over its {AREA_BUDGET}B budget" in detail
+        assert f"bring it to {AREA_BUDGET}B or less" in detail
+        source = "the commit this session is measured from" if tracked else "recorded then"
+        assert source in detail
+        raise_counts = "commit it, then start" if tracked else "(start a fresh session or `/clear`)"
+        assert raise_counts in detail and ("commit" in detail) is tracked
+
+        _state(repo, 'learnings_budgets:\n  area.md: {kb: 64, reason: "room"}\n')
+        (detail,) = _over(repo)
+        assert "does not count until the next one" in detail
+        assert raise_counts.strip("()") in detail and ("commit" in detail) is tracked
+
+    def test_a_file_already_over_may_go_back_to_its_old_size(self, tmp_path):
+        """That is all the gate asks of it, so it is what the text asks."""
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, CAP + 500)
+        _begin_session(repo)
+        _rules(repo, CORE, CAP + 501)
+        (detail,) = _over(repo)
+        assert f"bring it to {CAP + 500}B or less" in detail
+        _rules(repo, CORE, CAP + 500)
+        assert _over(repo) == []
+
+    def test_an_unrecorded_file_whose_declared_raise_does_not_count_yet(self, tmp_path):
+        """The agent can read 16KB in project-state.yaml while the gate says 12KB."""
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, CAP + 1000)
+        _state(repo, APPROVED)
+        (detail,) = _over(repo)
+        assert "project-state.yaml does not yet" in detail
+
+    def test_a_migration_that_grew_says_what_it_counted(self, tmp_path):
+        repo = _repo(tmp_path, ignore="")
+        legacy = "".join(f"- rule {i} of ours\n" for i in range(900))
+        (repo / learnings_files.LEGACY_REL).write_text(legacy)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "legacy")
+        _begin_session(repo)
+        (repo / learnings_files.LEGACY_REL).unlink()
+        _rules(repo, CORE, len(legacy) + 40)
+        _rules(repo, "area.md", AREA_BUDGET + 1)
+
+        core, area = _over(repo)
+        total = len(legacy) + 40 + AREA_BUDGET + 1
+        assert f"grown from {len(legacy)}B at the base tree" in core and f"to {total}B now" in core
+        assert f"bring it to {CAP}B or less, by merging" in core
+        assert f"Taking {total - len(legacy)}B out of that total clears it too" in core
+        assert "is credited to core.md alone" in area
+
+    def test_a_ceiling_with_no_reason_offers_no_size_remedy(self, tmp_path):
+        repo = _repo(tmp_path)
+        _state(repo, "learnings_budgets:\n  area.md: {kb: 64}\n")
+        (repo / "code.py").write_text("x = 2\n")
+        result = _run(repo, "stop")
+        assert result.returncode == 2
+        assert "declares 64KB with no `reason:`" in result.stderr
+        assert "add the reason, or delete the entry" in result.stderr
+        assert "make the room" not in result.stderr and "core.md" not in result.stderr
+
+
 @pytest.mark.parametrize("raised_before", [True, False], ids=["raise-recorded", "raise-this-session"])
 def test_learnings_compact_and_stop_apply_one_ceiling(tmp_path, raised_before):
     """The same file is accepted or refused by both, in a repo git's tree cannot

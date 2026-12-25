@@ -395,6 +395,17 @@ def _stop_block_opening() -> list[str]:
     return ["", "BLOCKED — resolve before ending session:", STOP_BLOCK_ANSWER, ""]
 
 
+#: How to answer a gate that is itself wrong, said once in every Stop block, after
+#: the blockers and how to waive them. Without it an agent facing a false block has
+#: only the ask it cannot meet, and prawduct never hears of it. It grants the report
+#: by name because :data:`STOP_BLOCK_ANSWER` asks for nothing but the items.
+STOP_BLOCK_REPORTING = (
+    "  If a gate above is wrong (it misreads this repo, or what it asks cannot be done),\n"
+    "  tell the user what you saw and report it with `/prawduct:report-bug`. You may do that\n"
+    "  as well as what the items ask. Reporting does not lift the block.\n"
+)
+
+
 def _stop_advisories_in_block(advisories: list[str]) -> list[str]:
     """The block-reason lines carrying the Stop's advisories: after the
     blockers, under ``ADVISORIES (not blocking):``. The block reason reaches
@@ -890,14 +901,16 @@ def _stop_block_reason(
     blockers: list[str], waivers: dict, advisory_lines: list[str],
     canary_findings: "list[str] | tuple" = (), *, review_pending: bool = False,
 ) -> str:
-    """A blocking Stop's whole reason, for every host: the opening, the
-    blockers, how to waive them, then what does not block (``advisory_lines``,
+    """A blocking Stop's whole reason, for every host and every gate: the opening,
+    the blockers, how to waive them, how to report a wrong one
+    (:data:`STOP_BLOCK_REPORTING`), then what does not block (``advisory_lines``,
     from :func:`_stop_advisories_in_block`)."""
     reason = _stop_block_opening()
     reason.extend(blockers)
     footer = _waiver_footer([getattr(b, "gate", None) for b in blockers], review_pending, waivers)
     if footer:
         reason.append(footer)
+    reason.append(STOP_BLOCK_REPORTING)
     reason.extend(advisory_lines)
     # Include canary findings so the model sees them alongside blockers
     if canary_findings:
@@ -3423,7 +3436,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             f"HOST: {unknown}\n",
             "host",
         )
-        exit_code = host.block("".join(f"{line}\n" for line in [*_stop_block_opening(), blocker]))
+        exit_code = host.block(_stop_block_reason([blocker], {}, []))
         _record_stop_block(project_dir, [blocker])
         return exit_code
     event = host.read_event("stop", stop_input or {})
@@ -3900,13 +3913,18 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             _budget_headlines = {
                 "learnings-over-budget": (
                     "LEARNINGS BUDGET (over and grown): a rules file is over its ceiling\n"
-                    "  and grew this session, so the next addition pays before it lands:\n"
+                    "  and grew this session. Every session pays to load it, so the growth is\n"
+                    "  paid for before this one ends:\n"
                 ),
                 "learnings-budget-unreasoned": (
                     "LEARNINGS BUDGET (ceiling with no reason): a `learnings_budgets:` entry\n"
                     "  raises a budget without saying what earned the extra room. Nothing here\n"
                     "  is about a file's size — the fix is one `reason:` line:\n"
                 ),
+            }
+            _budget_closings = {
+                "learnings-over-budget": "make the room in this session, or ask the owner",
+                "learnings-budget-unreasoned": "add the reason, or delete the entry",
             }
             # `no_base` splits the check: with no record of the session's start,
             # neither "grew this session" nor the owner's raise is true of it.
@@ -3935,8 +3953,9 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                     _head
                     + _detail
                     + "\n"
-                    "  There is no waiver for this gate: pay in this session, or ask the\n"
-                    "  owner. core.md's cap moves only with an `owner_approved:` date.\n"
+                    "  There is no waiver for this gate: "
+                    + _budget_closings.get(_check, "resolve it in this session")
+                    + ".\n"
                 ))
 
         # Telemetry, not a gate: one `learning.written` per rule unit that is
