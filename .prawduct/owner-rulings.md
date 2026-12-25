@@ -27,6 +27,20 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-25 (a downstream bug report; the Codex adapter's next two phases).**
+"1 yes triage" and "2 yes file", answering two asks put with a status report on Codex support.
+(1) Asked: "Triage the downstream bug report?", the one the session briefing's `untriaged-upstream-reports` advisory counted.
+Ruled yes. Landed on the report itself, #1394: confirmed by reading the gate on `develop`, staged `design`, and linked as
+related to #1193, the same gate with a different cause.
+(2) Asked: "File Codex Phase 2 and Phase 3 as backlog items now, or leave #928 as the only item?", recommended filing both,
+assigned to the adapter's maintainer, and building neither here. The basis stated: the 2026-10-22 comment on #928 said both
+would be filed once the Phase 1 spike was in, the spike merged on 2026-12-22, and the 2026-12-25 note on #928 told the
+maintainer the adapter enforces nothing with no item for him to pick up. The cost stated: the owner's review time when the
+pull requests arrive. Ruled yes. Landed as #1396 (Phase 2, the Critic gate under Codex) and #1397 (Phase 3, install, trust
+and upgrade).
+My reading, kept apart from the words: "yes file" takes the recommendation whole, the assignment and "building neither here"
+included. It does not decide that the adapter becomes "supported", which stays on #928 under D-4.
+
 **2026-12-25 (after the second audit: the pairing trial's shape, PR rows in two sibling repos, the note on #928, decision 7).**
 "Yes to all", answering four asks put with the audit's result (`.prawduct/.audit-2026-12-24/AUDIT.md`, git-excluded).
 (1) Asked: "Decide the pairing trial's shape now instead of on 2027-01-08?", with three shapes named: keep every round paired
