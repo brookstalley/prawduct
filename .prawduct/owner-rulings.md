@@ -62,6 +62,17 @@ lands there from this entry. In the other, the ruling my recommendation leaned o
 the PR rows, and that repo's later grants were each for one piece of work. The reason I gave the owner for that repo was
 wrong. Its row is not changed on this answer, and the question goes back to him with the facts corrected.
 
+Asked again the same day, with those facts, as two numbered asks: (1) whether that second repo should open and merge its own PRs
+when gates and CI are green, with a release still asked for each time, landed by that repo citing this entry; (2) what should be
+said to the contributor's 2026-10-27 question on #928 about probing a later host, which is still unanswered there.
+The owner's words: "1 yes  and it should update prawduct-live on merges to develop", then "2 no need for a reply".
+My reading, kept apart from the words: (1) both of that repo's PR rows go to automatic, a release still asked for each time,
+through its own integration branch with an entry in its own rulings file. The second half I read as about this repo, since
+`prawduct-live` follows this repo's `develop` and no other repo's merges move it: a merge into `develop` here is finished when
+the machine's plugin checkout is on the new tip, which is what this repo's `PR merge` row has said since 2026-12-24. Nothing new
+is built on it. If he meant a new mechanism, or meant something of the other repo, that is not decided. (2) no reply to that
+question is posted on #928.
+
 **2026-12-24 (#1371, the test-scope checks' false blockers).** "Yea", to: "Do you accept this limit: the check may
 miss a module that loads more code when a name is imported from it?" Accepted with it, as asked: any further miss of
 this kind is the same known limit, and the branch merges into `develop` once one more review finds nothing else
