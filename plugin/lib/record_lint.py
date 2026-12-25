@@ -20,9 +20,9 @@ Stop hook. A plan's cited paths have no gate: whether a chunk's work was built i
 the reviewer's to judge, and ``verify-chunk-refs`` answers for the paths by hand.
 
 The cap lives here with its readers' helpers (:func:`_check_learnings_budget` for
-Stop, :func:`corpus_status` for the briefing), and no review runs it. The per-check
-counts reach the review fact, so what a check fired on is a query over the
-evidence store.
+Stop, :func:`corpus_status` for the briefing), and no review runs it. A result the
+review records carries ``source: record-lint`` on the review fact, so what a check
+fired on is a query over the evidence store.
 """
 
 from __future__ import annotations
