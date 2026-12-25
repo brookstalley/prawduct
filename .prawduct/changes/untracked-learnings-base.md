@@ -21,11 +21,12 @@ still judged by git's tree. The record names files only by hash.
 - **The gate also runs when a session changed nothing but an ignored rules file**, which `git status`
   never shows.
 - **No usable record is not a pass.** An untracked file over its default cap then blocks, ignored or not,
-  and the message says that growth could not be ruled out and what clears it.
+  and the message says that growth could not be ruled out and what to ask the user for.
 - **`learnings-migrate --local` is not growth, and leaves no room for any.** The rule text it moves is
   measured the same way before and after, so one rule added on top is charged.
-- **An untracked file with nothing recorded gets no `learning.written` events**, and Stop says so.
-- **Every Stop block says how to report a gate that is wrong**, with `/prawduct:report-bug`, and the
+- **A file neither git's tree nor the record can answer for gets no `learning.written` events**, even if
+  it was committed since, and Stop says so.
+- **Every Stop block a gate raises says how to report a gate that is wrong**, with `/prawduct:report-bug`, and the
   learnings gate's own blocks say where their "before" came from and what size clears them.
 
 ## Consumer note

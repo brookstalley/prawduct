@@ -234,6 +234,16 @@ class TestStopRecordsRulesWritten:
         assert events[0]["learning"]["file"] == f"{lf.RULES_DIR_REL}/area.md"
         assert events[0]["learning"]["unit_hash"] == lf.unit_hash(RULE_B)
 
+    def test_a_tracked_corpus_needs_no_session_record(self, tmp_path, capsys):
+        """What a session already open when the plugin updated has: git's base tree
+        answers for the old rules, so the new one is still counted."""
+        repo = _repo(tmp_path, rules=(RULE_A,))
+        (repo / ".prawduct" / lf.SESSION_BASE_BASENAME).unlink()
+        _write_rules(repo, RULE_A, RULE_B)
+        _stop(repo, capsys)
+        written = [e["learning"]["unit_hash"] for e in _events(repo, "learning.written")]
+        assert written == [lf.unit_hash(RULE_B)]
+
     def test_no_marker_records_nothing_and_says_so_in_the_budget_message(
         self, tmp_path, capsys
     ):

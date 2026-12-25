@@ -407,6 +407,8 @@ file, and for one git does not hold (a repo that ignores its rules or this file)
 or `/clear` records in `.prawduct/.session-learnings-base.json`: sizes, rule hashes and budgets, with
 every file named only by a hash. With nothing recorded, an untracked file over the default cap blocks,
 because growth cannot be ruled out; a fresh session or `/clear` records it, and a resume does not.
+One limit there: a cap declared LOWER than the default is checked only once the session changes
+something else git can see, so growth between the two in an ignored file alone passes that session.
 
 ```yaml
 learnings_budgets:
