@@ -77,10 +77,23 @@ def _run(repo: Path, *args: str) -> subprocess.CompletedProcess:
     )
 
 
+def _with(**fields):
+    """A record's text with ``fields`` replaced, ``None`` removing one."""
+    def damage(text: str) -> str:
+        record = {**json.loads(text), **fields}
+        return json.dumps({k: v for k, v in record.items() if v is not None})
+    return damage
+
+
 def _begin_session(repo: Path) -> subprocess.CompletedProcess:
     result = _run(repo, "clear", "--session-start")
     assert result.returncode == 0, result.stderr
     return result
+
+
+def _owes_check(repo: Path) -> bool:
+    files = learnings_files.resolve(repo).files
+    return learnings_files.untracked_rules_owe_check(repo, repo / ".prawduct", files)
 
 
 def _over(repo: Path) -> list[str]:
@@ -159,29 +172,42 @@ class TestWithoutARecord:
     """No witness is never a pass: the finding stands and says what clears it."""
 
     @pytest.mark.parametrize(
-        "content",
+        "damage",
         [
             None,
-            "{not json",
-            "[]",
-            '{"schema": 99, "sizes": {}, "budgets": {}}',
-            '{"schema": 1, "sizes": {".claude/rules/learnings/core.md": "big"}, "in_base_tree": [], "budgets": {}}',
-            '{"schema": 1, "in_base_tree": [], "budgets": {}}',
-            '{"schema": 1, "sizes": {}, "budgets": {}}',
+            lambda text: text[:-3],
+            lambda text: "[]",
+            _with(schema=99),
+            _with(schema=1),
+            _with(sizes={"a" * 64: "big"}),
+            _with(sizes=None),
+            _with(in_base_tree=None),
+            _with(units=None),
+            _with(units={"a" * 64: "one"}),
+            _with(budgets=[]),
         ],
-        ids=["absent", "not-json", "not-a-mapping", "unknown-schema", "bad-size", "no-sizes", "no-tracked-list"],
+        ids=[
+            "absent", "truncated", "not-a-mapping", "newer-schema", "older-schema", "bad-size",
+            "no-sizes", "no-tracked-list", "no-units", "bad-units", "bad-budgets",
+        ],
     )
-    def test_an_ignored_file_over_its_cap_is_still_a_finding(self, tmp_path, content):
+    def test_an_ignored_file_over_its_cap_is_still_a_finding(self, tmp_path, damage):
+        """The record is a real one, broken one way at a time: whole, it clears
+        this file (`test_an_unedited_file_under_its_approved_raise_is_not_charged`)."""
         repo = _repo(tmp_path)
         _rules(repo, CORE, CAP + 1000)
         _state(repo, APPROVED)
-        if content is not None:
-            (repo / ".prawduct" / RECORD).write_text(content)
+        _begin_session(repo)
+        record = repo / ".prawduct" / RECORD
+        if damage is None:
+            record.unlink()
+        else:
+            record.write_text(damage(record.read_text()))
 
         (detail,) = _over(repo)
         assert f"over its {CAP}B budget" in detail
         assert "cannot tell whether it grew" in detail and "grown from" not in detail
-        assert "The next session start records it" in detail
+        assert "a fresh session or `/clear`" in detail
         assert f"under {CAP}B now" in detail
         assert "owner_approved" not in detail and "commit" not in detail
 
@@ -230,6 +256,47 @@ class TestWithoutARecord:
 
 
 class TestTheBoundaryRecord:
+    def test_it_names_no_file_the_repo_ignores(self, tmp_path):
+        """An already-onboarded repo's `.gitignore` does not list the record yet,
+        so `git add -A` commits it: whatever it says is published."""
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, CAP + 1000)
+        _rules(repo, "acme-client.md", 20 * 1024)
+        (repo / learnings_files.LEGACY_REL).write_text("# L\n")
+        _git(repo, "rm", "-q", "--cached", "-r", "--ignore-unmatch", learnings_files.LEGACY_REL)
+        _state(repo, APPROVED + '  acme-client.md: {kb: 24, reason: "their secret plan"}\n')
+        _begin_session(repo)
+
+        assert RECORD in _git(repo, "status", "--porcelain", "-uall"), "precondition: not ignored"
+        text = (repo / ".prawduct" / RECORD).read_text()
+        for private in ("acme", "core", "learnings", "project-state", ".md", "secret"):
+            assert private not in text
+        assert _over(repo) == [], "and both sizes and both raises are still found in it"
+
+    def test_an_empty_base_tree_records_everything(self, tmp_path):
+        """No commit yet: git holds nothing, so all of it is the record's to say."""
+        repo = _repo(tmp_path, ignore="")
+        _rules(repo, CORE, 100)
+        _state(repo, APPROVED)
+        record_lint.record_session_base(repo, repo / ".prawduct", "")
+
+        record = json.loads((repo / ".prawduct" / RECORD).read_text())
+        assert (list(record["sizes"].values()), record["in_base_tree"]) == ([100], [])
+        assert len(record["budgets"]) == 1
+
+    @pytest.mark.parametrize("tree", ["0" * 40, None], ids=["no-such-tree", "git-fails"])
+    def test_a_tree_git_cannot_read_leaves_no_record(self, tmp_path, monkeypatch, tree):
+        """git answers "missing" for every path of a tree it does not have, which
+        must not be recorded as "none of these is tracked"."""
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, 100)
+        if tree is None:
+            tree = _git(repo, "rev-parse", "HEAD^{tree}")
+            monkeypatch.setattr(evidence, "run_git", lambda *a, **k: (128, "", "fatal: broken"))
+        with pytest.raises(OSError, match="could not read the base tree"):
+            record_lint.record_session_base(repo, repo / ".prawduct", tree)
+        assert not (repo / ".prawduct" / RECORD).exists()
+
     def test_a_failed_write_is_a_note_and_the_session_starts(self, tmp_path):
         repo = _repo(tmp_path)
         _rules(repo, CORE, 100)
@@ -297,16 +364,49 @@ class TestTheStopTrigger:
         ran = _run(repo, "stop")
         assert (ran.returncode, "IGNORED" in ran.stderr) == (0, True), ran.stderr
 
-    def test_no_record_adds_no_trigger(self, tmp_path):
-        """A decision, not an oversight: a session that changed nothing must not
-        start blocking because the plugin was upgraded or the record was lost."""
+    def test_no_record_and_an_over_cap_file_runs_the_check(self, tmp_path):
+        """Guards against garbage making the gate pass: a session that loses its
+        record cannot grow an ignored file unseen, since the next boundary would
+        record the grown size as the base."""
         repo = _repo(tmp_path)
-        _rules(repo, CORE, CAP + 1000)
+        _rules(repo, CORE, CAP)
         _begin_session(repo)
         (repo / ".prawduct" / RECORD).unlink()
 
+        assert _run(repo, "stop").returncode == 0, "at its cap: nothing to ask"
+        _rules(repo, CORE, CAP + 1)
         result = _run(repo, "stop")
-        assert result.returncode == 0, result.stderr
+        assert result.returncode == 2, result.stderr
+        assert "cannot tell whether it grew" in result.stderr
+
+    def test_a_file_the_boundary_could_not_size_is_judged_as_unrecorded(self, tmp_path):
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, CAP + 1)
+        _begin_session(repo)
+        record = repo / ".prawduct" / RECORD
+        digest = learnings_files.path_digest(f"{learnings_files.RULES_DIR_REL}/{CORE}")
+        assert digest in json.loads(record.read_text())["sizes"]
+        record.write_text(_with(sizes={digest: None})(record.read_text()))
+
+        result = _run(repo, "stop")
+        assert result.returncode == 2, result.stderr
+        assert "cannot tell whether it grew" in result.stderr
+
+    @pytest.mark.parametrize("with_record", [True, False], ids=["record", "no-record"])
+    def test_git_failing_to_answer_runs_the_check(self, tmp_path, monkeypatch, with_record):
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, CAP)
+        _begin_session(repo)
+        _rules(repo, CORE, CAP + 1)
+        if not with_record:
+            (repo / ".prawduct" / RECORD).unlink()
+        for failure in (
+            lambda *a, **k: subprocess.CompletedProcess(a, 128, "", "fatal"),
+            lambda *a, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired("git", 30)),
+        ):
+            with monkeypatch.context() as patched:
+                patched.setattr(subprocess, "run", failure)
+                assert _owes_check(repo) is True
 
     def test_a_tracked_corpus_does_not_trigger_it(self, tmp_path, monkeypatch):
         """Unchanged, it is answered with no subprocess, since every Stop asks. A
@@ -318,16 +418,96 @@ class TestTheStopTrigger:
         _git(repo, "commit", "-q", "-m", "rules")
         _begin_session(repo)
 
-        def changed() -> bool:
-            files = learnings_files.resolve(repo).files
-            return learnings_files.untracked_rules_changed(repo, repo / ".prawduct", files)
-
         with monkeypatch.context() as patched:
             patched.setattr(subprocess, "run", lambda *a, **k: pytest.fail(f"spawned {a}"))
-            assert changed() is False
+            assert _owes_check(repo) is False
         _rules(repo, "critic.md", AREA_BUDGET + 1)
         _git(repo, "add", "-A")
-        assert changed() is False
+        assert _owes_check(repo) is False
+        (repo / ".prawduct" / RECORD).unlink()
+        assert _owes_check(repo) is False, "over its ceiling, no record, but tracked"
+
+
+def _written(repo: Path) -> list[str]:
+    ledger = repo / ".prawduct" / ".governance-ledger.jsonl"
+    lines = ledger.read_text().splitlines() if ledger.is_file() else []
+    events = [json.loads(line) for line in lines]
+    return [e["learning"]["unit_hash"] for e in events if e["event"] == "learning.written"]
+
+
+class TestRulesWritten:
+    """`learning.written` in a repo whose corpus git's tree does not hold."""
+
+    def _corpus(self, tmp_path: Path) -> "tuple[Path, Path]":
+        repo = _repo(tmp_path)
+        core = repo / learnings_files.RULES_DIR_REL / CORE
+        core.parent.mkdir(parents=True)
+        core.write_text(learnings_files.CORE_HEADER + "\n- an old rule\n- another old rule\n")
+        _begin_session(repo)
+        return repo, core
+
+    def test_only_the_rule_added_this_session_is_an_event(self, tmp_path):
+        repo, core = self._corpus(tmp_path)
+        (repo / "code.py").write_text("x = 2\n")
+        assert _run(repo, "stop").returncode == 0
+        assert _written(repo) == [], "unedited corpus"
+
+        core.write_text(core.read_text() + "- a new rule\n")
+        assert _run(repo, "stop").returncode == 0
+        assert _written(repo) == [learnings_files.unit_hash("a new rule")]
+
+    def test_no_record_records_nothing_and_says_so(self, tmp_path):
+        repo, core = self._corpus(tmp_path)
+        (repo / ".prawduct" / RECORD).unlink()
+        core.write_text(core.read_text() + "- a new rule\n")
+        (repo / "code.py").write_text("x = 2\n")
+
+        result = _run(repo, "stop")
+        assert result.returncode == 0, result.stderr
+        assert _written(repo) == []
+        assert "`learning.written` was not recorded" in result.stderr
+
+
+class TestALocalMigration:
+    """`learnings-migrate --local` is the move prawduct directs in a repo that
+    keeps its learnings out of git; the corpus moves, it does not grow."""
+
+    def _migrated(self, tmp_path: Path, legacy: str) -> Path:
+        repo = _repo(
+            tmp_path,
+            ignore=".claude/rules/\n.prawduct/project-state.yaml\n.prawduct/learnings.md\n",
+        )
+        (repo / learnings_files.LEGACY_REL).write_text(legacy)
+        _begin_session(repo)
+        result = _run(repo, "learnings-migrate", "--apply", "--local")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert (repo / learnings_files.RULES_DIR_REL / CORE).stat().st_size > CAP
+        return repo
+
+    @pytest.mark.parametrize(
+        "legacy",
+        [
+            "# Learnings\n\n" + "".join(f"## rule {i} of ours\n\nits body\n\n" for i in range(700)),
+            "# Learnings\n\n## Topic\n\n" + "".join(f"- rule {i} of ours\n" for i in range(900)),
+            "".join(f"- rule {i} of ours\n" for i in range(900)),
+        ],
+        ids=["heading-rules", "topic", "flat"],
+    )
+    def test_moving_the_corpus_is_not_growth(self, tmp_path, legacy):
+        """The command's own layout (a header, blank lines, deeper headings, a
+        banner) makes the new files bigger than the old one."""
+        repo = self._migrated(tmp_path, legacy)
+        result = _run(repo, "stop")
+        assert result.returncode == 0, result.stderr
+        assert len(_written(repo)) <= 1, "the banner at most: every rule is an old one"
+
+    def test_rules_added_on_top_of_the_move_are(self, tmp_path):
+        repo = self._migrated(tmp_path, "# L\n\n" + "- a rule we had\n" * 1000)
+        core = repo / learnings_files.RULES_DIR_REL / CORE
+        core.write_text(core.read_text() + "- a new rule to pay for\n" * 20)
+        result = _run(repo, "stop")
+        assert result.returncode == 2, result.stderr
+        assert "gate: learnings-over-budget" in result.stderr
 
 
 @pytest.mark.parametrize("raised_before", [True, False], ids=["raise-recorded", "raise-this-session"])
@@ -354,4 +534,6 @@ def test_learnings_compact_and_stop_apply_one_ceiling(tmp_path, raised_before):
     _rules(repo, "big.md", 241 * 81)
 
     assert (bool(refused), bool(_over(repo))) == ((False, False) if raised_before else (True, True))
-    assert not any("committed" in r for r in refused)
+    assert not any("made in it" in r for r in refused)
+    if refused:
+        assert "a fresh session or `/clear`" in refused[0]

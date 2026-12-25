@@ -1662,8 +1662,8 @@ def _boundary_capture_git_anchors(project_dir: Path, prawduct_dir: Path) -> None
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- a failed record must never block session start; the cap's gate fails closed without it
         print(
             f"NOTE: could not write .session-learnings-base.json ({exc}) — a learnings "
-            "file git ignores will count as over its cap this session even if unedited, "
-            "when it is larger than the default",
+            "file git ignores that is over its default cap will block this session even "
+            "if unedited, until a fresh session or /clear records it",
             file=sys.stderr,
         )
 
@@ -3580,7 +3580,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     _learnings_rules_dir = ""
     _learnings_both = ""
     _unmigrated_states: tuple[str, ...] = ()
-    _untracked_rules_changed = False
+    _untracked_rules_owe_check = False
     try:
         _lib_root = _plugin_root()
         if _lib_root not in sys.path:
@@ -3592,7 +3592,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
         _learnings_rules_dir = _lf.RULES_DIR_REL
         _learnings_both = _lf.STATE_BOTH
         _unmigrated_states = (_lf.STATE_LEGACY, _lf.STATE_BOTH)
-        _untracked_rules_changed = _lf.untracked_rules_changed(
+        _untracked_rules_owe_check = _lf.untracked_rules_owe_check(
             project_dir, prawduct_dir, _learnings_layout.files
         )
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- gate check must not crash session end
@@ -3822,11 +3822,10 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # write path the gate exists to govern.
     #
     # The same bypass exists for a rules file git ignores, which the span never
-    # shows, so that one is compared with the boundary's record. With no record
-    # there is no such trigger: a session with no record, no judgeable work and no
-    # rules change git can see is not charged (`untracked_rules_changed` says why).
+    # shows, so that one has a trigger of its own: it differs from the boundary's
+    # record, or nothing usable was recorded and it is over its default ceiling.
     if (
-        (_judgeable_work or _rules_changed or _untracked_rules_changed)
+        (_judgeable_work or _rules_changed or _untracked_rules_owe_check)
         and _learnings_state
         and _learnings_state not in _unmigrated_states
     ):
@@ -3942,11 +3941,11 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
 
         # Telemetry, not a gate: one `learning.written` per rule unit that is
         # new since this session's base revision (`docs/governance-telemetry.md`).
-        # It rides the budget block's own trigger and its own base marker so
-        # that ONE state answers both questions — "did the corpus grow past its
-        # ceiling" and "which rules did this session write" are the same
-        # comparison against the same base, and a second condition here would
-        # let the two disagree about whether the comparison happened.
+        # It rides the budget block's own trigger, and asks the same two
+        # witnesses of the session's start: git's base tree for a file it holds,
+        # the boundary's record for one it does not. They differ where neither
+        # can say, because this one must not guess: an ignored file with nothing
+        # recorded is still charged above, and records no event here.
         #
         # BEST-EFFORT, always: this measures something that already happened, so
         # nothing below may change `blockers`, `waiver_notes` or the exit code.
@@ -3994,8 +3993,25 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                     for _lt_base_text in _lt_base_texts
                     for _u in _lt_lf.rule_units(_lt_base_text)
                 }
+                _lt_record = _lt_lf.read_session_base(prawduct_dir)
+                for _lt_hashes in (_lt_record or {}).get("units", {}).values():
+                    _lt_base.update(_lt_hashes or ())
+                # A file git tracks is never one of these: `check-ignore` reads
+                # the index, and a tracked file is answered by the base tree.
+                _lt_no_base = _gitstate().git_paths_ignored(project_dir, [
+                    _r for _r in (_p.relative_to(project_dir).as_posix() for _p in _lt_files)
+                    if _lt_lf.at_session_start(_lt_record, _r, "units", ()) is None
+                ])
+                if _lt_no_base:
+                    stop_advisories.append(_LogOnlyAdvisory(
+                        f"NOTE: `learning.written` was not recorded for {len(_lt_no_base)} "
+                        "rules file(s) git ignores: nothing recorded what they held when "
+                        "this session began. A fresh session or /clear records it."
+                    ))
                 for _lt_path in _lt_files:
                     _lt_rel = _lt_path.relative_to(project_dir).as_posix()
+                    if _lt_rel in _lt_no_base:
+                        continue
                     for _lt_unit in _lt_lf.rule_units(
                         _lt_path.read_text(encoding="utf-8")
                     ):
