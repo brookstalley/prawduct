@@ -11,7 +11,7 @@ depends_on:
 governed_by:
   - artifact: architecture
     dispositions:
-      - "authority fails closed; advice fails soft → conforms: with no session-start record the gate cannot be sure, so a file over the default cap still blocks and a deleted record clears nothing; the write at session start is on the advice side and fails soft with a note. RULING NEEDED for one case, put to the owner on 2026-12-25: when git itself cannot answer the size query, this gate reports the file as `unchecked` in a note and does not block, where the base blocked it as grown from 0B; with no record that includes an ignored file the owner's ruling of that day would block"
+      - "authority fails closed; advice fails soft → conforms: with no session-start record the gate cannot be sure, so a file over the default cap still blocks and a deleted record clears nothing; the write at session start is on the advice side and fails soft with a note. One case is a ruling, not conformance (owner, 2026-12-25, recorded beneath the norm as [[learnings-gate-unchecked-when-git-cannot-answer]]): when git itself cannot answer the size query, this gate reports the file as `unchecked` in a note and does not block, where the base blocked it as grown from 0B; with no record that includes an ignored file the no-record ruling would otherwise block"
       - "Prawduct must never be specific to Python → inapplicable, because the gate reads rules files and project state, never product code"
       - "every fact has one home → conforms: `budget_in_force` stays the one home for the ceiling in force, and the Stop gate and `learnings-compact` both ask it"
       - "the plugin writes nothing into a governed repo except its own state; local-first → conforms: the record is prawduct's own gitignored session state under `.prawduct/`, written atomically, and no network call is added"
@@ -224,3 +224,8 @@ fixed; the PR gate reads satisfied.
   in neither list of the record, so if the size query also fails it is called new. The same on `develop`.
 - O-3 accepted: the size query can raise on a blob whose object is missing, which needs a damaged object store; Stop then
   says the budget check could not run and blocks nobody.
+
+**Answered by the owner on 2026-12-25 (`.prawduct/owner-rulings.md`), "Yes to all" to both asks:**
+- The migration-session cases stand as a stated limit. Their rework is not scheduled; it is described on #1402.
+- When git itself cannot answer, the gate reports the file as unchecked in a note, as built. Recorded as a ruling beneath
+  "Authority fails closed" in `architecture.md`, scoped to this gate.
