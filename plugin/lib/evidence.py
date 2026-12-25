@@ -52,7 +52,9 @@ converted here.
 
 from __future__ import annotations
 
+import atexit
 import hashlib
+import io
 import json
 import os
 import re
@@ -294,11 +296,78 @@ def store_path(project_dir: Path) -> Path | None:
     """The clone-shared store path, or ``None`` outside a git repo (callers
     fail loud with their own attribution — there is no fallback location; a
     per-worktree fallback would silently reintroduce the split this store
-    exists to fix)."""
+    exists to fix).
+
+    git is asked once per repository and process, not once per call: a command
+    asks for this path many times over, and each ask is a git child. What is
+    kept is not the answer but git's agreement with :func:`_repository_at`'s
+    reading, so the path is read from the disk every time."""
+    here = _repository_at(project_dir)
+    if here is not None and here in _confirmed_repositories:
+        return Path(here[0]) / STORE_SUBDIR / STORE_BASENAME
     common = gitstate.git_common_dir(project_dir)
     if common is None:
         return None
+    if here is not None and here[0] == str(common):
+        _confirmed_repositories.add(here)
     return common / STORE_SUBDIR / STORE_BASENAME
+
+
+#: The :func:`_repository_at` readings git gave the same common directory for in
+#: this process.
+_confirmed_repositories: "set[tuple]" = set()
+
+
+def _repository_at(project_dir: Path) -> "tuple | None":
+    """The repository whose ``.git`` stands in ``project_dir``, read from the
+    disk as it is now: ``(common dir, git dir, .git file, commondir file, HEAD)``,
+    the first two resolved and the last three the files' bytes (``None`` where
+    there is no such file). ``None`` when only git can say which repository this
+    is, and :func:`store_path` then asks it.
+
+    The tuple holds everything git picks the common directory by when it starts
+    here. A ``.git`` in the starting directory is the first thing it looks at,
+    before any parent and whatever ``GIT_CEILING_DIRECTORIES`` says; it is
+    either the git directory or a file naming it (a linked worktree, a
+    submodule); a ``commondir`` file in the git directory names the common one;
+    and git passes over a directory without a valid ``HEAD``, ``objects`` and
+    ``refs``. So a repository made again at the same path, turned into a linked
+    worktree, hollowed out or reached through a moved symlink either reads
+    differently here, or is one whose common directory is this one.
+
+    ``None`` for a variable that aims git elsewhere
+    (:data:`gitstate.REPO_LOCATING_ENV`), and for a directory that holds no
+    ``.git`` of its own, where the answer depends on every parent.
+
+    What this does not read is git's reasons to refuse a repository outright (an
+    owner it does not trust, a format it does not know). One arising after git
+    answered is met by the next git call; it could never move the store."""
+    if any(name in os.environ for name in gitstate.REPO_LOCATING_ENV):
+        return None
+    git_dir = os.path.join(project_dir, ".git")
+    pointer = shared = None
+    try:
+        if not os.path.isdir(git_dir):
+            if not os.path.isfile(git_dir):
+                return None
+            pointer = Path(git_dir).read_bytes()
+            if not pointer.startswith(b"gitdir: "):
+                return None
+            named = os.fsdecode(pointer[len(b"gitdir: "):].rstrip(b"\r\n"))
+            git_dir = os.path.join(project_dir, named)
+        git_dir = common = os.path.realpath(git_dir)
+        if os.path.isfile(os.path.join(git_dir, "commondir")):
+            shared = Path(git_dir, "commondir").read_bytes()
+            common = os.path.realpath(os.path.join(git_dir, os.fsdecode(shared.rstrip(b"\r\n"))))
+        head_file = os.path.join(git_dir, "HEAD")
+        if os.path.islink(head_file):
+            return None  # git judges a linked HEAD by where it points, not by its bytes
+        head = Path(head_file).read_bytes()
+        if not all(os.access(os.path.join(common, part), os.X_OK) for part in ("objects", "refs")):
+            return None
+    except (OSError, ValueError):
+        return None
+    return common, git_dir, pointer, shared, head
 
 
 def _plugin_root() -> Path:
@@ -1007,7 +1076,13 @@ def read_facts(project_dir: Path) -> dict:
     their presence as a loud block with the C7 remedy (this reader cannot know
     what they attest). Malformed lines are excluded with one stderr note each;
     duplicate (kind, id) keeps the FIRST occurrence (idempotent-append
-    tolerance, CRT-4B7X)."""
+    tolerance, CRT-4B7X).
+
+    Every call reads the file; only the parse is reused (:func:`_parse_store`).
+    One command asks for the store several times over, so **the fact dicts are
+    shared between this process's calls: read them, never write to them.** A
+    caller that wants a changed fact builds its own. The lists around them are
+    the caller's to filter or extend."""
     path = store_path(project_dir)
     if path is None:
         return {
@@ -1029,7 +1104,7 @@ def read_facts(project_dir: Path) -> dict:
             "coverage_fingerprint": None,
         }
     try:
-        raw_text = path.read_text(encoding="utf-8")
+        parse = _parse_store(path, path.read_bytes())
     except (OSError, UnicodeDecodeError) as exc:
         # `UnicodeDecodeError` is a `ValueError`, not an `OSError`, and this
         # function's whole contract is that a degraded store comes back as a
@@ -1044,61 +1119,150 @@ def read_facts(project_dir: Path) -> dict:
             "duplicates": 0,
             "coverage_fingerprint": None,
         }
+    # Said on every read, a reused parse included: a caller whose store has a
+    # line nobody can read must not go quiet because an earlier one was told.
+    for note in parse.notes:
+        print(note, file=sys.stderr)
+    return {
+        "status": "ok",
+        "facts": list(parse.facts),
+        "schema_ahead": [dict(entry) for entry in parse.schema_ahead],
+        "excluded": parse.excluded,
+        "duplicates": parse.duplicates,
+        "coverage_fingerprint": parse.coverage_hash.hexdigest(),
+    }
 
-    coverage_hash = hashlib.sha256()
-    raw_lines = raw_text.splitlines()
-    facts: list[dict] = []
-    schema_ahead: list[dict] = []
-    excluded = 0
-    duplicates = 0
-    seen: set[tuple[str, str]] = set()
+
+class _StoreParse:
+    """What the bytes ``raw`` of the store at ``path`` parse to.
+
+    Never changed once :func:`_parse_store` hands it out. A store that has grown
+    gets a parse of its own, begun from copies of the earlier one's containers,
+    so an interrupted parse leaves nothing half-extended behind."""
+
+    __slots__ = (
+        "path", "raw", "line_count", "facts", "schema_ahead", "excluded",
+        "duplicates", "seen", "coverage_hash", "notes",
+    )
+
+    def __init__(self, path: Path, raw: bytes, begun: "_StoreParse | None"):
+        self.path = path
+        self.raw = raw
+        self.line_count = begun.line_count if begun else 0
+        self.facts: list[dict] = list(begun.facts) if begun else []
+        self.schema_ahead: list[dict] = list(begun.schema_ahead) if begun else []
+        self.excluded = begun.excluded if begun else 0
+        self.duplicates = begun.duplicates if begun else 0
+        self.seen: set[tuple[str, str]] = set(begun.seen) if begun else set()
+        self.coverage_hash = begun.coverage_hash.copy() if begun else hashlib.sha256()
+        self.notes: list[str] = list(begun.notes) if begun else []
+
+
+#: The last store this process parsed. One slot, because a command works on one
+#: clone; a sweep over several (``aggregate``) must not hold every store it met.
+_kept_parse: "_StoreParse | None" = None
+
+
+@atexit.register
+def _release_kept_parse() -> None:
+    """Drop the kept parse before the interpreter shuts down. Its closing garbage
+    collection walks every object still alive, so without this a command that
+    reads the store once, and so gains nothing from keeping it, exits slower."""
+    global _kept_parse
+    _kept_parse = None
+
+
+def _parse_store(path: Path, raw: bytes) -> _StoreParse:
+    """The parse of ``raw``, reusing what this process already parsed of it.
+
+    The reuse is decided by comparing the bytes themselves, never a size or an
+    mtime: other processes append while a command runs, and a stat two writes
+    share would hand a gate the store as it was. Equal bytes are the same parse.
+    Bytes that begin with the kept ones, up to a finished line, parse only what
+    follows, so a command that appends and reads back in a loop does not pay for
+    the whole store each time. Anything else (a truncation, a rewrite, a healed
+    torn tail) is parsed from the start.
+
+    Raises ``UnicodeDecodeError``, which :func:`read_facts` answers for."""
+    global _kept_parse
+    kept = _kept_parse
+    if kept is not None and kept.path != path:
+        kept = None
+    if kept is not None and kept.raw == raw:
+        return kept
+    if kept is not None and not (kept.raw.endswith(b"\n") and raw.startswith(kept.raw)):
+        kept = None
+    if kept is not None:
+        try:
+            text = _store_text(raw[len(kept.raw):])
+        except UnicodeDecodeError:
+            kept = None  # decode it whole, so the error names the position in the file
+    if kept is None:
+        text = _store_text(raw)
+    parse = _StoreParse(path, raw, kept)
+    _parse_lines(parse, text)
+    _kept_parse = parse
+    return parse
+
+
+def _store_text(raw: bytes) -> str:
+    """``raw`` decoded as a text-mode read of the file decodes it, universal
+    newlines included: ``coverage_fingerprint`` is a digest of that text."""
+    return io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8").read()
+
+
+def _parse_lines(parse: _StoreParse, text: str) -> None:
+    """Add the store lines in ``text`` to ``parse``. ``text`` starts at a line
+    boundary and runs to the end of the file."""
+    path = parse.path
+    note = parse.notes.append
+    raw_lines = text.splitlines()
+    first_lineno = parse.line_count + 1
+    parse.line_count += len(raw_lines)
     max_supported = max(SUPPORTED_SCHEMAS)
     # A torn tail is specifically an UNTERMINATED final line (crashed writer
     # mid-append) — that one heals on the next append. A newline-terminated
     # malformed final line is ordinary corruption and will not heal.
     torn_tail_lineno = (
-        len(raw_lines) if raw_text and not raw_text.endswith("\n") else None
+        parse.line_count if text and not text.endswith("\n") else None
     )
-    for lineno, raw in enumerate(raw_lines, start=1):
+    for lineno, raw in enumerate(raw_lines, start=first_lineno):
         raw = raw.strip()
         if not raw:
             continue
         try:
             record = json.loads(raw)
         except json.JSONDecodeError:
-            coverage_hash.update(raw.encode("utf-8", "surrogateescape") + b"\n")
-            excluded += 1
+            parse.coverage_hash.update(raw.encode("utf-8", "surrogateescape") + b"\n")
+            parse.excluded += 1
             tail = (
                 " (torn tail from a crashed writer — heals on next append)"
                 if lineno == torn_tail_lineno
                 else ""
             )
-            print(
+            note(
                 f"evidence: excluding unparseable line {lineno} of "
-                f"{path.name}{tail}",
-                file=sys.stderr,
+                f"{path.name}{tail}"
             )
             continue
         if not _is_observational(record):
-            coverage_hash.update(raw.encode("utf-8", "surrogateescape") + b"\n")
+            parse.coverage_hash.update(raw.encode("utf-8", "surrogateescape") + b"\n")
         if not isinstance(record, dict):
-            excluded += 1
-            print(
-                f"evidence: excluding non-object line {lineno} of {path.name}",
-                file=sys.stderr,
+            parse.excluded += 1
+            note(
+                f"evidence: excluding non-object line {lineno} of {path.name}"
             )
             continue
         schema = record.get("schema")
         if not isinstance(schema, int) or isinstance(schema, bool):
-            excluded += 1
-            print(
+            parse.excluded += 1
+            note(
                 f"evidence: excluding line {lineno} of {path.name} "
-                "(missing/invalid schema field)",
-                file=sys.stderr,
+                "(missing/invalid schema field)"
             )
             continue
         if schema > max_supported:
-            schema_ahead.append(
+            parse.schema_ahead.append(
                 {
                     "line": lineno,
                     "schema": schema,
@@ -1106,22 +1270,20 @@ def read_facts(project_dir: Path) -> dict:
                     "id": record.get("id"),
                 }
             )
-            print(
+            note(
                 f"evidence: line {lineno} of {path.name} carries schema "
                 f"{schema} (> {max_supported}, this reader) — written by a "
                 "newer prawduct; update the plugin (/reload-plugins or restart)"
-                " before trusting gates in this session",
-                file=sys.stderr,
+                " before trusting gates in this session"
             )
             continue
         if schema not in SUPPORTED_SCHEMAS:
             # Below the supported floor (no such version ever shipped) —
             # malformed, not future: exclude with attribution.
-            excluded += 1
-            print(
+            parse.excluded += 1
+            note(
                 f"evidence: excluding line {lineno} of {path.name} "
-                f"(schema {schema} was never a valid store version)",
-                file=sys.stderr,
+                f"(schema {schema} was never a valid store version)"
             )
             continue
         kind = record.get("kind")
@@ -1133,28 +1295,18 @@ def read_facts(project_dir: Path) -> dict:
             or not fact_id
             or not isinstance(record.get("body"), dict)
         ):
-            excluded += 1
-            print(
+            parse.excluded += 1
+            note(
                 f"evidence: excluding line {lineno} of {path.name} "
-                "(invalid envelope: kind/id/body)",
-                file=sys.stderr,
+                "(invalid envelope: kind/id/body)"
             )
             continue
         key = (kind, fact_id)
-        if key in seen:
-            duplicates += 1
+        if key in parse.seen:
+            parse.duplicates += 1
             continue
-        seen.add(key)
-        facts.append(record)
-
-    return {
-        "status": "ok",
-        "facts": facts,
-        "schema_ahead": schema_ahead,
-        "excluded": excluded,
-        "duplicates": duplicates,
-        "coverage_fingerprint": coverage_hash.hexdigest(),
-    }
+        parse.seen.add(key)
+        parse.facts.append(record)
 
 
 def _is_observational(record: object) -> bool:

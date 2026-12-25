@@ -15,6 +15,7 @@ the writer consolidation uses, and the end-to-end cases run the real
 
 from __future__ import annotations
 
+import copy
 import itertools
 import json
 import subprocess
@@ -294,7 +295,7 @@ class TestFrontier:
     def test_an_unresolvable_recorded_base_is_unreadable_not_base_moved(self, tmp_path):
         repo = _repo(tmp_path)
         _frontier_fact(repo)
-        facts = evidence.read_facts(repo)["facts"]
+        facts = copy.deepcopy(evidence.read_facts(repo)["facts"])
         facts[-1]["body"]["base_reviewed"] = "f" * 40  # a commit git does not hold
         _commit(repo, "src/c.py", "c = 1\n", "c")
         got = gates.boundary_frontier(repo, read={"status": "ok", "facts": facts})
@@ -757,7 +758,7 @@ class TestReadSort:
     def test_a_tree_git_cannot_diff_leaves_its_files_never_read(self, tmp_path):
         repo = _repo(tmp_path)
         _rated(repo, full=["src/b.py"])
-        facts = evidence.read_facts(repo)["facts"]
+        facts = copy.deepcopy(evidence.read_facts(repo)["facts"])
         facts[-1]["body"]["head_tree"] = "f" * 40  # a tree git does not hold
         got = gates.read_sort(repo, _tree(repo), read={"status": "ok", "facts": facts})
         assert got["sort"] == _classes(never=["src/b.py"]), got

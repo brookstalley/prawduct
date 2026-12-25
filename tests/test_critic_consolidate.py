@@ -591,8 +591,7 @@ class TestObservationsReachTheFactBody:
         assert [o["oid"] for o in body["observations"]] == ["O-1"]
 
     def test_observations_never_reach_counts(self):
-        """Carried on `record_lint`'s terms: data ABOUT the review, not a
-        finding IN it. `counts` is what a verdict and every census tally read,
+        """Data ABOUT the review, not a finding IN it. `counts` is what a verdict and every census tally read,
         so staying out of it is what makes "no gate's verdict changes" true by
         construction rather than by audit."""
         body = cc.build_fact_body(_manifest_dict(), [_partial(
@@ -7686,9 +7685,7 @@ class TestWorktreeVisibility:
 
 class TestRecordLintInManifest:
     """Record checks are answered at DISPATCH and carried in the manifest, so a
-    reviewer reads the result instead of re-deriving it — and the control's own
-    yield rides into the review fact, where it can be queried rather than
-    argued about (`nonfunctional-requirements.md` § Direction)."""
+    reviewer reads the result instead of re-deriving it."""
 
     def _dispatch(self, tmp_path, plan: str | None = None):
         repo = tmp_path / "r"
@@ -7837,20 +7834,6 @@ class TestRecordLintInManifest:
         body = cc.build_fact_body(manifest, [])
         assert body["findings"] == [] and body["observations"] == []
 
-    def test_the_fact_carries_the_yield(self, tmp_path):
-        """The observable-yield obligation: a control born after 2026-07-29
-        must leave something queryable behind, not printed output."""
-        _repo, manifest, _res = self._dispatch(tmp_path)
-        body = cc.build_fact_body(manifest, [])
-        assert body["record_lint"] == manifest["record_lint"]
-
-    def test_an_absent_lint_block_does_not_break_the_fact(self, tmp_path):
-        """A manifest written by an older dispatch carries no `record_lint`;
-        the fact records None rather than failing to build."""
-        _repo, manifest, _res = self._dispatch(tmp_path)
-        manifest.pop("record_lint")
-        assert cc.build_fact_body(manifest, [])["record_lint"] is None
-
 
 def _lint(findings=(), unchecked=()) -> dict:
     """A `record_lint` manifest block with the given results."""
@@ -7924,7 +7907,7 @@ class TestRecordLintReachesTheReview:
 
     A reviewer used to relay each one as a finding, and that relay was the only
     route by which a blocking result reached `unresolved_blocking`: the
-    manifest's `record_lint` rides into the fact as data and no gate reads it.
+    manifest's `record_lint` is data no gate reads.
     Consolidation now converts each result itself, at the severity record-lint
     assigns for the review's stage, so no partial has to mention it."""
 
@@ -7964,6 +7947,34 @@ class TestRecordLintReachesTheReview:
         assert fact["body"]["findings"] == []
         assert fact["body"]["observations"] == []
         assert fact["body"]["counts"] == {"blocking": 0, "warning": 0, "note": 0}
+
+    def test_the_fact_keeps_what_the_check_found_and_not_its_raw_results(self, tmp_path):
+        """The manifest's block stays off the fact, which every gate parses for
+        ever. What the control yielded is still a query over the store: the
+        result's entry names its `source`."""
+        lint = _lint(findings=[_lint_finding("test-clock-import", path="tests/test_a.py")])
+        _repo, fact, _result = self._consolidate(tmp_path, lint)
+        assert "record_lint" not in fact["body"]
+        [finding] = fact["body"]["findings"]
+        assert finding["source"] == cc.RECORD_LINT_SOURCE
+        assert "test-clock-import" in finding["title"]
+
+    def test_a_fact_that_carries_the_raw_results_reads_the_same(self, tmp_path):
+        """Facts already in a store keep the block, and nothing rewrites them."""
+        lint = _lint(findings=[_lint_finding("test-scope-conftest", path="tests/conftest.py")])
+        repo, fact, _result = self._consolidate(tmp_path, lint)
+        old = {**fact, "id": "rev-old", "body": {**fact["body"], "record_lint": lint}}
+        with evidence.store_path(repo).open("a", encoding="utf-8") as store_file:
+            store_file.write(json.dumps(old) + "\n")
+        store = evidence.read_facts(repo)
+        assert (store["status"], store["facts"][-1]) == ("ok", old)
+        [blocker] = ca_mod.unresolved_blocking(old, set())
+        assert [blocker] == ca_mod.unresolved_blocking(fact, set())
+        trees = {"base_tree": "a" * 40, "head_tree": "b" * 40}  # the fixture's are not object ids
+        [edge] = ca_mod.review_edges([{**old, "body": {**old["body"], **trees}}])
+        assert (edge["src"], edge["dst"]) == ("a" * 40, "b" * 40)
+        shown = cc.fact_to_cache_record({**old, "id": fact["id"]}, store=store)
+        assert shown == cc.fact_to_cache_record(fact, store=store)
 
     def test_an_old_manifest_without_record_lint_adds_nothing(self, tmp_path):
         _repo, fact, _result = self._consolidate(tmp_path, None)

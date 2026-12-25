@@ -1,13 +1,15 @@
-"""Pins the two guards `tests/conftest.py` carries for the developer's own environment.
+"""Pins the guards `tests/conftest.py` carries.
 
 * #750: pytest outside the repo `.venv` warns, naming the expected path and the interpreter in use.
   Warn rather than fail (decided): CI installs into its own interpreter and must keep passing.
 * #860: `@pytest.mark.non_root` skips a test whose fixture removes its own access under root,
   one shared mechanism instead of a decorator copied into each module.
+* A test whose code writes to a fact `evidence.read_facts` gave it fails: the dicts are shared.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import stat
@@ -174,6 +176,51 @@ class TestNonRootMarker:
         conftest.pytest_collection_modifyitems(Config(), [marked, plain])
         assert ("skip" in marked.added) is skipped
         assert "skip" not in plain.added
+
+
+class TestStoreFactsAreReadOnly:
+    """`evidence.read_facts` shares its fact dicts between callers, so a test whose code writes
+    to one fails when it ends."""
+
+    class Item:
+        nodeid = "tests/test_x.py::test_x"
+
+        def get_closest_marker(self, name):
+            return None
+
+    @pytest.fixture
+    def read(self, tmp_path, monkeypatch):
+        """Reads a store of its own by name. The process's kept parse is put back afterwards, so
+        a write made here on purpose is judged by the hook under test and not by the real one."""
+        from lib import evidence
+
+        monkeypatch.setattr(evidence, "_kept_parse", None)
+        monkeypatch.setattr(evidence, "store_path", lambda name: tmp_path / name)
+        conftest.watch_store_parses()  # a test alone in its process loads the module just now
+        for name in ("one", "two"):
+            fact = {"schema": 1, "kind": "review", "id": f"r-{name}", "body": {"findings": [{}]}}
+            (tmp_path / name).write_text(json.dumps(fact) + "\n")
+        yield lambda name: evidence.read_facts(name)["facts"]
+        conftest._STORE_PARSES.clear()
+
+    @pytest.mark.parametrize("read_after", [None, "one", "two"])
+    def test_a_write_to_a_shared_fact_fails_the_test_that_made_it(self, read, read_after):
+        hook = conftest.pytest_runtest_teardown(self.Item(), None)
+        next(hook)
+        read("one")[0]["body"]["findings"][0]["severity"] = "NOTE"
+        if read_after:
+            read(read_after)  # the same store again, or another that takes the kept parse's place
+        with pytest.raises(pytest.fail.Exception, match="review r-one"):
+            hook.send(None)
+        assert conftest._STORE_PARSES == []
+
+    def test_reading_and_rebuilding_pass(self, read):
+        hook = conftest.pytest_runtest_teardown(self.Item(), None)
+        next(hook)
+        facts = read("one")
+        facts.append({**facts[0], "id": "a copy"})
+        with pytest.raises(StopIteration):
+            hook.send(None)
 
 
 class TestLiveCollectorGuard:
