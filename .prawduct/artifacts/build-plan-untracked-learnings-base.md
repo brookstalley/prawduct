@@ -35,8 +35,8 @@ partition: 01, 02 delegated — one Opus-class delegate at high effort in an iso
 ## Goals
 
 **Response taken:** Proceed, citing #1394 and the owner's instruction of 2026-12-25 in `.prawduct/owner-rulings.md`
-("Please launch an opus/high subagent to fix 1394"). The owner said to fix it and who builds it. The owner did not rule on
-the design.
+("Please launch an opus/high subagent to fix 1394"). The owner said to fix it and who builds it. At dispatch the owner had
+not ruled on the design; on 2026-12-25 they confirmed its two open choices (the ANSWERED note below).
 
 **Why:** the `learnings-over-budget` Stop gate reads both sides of its comparison from git's base tree. A rules file git
 does not track has no entry there, so it always reads as grown from nothing. A `project-state.yaml` git does not track has
@@ -64,7 +64,8 @@ readers are the Stop gate and `learnings-compact`, both through `record_lint`. I
 session boundary, kept across a continuation, read by no later session and no other version. A record this code cannot
 read counts as no record.
 
-**Inferred (the coordinator's design, proposed, not the owner's):**
+**Inferred (the coordinator's design. The first two were proposed, then confirmed by the owner on 2026-12-25; the third is
+the coordinator's alone):**
 - For a file git does not track, the base is what was recorded when the session began. Chosen over two simpler fixes. One
   lets today's declaration govern whenever the state file is untracked, which lets an agent raise the cap in the session
   that needs it. The other reports an untracked rules file as unchecked, which leaves the cap unenforced in those repos;
@@ -178,3 +179,19 @@ delegate runs narrow selections and the whole-tree guards; the declared suite ru
   1. Acceptance criteria met; the declared suite runs once more on the final tree and is recorded
   2. Committed as `feat(untracked-learnings-base): … (Chunk 02)`, then one `/prawduct:critic verify-resolutions` that waits
      for the native review's list before it consolidates
+
+**Decisions made at the Chunk 02 review (2026-12-25, `rev-20261225T164530Z-ae4be0db`, 0 findings, 16 observations):** it ran as
+`final --chunks 02`, and the PR gate reads satisfied. Fixed before the PR all the same, as one commit:
+- A file's start is one of four states (held by the base tree, held by the record, new this session, unknown), answered by
+  one function that the trigger, the block text and the telemetry all ask (O-15, O-12, O-2). Three review rounds each found
+  another combination of the separate flags that read wrong; this is the model those flags were approximating. With no
+  usable record, a file the base tree lacks is unknown whatever the index says now, tracked files included: that moves one
+  message for a tracked repo in a session with no record, from "grown from 0B" to "cannot tell". It still blocks.
+- An undecodable rules file after a local migration is charged its full size, as before this branch (O-3, O-11).
+- The no-record block says the fresh session or `/clear` is the user's to do, and that git holds no copy of the file
+  before it offers cutting rules (O-7). The over-budget heading and closing say only what is true of an area file (O-13,
+  O-10).
+- Accepted as they are: the record's path digests are unsalted (O-9), and `untracked` lives in `learnings_files` (O-16).
+- "Every Stop block" means every block a gate raises. The block a crashed Stop prints under the experimental Codex host does
+  not carry the paragraph, because `/prawduct:report-bug` does not exist there; it is listed under the norm as unchecked.
+  If a fourth round raises this same class again, it goes to the owner as a limit, not to another patch.
