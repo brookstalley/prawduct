@@ -72,7 +72,7 @@ longer be asked of new facts.
 process. The docstring says read-only, and a suite-wide guard fails any test whose code mutates a fact it was handed. A hook
 run as a real child process is outside that guard.
 
-**Inferred:**
+**Inferred at first, then ruled by the owner on 2026-12-25** ("Keep the change in 1406", `.prawduct/owner-rulings.md`):
 - Remembering the store's location is in scope, as the same kind of fix. What is remembered is that git agreed with a
   reading of the disk, and the disk is re-read on every call. Its limit: if git starts refusing a repository partway through
   a process, the path is still returned, and the next real git call meets the refusal.
@@ -131,6 +131,8 @@ The paired native review found nothing. Fixed before the PR, as one commit:
 
 Put to the owner, because it is scope the coordinator inferred (R-1): remembering the store's location. Its limit is in the
 Goals above. No defect was found in it.
+The owner answered the same day: "Keep the change in 1406". R-1 is accepted on that ruling, and the Goals line is no longer
+an inference.
 
 Accepted as it is: the common-directory reading lives in the evidence module, so two backlog helpers still ask git each
 call (O-3). Moving it behind `gitstate` belongs with the Stop latency work on #1401.
