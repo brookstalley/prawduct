@@ -20,18 +20,20 @@ still judged by git's tree. The record names files only by hash.
 
 - **The gate also runs when a session changed nothing but an ignored rules file**, which `git status`
   never shows.
-- **No usable record is not a pass.** An ignored file over its default cap then blocks, and the message
-  says that growth could not be ruled out and what clears it.
-- **`learnings-migrate --local` is not growth.** The corpus it moves is measured against the recorded
-  legacy file, without the header and layout the command adds.
-- **An ignored file with nothing recorded gets no `learning.written` events**, and Stop says so.
+- **No usable record is not a pass.** An untracked file over its default cap then blocks, ignored or not,
+  and the message says that growth could not be ruled out and what clears it.
+- **`learnings-migrate --local` is not growth, and leaves no room for any.** The rule text it moves is
+  measured the same way before and after, so one rule added on top is charged.
+- **An untracked file with nothing recorded gets no `learning.written` events**, and Stop says so.
+- **Every Stop block says how to report a gate that is wrong**, with `/prawduct:report-bug`, and the
+  learnings gate's own blocks say where their "before" came from and what size clears them.
 
 ## Consumer note
 If your repo ignores its learnings or `project-state.yaml`, a session no longer blocks on a rules file
 nobody edited, and an approved raise counts from the session after you write it, without a commit. A
 session that only grows an ignored rules file past its budget now blocks, where before it took a code
 change as well. A session already open when you update, or resumed after it, has nothing recorded, so an
-ignored rules file over its default cap blocks each turn until you start a fresh session or run
+untracked rules file over its default cap blocks each turn until you start a fresh session or run
 `/clear`. Each of those now writes `.prawduct/.session-learnings-base.json`: sizes, rule hashes and
 budgets, with no file name, path or rule text in it. Until your `.gitignore` lists it, git shows it as
 untracked: the session briefing raises its usual `.gitignore` advisory, and

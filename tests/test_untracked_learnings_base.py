@@ -23,7 +23,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent / "plugin"
 
 sys.path.insert(0, str(ROOT))
-from lib import evidence, learnings_compact, learnings_files, record_lint  # noqa: E402
+from lib import evidence, learnings_compact, learnings_files, learnings_migrate, record_lint  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
 from _hook_inproc import run_hook  # noqa: E402
 
@@ -145,8 +145,9 @@ class TestWithARecord:
         _rules(repo, CORE, CAP + 2000)
         assert _over(repo) == []
 
-    def test_a_file_created_this_session_is_charged_from_zero(self, tmp_path):
-        repo = _repo(tmp_path)
+    @pytest.mark.parametrize("ignored", [True, False], ids=["ignored", "not-ignored"])
+    def test_a_file_created_this_session_is_charged_from_zero(self, tmp_path, ignored):
+        repo = _repo(tmp_path) if ignored else _repo(tmp_path, ignore="")
         _rules(repo, CORE, 100)
         _begin_session(repo)
         _rules(repo, "critic.md", AREA_BUDGET + 1)
@@ -210,6 +211,32 @@ class TestWithoutARecord:
         assert "a fresh session or `/clear`" in detail
         assert f"under {CAP}B now" in detail
         assert "owner_approved" not in detail and "commit" not in detail
+
+    def test_an_uncommitted_file_nobody_ignores_is_told_the_same(self, tmp_path):
+        """Not ignoring a file does not give it a base: nobody edited this one, so
+        "grown from 0B" would be false, and it would not name what clears it."""
+        repo = _repo(tmp_path, ignore=f".prawduct/{RECORD}\n")
+        _rules(repo, CORE, CAP + 1000)
+        _begin_session(repo)
+        assert _over(repo) == []
+        (repo / ".prawduct" / RECORD).unlink()
+
+        result = _run(repo, "stop")
+        assert result.returncode == 2, result.stderr
+        assert "cannot tell whether it grew" in result.stderr
+        assert "a fresh session or `/clear`" in result.stderr
+        assert "grown from" not in result.stderr and "grew this session" not in result.stderr
+
+    def test_a_tracked_file_the_base_tree_lacks_is_new(self, tmp_path):
+        """Committed since the session began: git does answer for it."""
+        repo = _repo(tmp_path, ignore="")
+        base = _git(repo, "rev-parse", "HEAD^{tree}")
+        _rules(repo, CORE, CAP + 1)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "rules")
+
+        findings, _, _ = record_lint._check_learnings_budget(repo, repo / ".prawduct", base)
+        assert "grown from 0B at the base tree" in findings[0]["detail"]
 
     def test_deleting_the_record_does_not_clear_a_finding(self, tmp_path):
         """And the check does not write a new one, which would reset the base
@@ -438,8 +465,8 @@ def _written(repo: Path) -> list[str]:
 class TestRulesWritten:
     """`learning.written` in a repo whose corpus git's tree does not hold."""
 
-    def _corpus(self, tmp_path: Path) -> "tuple[Path, Path]":
-        repo = _repo(tmp_path)
+    def _corpus(self, tmp_path: Path, **repo_args) -> "tuple[Path, Path]":
+        repo = _repo(tmp_path, **repo_args)
         core = repo / learnings_files.RULES_DIR_REL / CORE
         core.parent.mkdir(parents=True)
         core.write_text(learnings_files.CORE_HEADER + "\n- an old rule\n- another old rule\n")
@@ -456,8 +483,9 @@ class TestRulesWritten:
         assert _run(repo, "stop").returncode == 0
         assert _written(repo) == [learnings_files.unit_hash("a new rule")]
 
-    def test_no_record_records_nothing_and_says_so(self, tmp_path):
-        repo, core = self._corpus(tmp_path)
+    @pytest.mark.parametrize("repo_args", [{}, {"ignore": ""}], ids=["ignored", "not-ignored"])
+    def test_no_record_records_nothing_and_says_so(self, tmp_path, repo_args):
+        repo, core = self._corpus(tmp_path, **repo_args)
         (repo / ".prawduct" / RECORD).unlink()
         core.write_text(core.read_text() + "- a new rule\n")
         (repo / "code.py").write_text("x = 2\n")
@@ -465,6 +493,26 @@ class TestRulesWritten:
         result = _run(repo, "stop")
         assert result.returncode == 0, result.stderr
         assert _written(repo) == []
+        assert "`learning.written` was not recorded" in result.stderr
+
+    def test_git_failing_to_say_what_it_tracks_records_nothing(self, tmp_path, monkeypatch):
+        """Every query that could tell an ignored or untracked file from a tracked
+        one fails; a guess would log the corpus as written."""
+        repo, _core = self._corpus(tmp_path)
+        (repo / ".prawduct" / RECORD).unlink()
+        (repo / "code.py").write_text("x = 2\n")
+        real = subprocess.run
+
+        def broken(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and cmd[:1] == ["git"] and (
+                "check-ignore" in cmd or cmd[1:4] == ["ls-files", "-z", "--"]
+            ):
+                return subprocess.CompletedProcess(cmd, 128, "", "fatal: broken")
+            return real(cmd, *args, **kwargs)
+
+        monkeypatch.setattr(subprocess, "run", broken)
+        result = _run(repo, "stop")
+        assert _written(repo) == [], result.stderr
         assert "`learning.written` was not recorded" in result.stderr
 
 
@@ -490,8 +538,9 @@ class TestALocalMigration:
             "# Learnings\n\n" + "".join(f"## rule {i} of ours\n\nits body\n\n" for i in range(700)),
             "# Learnings\n\n## Topic\n\n" + "".join(f"- rule {i} of ours\n" for i in range(900)),
             "".join(f"- rule {i} of ours\n" for i in range(900)),
+            "\n".join(f"- rule {i} of ours" for i in range(900)),
         ],
-        ids=["heading-rules", "topic", "flat"],
+        ids=["heading-rules", "topic", "flat", "no-final-newline"],
     )
     def test_moving_the_corpus_is_not_growth(self, tmp_path, legacy):
         """The command's own layout (a header, blank lines, deeper headings, a
@@ -501,13 +550,117 @@ class TestALocalMigration:
         assert result.returncode == 0, result.stderr
         assert len(_written(repo)) <= 1, "the banner at most: every rule is an old one"
 
-    def test_rules_added_on_top_of_the_move_are(self, tmp_path):
-        repo = self._migrated(tmp_path, "# L\n\n" + "- a rule we had\n" * 1000)
+    @pytest.mark.parametrize(
+        "legacy",
+        [
+            "# L\n\nwhat this file is for\n\n" + "- a rule we had\n" * 1000,
+            "# L\n\n" + "".join(f"## rule {i} of ours\n\n\n\n" for i in range(900)),
+        ],
+        ids=["bullets", "heading-rules"],
+    )
+    def test_one_rule_added_on_top_of_the_move_is(self, tmp_path, legacy):
+        """One, whatever the corpus looks like: the old file's title, blank lines
+        and headings buy no room."""
+        repo = self._migrated(tmp_path, legacy)
         core = repo / learnings_files.RULES_DIR_REL / CORE
-        core.write_text(core.read_text() + "- a new rule to pay for\n" * 20)
+        core.write_text(core.read_text() + "- new\n")
         result = _run(repo, "stop")
         assert result.returncode == 2, result.stderr
         assert "gate: learnings-over-budget" in result.stderr
+
+    @pytest.mark.parametrize("mapped", [False, True], ids=["core", "areas"])
+    def test_both_sides_of_the_move_measure_the_same(self, tmp_path, mapped):
+        """What the command drops, adds or re-levels, in every form it reads."""
+        legacy = (
+            "# Learnings\n\nWhat this file is for.\n\n- a flat rule  \n  its second line\n"
+            "### a flat heading\n\n## Eval & Bake-offs\n\n- one [detail](learnings-detail.md#a).\n"
+            "- two\n\n### a subheading\n\n## eval bake offs\n- same slug\n\n"
+            "## Unsorted\n\n- filed under the banner's own name\n\n##   a rule é   \n\nbody\n"
+            "```sh\n# a comment\n## another\n```\n<!-- prawduct-learning: x -->\n## last"
+        )
+        sections, _ = learnings_migrate.parse_legacy(legacy)
+        mapping = {s.slug: ["src/**"] for s in sections if s.is_topic} if mapped else {}
+        outputs, _, _ = learnings_migrate._build_outputs(sections, mapping)
+        assert len(outputs) == (3 if mapped else 1)
+
+        before = learnings_migrate.moved_bytes(legacy)
+        after = [learnings_migrate.rule_text_bytes(o.content) for o in outputs]
+        assert sum(after) == before > 0
+
+
+class TestWhatTheBlockTellsAnAgent:
+    """Each text names what the gate measured, where the "before" came from, and a
+    way out that works in this repo: what has to be committed is said only where
+    git holds the file."""
+
+    @pytest.mark.parametrize("tracked", [True, False], ids=["tracked", "ignored"])
+    def test_a_grown_area_file(self, tmp_path, tracked):
+        repo = _repo(tmp_path, **({"ignore": ""} if tracked else {}))
+        _rules(repo, "area.md", 100)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "--allow-empty", "-m", "rules")
+        _begin_session(repo)
+        _rules(repo, "area.md", AREA_BUDGET + 1)
+
+        (detail,) = _over(repo)
+        assert f"{AREA_BUDGET + 1}B, over its {AREA_BUDGET}B budget" in detail
+        assert f"bring it to {AREA_BUDGET}B or less" in detail
+        source = "the commit this session is measured from" if tracked else "recorded then"
+        assert source in detail
+        raise_counts = "commit it, then start" if tracked else "(start a fresh session or `/clear`)"
+        assert raise_counts in detail and ("commit" in detail) is tracked
+
+        _state(repo, 'learnings_budgets:\n  area.md: {kb: 64, reason: "room"}\n')
+        (detail,) = _over(repo)
+        assert "does not count until the next one" in detail
+        assert raise_counts.strip("()") in detail and ("commit" in detail) is tracked
+
+    def test_a_file_already_over_may_go_back_to_its_old_size(self, tmp_path):
+        """That is all the gate asks of it, so it is what the text asks."""
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, CAP + 500)
+        _begin_session(repo)
+        _rules(repo, CORE, CAP + 501)
+        (detail,) = _over(repo)
+        assert f"bring it to {CAP + 500}B or less" in detail
+        _rules(repo, CORE, CAP + 500)
+        assert _over(repo) == []
+
+    def test_an_unrecorded_file_whose_declared_raise_does_not_count_yet(self, tmp_path):
+        """The agent can read 16KB in project-state.yaml while the gate says 12KB."""
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, CAP + 1000)
+        _state(repo, APPROVED)
+        (detail,) = _over(repo)
+        assert "project-state.yaml does not yet" in detail
+
+    def test_a_migration_that_grew_says_what_it_counted(self, tmp_path):
+        repo = _repo(tmp_path, ignore="")
+        legacy = "".join(f"- rule {i} of ours\n" for i in range(900))
+        (repo / learnings_files.LEGACY_REL).write_text(legacy)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "legacy")
+        _begin_session(repo)
+        (repo / learnings_files.LEGACY_REL).unlink()
+        _rules(repo, CORE, len(legacy) + 40)
+        _rules(repo, "area.md", AREA_BUDGET + 1)
+
+        core, area = _over(repo)
+        total = len(legacy) + 40 + AREA_BUDGET + 1
+        assert f"grown from {len(legacy)}B at the base tree" in core and f"to {total}B now" in core
+        assert f"bring it to {CAP}B or less, by merging" in core
+        assert f"Taking {total - len(legacy)}B out of that total clears it too" in core
+        assert "is credited to core.md alone" in area
+
+    def test_a_ceiling_with_no_reason_offers_no_size_remedy(self, tmp_path):
+        repo = _repo(tmp_path)
+        _state(repo, "learnings_budgets:\n  area.md: {kb: 64}\n")
+        (repo / "code.py").write_text("x = 2\n")
+        result = _run(repo, "stop")
+        assert result.returncode == 2
+        assert "declares 64KB with no `reason:`" in result.stderr
+        assert "add the reason, or delete the entry" in result.stderr
+        assert "make the room" not in result.stderr and "core.md" not in result.stderr
 
 
 @pytest.mark.parametrize("raised_before", [True, False], ids=["raise-recorded", "raise-this-session"])

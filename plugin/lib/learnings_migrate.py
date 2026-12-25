@@ -424,6 +424,35 @@ def _parse_flat(lines: list[str], dropped: list[str]) -> list[Section]:
     return out
 
 
+def rule_text_bytes(text: str) -> int:
+    """The size of a rules file's own text, without what :func:`apply` lays out
+    around it: frontmatter, ``core.md``'s header, the :data:`UNSORTED_HEADING`
+    banner, blank lines, heading markers and the final newline.
+
+    :func:`moved_bytes` measures the legacy corpus through this same function, so
+    the two are equal exactly when the move added and lost nothing.
+    """
+    header = set(learnings_files.CORE_HEADER.split("\n"))
+    total = 0
+    for line in learnings_files.parse_frontmatter(text)[1].split("\n"):
+        heading = _FLAT_HEADING.match(line)
+        kept = heading.group(2).strip() if heading else line
+        if line in header or not kept.strip() or (heading and kept == UNSORTED_HEADING):
+            continue
+        total += len(kept.encode("utf-8", "surrogateescape")) + 1
+    return total
+
+
+def moved_bytes(legacy_text: str) -> int:
+    """What :func:`rule_text_bytes` will say of the files the migration writes from
+    ``legacy_text``: only what :func:`parse_legacy` carries over, so a title, a
+    preamble or a dead link it drops leaves no room for a new rule."""
+    return sum(
+        rule_text_bytes(f"{'-' if section.bullet else '##'} {section.title}\n{section.body}")
+        for section in parse_legacy(legacy_text)[0]
+    )
+
+
 def _trim_blank_edges(text: str) -> str:
     lines = text.split("\n")
     while lines and not lines[0].strip():

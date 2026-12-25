@@ -405,7 +405,7 @@ merging or retiring a rule, or by moving a path-scoped rule to its area file.
 Growth and raises are judged against what stood when the session began: git's tree for a tracked
 file, and for one git does not hold (a repo that ignores its rules or this file) what a fresh session
 or `/clear` records in `.prawduct/.session-learnings-base.json`: sizes, rule hashes and budgets, with
-every file named only by a hash. With nothing recorded, an ignored file over the default cap blocks,
+every file named only by a hash. With nothing recorded, an untracked file over the default cap blocks,
 because growth cannot be ruled out; a fresh session or `/clear` records it, and a resume does not.
 
 ```yaml

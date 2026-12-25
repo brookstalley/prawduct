@@ -493,7 +493,7 @@ def resolve(project_dir: str | Path) -> Layout:
 #: rather than beside its writer because every Stop needs them, and this module is
 #: already loaded there.
 SESSION_BASE_BASENAME = ".session-learnings-base.json"
-SESSION_BASE_SCHEMA = 2
+SESSION_BASE_SCHEMA = 3
 
 
 def path_digest(name: str) -> str:
@@ -547,6 +547,22 @@ def at_session_start(record: "dict | None", rel: str, field: str, missing: objec
     return None if digest in record["in_base_tree"] else record[field].get(digest, missing)
 
 
+def untracked(project_dir: Path, rels: "list[str]") -> "set[str]":
+    """The ``rels`` git does not track, ignored or not, from one git call; none
+    when nothing is asked. All of them when git cannot answer, so a caller never
+    takes git as the witness for a file it did not vouch for."""
+    if not rels:
+        return set()
+    try:
+        listed = subprocess.run(  # noqa: S603 — list-form argv, no shell (project preference)
+            ["git", "ls-files", "-z", "--", *rels], cwd=str(project_dir),
+            capture_output=True, timeout=30, encoding="utf-8", errors="surrogateescape",
+        )
+    except (OSError, subprocess.SubprocessError):
+        return set(rels)
+    return set(rels) - (set(listed.stdout.split("\0")) if listed.returncode == 0 else set())
+
+
 def untracked_rules_owe_check(project_dir: Path, prawduct_dir: Path, files: "list[Path]") -> bool:
     """Whether a rules file git does not track gives Stop a reason to run the size
     check. ``git status`` never lists an ignored file, so nothing else shows that a
@@ -577,16 +593,7 @@ def untracked_rules_owe_check(project_dir: Path, prawduct_dir: Path, files: "lis
         cap_kb = CORE_CAP_KB if path.name == CORE_NAME else AREA_CAP_KB
         if size > cap_kb * 1024 if start is None else size != start:
             asked.append(rel)
-    if not asked:
-        return False
-    try:
-        listed = subprocess.run(  # noqa: S603 — list-form argv, no shell (project preference)
-            ["git", "ls-files", "-z", "--", *asked], cwd=str(project_dir),
-            capture_output=True, timeout=30, encoding="utf-8", errors="surrogateescape",
-        )
-    except (OSError, subprocess.SubprocessError):
-        return True
-    return listed.returncode != 0 or not set(asked) <= set(listed.stdout.split("\0"))
+    return bool(untracked(project_dir, asked))
 
 
 def scaffold_core(project_dir: str | Path) -> Path:
