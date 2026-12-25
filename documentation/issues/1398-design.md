@@ -3,7 +3,12 @@
 `status: proposed · stage: design · area: lib/evidence · added: 2026-12-25 · issue:
 https://github.com/brookstalley/prawduct/issues/1398`
 
-**Proposed, not ratified. Nothing here is built.** Decisions D1 to D6 at the end are the owner's,
+**Decided by the owner, 2026-12-25** (`.prawduct/owner-rulings.md`, 2026-12-25): the archive of settled
+reviews waits. The parse-once fix ships, and this is revisited when a store reaches 100 MB or one parse
+takes half a second. New review facts stop carrying the record check's results. D2 to D5 were not asked
+and stay open until option B is taken up.
+
+**The rest is proposed, not ratified, and not built.** Decisions D1 to D6 at the end are the owner's,
 because every gate in every governed repo reads this file, clones exchange its lines through git notes,
 and governed repos run different plugin versions at the same time. Figures marked **measured** come
 from a copy of this repo's store on 2026-12-25 (21.09 MB, 9,628 lines, Apple M5, Python 3.14). The
@@ -232,6 +237,8 @@ Separately and cheaply, **stop writing `record_lint` onto new review facts** (D6
   on the store, and about 0.37 s in a repo with 55 MB. Build B now, or wait until the 50 MB advisory
   fires in a repo you use daily? *Proposed: now, because the reporting repo is past it and every repo
   gets there.*
+  **Decided 2026-12-25: not now.** The parse-once fix ships. Revisit when a store reaches 100 MB or one
+  parse takes half a second. Record: `.prawduct/owner-rulings.md` (2026-12-25).
 - **D2. May a settled fact live in a second append-only file?** The norm says facts are never edited or
   deleted. B does neither, but a gate no longer sees them unless it looks. Does that keep the norm as you
   meant it? *Proposed: yes, recorded as a ruling under it.*
@@ -247,3 +254,7 @@ Separately and cheaply, **stop writing `record_lint` onto new review facts** (D6
 - **D6. Stop recording `record_lint` on review facts?** It is 1.16 MB here, 5% of the store, and no code
   reads it. You would lose the ability to ask later what the record check said at an old review.
   *Proposed: stop.*
+  **Decided 2026-12-25: stop.** Record: `.prawduct/owner-rulings.md` (2026-12-25).
+
+D2, D3, D4 and D5 were not asked on 2026-12-25. They stay open, each with its proposal, until option B
+is taken up.
