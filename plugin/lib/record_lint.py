@@ -258,13 +258,6 @@ _BUDGET_CHECKS = ("learnings-over-budget", "learnings-budget-unreasoned")
 #: reader is told where to go rather than which knob abstractly exists.
 _STATE_REL = ".prawduct/project-state.yaml"
 
-#: What git's base tree cannot say about the session's start, under
-#: ``.prawduct/`` (:func:`record_session_base`). A file of its own because every
-#: file the boundary already rewrites is read whole as one value: a timestamp, a
-#: tree id, or the lines of a ``git status``.
-SESSION_BASE_BASENAME = ".session-learnings-base.json"
-_SESSION_BASE_SCHEMA = 1
-
 
 def _split_unquoted(text: str, separators: str) -> list[str]:
     """Split ``text`` on any character in ``separators``, ignoring quoted runs.
@@ -481,7 +474,9 @@ def _absent_from(project_dir: Path, tree: str, rels: "list[str]") -> "set[str]":
 def record_session_base(project_dir: Path, prawduct_dir: Path, base_tree: str) -> None:
     """Record, at a session boundary, what ``base_tree`` cannot supply to
     :func:`_check_learnings_budget`: the size of each rules file it has no entry
-    for, and the declared budgets when it has none for project-state.
+    for, and the declared budgets when it has none for project-state. The files it
+    does hold are listed by name, so the Stop hook can tell a new file from a tracked
+    one without asking git (:func:`learnings_files.untracked_rules_changed`).
 
     Without it a repo that ignores those files has no "before": each one reads as
     grown from nothing, and an approved raise never counts. Written ONLY at a
@@ -518,31 +513,14 @@ def record_session_base(project_dir: Path, prawduct_dir: Path, base_tree: str) -
                 for name, entry in parse_learnings_budgets(text)[0].items()
             }
     core.atomic_write_text(
-        prawduct_dir / SESSION_BASE_BASENAME,
-        json.dumps({"schema": _SESSION_BASE_SCHEMA, "sizes": sizes, "budgets": budgets}) + "\n",
+        prawduct_dir / learnings_files.SESSION_BASE_BASENAME,
+        json.dumps({
+            "schema": learnings_files.SESSION_BASE_SCHEMA,
+            "sizes": sizes,
+            "in_base_tree": sorted(rel for rel in files if rel not in absent),
+            "budgets": budgets,
+        }) + "\n",
     )
-
-
-def _session_base_record(prawduct_dir: Path) -> "dict | None":
-    """The boundary's record, or ``None`` when there is none this reader can
-    vouch for. One that is unreadable or in an unknown shape is no record: read
-    as an empty one, it would claim that every rules file is new."""
-    try:
-        record = json.loads(_read_text(prawduct_dir / SESSION_BASE_BASENAME) or "")
-    except ValueError:
-        return None
-    if not isinstance(record, dict) or record.get("schema") != _SESSION_BASE_SCHEMA:
-        return None
-    sizes, budgets = record.get("sizes"), record.get("budgets")
-    if not isinstance(sizes, dict) or not all(
-        size is None or type(size) is int for size in sizes.values()
-    ):
-        return None
-    if budgets is not None and not (
-        isinstance(budgets, dict) and all(isinstance(e, dict) for e in budgets.values())
-    ):
-        return None
-    return record
 
 
 def budgets_at(project_dir: Path, prawduct_dir: Path, tree: "str | None") -> dict:
@@ -554,7 +532,7 @@ def budgets_at(project_dir: Path, prawduct_dir: Path, tree: "str | None") -> dic
     text = _git_text(project_dir, tree, _state_rel(project_dir, prawduct_dir))
     if text is not None:
         return parse_learnings_budgets(text)[0]
-    return (_session_base_record(prawduct_dir) or {}).get("budgets") or {}
+    return (learnings_files.read_session_base(prawduct_dir) or {}).get("budgets") or {}
 
 
 def budget_in_force(name: str, budgets_now: dict, budgets_base: dict) -> int:
@@ -668,7 +646,7 @@ def _check_learnings_budget(
     # The ceilings in force THIS interval: a raise written in the same interval
     # as the growth it would excuse does not count yet (`budget_in_force`).
     base_budgets = budgets_at(project_dir, prawduct_dir, base_tree)
-    record = _session_base_record(prawduct_dir)
+    record = learnings_files.read_session_base(prawduct_dir)
 
     core_rel = f"{learnings_files.RULES_DIR_REL}/{learnings_files.CORE_NAME}"
     rows = []

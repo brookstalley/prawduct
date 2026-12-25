@@ -405,7 +405,8 @@ merging or retiring a rule, or by moving a path-scoped rule to its area file.
 Growth and raises are judged against what stood when the session began: git's tree for a tracked
 file, and for one git does not hold (a repo that ignores its rules or this file) the sizes and
 budgets each session start records in `.prawduct/.session-learnings-base.json`. With no record, an
-ignored file over the default cap blocks, because growth cannot be ruled out; the next start clears it.
+ignored file over the default cap blocks a session that changed code, because growth cannot be ruled
+out; the next start clears it.
 
 ```yaml
 learnings_budgets:

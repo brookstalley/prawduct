@@ -3580,16 +3580,21 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     _learnings_rules_dir = ""
     _learnings_both = ""
     _unmigrated_states: tuple[str, ...] = ()
+    _untracked_rules_changed = False
     try:
         _lib_root = _plugin_root()
         if _lib_root not in sys.path:
             sys.path.insert(0, _lib_root)
         from lib import learnings_files as _lf  # noqa: PLC0415 — lazy keeps top-level cheap
 
-        _learnings_state = _lf.resolve(project_dir).state
+        _learnings_layout = _lf.resolve(project_dir)
+        _learnings_state = _learnings_layout.state
         _learnings_rules_dir = _lf.RULES_DIR_REL
         _learnings_both = _lf.STATE_BOTH
         _unmigrated_states = (_lf.STATE_LEGACY, _lf.STATE_BOTH)
+        _untracked_rules_changed = _lf.untracked_rules_changed(
+            project_dir, prawduct_dir, _learnings_layout.files
+        )
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- gate check must not crash session end
         stop_advisories.append(
             f"NOTE: the learnings layout could not be read ({type(exc).__name__}: {exc}).\n"
@@ -3815,8 +3820,13 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # then committed into the next session's base tree, `now == base`, and it was
     # never charged again. Bypassable, permanently and silently, by the exact
     # write path the gate exists to govern.
+    #
+    # The same bypass exists for a rules file git ignores, which the span never
+    # shows, so that one is compared with the boundary's record. With no record
+    # there is no such trigger: a session with no record, no judgeable work and no
+    # rules change git can see is not charged (`untracked_rules_changed` says why).
     if (
-        (_judgeable_work or _rules_changed)
+        (_judgeable_work or _rules_changed or _untracked_rules_changed)
         and _learnings_state
         and _learnings_state not in _unmigrated_states
     ):

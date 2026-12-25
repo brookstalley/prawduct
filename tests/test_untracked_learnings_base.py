@@ -165,10 +165,11 @@ class TestWithoutARecord:
             "{not json",
             "[]",
             '{"schema": 99, "sizes": {}, "budgets": {}}',
-            '{"schema": 1, "sizes": {".claude/rules/learnings/core.md": "big"}, "budgets": {}}',
-            '{"schema": 1, "budgets": {}}',
+            '{"schema": 1, "sizes": {".claude/rules/learnings/core.md": "big"}, "in_base_tree": [], "budgets": {}}',
+            '{"schema": 1, "in_base_tree": [], "budgets": {}}',
+            '{"schema": 1, "sizes": {}, "budgets": {}}',
         ],
-        ids=["absent", "not-json", "not-a-mapping", "unknown-schema", "bad-size", "no-sizes"],
+        ids=["absent", "not-json", "not-a-mapping", "unknown-schema", "bad-size", "no-sizes", "no-tracked-list"],
     )
     def test_an_ignored_file_over_its_cap_is_still_a_finding(self, tmp_path, content):
         repo = _repo(tmp_path)
@@ -257,6 +258,76 @@ class TestTheBoundaryRecord:
         assert len(calls) == 1, calls
         sizes = json.loads((repo / ".prawduct" / RECORD).read_text())["sizes"]
         assert sorted(sizes.values()) == [10, 11, 12, 13, 14]
+
+
+class TestTheStopTrigger:
+    """Git status never shows an ignored file, so a session that only grows one
+    changes nothing Stop can see there. The next start would record the grown size
+    as its base, and nobody would ever be charged for it."""
+
+    @pytest.mark.parametrize(
+        ("name", "start", "end"),
+        [(CORE, CAP, CAP + 1), ("critic.md", None, AREA_BUDGET + 1)],
+        ids=["grown", "created"],
+    )
+    def test_a_session_that_only_grows_an_ignored_file_is_charged(self, tmp_path, name, start, end):
+        repo = _repo(tmp_path)
+        _rules(repo, "other.md", 10)
+        if start is not None:
+            _rules(repo, name, start)
+        _begin_session(repo)
+        _rules(repo, name, end)
+
+        result = _run(repo, "stop")
+        assert result.returncode == 2, result.stderr
+        assert "gate: learnings-over-budget" in result.stderr
+        assert f"grown from {start or 0}B" in result.stderr
+
+    def test_an_unchanged_corpus_does_not_run_the_check(self, tmp_path):
+        """Whether the check ran shows in the NOTE it prints for an unapproved
+        raise, which is there in both halves and printed in one."""
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, 100)
+        _state(repo, 'learnings_budgets:\n  core.md: {kb: 16, reason: "r"}\n')
+        _begin_session(repo)
+
+        quiet = _run(repo, "stop")
+        assert (quiet.returncode, "IGNORED" in quiet.stderr) == (0, False), quiet.stderr
+        _rules(repo, CORE, 101)
+        ran = _run(repo, "stop")
+        assert (ran.returncode, "IGNORED" in ran.stderr) == (0, True), ran.stderr
+
+    def test_no_record_adds_no_trigger(self, tmp_path):
+        """A decision, not an oversight: a session that changed nothing must not
+        start blocking because the plugin was upgraded or the record was lost."""
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, CAP + 1000)
+        _begin_session(repo)
+        (repo / ".prawduct" / RECORD).unlink()
+
+        result = _run(repo, "stop")
+        assert result.returncode == 0, result.stderr
+
+    def test_a_tracked_corpus_does_not_trigger_it(self, tmp_path, monkeypatch):
+        """Unchanged, it is answered with no subprocess, since every Stop asks. A
+        tracked file that arrived since (a pull) is left to the span, which knows
+        what this session wrote."""
+        repo = _repo(tmp_path, ignore="")
+        _rules(repo, CORE, 100)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "rules")
+        _begin_session(repo)
+
+        def changed() -> bool:
+            files = learnings_files.resolve(repo).files
+            return learnings_files.untracked_rules_changed(repo, repo / ".prawduct", files)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(subprocess, "run", lambda *a, **k: pytest.fail(f"spawned {a}"))
+            assert changed() is False
+        _rules(repo, "critic.md", AREA_BUDGET + 1)
+        _git(repo, "add", "-A")
+        assert changed() is False
 
 
 @pytest.mark.parametrize("raised_before", [True, False], ids=["raise-recorded", "raise-this-session"])
