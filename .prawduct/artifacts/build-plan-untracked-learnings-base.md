@@ -194,4 +194,4 @@ delegate runs narrow selections and the whole-tree guards; the declared suite ru
 - Accepted as they are: the record's path digests are unsalted (O-9), and `untracked` lives in `learnings_files` (O-16).
 - "Every Stop block" means every block a gate raises. The block a crashed Stop prints under the experimental Codex host does
   not carry the paragraph, because `/prawduct:report-bug` does not exist there; it is listed under the norm as unchecked.
-  If a fourth round raises this same class again, it goes to the owner as a limit, not to another patch.
+- If a fourth round raises the start-state class again, it goes to the owner as a limit, not to another patch.
