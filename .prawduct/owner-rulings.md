@@ -27,6 +27,15 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-25 (#1398, the evidence store's read cost, goes to a second delegate).**
+"Please launch another opus/high subagent to triage and address the recent incoming issue for evidence store size". Landed
+on #1398.
+My reading, kept apart from the words: the issue is #1398, the only incoming report about the store's size. "Triage and
+address" is taken in three parts, for one Opus-class delegate at high effort: check the report against the code and this
+repo's own store; build what makes a gate read less without changing anything stored; and bring back a design, marked
+proposed, for anything that changes what the store holds or where. The last part is not built without the owner, because
+every gate in every governed repo reads that file and it travels between clones.
+
 **2026-12-25 (#1394 is fixed now, by a delegate).**
 "Please launch an opus/high subagent to fix 1394", said after the triage above staged #1394 `design` and named the two
 decisions a fix needs. Landed on #1394 and in `.prawduct/artifacts/build-plan-untracked-learnings-base.md`.
