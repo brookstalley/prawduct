@@ -34,8 +34,8 @@ My reading, kept apart from the words: this takes #1394 up now and sets who buil
 effort. It does not rule on either decision. The design the delegate was given is the agent's own, marked proposed in the
 plan's Goals and put to the owner in the same reply: for a file git does not track, the base is what was recorded when the
 session began, so growth and an `owner_approved:` raise are both judged against the session's start as they are for a
-tracked file; with nothing recorded, the gate says it could not compare and does not block. Neither rule the gate enforces
-is changed.
+tracked file; with nothing recorded, the gate cannot be sure, so it still blocks a file over the default cap, as
+`architecture.md`'s "authority fails closed" requires, and says what clears it. Neither rule the gate enforces is changed.
 
 **2026-12-25 (a downstream bug report; the Codex adapter's next two phases).**
 "1 yes triage" and "2 yes file", answering two asks put with a status report on Codex support.
