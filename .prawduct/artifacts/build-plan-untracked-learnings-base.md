@@ -183,7 +183,7 @@ delegate runs narrow selections and the whole-tree guards; the declared suite ru
 **Decisions made at the Chunk 02 review (2026-12-25, `rev-20261225T164530Z-ae4be0db`, 0 findings, 16 observations):** it ran as
 `final --chunks 02`, and the PR gate reads satisfied. Fixed before the PR all the same, as one commit:
 - A file's start is one of four states (held by the base tree, held by the record, new this session, unknown), answered by
-  one function that the trigger, the block text and the telemetry all ask (O-15, O-12, O-2). Three review rounds each found
+  one function that the trigger, the block text and the telemetry all ask (O-15, O-12). Three review rounds each found
   another combination of the separate flags that read wrong; this is the model those flags were approximating. With no
   usable record, a file the base tree lacks is unknown whatever the index says now, tracked files included: that moves one
   message for a tracked repo in a session with no record, from "grown from 0B" to "cannot tell". It still blocks.
@@ -192,6 +192,20 @@ delegate runs narrow selections and the whole-tree guards; the declared suite ru
   before it offers cutting rules (O-7). The over-budget heading and closing say only what is true of an area file (O-13,
   O-10).
 - Accepted as they are: the record's path digests are unsalted (O-9), and `untracked` lives in `learnings_files` (O-16).
+- Accepted as a stated limit, not fixed (O-2): with no record the trigger compares with the default ceiling, not a lower
+  declared one. Seeing the declaration would cost one more read of project state on every quiet Stop of a no-record
+  session. The limit is stated in `plugin/docs/project-state-keys.md`.
 - "Every Stop block" means every block a gate raises. The block a crashed Stop prints under the experimental Codex host does
   not carry the paragraph, because `/prawduct:report-bug` does not exist there; it is listed under the norm as unchecked.
 - If a fourth round raises the start-state class again, it goes to the owner as a limit, not to another patch.
+
+**Decisions made at the fourth round (2026-12-25, `rev-20261225T171324Z-be21dae3`, 1 blocking, 3 observations):**
+- R-1 (blocking, from the paired native review) is fixed: a git failure is not a start state. When the tree's size query
+  fails, the files it was answerable for are reported as `unchecked` with the error, as on `develop`, and are never given
+  the no-record block. Settled by what the base already did. This restores behaviour; it adds no state.
+- O-1 raised the start-state class again, so the stop rule above applies: it goes to the owner as a limit and the
+  migration arm is not patched here. The limit: in a session that folds a legacy corpus into the new layout, the size gate
+  treats a `core.md` whose start is unknown as new. The reachable member needs a repo holding both layouts, a session
+  with no record, and the legacy file folded in by hand in that session; the gate then calls the move growth. That member
+  and the area-file one are the same on `develop`. The third is new here and needs a failed `stat` at the boundary. Put to
+  the owner on 2026-12-25; tracked on #1402 with the tracked-migration false block, which is the same arm.
