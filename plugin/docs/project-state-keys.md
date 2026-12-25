@@ -399,8 +399,14 @@ file defaults to 16 KB and may be raised here with a reason. A raise counts from
 never the one that writes it, so growth and its excuse cannot land together.
 
 The Stop hook blocks a file over its budget that grew this session; the one-line form is advice, and
-nothing blocks on it. A corpus not yet compacted is frozen: no file over its budget may grow. Pay by merging or retiring a rule, or by moving a
-path-scoped rule to its area file.
+nothing blocks on it. A corpus not yet compacted is frozen: no file over its budget may grow. Pay by
+merging or retiring a rule, or by moving a path-scoped rule to its area file.
+
+Growth and raises are judged against what stood when the session began: git's tree for a tracked
+file, and for one git does not hold (a repo that ignores its rules or this file) the sizes and
+budgets each session start records in `.prawduct/.session-learnings-base.json`. With no record, an
+ignored file over the default cap blocks a session that changed code, because growth cannot be ruled
+out; the next start clears it.
 
 ```yaml
 learnings_budgets:

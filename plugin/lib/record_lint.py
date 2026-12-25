@@ -27,10 +27,11 @@ evidence store.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
-from . import cache_verdict_lint, determinism_lint, evidence, gitstate, learnings_files
+from . import cache_verdict_lint, core, determinism_lint, evidence, gitstate, learnings_files
 
 #: Every check a review carries, in manifest order. Named so a consumer can
 #: tell "ran and found nothing" from "never ran" (see ``unchecked`` below).
@@ -449,25 +450,97 @@ def _effective_kb(name: str, budgets: dict) -> int:
     return _LEARNINGS_BUDGET_DEFAULT_KB
 
 
+def _state_rel(project_dir: Path, prawduct_dir: Path) -> str:
+    try:
+        return (prawduct_dir / "project-state.yaml").relative_to(project_dir).as_posix()
+    except ValueError:
+        return _STATE_REL
+
+
+def _absent_from(project_dir: Path, tree: str, rels: "list[str]") -> "set[str]":
+    """The ``rels`` that ``tree`` has no entry for, from one git call however
+    many are asked: session start runs this. Raises ``OSError`` when git cannot
+    say, since a guess would be recorded as the session's start."""
+    rc, out, err = evidence.run_git(
+        project_dir, "cat-file", "--batch-check", strip=False,
+        input="".join(f"{tree}:{rel}\n" for rel in rels),
+    )
+    lines = out.split("\n")[:-1]
+    if rc != 0 or len(lines) != len(rels):
+        raise OSError(f"git could not read the base tree {tree[:12]}: {err.strip() or 'no answer'}")
+    return {rel for rel, line in zip(rels, lines) if line == f"{tree}:{rel} missing"}
+
+
+def record_session_base(project_dir: Path, prawduct_dir: Path, base_tree: str) -> None:
+    """Record, at a session boundary, what ``base_tree`` cannot supply to
+    :func:`_check_learnings_budget`: the size of each rules file it has no entry
+    for, and the declared budgets when it has none for project-state. The files it
+    does hold are listed by name, so the Stop hook can tell a new file from a tracked
+    one without asking git (:func:`learnings_files.untracked_rules_changed`).
+
+    Without it a repo that ignores those files has no "before": each one reads as
+    grown from nothing, and an approved raise never counts. Written ONLY at a
+    boundary. Writing it where it is found missing would let a deletion reset the
+    base to whatever stands now. ``null`` marks what could not be read, which the
+    reader treats as not recorded. A budget's reason is left out: nothing here
+    reads it, and the repos this serves keep that file private.
+
+    ``base_tree`` empty (no commit yet) records everything. Raises on failure;
+    the boundary turns that into its NOTE.
+    """
+    state_rel = _state_rel(project_dir, prawduct_dir)
+    files = {
+        path.relative_to(project_dir).as_posix(): path
+        for path in learnings_files.resolve(project_dir).files
+    }
+    asked = [state_rel, *files]
+    absent = _absent_from(project_dir, base_tree, asked) if base_tree else set(asked)
+
+    sizes: "dict[str, int | None]" = {}
+    for rel, path in files.items():
+        if rel in absent:
+            try:
+                sizes[rel] = path.stat().st_size
+            except OSError:
+                sizes[rel] = None
+    budgets = None
+    if state_rel in absent:
+        state = prawduct_dir / "project-state.yaml"
+        text = _read_text(state) if state.exists() else ""
+        if text is not None:
+            budgets = {
+                name: {"kb": entry.get("kb"), "owner_approved": entry.get("owner_approved")}
+                for name, entry in parse_learnings_budgets(text)[0].items()
+            }
+    core.atomic_write_text(
+        prawduct_dir / learnings_files.SESSION_BASE_BASENAME,
+        json.dumps({
+            "schema": learnings_files.SESSION_BASE_SCHEMA,
+            "sizes": sizes,
+            "in_base_tree": sorted(rel for rel in files if rel not in absent),
+            "budgets": budgets,
+        }) + "\n",
+    )
+
+
 def budgets_at(project_dir: Path, prawduct_dir: Path, tree: "str | None") -> dict:
-    """``learnings_budgets`` as ``tree``'s project-state declares it (``{}``
-    when the tree or the file cannot be read)."""
+    """``learnings_budgets`` as declared when the session whose base is ``tree``
+    began: by the tree's project-state, or by the boundary's record when the tree
+    has none. ``{}``, the default ceilings, when neither can say."""
     if not tree:
         return {}
-    try:
-        state_rel = (prawduct_dir / "project-state.yaml").relative_to(project_dir).as_posix()
-    except ValueError:
-        state_rel = _STATE_REL
-    text = _git_text(project_dir, tree, state_rel)
-    return parse_learnings_budgets(text)[0] if text else {}
+    text = _git_text(project_dir, tree, _state_rel(project_dir, prawduct_dir))
+    if text is not None:
+        return parse_learnings_budgets(text)[0]
+    return (learnings_files.read_session_base(prawduct_dir) or {}).get("budgets") or {}
 
 
 def budget_in_force(name: str, budgets_now: dict, budgets_base: dict) -> int:
     """The byte ceiling that governs ``name`` THIS interval: the lower of the
-    ceiling declared now and the one declared at the base, so a raise counts
-    only once it is in the base. The one home for that rule; the Stop gate and
-    ``learnings-compact`` both ask it, so a compaction can never be approved
-    by one and blocked by the other."""
+    ceiling declared now and the one declared at the base (:func:`budgets_at`),
+    so a raise counts only once it predates the session. The one home for that
+    rule; the Stop gate and ``learnings-compact`` both ask it, so a compaction
+    can never be approved by one and blocked by the other."""
     return min(_effective_kb(name, budgets_now), _effective_kb(name, budgets_base)) * 1024
 
 
@@ -492,8 +565,13 @@ def _check_learnings_budget(
     discodon's core.md grow 47KB before it registered.
 
     **Raises:** ``core.md``'s cap moves only with ``owner_approved``, and a raise
-    that is not in the base tree's project-state does not count for this
-    interval, so growth and the raise that would excuse it cannot land together.
+    that was not declared when the interval began (:func:`budgets_at`) does not
+    count for it, so growth and the raise that would excuse it cannot land together.
+
+    **A file the base tree has no entry for** is measured against the boundary's
+    record (:func:`record_session_base`); one that record does not name is new. With
+    no record, a file git ignores has no base at all: over its ceiling it is still a
+    finding, because a gate that cannot tell must not pass, and the finding says so.
     """
     findings: list[dict] = []
     unchecked: list[str] = []
@@ -568,6 +646,7 @@ def _check_learnings_budget(
     # The ceilings in force THIS interval: a raise written in the same interval
     # as the growth it would excuse does not count yet (`budget_in_force`).
     base_budgets = budgets_at(project_dir, prawduct_dir, base_tree)
+    record = learnings_files.read_session_base(prawduct_dir)
 
     core_rel = f"{learnings_files.RULES_DIR_REL}/{learnings_files.CORE_NAME}"
     rows = []
@@ -583,14 +662,20 @@ def _check_learnings_budget(
             no_answer.add(_BUDGET_CHECKS[0])
             continue
         base_text = _git_text(project_dir, base_tree, rel)
+        # None: no witness, neither the base tree nor the boundary's record.
+        recorded = record["sizes"].get(rel, 0) if record and base_text is None else None
         kb_now = _effective_kb(path.name, budgets)
         kb_base = _effective_kb(path.name, base_budgets)
         rows.append({
             "rel": rel,
             "name": path.name,
             "now": now,
-            "base": _git_size(project_dir, base_tree, rel) if base_text is not None else 0,
-            "at_base": base_text is not None,
+            "base": (
+                _git_size(project_dir, base_tree, rel) if base_text is not None else recorded or 0
+            ),
+            "at_base": base_text is not None or bool(record and rel in record["sizes"]),
+            "recorded": recorded is not None,
+            "witnessed": base_text is not None or recorded is not None,
             "budget": budget_in_force(path.name, budgets, base_budgets),
             "raise_pending": kb_now > kb_base,
         })
@@ -600,10 +685,20 @@ def _check_learnings_budget(
         r["rel"] == core_rel and r["at_base"] for r in rows
     )
 
+    # Only an over-ceiling file's message asks this, and only of what has no witness.
+    state_rel = _state_rel(project_dir, prawduct_dir)
+    unwitnessed = [r["rel"] for r in rows if not r["witnessed"] and r["now"] > r["budget"]]
+    if any(r["raise_pending"] and r["now"] > r["budget"] for r in rows) and (
+        (record or {}).get("budgets") is None
+        and _git_text(project_dir, base_tree, state_rel) is None
+    ):
+        unwitnessed.append(state_rel)
+    ignored = gitstate.git_paths_ignored(project_dir, unwitnessed)
+
     for r in rows:
         grew = r["now"] > r["base"]
         over = r["now"] > r["budget"]
-        base_label = r["base"]
+        since = f"{r['base']}B " + ("when this session began" if r["recorded"] else "at the base tree")
         if migration and r["rel"] == core_rel:
             # The migration commit: judged on the corpus total. Area files are
             # sized as usual below.
@@ -616,33 +711,57 @@ def _check_learnings_budget(
             )
             total_now = legacy_now_size + sum(x["now"] for x in rows)
             grew = total_now > total_base
-            base_label = total_base
+            since = f"{total_base}B at the base tree"
+        elif over and r["rel"] in ignored:
+            # `no_base` keeps the Stop hook from heading this "grew this session".
+            findings.append({
+                **_finding(
+                    "learnings-over-budget",
+                    r["rel"],
+                    None,
+                    f"{r['now']}B, over its {r['budget']}B budget. Git does not track this "
+                    "file and nothing was recorded for it when this session began, so this "
+                    "gate cannot tell whether it grew. The next session start records it: "
+                    "from then on it is charged only if it grows, and a raise already "
+                    f"declared by then counts. Or bring it under {r['budget']}B now, by "
+                    "merging, retiring or moving a rule",
+                ),
+                "no_base": True,
+            })
+            continue
         if over and grew:
+            pay = "pay now" if r["recorded"] else "pay in this commit"
             if r["name"] == learnings_files.CORE_NAME:
                 remedy = (
-                    "pay in this commit by merging or retiring a rule, or by moving "
+                    f"{pay} by merging or retiring a rule, or by moving "
                     "a path-scoped rule to an area file. core.md's cap is raised only "
                     "by the owner (`owner_approved:` on "
                     f"`{_LEARNINGS_BUDGETS_KEY}.core.md`)"
                 )
             else:
                 remedy = (
-                    "pay in this commit by merging or retiring a rule, or by moving one "
+                    f"{pay} by merging or retiring a rule, or by moving one "
                     f"to another area file. A raise of `{_LEARNINGS_BUDGETS_KEY}."
                     f"{r['name']}` (with a reason) counts only from the NEXT session, "
                     "so it cannot pay for this one"
                 )
-            pending = (
-                " A raise written this interval does not count until the next one."
-                if r["raise_pending"] else ""
-            )
+            if not r["raise_pending"]:
+                pending = ""
+            elif state_rel in ignored:
+                pending = (
+                    f" Git does not track {_STATE_REL} and its budgets were not recorded "
+                    "when this session began, so the raise in it counts only from the "
+                    "next session start."
+                )
+            else:
+                pending = " A raise written this interval does not count until the next one."
             findings.append(
                 _finding(
                     "learnings-over-budget",
                     r["rel"],
                     None,
                     f"{r['now']}B, over its {r['budget']}B budget and grown from "
-                    f"{base_label}B at the base tree — {remedy}.{pending}",
+                    f"{since} — {remedy}.{pending}",
                 )
             )
     return findings, unchecked, no_answer

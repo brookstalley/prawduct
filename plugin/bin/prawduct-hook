@@ -1162,6 +1162,7 @@ _SESSION_GITIGNORED_PATHS = (
     ".prawduct/.session-base-tree",
     ".prawduct/.session-git-baseline",
     ".prawduct/.session-handoff.md",
+    ".prawduct/.session-learnings-base.json",
     ".prawduct/.session-reflected",
     ".prawduct/.session-start",
     ".prawduct/.subagent-briefing.md",
@@ -1196,6 +1197,8 @@ _SESSION_RESET_DELETES = (
     ".session-start",
     ".session-git-baseline",
     ".session-base-tree",
+    # A record that outlived its session would vouch for that session's sizes.
+    ".session-learnings-base.json",
     ".gates-waived",
     ".critic-review-dispatch.json",
     # The last run's report and its scope record. Deleted rather than carried,
@@ -1628,15 +1631,15 @@ def _boundary_capture_git_anchors(project_dir: Path, prawduct_dir: Path) -> None
     # Best-effort: on failure (unborn HEAD, git error) the marker stays
     # absent and the gate degrades to a HEAD-tree base at session end
     # (uncommitted-work jurisdiction), which the NOTE names.
+    base_tree = ""
     try:
         tree_proc = subprocess.run(
             ["git", "rev-parse", "HEAD^{tree}"],
             capture_output=True, encoding="utf-8", errors="surrogateescape", cwd=str(project_dir), timeout=10,
         )
         if tree_proc.returncode == 0 and tree_proc.stdout.strip():
-            _core().atomic_write_text(
-                prawduct_dir / ".session-base-tree", tree_proc.stdout.strip()
-            )
+            base_tree = tree_proc.stdout.strip()
+            _core().atomic_write_text(prawduct_dir / ".session-base-tree", base_tree)
         elif baseline is not None:
             print(
                 "NOTE: could not resolve HEAD^{tree} — the session Critic gate "
@@ -1648,6 +1651,19 @@ def _boundary_capture_git_anchors(project_dir: Path, prawduct_dir: Path) -> None
         print(
             f"NOTE: could not write .session-base-tree ({exc}) — the session "
             "Critic gate will see uncommitted work only this session",
+            file=sys.stderr,
+        )
+
+    # The same moment, for the learnings files that tree does not hold: a repo
+    # that ignores them has no other "before" for the size cap to compare with.
+    try:
+        from lib import record_lint  # noqa: PLC0415 — lazy keeps top-level cheap
+        record_lint.record_session_base(project_dir, prawduct_dir, base_tree)
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- a failed record must never block session start; the cap's gate fails closed without it
+        print(
+            f"NOTE: could not write .session-learnings-base.json ({exc}) — a learnings "
+            "file git ignores will count as over its cap this session even if unedited, "
+            "when it is larger than the default",
             file=sys.stderr,
         )
 
@@ -3564,16 +3580,21 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     _learnings_rules_dir = ""
     _learnings_both = ""
     _unmigrated_states: tuple[str, ...] = ()
+    _untracked_rules_changed = False
     try:
         _lib_root = _plugin_root()
         if _lib_root not in sys.path:
             sys.path.insert(0, _lib_root)
         from lib import learnings_files as _lf  # noqa: PLC0415 — lazy keeps top-level cheap
 
-        _learnings_state = _lf.resolve(project_dir).state
+        _learnings_layout = _lf.resolve(project_dir)
+        _learnings_state = _learnings_layout.state
         _learnings_rules_dir = _lf.RULES_DIR_REL
         _learnings_both = _lf.STATE_BOTH
         _unmigrated_states = (_lf.STATE_LEGACY, _lf.STATE_BOTH)
+        _untracked_rules_changed = _lf.untracked_rules_changed(
+            project_dir, prawduct_dir, _learnings_layout.files
+        )
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- gate check must not crash session end
         stop_advisories.append(
             f"NOTE: the learnings layout could not be read ({type(exc).__name__}: {exc}).\n"
@@ -3799,8 +3820,13 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # then committed into the next session's base tree, `now == base`, and it was
     # never charged again. Bypassable, permanently and silently, by the exact
     # write path the gate exists to govern.
+    #
+    # The same bypass exists for a rules file git ignores, which the span never
+    # shows, so that one is compared with the boundary's record. With no record
+    # there is no such trigger: a session with no record, no judgeable work and no
+    # rules change git can see is not charged (`untracked_rules_changed` says why).
     if (
-        (_judgeable_work or _rules_changed)
+        (_judgeable_work or _rules_changed or _untracked_rules_changed)
         and _learnings_state
         and _learnings_state not in _unmigrated_states
     ):
@@ -3883,13 +3909,22 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                     "  is about a file's size — the fix is one `reason:` line:\n"
                 ),
             }
-            _by_check: dict[str, list[dict]] = {}
+            # `no_base` splits the check: with no record of the session's start,
+            # neither "grew this session" nor the owner's raise is true of it.
+            _by_check: dict[tuple[str, bool], list[dict]] = {}
             for _f in _budget_findings:
-                _by_check.setdefault(_f["check"], []).append(_f)
-            for _check in sorted(_by_check):
+                _by_check.setdefault((_f["check"], bool(_f.get("no_base"))), []).append(_f)
+            for _check, _no_base in sorted(_by_check):
                 _detail = "".join(
-                    f"    - {_f['path']}: {_f['detail']}\n" for _f in _by_check[_check]
+                    f"    - {_f['path']}: {_f['detail']}\n" for _f in _by_check[_check, _no_base]
                 )
+                if _no_base:
+                    blockers.append(_attributed(_check,
+                        "LEARNINGS BUDGET (over, with no record of its size at session start):\n"
+                        + _detail
+                        + "\n  There is no waiver for this gate.\n"
+                    ))
+                    continue
                 # A check this gate has no sentence for still gets a true
                 # one: naming it beats heading it with another check's.
                 _head = _budget_headlines.get(

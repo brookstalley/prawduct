@@ -36,6 +36,7 @@ are driven from.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import subprocess
 from collections.abc import Iterable
@@ -479,6 +480,85 @@ def resolve(project_dir: str | Path) -> Layout:
     ]
     files = ([core] if core is not None else []) + [a.path for a in areas]
     return Layout(state=state, core=core, areas=areas, files=files)
+
+
+#: What git's base tree cannot say about the session's start, under
+#: ``.prawduct/``; written by ``record_lint.record_session_base``. A file of its own
+#: because every file the boundary already rewrites is read whole as one value: a
+#: timestamp, a tree id, or the lines of a ``git status``. Its reader is here
+#: rather than beside its writer because every Stop needs it, and this module is
+#: already loaded there.
+SESSION_BASE_BASENAME = ".session-learnings-base.json"
+SESSION_BASE_SCHEMA = 1
+
+
+def read_session_base(prawduct_dir: Path) -> "dict | None":
+    """The boundary's record, or ``None`` when there is none this reader can
+    vouch for. One that is unreadable or in an unknown shape is no record: read
+    as an empty one, it would claim that every rules file is new."""
+    try:
+        record = json.loads(
+            (prawduct_dir / SESSION_BASE_BASENAME).read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or record.get("schema") != SESSION_BASE_SCHEMA:
+        return None
+    sizes, budgets = record.get("sizes"), record.get("budgets")
+    if not isinstance(sizes, dict) or not all(
+        size is None or type(size) is int for size in sizes.values()
+    ):
+        return None
+    in_base_tree = record.get("in_base_tree")
+    if not isinstance(in_base_tree, list) or not all(isinstance(r, str) for r in in_base_tree):
+        return None
+    if budgets is not None and not (
+        isinstance(budgets, dict) and all(isinstance(e, dict) for e in budgets.values())
+    ):
+        return None
+    return record
+
+
+def untracked_rules_changed(project_dir: Path, prawduct_dir: Path, files: "list[Path]") -> bool:
+    """Whether a rules file git does not track differs from the boundary's record:
+    another size, or no entry. ``git status`` never lists an ignored file, so this is
+    the only sign that a session grew one. It decides whether the size check runs,
+    never what the check answers.
+
+    Every Stop asks, so an unchanged corpus costs a read and a stat per file, and
+    git is asked, once, only about a file that differs. Unable to say, git leaves the
+    check to run.
+
+    **With no record the answer is False**, and so is one for a file the record could
+    not size. A session with no record, no judgeable work and no rules change git can
+    see is therefore not charged: the alternative blocks a session that changed
+    nothing because the plugin was upgraded or the record was lost.
+    """
+    record = read_session_base(prawduct_dir)
+    if record is None:
+        return False
+    sizes, in_base_tree = record["sizes"], set(record["in_base_tree"])
+    differing = []
+    for path in files:
+        rel = path.relative_to(project_dir).as_posix()
+        if rel in in_base_tree or (rel in sizes and sizes[rel] is None):
+            continue
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = None
+        if size is None or sizes.get(rel) != size:
+            differing.append(rel)
+    if not differing:
+        return False
+    try:
+        listed = subprocess.run(  # noqa: S603 — list-form argv, no shell (project preference)
+            ["git", "ls-files", "-z", "--", *differing], cwd=str(project_dir),
+            capture_output=True, timeout=30, encoding="utf-8", errors="surrogateescape",
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return listed.returncode != 0 or not set(differing) <= set(listed.stdout.split("\0"))
 
 
 def scaffold_core(project_dir: str | Path) -> Path:

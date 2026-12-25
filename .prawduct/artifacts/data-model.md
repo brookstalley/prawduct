@@ -589,7 +589,8 @@ release-pending entries into fragments.
   (`active` | `resolved` | `dismissed`), and dismissal/resolution metadata. Reconciled against the
   committed answer store on each sync; dismissals are sticky per-clone.
 - **Session/gate state** — `.session-start`, `.session-base-tree`, `.session-git-baseline`,
-  `.gates-waived`, `.session-handoff.md`, `.test-evidence.json` — all
+  `.session-learnings-base.json` (sizes and budgets of the learnings files the base tree does not
+  hold), `.gates-waived`, `.session-handoff.md`, `.test-evidence.json` — all
   gitignored, all reset at session `clear`. They hold the current session's identity, its diff
   baseline, its gate waivers, and its most recent test-run evidence.
 
