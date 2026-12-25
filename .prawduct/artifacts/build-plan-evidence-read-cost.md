@@ -119,3 +119,18 @@ measurements reported in #1398, never assertions. The declared suite runs once o
 - **Done when:**
   1. Acceptance criteria met
   2. Committed as `perf(evidence-read-cost): … (Chunk 02)`; reviewed with Chunk 01 in the one cumulative review
+
+## Decisions made at the boundary review (2026-12-25, `rev-20261225T210556Z-421ad870`: 0 blocking, 1 warning, 4 observations)
+
+The paired native review found nothing. Fixed before the PR, as one commit:
+- A record-check entry carries its check's slug in a field of its own, and a merged entry keeps where it came from (O-1).
+  The disposition above said what a check fired on is still a query over the store; the review found the slug only inside
+  a title, and the source lost when a reviewer raised the same thing. This makes the disposition true.
+- Two descriptions of how the store is read say what is true now (O-4).
+- The design says its revisit trigger has no reader, and that the 50 MB advisory is the signal to re-measure (O-2).
+
+Put to the owner, because it is scope the coordinator inferred (R-1): remembering the store's location. Its limit is in the
+Goals above. No defect was found in it.
+
+Accepted as it is: the common-directory reading lives in the evidence module, so two backlog helpers still ask git each
+call (O-3). Moving it behind `gitstate` belongs with the Stop latency work on #1401.
