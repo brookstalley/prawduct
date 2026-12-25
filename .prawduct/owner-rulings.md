@@ -27,6 +27,18 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-25 (#1398: the store-location lookup stays in PR #1406).**
+"Keep the change in 1406", answering one ask, put as a choice with a recommendation and paraphrased here: review finding R-1
+of `rev-20261225T210556Z-421ad870` said the lookup that remembers where the store is ships on a goal the plan marked
+inferred, scope the coordinator added and no owner decision covered. Keep it in PR #1406, or take it out? Recommended keep,
+with its limit stated: if git starts refusing a repository partway through a command, the path is still returned, and the
+next real git call meets the refusal.
+Landed: as the accept recorded on that review finding, and in the Goals of
+`.prawduct/artifacts/build-plan-evidence-read-cost.md`, where the line moves from inferred to ruled.
+My reading, kept apart from the words: "the change" is the location lookup, the one thing in #1406 that was asked about.
+The merge waited only on this answer, so I take it as releasing the merge too, under the standing ruling of 2026-12-24
+that a PR into `develop` merges when its gates and CI are green.
+
 **2026-12-25 (#1394: the migration-session limit, and what the learnings gate does when git cannot answer).**
 "Yes to all", answering two asks, each put as a choice with a recommendation:
 (1) "#1394: accept the migration-session cases as a stated limit, or have the migration logic reworked next?", recommended
