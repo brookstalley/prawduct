@@ -25,8 +25,9 @@ governed_by:
   - artifact: observability-strategy
     dispositions:
       - "text emitted into a governed product names no prawduct-internal identifier → conforms: the new messages give the reason in plain words and name no requirement, chunk or backlog id"
+      - "a gate's block gives an agent what it needs to act on it or to report the gate as wrong → conforms: Chunk 02 gives every Stop block the reporting line from the one function that composes it, and each text this gate blocks with says what it saw and what satisfies it; the blocks outside this plan are that norm's tracked migration"
       - "severity prefixes and channel split; single ledger writer → conforms: a failed write is a `NOTE:` on stderr, SessionStart's stdout does not change, and the ledger is not touched"
-partition: 01 delegated — one Opus-class delegate at high effort in an isolated worktree; the coordinator integrates on this branch
+partition: 01, 02 delegated — one Opus-class delegate at high effort in an isolated worktree; the coordinator integrates on this branch
 ---
 
 # Build plan: the learnings budget gate has a base for files git does not track
@@ -113,6 +114,22 @@ read counts as no record.
   there".
 - Not settled by the goals, put to the owner (R-4): that the session-start record is the base at all, and that the no-record
   case blocks where #1394 asked for it not to.
+  ANSWERED by the owner on 2026-12-25 (`.prawduct/owner-rulings.md`): yes to both, "making sure that the gates provide enough
+  context for an agent to understand what to do, or to file issues if prawduct is wrong". The condition is Chunk 02, and it is
+  now a norm in `observability-strategy.md` § Direction.
+
+**Decisions made at the verify round (2026-12-25, `rev-20261225T154858Z-e1944ae6`):** the round recorded clean, and the paired
+native review's list landed after it closed, so its three blocking items gate nothing on the record. Each was reproduced by
+running and each is a regression from the review fixes, so they are fixed before the PR all the same.
+- A rules file git does not track and does not ignore, with no usable record, takes the same "cannot tell whether it grew"
+  block as an ignored one. SUPERSEDES the mid-build line that such a file with no record is charged from 0: once a missing
+  record can trigger the gate, "grown from 0B" is a false claim about a file nobody edited. With a usable record nothing
+  changes: a file in neither the tree nor the record was created this session and is charged from 0.
+- `learning.written` logs nothing for a file that neither the base tree nor the record can answer for, ignored or not, and
+  nothing when the ignore query itself fails. An event the emitter cannot stand behind is not written.
+- A local migration compares like with like. The first fix subtracted the migration's layout bytes and was wrong in both
+  directions: one byte over for a corpus with no final newline, and up to a few KB of real growth uncharged in a
+  heading-heavy one. That replaces the "errs toward not charging" line above where the two disagree.
 
 **Level:** Medium. The delegate's report on where the record lives, and on what an already-onboarded repo sees when the
 plugin starts writing it, is what would raise it.
@@ -143,3 +160,21 @@ delegate runs narrow selections and the whole-tree guards; the declared suite ru
   1. Acceptance criteria met; the declared suite runs once on this branch and is recorded (the boundary run)
   2. Committed as `fix(untracked-learnings-base): … (Chunk 01)`, then `/prawduct:critic cumulative` run and blocking
      findings resolved
+
+### Chunk 02: every Stop block says how to report a gate as wrong
+
+- **Description:** the owner's condition on the two design answers. The one function that composes a Stop block adds a
+  short paragraph, whichever gate blocked: if a gate is wrong, tell the user what you saw and report it; reporting does not
+  lift the block. Each text the learnings gate can block with is checked for what the gate saw and what satisfies it, and
+  fixed where it falls short.
+- **Depends on:** 01
+- **Deliverables:** `plugin/bin/prawduct-hook` (the Stop block's composer); the learnings gate's texts in
+  `plugin/lib/record_lint.py` and `plugin/lib/learnings_compact.py` where one falls short; their tests;
+  `.prawduct/changes/untracked-learnings-base.md`
+- **Tests:** a blocking Stop for a gate that can be waived and for one that cannot each carry the paragraph once
+- **Acceptance criteria:** the paragraph is in every Stop block and reads as no permission to ignore one; the delegate's
+  report shows each of this gate's block texts as a real Stop prints it
+- **Done when:**
+  1. Acceptance criteria met; the declared suite runs once more on the final tree and is recorded
+  2. Committed as `feat(untracked-learnings-base): … (Chunk 02)`, then one `/prawduct:critic verify-resolutions` that waits
+     for the native review's list before it consolidates
