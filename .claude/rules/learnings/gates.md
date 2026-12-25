@@ -20,3 +20,4 @@ paths:
 - "Fail closed" means the channel's BLOCKING value, not any non-zero — a generic error code fails OPEN where the contract reads a specific code as block. Check the exit-code table the refusal reaches. Tell: "a refused gate is a blocked gate"
 - A heuristic check never closes under review: say first what it does not promise and what a miss costs, and when a second round raises the same class take the limit to the owner, not another patch. Tell: each fix draws a new input that defeats it
 - Changing what a rule does: grep the WHOLE repo for prose that restates it (module docstrings, `.prawduct/research/` READMEs), not the doc dirs you expect, and point each straggler at the one home. Tell: your grep named directories
+- A fact a gate reads in several places (trigger, message, telemetry) gets ONE function naming its states before the second reader exists: three readers re-deriving it from flags drew a wrong combination in each of four review rounds
