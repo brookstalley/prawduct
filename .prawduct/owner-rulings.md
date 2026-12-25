@@ -27,6 +27,16 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-25 (#1394 is fixed now, by a delegate).**
+"Please launch an opus/high subagent to fix 1394", said after the triage above staged #1394 `design` and named the two
+decisions a fix needs. Landed on #1394 and in `.prawduct/artifacts/build-plan-untracked-learnings-base.md`.
+My reading, kept apart from the words: this takes #1394 up now and sets who builds it, one Opus-class delegate at high
+effort. It does not rule on either decision. The design the delegate was given is the agent's own, marked proposed in the
+plan's Goals and put to the owner in the same reply: for a file git does not track, the base is what was recorded when the
+session began, so growth and an `owner_approved:` raise are both judged against the session's start as they are for a
+tracked file; with nothing recorded, the gate says it could not compare and does not block. Neither rule the gate enforces
+is changed.
+
 **2026-12-25 (a downstream bug report; the Codex adapter's next two phases).**
 "1 yes triage" and "2 yes file", answering two asks put with a status report on Codex support.
 (1) Asked: "Triage the downstream bug report?", the one the session briefing's `untriaged-upstream-reports` advisory counted.
