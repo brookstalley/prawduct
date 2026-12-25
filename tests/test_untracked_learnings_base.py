@@ -495,17 +495,101 @@ class TestRulesWritten:
         _begin_session(repo)
         (repo / ".prawduct" / RECORD).unlink()
         (repo / "code.py").write_text("x = 2\n")
-        real = subprocess.run
-
-        def broken(cmd, *args, **kwargs):
-            if isinstance(cmd, list) and "--batch-check" in cmd:
-                return subprocess.CompletedProcess(cmd, 128, "", "fatal: broken")
-            return real(cmd, *args, **kwargs)
-
-        monkeypatch.setattr(subprocess, "run", broken)
+        _break_size_query(monkeypatch, "fails")
         result = _run(repo, "stop")
         assert _written(repo) == [], result.stderr
-        assert "`learning.written` was not recorded" in result.stderr
+        (note,) = [ln for ln in result.stderr.splitlines() if "`learning.written` was not" in ln]
+        assert "fatal: broken" in note
+
+
+def _break_size_query(monkeypatch, how: str) -> None:
+    """The one git call that reads the base tree's sizes ``fails`` or ``times-out``."""
+    real = subprocess.run
+
+    def broken(cmd, *args, **kwargs):
+        if isinstance(cmd, list) and cmd[1:3] == ["ls-tree", "-l"]:
+            if how == "times-out":
+                raise subprocess.TimeoutExpired(cmd, 1)
+            return subprocess.CompletedProcess(cmd, 128, "", "fatal: broken")
+        return real(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", broken)
+
+
+class TestGitCannotReadTheBaseTree:
+    """A git failure is not an answer about the session's start: the size check says
+    it did not run and why, and blocks nobody for it."""
+
+    @staticmethod
+    def _tracked(tmp_path: Path, *also: str) -> Path:
+        repo = _repo(tmp_path, ignore=".prawduct/.*\n")
+        for name in (CORE, *also):
+            _rules(repo, name, CAP + 1000)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "rules")
+        result = _begin_session(repo)
+        assert "could not write" not in result.stderr
+        assert (repo / ".prawduct" / RECORD).is_file()
+        return repo
+
+    @pytest.mark.parametrize("with_record", [True, False], ids=["record", "no-record"])
+    def test_a_newline_in_one_name_changes_no_other_answer(self, tmp_path, with_record):
+        """And the boundary still writes its record beside such a name."""
+        repo = self._tracked(tmp_path, "odd\nname.md")
+        if not with_record:
+            (repo / ".prawduct" / RECORD).unlink()
+        (repo / "code.py").write_text("x = 2\n")
+        result = _run(repo, "stop")
+        assert (result.returncode, "unchecked" in result.stderr) == (0, False), result.stderr
+
+        _rules(repo, CORE, CAP + 1001)
+        result = _run(repo, "stop")
+        assert result.returncode == 2
+        assert f"grown from {CAP + 1000}B at the base tree" in result.stderr
+
+    @pytest.mark.parametrize("how", ["fails", "times-out"])
+    @pytest.mark.parametrize("with_record", [True, False], ids=["record", "no-record"])
+    def test_a_tracked_file_over_its_cap_is_unchecked(
+        self, tmp_path, monkeypatch, with_record, how
+    ):
+        repo = self._tracked(tmp_path)
+        if not with_record:
+            (repo / ".prawduct" / RECORD).unlink()
+        (repo / "code.py").write_text("x = 2\n")
+        _break_size_query(monkeypatch, how)
+
+        result = _run(repo, "stop")
+        assert result.returncode == 0, result.stderr
+        (note,) = [ln for ln in result.stderr.splitlines() if "over-budget unchecked" in ln]
+        assert CORE in note and "git could not read the base tree" in note
+        assert ("fatal: broken" if how == "fails" else "ls-tree exceeded") in note
+        assert "cannot tell whether it grew" not in result.stderr
+        assert _written(repo) == []
+
+    def test_the_record_still_answers_for_what_it_holds(self, tmp_path, monkeypatch):
+        repo = _repo(tmp_path)
+        _rules(repo, CORE, CAP)
+        _begin_session(repo)
+        _rules(repo, CORE, CAP + 1)
+        _break_size_query(monkeypatch, "fails")
+        result = _run(repo, "stop")
+        assert result.returncode == 2, result.stderr
+        assert f"grown from {CAP}B when this session began" in result.stderr
+
+    def test_a_tracked_corpus_moved_this_session_is_not_called_new(self, tmp_path, monkeypatch):
+        """Its base is the legacy file's size, which only the tree could give."""
+        repo = _repo(tmp_path, ignore=".prawduct/.*\n")
+        legacy = repo / learnings_files.LEGACY_REL
+        legacy.write_text("- a rule we had\n" * 1000)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "legacy")
+        _begin_session(repo)
+        legacy.unlink()
+        _rules(repo, CORE, CAP + 1)
+        _break_size_query(monkeypatch, "fails")
+        result = _run(repo, "stop")
+        assert result.returncode == 0, result.stderr
+        assert "over-budget unchecked" in result.stderr
 
 
 _AREA_REL = f"{learnings_files.RULES_DIR_REL}/area.md"
@@ -567,8 +651,8 @@ class TestTheFourStarts:
         }[state]
 
         record = learnings_files.read_session_base(repo / ".prawduct")
-        starts = learnings_files.session_starts(repo, record, [_AREA_REL], base)
-        assert starts[_AREA_REL].state == start
+        starts, git_error = learnings_files.session_starts(repo, record, [_AREA_REL], base)
+        assert (starts[_AREA_REL].state, git_error) == (start, "")
         # The trigger speaks for what the session's own span cannot show.
         assert _owes_check(repo) is (git_now != "tracked")
 

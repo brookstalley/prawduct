@@ -557,63 +557,73 @@ class SessionStart(NamedTuple):
 def tree_sizes(project_dir: Path, tree: str, rels: "list[str]") -> "dict[str, int]":
     """The byte size of each of ``rels`` that ``tree`` holds, from one git call
     however many are asked: session start runs this. Raises ``OSError`` when git
-    cannot say, since a guess would pass for what the session began with. The tree
-    itself is asked for first: git answers "missing" for every path of one it does
-    not hold."""
+    cannot say, since a guess would pass for what the session began with. Read
+    NUL-delimited, so a newline in one file's name cannot shift another's answer.
+    """
+    if not rels:
+        return {}
     from . import evidence  # noqa: PLC0415 — lazy; a quiet Stop asks no tree
 
-    asked = [tree, *(f"{tree}:{rel}" for rel in rels)]
     rc, out, err = evidence.run_git(
-        project_dir, "cat-file", "--batch-check", strip=False,
-        input="".join(f"{name}\n" for name in asked),
+        project_dir, "ls-tree", "-l", "-z", "--full-tree", tree, "--", *rels, strip=False,
     )
-    lines = out.split("\n")[:-1]
-    if rc != 0 or len(lines) != len(asked) or lines[0] == f"{tree} missing":
+    if rc != 0:
         raise OSError(f"git could not read the base tree {tree[:12]}: {err.strip() or 'no answer'}")
-    return {
-        rel: int(line.rsplit(" ", 1)[1])
-        for rel, line in zip(rels, lines[1:]) if line != f"{tree}:{rel} missing"
-    }
+    sizes = {}
+    for entry in out.split("\0"):
+        meta, _, rel = entry.partition("\t")  # `<mode> <type> <id> <size>`, then the name
+        if meta.split()[1:2] == ["blob"]:
+            sizes[rel] = int(meta.split()[3])
+    return sizes
 
 
 def session_starts(
     project_dir: Path, record: "dict | None", rels: "list[str]", tree: str = ""
-) -> "dict[str, SessionStart]":
-    """What each of ``rels`` was when the session began: the ONE place that is
-    worked out, so the Stop trigger, the size check and the telemetry cannot
-    disagree. ``tree`` is the base tree, asked with one git call; without it, the
-    record alone says which files that tree holds.
+) -> "tuple[dict[str, SessionStart], str]":
+    """``(starts, git_error)``: what each of ``rels`` was when the session began.
+    The ONE place that is worked out, so the Stop trigger, the size check and the
+    telemetry cannot disagree. ``tree`` is the base tree, asked with one git call;
+    without it, the record alone says which files that tree holds.
+
+    A git failure is not an answer. When the tree cannot be read, ``git_error``
+    says why and the files only it could answer for are LEFT OUT of ``starts``:
+    those the record says it holds, or every file when there is no record. The
+    caller reports those unchecked, and never as unknown.
 
     What git tracks NOW is never asked. A file staged or committed since is still
     one nobody can vouch for, and calling it new would charge or log its whole
-    corpus to a session that edited none of it. A tree git cannot read answers for
-    nothing, and neither does a file absent from the record while the legacy corpus
-    could not be read there: it may be that corpus, moved.
+    corpus to a session that edited none of it. Nor is a file called new while the
+    legacy corpus has no answer: it may be that corpus, moved.
     """
-    try:
-        held = tree_sizes(project_dir, tree, rels) if tree else {}
-    except OSError:
-        held = {}
+    held, git_error = {}, ""
+    if tree:
+        try:
+            held = tree_sizes(project_dir, tree, rels)
+        except OSError as exc:
+            git_error = str(exc)
     unknown = SessionStart(START_UNKNOWN, None, None)
+    legacy = path_digest(LEGACY_REL)
     starts = {}
     for rel in rels:
         digest = path_digest(rel)
         if rel in held:
             starts[rel] = SessionStart(START_TREE, held[rel], ())
         elif record is None:
-            starts[rel] = unknown
+            if not git_error:
+                starts[rel] = unknown
         elif digest in record["in_base_tree"]:
-            starts[rel] = unknown if tree else SessionStart(START_TREE, None, ())
+            if not git_error:
+                starts[rel] = unknown if tree else SessionStart(START_TREE, None, ())
         elif digest in record["sizes"]:
             size, units = record["sizes"][digest], record["units"].get(digest)
             starts[rel] = unknown if size is None else SessionStart(
                 START_RECORD, size, None if units is None else tuple(units)
             )
-        elif record["sizes"].get(path_digest(LEGACY_REL), 0) is None:
+        elif record["sizes"].get(legacy, 0) is None:
             starts[rel] = unknown
-        else:
+        elif not (git_error and legacy in record["in_base_tree"]):
             starts[rel] = SessionStart(START_NEW, 0, ())
-    return starts
+    return starts, git_error
 
 
 def untracked(project_dir: Path, rels: "list[str]") -> "set[str]":
@@ -651,7 +661,7 @@ def untracked_rules_owe_check(project_dir: Path, prawduct_dir: Path, files: "lis
     paths = {path.relative_to(project_dir).as_posix(): path for path in files}
     record = read_session_base(prawduct_dir)
     asked = []
-    for rel, start in session_starts(project_dir, record, list(paths)).items():
+    for rel, start in session_starts(project_dir, record, list(paths))[0].items():
         if start.state == START_TREE:
             continue
         cap_kb = CORE_CAP_KB if paths[rel].name == CORE_NAME else AREA_CAP_KB

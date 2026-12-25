@@ -571,7 +571,7 @@ def _check_learnings_budget(
     **What a file is measured against** is :func:`learnings_files.session_starts`'
     answer, and the text follows its state. One whose start is unknown has no base at
     all: over its ceiling it is still a finding, because a gate that cannot tell must
-    not pass, and the finding says so.
+    not pass, and the finding says so. One git failed to answer for is ``unchecked``.
     """
     findings: list[dict] = []
     unchecked: list[str] = []
@@ -662,10 +662,14 @@ def _check_learnings_budget(
             no_answer.add(_BUDGET_CHECKS[0])
     legacy_rel = learnings_files.LEGACY_REL
     state_rel = _state_rel(project_dir, prawduct_dir)
-    starts = learnings_files.session_starts(project_dir, record, [*paths, legacy_rel], base_tree)
+    starts, git_error = learnings_files.session_starts(
+        project_dir, record, [*paths, legacy_rel], base_tree
+    )
     # The legacy corpus file when the interval began: its rule text where the record
     # says it, its plain bytes where the base tree does.
-    legacy = starts.pop(legacy_rel)
+    legacy = starts.pop(
+        legacy_rel, learnings_files.SessionStart(learnings_files.START_UNKNOWN, None, None)
+    )
     held = (learnings_files.START_TREE, learnings_files.START_RECORD)
     migration = legacy.state in held and not (
         core_rel in starts and starts[core_rel].state in held
@@ -682,8 +686,16 @@ def _check_learnings_budget(
                 _effective_kb(path.name, budgets) > _effective_kb(path.name, base_budgets)
             ),
         }
-        for rel, (path, now) in paths.items()
+        for rel, (path, now) in paths.items() if rel in starts
     ]
+    # A git failure says nothing about what a file was, so it is no finding.
+    unanswered = [
+        path.name for rel, (path, now) in paths.items()
+        if rel not in starts and now > budget_in_force(path.name, budgets, base_budgets)
+    ]
+    if unanswered:
+        unchecked.append(f"{_BUDGET_CHECKS[0]} unchecked on {', '.join(unanswered)} — {git_error}")
+        no_answer.add(_BUDGET_CHECKS[0])
 
     # For the messages alone: whether git holds a copy to restore a cut rule from, and
     # whether a raise has to be committed to count. Asked only about what is over.
