@@ -239,6 +239,12 @@ Separately and cheaply, **stop writing `record_lint` onto new review facts** (D6
   gets there.*
   **Decided 2026-12-25: not now.** The parse-once fix ships. Revisit when a store reaches 100 MB or one
   parse takes half a second. Record: `.prawduct/owner-rulings.md` (2026-12-25).
+  *What will say so:* nothing reports either condition. The only size signal is the
+  `oversized-evidence-store` advisory at 50 MB, so treat that advisory as the signal to time a parse.
+  Half a second comes first, well before 100 MB, and two figures disagree on where. **Measured** near
+  that size with the current reader: 340 to 400 ms at 55 MB, which puts half a second between about 69
+  and 81 MB. The advisory's own rate, 9 ms per MB, puts it near 56 MB; that is an extrapolation from an
+  older timing of a 14 MB store. Go by a fresh timing, not by the milliseconds the advisory prints.
 - **D2. May a settled fact live in a second append-only file?** The norm says facts are never edited or
   deleted. B does neither, but a gate no longer sees them unless it looks. Does that keep the norm as you
   meant it? *Proposed: yes, recorded as a ruling under it.*

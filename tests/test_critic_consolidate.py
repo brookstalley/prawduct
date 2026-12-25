@@ -7951,13 +7951,50 @@ class TestRecordLintReachesTheReview:
     def test_the_fact_keeps_what_the_check_found_and_not_its_raw_results(self, tmp_path):
         """The manifest's block stays off the fact, which every gate parses for
         ever. What the control yielded is still a query over the store: the
-        result's entry names its `source`."""
-        lint = _lint(findings=[_lint_finding("test-clock-import", path="tests/test_a.py")])
-        _repo, fact, _result = self._consolidate(tmp_path, lint)
+        result's entry names its `source` and its `check`, in the fact and in the
+        findings view the ledger copies."""
+        lint = _lint(findings=[
+            _lint_finding("test-clock-import", path="tests/test_a.py"),
+            _lint_finding("retired-check", path="docs/x.md"),  # rated nothing: an observation
+        ], unchecked=["test-clock-import unchecked — the tree could not be read"])
+        repo, fact, _result = self._consolidate(tmp_path, lint)
         assert "record_lint" not in fact["body"]
-        [finding] = fact["body"]["findings"]
-        assert finding["source"] == cc.RECORD_LINT_SOURCE
-        assert "test-clock-import" in finding["title"]
+        view = json.loads((repo / FINDINGS_REL).read_text())
+        for record in (fact["body"], view):
+            [finding], [observation, unanswered] = record["findings"], record["observations"]
+            assert (finding["source"], finding["check"]) == (cc.RECORD_LINT_SOURCE, "test-clock-import")
+            assert (observation["source"], observation["check"]) == (cc.RECORD_LINT_SOURCE, "retired-check")
+            # A check that gave no answer did not fire, and `check` counts firings.
+            assert unanswered["source"] == cc.RECORD_LINT_SOURCE and "check" not in unanswered
+
+    @pytest.mark.parametrize("array, rating, lint_check", [
+        ("findings", {"severity": "warning"}, "test-clock-import"),
+        ("findings", {"severity": "blocking"}, "test-clock-import"),
+        ("observations", {}, "retired-check"),
+    ])
+    def test_a_reviewers_duplicate_of_a_result_still_reads_as_the_checks(
+        self, array, rating, lint_check
+    ):
+        """The same goal, name and files merge into one entry, the reviewer's
+        when it rates no lower. What the check fired on must not depend on
+        whether a reviewer also said so, nor on which partial came first."""
+        manifest = _manifest_dict(mode=CUMULATIVE_MODE, stage="boundary")
+        lint = cc.record_lint_partial(
+            {**manifest, "record_lint": _lint(findings=[_lint_finding(lint_check, path="tests/test_a.py")])}
+        )
+        [result] = lint[array]
+        duplicate = {
+            "name": result["name"], "goal": result["goal"], "files": result.get("files", []),
+            "recommendation": "the reviewer's words", "check": "read-cost", **rating,
+        }
+        reviewer = _partial("reviewer", "abc123", **{"findings": [], array: [duplicate]})
+        merge = cc.merge_findings if array == "findings" else cc.merge_observations
+        for partials in ([reviewer, lint], [lint, reviewer]):
+            [entry] = merge(partials)
+            assert (entry["source"], entry["check"]) == (cc.RECORD_LINT_SOURCE, lint_check)
+            assert entry.get("severity") == rating.get("severity")
+        [alone] = merge([reviewer])
+        assert "source" not in alone and "check" not in alone, "a reviewer cannot write either"
 
     def test_a_fact_that_carries_the_raw_results_reads_the_same(self, tmp_path):
         """Facts already in a store keep the block, and nothing rewrites them."""

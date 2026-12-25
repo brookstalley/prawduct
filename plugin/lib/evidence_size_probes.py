@@ -1,7 +1,7 @@
 """Post-sync advisory probe for an oversized clone-shared evidence store (#953).
 
 ``<git-common-dir>/prawduct/evidence.jsonl`` is append-only and never pruned, and
-``evidence.read_facts`` parses all of it on every gate call. Parse cost tracks
+``evidence.read_facts`` parses all of it once in every process that asks. Parse cost tracks
 bytes — a review fact averages ~9 KB and a session-start fact ~280 bytes — so the
 threshold is in bytes, and the probe reads one ``stat``: no line count, and never
 ``read_facts``, so measuring the store never pays the cost it reports. When it fires it also

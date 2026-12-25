@@ -24,7 +24,9 @@ On this repo's 21 MB store the Stop hook went from 3.7 s to 2.6 s, session start
 Callers now share the facts they read. The test suite fails any test whose code writes to one.
 
 A new review fact no longer carries a copy of the record check's results (`record_lint`), which no code
-read. What the check found is still on the fact, as findings and observations with `source: record-lint`.
+read. What the check found is still on the fact, as findings and observations with
+`source: record-lint` and, new here, the check's name in `check`; both stay when a reviewer raised the
+same thing.
 Facts already in a store keep the copy and read as before.
 
 Part of #1398, which stays open: what one read costs still grows with the store. The options for
