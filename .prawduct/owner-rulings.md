@@ -27,6 +27,36 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-25 (after the second audit: the pairing trial's shape, PR rows in two sibling repos, the note on #928, decision 7).**
+"Yes to all", answering four asks put with the audit's result (`.prawduct/.audit-2026-12-24/AUDIT.md`, git-excluded).
+(1) Asked: "Decide the pairing trial's shape now instead of on 2027-01-08?", with three shapes named: keep every round paired
+until the checkpoint; pair only the first fix round after a boundary or chunk review; drop pairing on fix rounds. Recommended
+the middle one at medium confidence. The basis stated: on 151 paired verify rounds the native review raised 202 blocking
+findings to the Critic's 10; in simulation the middle shape keeps 58 of 72 blockers and removes 60 of 151 fix rounds; and the
+simulation used the same data that suggested the shape.
+(2) Asked: "Which of the eight repos still on `PR merge: wait_for_user` should merge on their own when gates and CI are green?",
+recommending two of them now, because the owner's rulings in those two already grant it, and leaving the shared repo for the
+owner and his colleague to agree. The ask ended "Say also whether PR creation should stop asking in the same repos".
+(3) Asked: "May I post on #928, in your voice, that #1387 removed the only gate the Codex adapter ran?", recommended yes.
+(4) Asked: "Withdraw decision 7 as a program?", recommended yes, naming what survives as one smaller question for later: delete
+chunk state and accept the #1305 risk, or refuse only fix deltas with four or more unread product files.
+My reading, kept apart from the words: (1) settles the trial's shape for `verify-resolutions` rounds only, ahead of #1372's
+checkpoint. The first verify round after a `cumulative` or `chunk` review pairs the native review; later verify rounds in the
+same run of fixes do not. `cumulative` and `chunk` rounds stay paired as the 2026-12-23 ruling set them, and #1372 still reads
+their cost, and the one-reviewer question the 2026-12-24 v3.14.0 entry carried there, on or after 2027-01-08. The audit also
+suggested that a native finding outside product source should never gate; that was not in the ask and is not decided.
+(2) covers `PR merge` in the two repos the recommendation named. Their names are in the audit folder and the forward notes and
+not here, because this file is public. Each row is that repo's to land through its own integration branch, citing this entry,
+as the 2026-12-15 entry did for `boundary_review`. The other six rows are unchanged. PR creation was put as a second question
+and "Yes to all" does not say which way, so it is not decided.
+(3) is the decision the reply carries; the reply is posted directly and signed, as the owner chose on 2026-09-30.
+(4) withdraws the 2026-12-23 audit's decision 7 as a program. The 2026-12-24 entry parked it "to re-ask with its design", and
+this is that re-ask, answered: the design's own guard against #1305 would refuse about half of fix rounds, and the cut would
+remove under 6% of consumer review rounds. #181 stays open for its four change-log deferrals only. The smaller question is not
+decided and nothing is scheduled for it.
+Lands in: the pairing predicate in `plugin/lib/critic_consolidate.py` on its own branch, with #1372 updated; each of the two
+repos' `project-preferences.md` and rulings file; a comment on #928; a comment on #181.
+
 **2026-12-24 (#1371, the test-scope checks' false blockers).** "Yea", to: "Do you accept this limit: the check may
 miss a module that loads more code when a name is imported from it?" Accepted with it, as asked: any further miss of
 this kind is the same known limit, and the branch merges into `develop` once one more review finds nothing else
