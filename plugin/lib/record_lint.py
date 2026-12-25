@@ -27,10 +27,11 @@ evidence store.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
-from . import cache_verdict_lint, determinism_lint, evidence, gitstate, learnings_files
+from . import cache_verdict_lint, core, determinism_lint, evidence, gitstate, learnings_files
 
 #: Every check a review carries, in manifest order. Named so a consumer can
 #: tell "ran and found nothing" from "never ran" (see ``unchecked`` below).
@@ -243,7 +244,7 @@ def _read_text(path: Path) -> "str | None":
 #: (2026-06-10, 2026-07-17) were one-time subtractions against a continuous
 #: addition, and the file regrew past its starting size both times. A ceiling
 #: that fires per addition is the standing form of the same sweep.
-_LEARNINGS_BUDGET_DEFAULT_KB = 16
+_LEARNINGS_BUDGET_DEFAULT_KB = learnings_files.AREA_CAP_KB
 
 #: ``project-state.yaml`` key holding a per-file override, ``{kb, reason}``.
 _LEARNINGS_BUDGETS_KEY = "learnings_budgets"
@@ -416,29 +417,16 @@ def _git_text(project_dir: Path, tree: str, rel: str) -> "str | None":
     return out if rc == 0 else None
 
 
-def _git_size(project_dir: Path, tree: str, rel: str) -> int:
-    """``rel``'s size in bytes in ``tree``; 0 when absent.
-
-    Sized by ``cat-file -s`` and never from :func:`_git_text`, whose output
-    ``run_git`` strips, so a length taken from it is short by the trailing
-    newline.
-    """
-    rc, out, _err = evidence.run_git(project_dir, "cat-file", "-s", f"{tree}:{rel}")
-    try:
-        return int(out.strip()) if rc == 0 else 0
-    except ValueError:
-        return 0
-
-
 def _effective_kb(name: str, budgets: dict) -> int:
     """The ceiling that governs one rules file, in KB.
 
     ``core.md``: :data:`learnings_files.CORE_CAP_KB` unless its override carries
     ``owner_approved``. Only the owner can raise it, because what "raise with a
     reason" measured to be was an agent raising it six times in five days. An area
-    file: its declared ``kb`` when positive, else the default.
+    file: its declared ``kb`` when positive, else the default. The session record
+    keys its budgets by digest (:func:`learnings_files.path_digest`).
     """
-    entry = budgets.get(name) or {}
+    entry = budgets.get(name) or budgets.get(learnings_files.path_digest(name)) or {}
     declared = entry.get("kb")
     if name == learnings_files.CORE_NAME:
         if isinstance(declared, int) and declared > 0 and entry.get("owner_approved"):
@@ -449,25 +437,107 @@ def _effective_kb(name: str, budgets: dict) -> int:
     return _LEARNINGS_BUDGET_DEFAULT_KB
 
 
+def _state_rel(project_dir: Path, prawduct_dir: Path) -> str:
+    try:
+        return (prawduct_dir / "project-state.yaml").relative_to(project_dir).as_posix()
+    except ValueError:
+        return _STATE_REL
+
+
+def record_session_base(project_dir: Path, prawduct_dir: Path, base_tree: str) -> None:
+    """Record, at a session boundary, what ``base_tree`` cannot say about the
+    learnings files, for the readers that ask what stood when the session began:
+
+    - ``sizes`` and ``units``: the byte size and rule hashes of each rules file it has
+      no entry for, and of the legacy corpus file, which a migration moves into them.
+      That file's size is of the text the migration carries over
+      (``learnings_migrate.moved_bytes``), the one size the files it becomes can match.
+    - ``in_base_tree``: the files it does hold, so Stop can tell a new file from a
+      tracked one without asking git (:func:`learnings_files.untracked_rules_owe_check`).
+    - ``budgets``: the ceilings declared, when it has no entry for project-state.
+
+    Without it a repo that ignores those files has no "before": each one reads as
+    grown from nothing, and an approved raise never counts. Files are named only by
+    :func:`learnings_files.path_digest`, rules only by ``unit_hash``, and a budget's
+    reason is left out, because the record may be committed by a repo that keeps all
+    three private. ``null`` marks what could not be read, which readers treat as not
+    recorded.
+
+    Written ONLY at a boundary. Writing it where it is found missing would let a
+    deletion reset the base to whatever stands now. ``base_tree`` empty (no commit
+    yet) records everything. Raises on failure; the boundary turns that into its NOTE.
+    """
+    digest = learnings_files.path_digest
+    state_rel = _state_rel(project_dir, prawduct_dir)
+    files = {
+        path.relative_to(project_dir).as_posix(): path
+        for path in learnings_files.resolve(project_dir).files
+    }
+    legacy = project_dir / learnings_files.LEGACY_REL
+    if legacy.is_file():
+        files[learnings_files.LEGACY_REL] = legacy
+    asked = [state_rel, *files]
+    held = learnings_files.tree_sizes(project_dir, base_tree, asked) if base_tree else {}
+    absent = set(asked) - set(held)
+
+    sizes: "dict[str, int | None]" = {}
+    units: "dict[str, list[str] | None]" = {}
+    for rel, path in files.items():
+        if rel not in absent:
+            continue
+        text = _read_text(path)
+        if rel == learnings_files.LEGACY_REL:
+            from . import learnings_migrate  # noqa: PLC0415 — lazy; only a repo that owes a migration pays
+
+            sizes[digest(rel)] = None if text is None else learnings_migrate.moved_bytes(text)
+        else:
+            try:
+                sizes[digest(rel)] = path.stat().st_size
+            except OSError:
+                sizes[digest(rel)] = None
+        units[digest(rel)] = None if text is None else sorted(
+            {learnings_files.unit_hash(unit) for unit in learnings_files.rule_units(text)}
+        )
+    budgets = None
+    if state_rel in absent:
+        state = prawduct_dir / "project-state.yaml"
+        text = _read_text(state) if state.exists() else ""
+        if text is not None:
+            budgets = {
+                digest(name): {"kb": e.get("kb"), "owner_approved": e.get("owner_approved")}
+                for name, e in parse_learnings_budgets(text)[0].items()
+            }
+    core.atomic_write_text(
+        prawduct_dir / learnings_files.SESSION_BASE_BASENAME,
+        json.dumps({
+            "schema": learnings_files.SESSION_BASE_SCHEMA,
+            "sizes": sizes,
+            "units": units,
+            "in_base_tree": sorted(digest(rel) for rel in files if rel not in absent),
+            "budgets": budgets,
+        }) + "\n",
+    )
+
+
 def budgets_at(project_dir: Path, prawduct_dir: Path, tree: "str | None") -> dict:
-    """``learnings_budgets`` as ``tree``'s project-state declares it (``{}``
-    when the tree or the file cannot be read)."""
+    """``learnings_budgets`` as declared when the session whose base is ``tree``
+    began: by the tree's project-state, or by the boundary's record when the tree
+    has none. ``{}``, the default ceilings, when neither can say. For
+    :func:`budget_in_force` alone: the record's keys are digests, not names."""
     if not tree:
         return {}
-    try:
-        state_rel = (prawduct_dir / "project-state.yaml").relative_to(project_dir).as_posix()
-    except ValueError:
-        state_rel = _STATE_REL
-    text = _git_text(project_dir, tree, state_rel)
-    return parse_learnings_budgets(text)[0] if text else {}
+    text = _git_text(project_dir, tree, _state_rel(project_dir, prawduct_dir))
+    if text is not None:
+        return parse_learnings_budgets(text)[0]
+    return (learnings_files.read_session_base(prawduct_dir) or {}).get("budgets") or {}
 
 
 def budget_in_force(name: str, budgets_now: dict, budgets_base: dict) -> int:
     """The byte ceiling that governs ``name`` THIS interval: the lower of the
-    ceiling declared now and the one declared at the base, so a raise counts
-    only once it is in the base. The one home for that rule; the Stop gate and
-    ``learnings-compact`` both ask it, so a compaction can never be approved
-    by one and blocked by the other."""
+    ceiling declared now and the one declared at the base (:func:`budgets_at`),
+    so a raise counts only once it predates the session. The one home for that
+    rule; the Stop gate and ``learnings-compact`` both ask it, so a compaction
+    can never be approved by one and blocked by the other."""
     return min(_effective_kb(name, budgets_now), _effective_kb(name, budgets_base)) * 1024
 
 
@@ -487,13 +557,21 @@ def _check_learnings_budget(
 
     **The migration session** is the one whose base holds the legacy
     ``.prawduct/learnings.md`` and no ``core.md``. The corpus moved, it did not
-    grow, so ``core.md`` is judged against the corpus TOTAL at base. That applies
+    grow, so ``core.md`` is judged against the corpus TOTAL at base. Where the
+    boundary's record held the legacy file, both totals are of rule text
+    (``learnings_migrate.rule_text_bytes``), because the command's own layout makes
+    the new files bigger; a tracked one is judged on plain bytes. That applies
     only to that session: a per-file credit measured against the legacy file let
     discodon's core.md grow 47KB before it registered.
 
     **Raises:** ``core.md``'s cap moves only with ``owner_approved``, and a raise
-    that is not in the base tree's project-state does not count for this
-    interval, so growth and the raise that would excuse it cannot land together.
+    that was not declared when the interval began (:func:`budgets_at`) does not
+    count for it, so growth and the raise that would excuse it cannot land together.
+
+    **What a file is measured against** is :func:`learnings_files.session_starts`'
+    answer, and the text follows its state. One whose start is unknown has no base at
+    all: over its ceiling it is still a finding, because a gate that cannot tell must
+    not pass, and the finding says so. One git failed to answer for is ``unchecked``.
     """
     findings: list[dict] = []
     unchecked: list[str] = []
@@ -523,10 +601,11 @@ def _check_learnings_budget(
                     "learnings-budget-unreasoned",
                     _STATE_REL,
                     None,
-                    f"`{_LEARNINGS_BUDGETS_KEY}.{name}` raises a budget with no "
-                    "`reason:` — an unreasoned ceiling only ever rises, and the "
-                    "next author reads a number with no argument behind it. Say "
-                    "what this file earns the extra room for",
+                    f"`{_LEARNINGS_BUDGETS_KEY}.{name}` declares "
+                    + (f"{budgets[name]['kb']}KB" if budgets[name].get("kb") else "a budget")
+                    + " with no `reason:`. Add one that says what this file earns the "
+                    "room for, or delete the entry: a ceiling with no argument "
+                    "behind it only ever rises.",
                 )
             )
     core_entry = budgets.get(learnings_files.CORE_NAME) or {}
@@ -568,81 +647,186 @@ def _check_learnings_budget(
     # The ceilings in force THIS interval: a raise written in the same interval
     # as the growth it would excuse does not count yet (`budget_in_force`).
     base_budgets = budgets_at(project_dir, prawduct_dir, base_tree)
+    record = learnings_files.read_session_base(prawduct_dir)
 
     core_rel = f"{learnings_files.RULES_DIR_REL}/{learnings_files.CORE_NAME}"
-    rows = []
+    paths = {}
     for path in layout.files:
         try:
-            rel = path.relative_to(project_dir).as_posix()
-            now = path.stat().st_size
+            paths[path.relative_to(project_dir).as_posix()] = (path, path.stat().st_size)
         except (ValueError, OSError) as exc:
             unchecked.append(
                 f"{_BUDGET_CHECKS[0]} unchecked on {path.name} — "
                 f"{type(exc).__name__}: {exc}"
             )
             no_answer.add(_BUDGET_CHECKS[0])
-            continue
-        base_text = _git_text(project_dir, base_tree, rel)
-        kb_now = _effective_kb(path.name, budgets)
-        kb_base = _effective_kb(path.name, base_budgets)
-        rows.append({
+    legacy_rel = learnings_files.LEGACY_REL
+    state_rel = _state_rel(project_dir, prawduct_dir)
+    starts, git_error = learnings_files.session_starts(
+        project_dir, record, [*paths, legacy_rel], base_tree
+    )
+    # The legacy corpus file when the interval began: its rule text where the record
+    # says it, its plain bytes where the base tree does.
+    legacy = starts.pop(
+        legacy_rel, learnings_files.SessionStart(learnings_files.START_UNKNOWN, None, None)
+    )
+    held = (learnings_files.START_TREE, learnings_files.START_RECORD)
+    migration = legacy.state in held and not (
+        core_rel in starts and starts[core_rel].state in held
+    )
+    rows = [
+        {
             "rel": rel,
             "name": path.name,
             "now": now,
-            "base": _git_size(project_dir, base_tree, rel) if base_text is not None else 0,
-            "at_base": base_text is not None,
+            "start": starts[rel].state,
+            "base": starts[rel].size or 0,
             "budget": budget_in_force(path.name, budgets, base_budgets),
-            "raise_pending": kb_now > kb_base,
-        })
+            "raise_pending": (
+                _effective_kb(path.name, budgets) > _effective_kb(path.name, base_budgets)
+            ),
+        }
+        for rel, (path, now) in paths.items() if rel in starts
+    ]
+    # A git failure says nothing about what a file was, so it is no finding.
+    unanswered = [
+        path.name for rel, (path, now) in paths.items()
+        if rel not in starts and now > budget_in_force(path.name, budgets, base_budgets)
+    ]
+    if unanswered:
+        unchecked.append(f"{_BUDGET_CHECKS[0]} unchecked on {', '.join(unanswered)} — {git_error}")
+        no_answer.add(_BUDGET_CHECKS[0])
 
-    legacy_base = _git_text(project_dir, base_tree, learnings_files.LEGACY_REL)
-    migration = legacy_base is not None and not any(
-        r["rel"] == core_rel and r["at_base"] for r in rows
-    )
+    # For the messages alone: whether git holds a copy to restore a cut rule from, and
+    # whether a raise has to be committed to count. Asked only about what is over.
+    asked = [
+        r["rel"] for r in rows
+        if r["now"] > r["budget"] and r["start"] == learnings_files.START_UNKNOWN
+    ]
+    commit_raise = budgets_recorded = True
+    if any(r["now"] > r["budget"] for r in rows):
+        commit_raise = _git_text(project_dir, base_tree, state_rel) is not None
+        budgets_recorded = commit_raise or (record or {}).get("budgets") is not None
+        if not commit_raise:
+            asked.append(state_rel)
+    no_copy = learnings_files.untracked(project_dir, asked)
+    commit_raise = commit_raise or (state_rel in asked and state_rel not in no_copy)
+    fresh = "a fresh session or `/clear`"
+
+    def rule_text(path: Path, measure, plain: int) -> int:
+        """``measure`` of a file's text, or its ``plain`` size when it cannot be
+        read: what cannot be measured is charged in full, never as nothing."""
+        text = _read_text(path)
+        return plain if text is None else measure(text)
 
     for r in rows:
         grew = r["now"] > r["base"]
         over = r["now"] > r["budget"]
-        base_label = r["base"]
+        since = f"{r['base']}B " + {
+            learnings_files.START_TREE: "at the base tree (the commit this session is measured from)",
+            learnings_files.START_RECORD: (
+                "when this session began (recorded then, because git's tree does not hold it)"
+            ),
+            learnings_files.START_NEW: "when this session began (it did not exist then)",
+        }.get(r["start"], "")
+        target = f"bring it to {max(r['base'], r['budget'])}B or less"
+        also = ""
         if migration and r["rel"] == core_rel:
             # The migration commit: judged on the corpus total. Area files are
             # sized as usual below.
-            legacy_now = learnings_files.LEGACY_REL
-            legacy_now_size = (project_dir / legacy_now).stat().st_size if (
-                project_dir / legacy_now
-            ).is_file() else 0
-            total_base = _git_size(project_dir, base_tree, learnings_files.LEGACY_REL) + sum(
-                x["base"] for x in rows
-            )
-            total_now = legacy_now_size + sum(x["now"] for x in rows)
-            grew = total_now > total_base
-            base_label = total_base
-        if over and grew:
-            if r["name"] == learnings_files.CORE_NAME:
-                remedy = (
-                    "pay in this commit by merging or retiring a rule, or by moving "
-                    "a path-scoped rule to an area file. core.md's cap is raised only "
-                    "by the owner (`owner_approved:` on "
-                    f"`{_LEARNINGS_BUDGETS_KEY}.core.md`)"
+            legacy_now = project_dir / learnings_files.LEGACY_REL
+            legacy_now_size = legacy_now.stat().st_size if legacy_now.is_file() else 0
+            total_base = legacy.size + sum(x["base"] for x in rows)
+            if legacy.state == learnings_files.START_RECORD:
+                from . import learnings_migrate  # noqa: PLC0415 — lazy; only a migration session asks
+
+                # A file the record holds was not written by the move: plain bytes, as recorded.
+                total_now = rule_text(
+                    legacy_now, learnings_migrate.moved_bytes, legacy_now_size
+                ) + sum(
+                    x["now"] if x["start"] in held else
+                    rule_text(project_dir / x["rel"], learnings_migrate.rule_text_bytes, x["now"])
+                    for x in rows
+                )
+                since = (
+                    f"{total_base}B of rules when this session began, {legacy_rel} included, to "
+                    f"{total_now}B now across every rules file (the layout the migration added "
+                    "is not counted)"
                 )
             else:
-                remedy = (
-                    "pay in this commit by merging or retiring a rule, or by moving one "
-                    f"to another area file. A raise of `{_LEARNINGS_BUDGETS_KEY}."
-                    f"{r['name']}` (with a reason) counts only from the NEXT session, "
-                    "so it cannot pay for this one"
+                total_now = sum(x["now"] for x in rows) + legacy_now_size
+                since = (
+                    f"{total_base}B at the base tree (the commit this session is measured from), "
+                    f"{legacy_rel} included, to {total_now}B now across every rules file (the "
+                    "headings and layout the migration added are counted)"
                 )
-            pending = (
-                " A raise written this interval does not count until the next one."
-                if r["raise_pending"] else ""
-            )
+            grew = total_now > total_base
+            # Moving a rule shrinks core.md and not the total, so the two are said apart.
+            target = f"bring it to {r['budget']}B or less"
+            also = f". Taking {total_now - total_base}B out of that total clears it too"
+        elif over and r["start"] == learnings_files.START_UNKNOWN:
+            # The `no_base` key keeps the Stop hook from heading this "grew this session".
+            findings.append({
+                **_finding(
+                    "learnings-over-budget",
+                    r["rel"],
+                    None,
+                    f"{r['now']}B, over its {r['budget']}B budget. Neither git nor "
+                    f".prawduct/{learnings_files.SESSION_BASE_BASENAME} says what "
+                    "size it was when this session began, so this gate cannot tell whether it "
+                    f"grew. Ask the user to start {fresh}: only they can, and a resume or a "
+                    "compact does not record it. From then on it is charged only if it grows, "
+                    f"and a raise {'committed' if commit_raise else 'declared'} by then counts"
+                    + (f" (the one in {_STATE_REL} does not yet)" if r["raise_pending"] else "")
+                    + (
+                        ". Git has no copy of this file, so a rule cut from it is gone: copy it "
+                        "somewhere first if you instead bring it "
+                        if r["rel"] in no_copy else ". Or bring it "
+                    )
+                    + f"under {r['budget']}B now, by merging, retiring or moving a rule.",
+                ),
+                "no_base": True,
+            })
+            continue
+        if over and grew:
+            key = f"`{_LEARNINGS_BUDGETS_KEY}.{r['name']}`"
+            remedy = f"{target}, by merging or retiring a rule, or by moving "
+            if r["name"] == learnings_files.CORE_NAME:
+                remedy += (
+                    f"a path-scoped rule to an area file{also}. Only the owner raises core.md's cap "
+                    f"(`owner_approved:` on {key})"
+                )
+            else:
+                remedy += "one to another area file"
+                if migration and r["start"] not in held:
+                    remedy += (
+                        f". Rules a migration moves into an area file count as new: {legacy_rel} "
+                        "is credited to core.md alone"
+                    )
+            commit_first = "commit it, then start" if commit_raise else "start"
+            if not r["raise_pending"]:
+                pending = (
+                    f" A raise of {key}, with a reason, cannot pay for this session: it counts "
+                    f"from the next one ({commit_first} {fresh})."
+                )
+            elif not budgets_recorded:
+                pending = (
+                    f" The budgets in {_STATE_REL} were not recorded when this session began, "
+                    f"so the raise in it does not count until the next one: {commit_first} {fresh}."
+                )
+            else:
+                pending = (
+                    f" The raise in {_STATE_REL} was not "
+                    f"{'committed' if commit_raise else 'there'} when this session began, so it "
+                    f"does not count until the next one: {commit_first} {fresh}."
+                )
             findings.append(
                 _finding(
                     "learnings-over-budget",
                     r["rel"],
                     None,
                     f"{r['now']}B, over its {r['budget']}B budget and grown from "
-                    f"{base_label}B at the base tree — {remedy}.{pending}",
+                    f"{since} — {remedy}.{pending}",
                 )
             )
     return findings, unchecked, no_answer

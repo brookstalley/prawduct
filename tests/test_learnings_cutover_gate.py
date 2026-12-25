@@ -34,6 +34,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 _ROOT = Path(__file__).resolve().parent.parent / "plugin"
 
 sys.path.insert(0, str(_ROOT))
@@ -133,6 +135,44 @@ def _touch_doc(repo: Path) -> None:
 def _stop(repo: Path, capsys) -> tuple[int, str]:
     rc = _hook.cmd_stop(repo, {})
     return rc, capsys.readouterr().err
+
+
+class TestEveryBlockSaysHowToReportAWrongGate:
+    """Whichever gate blocked, and whether or not it can be waived: an agent facing
+    a false block is told what to do about it, once."""
+
+    @pytest.mark.parametrize(
+        ("gate", "waivable"),
+        [("learnings-unmigrated", True), ("learnings-over-budget", False), ("unknown-host", False)],
+    )
+    def test_the_paragraph_is_there_once_after_what_blocked(
+        self, tmp_path, capsys, monkeypatch, gate, waivable
+    ):
+        repo = _repo(tmp_path)
+        _touch_code(repo)
+        if gate == "learnings-unmigrated":
+            _legacy(repo)
+        elif gate == "learnings-over-budget":
+            _rules(repo)
+            (repo / ".claude" / "rules" / "learnings" / "core.md").write_text("x" * 20_000)
+        else:
+            monkeypatch.setenv("PRAWDUCT_HOST", "bogus")
+
+        rc, err = _stop(repo, capsys)
+        assert rc == 2 and f"gate: {gate}" in err
+        assert err.count(_hook.STOP_BLOCK_REPORTING) == 1 == err.count("/prawduct:report-bug")
+        before, after = err.split(_hook.STOP_BLOCK_REPORTING)
+        assert "gate: " in before and "gate: " not in after
+        assert ("Escape hatch" in before, "Escape hatch" in after) == (waivable, False)
+        assert "ADVISORIES" not in before
+
+    def test_it_grants_the_report_and_not_a_way_past_the_block(self):
+        """The opening asks for only what the items ask, so the report is allowed by
+        name; and a reader must not take it for a waiver."""
+        assert "Do only what the items below ask" in _hook.STOP_BLOCK_ANSWER
+        said = " ".join(_hook.STOP_BLOCK_REPORTING.split())
+        assert "You may do that as well as what the items ask" in said
+        assert "Reporting does not lift the block" in said
 
 
 class TestTheFloorFires:
@@ -719,7 +759,8 @@ class TestTheBudgetBlockerIsDerivedFromItsFindings:
         rc, err = _stop(repo, capsys)
         assert rc == 2
         assert BUDGET_UNREASONED in err
-        assert "the fix is one `reason:` line" in err
+        assert "the fix is one `reason:` line, or deleting the entry" in err
+        assert "raises a budget" not in err
         # The over-budget diagnosis must not appear: no file is over anything.
         assert BUDGET_OVER not in err
         assert "grew this session" not in err
@@ -754,6 +795,23 @@ class TestTheBudgetBlockerIsDerivedFromItsFindings:
         assert BUDGET_OVER in err
         assert "gate: learnings-over-budget" in err
         assert BUDGET_UNREASONED not in err
+
+    def test_the_owner_is_offered_only_where_the_owner_can_help(self, tmp_path, capsys):
+        """core.md alone waits on the owner, and an area file is not loaded by every
+        session: neither is said of one."""
+        repo = _repo(tmp_path)
+        _rules(repo, "core.md", "area.md")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "corpus")
+        _base_tree(repo)
+        d = repo / ".claude" / "rules" / "learnings"
+        (d / "area.md").write_text("x" * (17 * 1024))
+        _rc, area = _stop(repo, capsys)
+        assert BUDGET_OVER in area
+        assert "owner" not in area and "Every session" not in area
+        (d / "core.md").write_text("x" * (17 * 1024))
+        _rc, both = _stop(repo, capsys)
+        assert "or ask the owner" in both
 
     def test_both_checks_at_once_render_as_two_blockers(self, tmp_path, capsys):
         repo = _repo(tmp_path)

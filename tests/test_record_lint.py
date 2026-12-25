@@ -565,6 +565,7 @@ class TestLearningsBudget:
         """
         repo = _make_repo(tmp_path)
         base = _tree(repo)
+        record_lint.record_session_base(repo, repo / ".prawduct", base)
         _rules_file(repo, "critic.md", _BUDGET + 1)
 
         findings = _checks(self._lint_budget(repo, base), "learnings-over-budget")
@@ -609,6 +610,7 @@ class TestLearningsBudget:
         legacy.parent.mkdir(parents=True, exist_ok=True)
         legacy.write_text("# Learnings\n" + ("- rule\n" * 3000))
         base = _commit(repo, "legacy corpus")
+        record_lint.record_session_base(repo, repo / ".prawduct", base)
         _rules_file(repo, "critic.md", _BUDGET + 1)
 
         findings = _checks(self._lint_budget(repo, base), "learnings-over-budget")

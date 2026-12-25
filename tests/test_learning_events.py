@@ -45,6 +45,7 @@ _loader.exec_module(_hook)
 from lib import critic_consolidate as cc  # noqa: E402
 from lib import learnings_files as lf  # noqa: E402
 from lib import ledger  # noqa: E402
+from lib import record_lint  # noqa: E402
 from lib import telemetry  # noqa: E402
 from _hook_inproc import run_hook  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
@@ -105,9 +106,11 @@ def _repo(tmp_path: Path, *, rules: tuple[str, ...] = ()) -> Path:
 
 
 def _base_tree(repo: Path) -> None:
-    """Record the session base tree the way `cmd_clear` does at session start."""
+    """Record the session's base, the tree and what it does not hold, the way
+    `cmd_clear` does at session start."""
     out = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
     (repo / ".prawduct" / ".session-base-tree").write_text(out)
+    record_lint.record_session_base(repo, repo / ".prawduct", out)
 
 
 def _write_rules(repo: Path, *rules: str) -> None:
@@ -230,6 +233,16 @@ class TestStopRecordsRulesWritten:
         assert len(events) == 1
         assert events[0]["learning"]["file"] == f"{lf.RULES_DIR_REL}/area.md"
         assert events[0]["learning"]["unit_hash"] == lf.unit_hash(RULE_B)
+
+    def test_a_tracked_corpus_needs_no_session_record(self, tmp_path, capsys):
+        """What a session already open when the plugin updated has: git's base tree
+        answers for the old rules, so the new one is still counted."""
+        repo = _repo(tmp_path, rules=(RULE_A,))
+        (repo / ".prawduct" / lf.SESSION_BASE_BASENAME).unlink()
+        _write_rules(repo, RULE_A, RULE_B)
+        _stop(repo, capsys)
+        written = [e["learning"]["unit_hash"] for e in _events(repo, "learning.written")]
+        assert written == [lf.unit_hash(RULE_B)]
 
     def test_no_marker_records_nothing_and_says_so_in_the_budget_message(
         self, tmp_path, capsys

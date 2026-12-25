@@ -92,6 +92,7 @@ SESSION_EVIDENCE = (
     ".session-start",
     ".session-git-baseline",
     ".session-base-tree",
+    ".session-learnings-base.json",
     ".gates-waived",
 )
 
@@ -115,6 +116,7 @@ def _seed_session(tmp_path: Path) -> Path:
     (prawduct / ".session-start").write_text("2026-07-27T06:00:00Z")
     (prawduct / ".session-git-baseline").write_text(" M some/file.py\n")
     (prawduct / ".session-base-tree").write_text("a" * 40)
+    (prawduct / ".session-learnings-base.json").write_text("the start of this session")
     (prawduct / ".gates-waived").write_text('{"critic": "doc-only"}')
     return prawduct
 

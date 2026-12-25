@@ -185,6 +185,9 @@ GITIGNORE_ENTRIES = [
     ".prawduct/.session-base-tree",
     ".prawduct/.session-git-baseline",
     ".prawduct/.session-handoff.md",
+    # What git's base tree cannot say about the session's start for the learnings
+    # size cap (`record_lint.record_session_base`).
+    ".prawduct/.session-learnings-base.json",
     ".prawduct/.session-reflected",
     ".prawduct/.session-start",
     ".prawduct/.subagent-briefing.md",

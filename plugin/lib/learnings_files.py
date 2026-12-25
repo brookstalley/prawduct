@@ -36,12 +36,14 @@ are driven from.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import subprocess
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 #: The rules directory, repo-relative. Named ``learnings/`` rather than a flat
 #: prefix under ``.claude/rules/`` so a repo's own hand-written rules files stay
@@ -81,6 +83,10 @@ RULE_LINE_MAX = 250
 #: override counts only with an ``owner_approved:`` date, because six
 #: agent-authored raises in five days is what "raise with a reason" measured to be.
 CORE_CAP_KB = 12
+
+#: An area file's default ceiling, in KB. It loads only on a matching read, so it is
+#: larger than core.md's and a ``learnings_budgets`` entry with a reason raises it.
+AREA_CAP_KB = 16
 
 #: What a scaffolded ``core.md`` opens with. The instruction is here rather
 #: than in a pointer because this file is the one thing every session reads. It
@@ -479,6 +485,195 @@ def resolve(project_dir: str | Path) -> Layout:
     ]
     files = ([core] if core is not None else []) + [a.path for a in areas]
     return Layout(state=state, core=core, areas=areas, files=files)
+
+
+#: What git's base tree cannot say about the session's start, under
+#: ``.prawduct/``; written by ``record_lint.record_session_base``. A file of its own
+#: because every file the boundary already rewrites is read whole as one value: a
+#: timestamp, a tree id, or the lines of a ``git status``. Its readers are here
+#: rather than beside its writer because every Stop needs them, and this module is
+#: already loaded there.
+SESSION_BASE_BASENAME = ".session-learnings-base.json"
+SESSION_BASE_SCHEMA = 3
+
+
+def path_digest(name: str) -> str:
+    """How the session record refers to a file: by the sha256 of its repo-relative
+    path, or of its bare name where a budget is declared by name. A repo whose
+    ``.gitignore`` does not list the record yet commits it with ``git add -A``, and
+    the names of files it chose to ignore must not go with it."""
+    return hashlib.sha256(name.encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def read_session_base(prawduct_dir: Path) -> "dict | None":
+    """The boundary's record, or ``None`` when there is none this reader can
+    vouch for. One that is unreadable or in an unknown shape is no record: read
+    as an empty one, it would claim that every rules file is new."""
+    try:
+        record = json.loads(
+            (prawduct_dir / SESSION_BASE_BASENAME).read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict) or record.get("schema") != SESSION_BASE_SCHEMA:
+        return None
+
+    def texts(value: object) -> bool:
+        return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+    sizes, units, budgets = (record.get(key) for key in ("sizes", "units", "budgets"))
+    if not (
+        isinstance(sizes, dict)
+        and all(size is None or type(size) is int for size in sizes.values())
+        and isinstance(units, dict)
+        and all(hashes is None or texts(hashes) for hashes in units.values())
+        and texts(record.get("in_base_tree"))
+        and (
+            budgets is None
+            or isinstance(budgets, dict) and all(isinstance(e, dict) for e in budgets.values())
+        )
+    ):
+        return None
+    return record
+
+
+#: The four answers to "what was this rules file when the session began?".
+START_TREE = "tree"  # git's base tree holds it
+START_RECORD = "record"  # the boundary's record sized it, because the tree does not
+START_NEW = "new"  # a usable record and the tree both lack it: created this session
+START_UNKNOWN = "unknown"  # neither can say, whatever git tracks now
+
+
+class SessionStart(NamedTuple):
+    state: str
+    #: Bytes when the session began; ``None`` when unknown, or when the base tree
+    #: holds it and the caller did not ask for that tree.
+    size: "int | None"
+    #: The rule hashes the record adds to the base tree's; ``None`` when nobody
+    #: knows which rules the file held, so none of its rules may be called new.
+    units: "tuple[str, ...] | None"
+
+
+def tree_sizes(project_dir: Path, tree: str, rels: "list[str]") -> "dict[str, int]":
+    """The byte size of each of ``rels`` that ``tree`` holds, from one git call
+    however many are asked: session start runs this. Raises ``OSError`` when git
+    cannot say, since a guess would pass for what the session began with. Read
+    NUL-delimited, so a newline in one file's name cannot shift another's answer.
+    """
+    if not rels:
+        return {}
+    from . import evidence  # noqa: PLC0415 — lazy; a quiet Stop asks no tree
+
+    rc, out, err = evidence.run_git(
+        project_dir, "ls-tree", "-l", "-z", "--full-tree", tree, "--", *rels, strip=False,
+    )
+    if rc != 0:
+        raise OSError(f"git could not read the base tree {tree[:12]}: {err.strip() or 'no answer'}")
+    sizes = {}
+    for entry in out.split("\0"):
+        meta, _, rel = entry.partition("\t")  # `<mode> <type> <id> <size>`, then the name
+        if meta.split()[1:2] == ["blob"]:
+            sizes[rel] = int(meta.split()[3])
+    return sizes
+
+
+def session_starts(
+    project_dir: Path, record: "dict | None", rels: "list[str]", tree: str = ""
+) -> "tuple[dict[str, SessionStart], str]":
+    """``(starts, git_error)``: what each of ``rels`` was when the session began.
+    The ONE place that is worked out, so the Stop trigger, the size check and the
+    telemetry cannot disagree. ``tree`` is the base tree, asked with one git call;
+    without it, the record alone says which files that tree holds.
+
+    A git failure is not an answer. When the tree cannot be read, ``git_error``
+    says why and the files only it could answer for are LEFT OUT of ``starts``:
+    those the record says it holds, or every file when there is no record. The
+    caller reports those unchecked, and never as unknown.
+
+    What git tracks NOW is never asked. A file staged or committed since is still
+    one nobody can vouch for, and calling it new would charge or log its whole
+    corpus to a session that edited none of it. Nor is a file called new while the
+    legacy corpus has no answer: it may be that corpus, moved.
+    """
+    held, git_error = {}, ""
+    if tree:
+        try:
+            held = tree_sizes(project_dir, tree, rels)
+        except OSError as exc:
+            git_error = str(exc)
+    unknown = SessionStart(START_UNKNOWN, None, None)
+    legacy = path_digest(LEGACY_REL)
+    starts = {}
+    for rel in rels:
+        digest = path_digest(rel)
+        if rel in held:
+            starts[rel] = SessionStart(START_TREE, held[rel], ())
+        elif record is None:
+            if not git_error:
+                starts[rel] = unknown
+        elif digest in record["in_base_tree"]:
+            if not git_error:
+                starts[rel] = unknown if tree else SessionStart(START_TREE, None, ())
+        elif digest in record["sizes"]:
+            size, units = record["sizes"][digest], record["units"].get(digest)
+            starts[rel] = unknown if size is None else SessionStart(
+                START_RECORD, size, None if units is None else tuple(units)
+            )
+        elif record["sizes"].get(legacy, 0) is None:
+            starts[rel] = unknown
+        elif not (git_error and legacy in record["in_base_tree"]):
+            starts[rel] = SessionStart(START_NEW, 0, ())
+    return starts, git_error
+
+
+def untracked(project_dir: Path, rels: "list[str]") -> "set[str]":
+    """The ``rels`` git does not track now, ignored or not, from one git call; none
+    when nothing is asked. All of them when git cannot answer, so a caller never
+    takes git as holding a copy it did not vouch for. It says nothing about the
+    session's start (:func:`session_starts`)."""
+    if not rels:
+        return set()
+    try:
+        listed = subprocess.run(  # noqa: S603 — list-form argv, no shell (project preference)
+            ["git", "ls-files", "-z", "--", *rels], cwd=str(project_dir),
+            capture_output=True, timeout=30, encoding="utf-8", errors="surrogateescape",
+        )
+    except (OSError, subprocess.SubprocessError):
+        return set(rels)
+    return set(rels) - (set(listed.stdout.split("\0")) if listed.returncode == 0 else set())
+
+
+def untracked_rules_owe_check(project_dir: Path, prawduct_dir: Path, files: "list[Path]") -> bool:
+    """Whether a rules file git does not track gives Stop a reason to run the size
+    check. ``git status`` never lists an ignored file, so nothing else shows that a
+    session grew one. It decides whether the check runs, never what it answers.
+
+    By :func:`session_starts`: a file whose start is known owes it at another size;
+    one whose start is unknown owes it over its DEFAULT ceiling. Growth cannot be
+    ruled out there, and the next boundary would record the grown size as the base,
+    so silence would pass it for good. A lower ceiling declared in project-state is
+    not seen by this test: that would read the file on every quiet Stop.
+
+    Every Stop asks, so an unchanged corpus costs a read and a stat per file, and
+    git is asked, once, only about files that meet the above. When git cannot
+    answer, the check runs.
+    """
+    paths = {path.relative_to(project_dir).as_posix(): path for path in files}
+    record = read_session_base(prawduct_dir)
+    asked = []
+    for rel, start in session_starts(project_dir, record, list(paths))[0].items():
+        if start.state == START_TREE:
+            continue
+        cap_kb = CORE_CAP_KB if paths[rel].name == CORE_NAME else AREA_CAP_KB
+        try:
+            size = paths[rel].stat().st_size
+        except OSError:
+            asked.append(rel)
+            continue
+        if size > cap_kb * 1024 if start.state == START_UNKNOWN else size != start.size:
+            asked.append(rel)
+    # One git tracks is left to the session's own span, which shows what was written.
+    return bool(untracked(project_dir, asked))
 
 
 def scaffold_core(project_dir: str | Path) -> Path:

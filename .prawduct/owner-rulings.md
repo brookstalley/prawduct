@@ -27,6 +27,51 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-25 (#1394: the migration-session limit, and what the learnings gate does when git cannot answer).**
+"Yes to all", answering two asks, each put as a choice with a recommendation:
+(1) "#1394: accept the migration-session cases as a stated limit, or have the migration logic reworked next?", recommended
+accept, with the cases stated: in a session that folds an old `.prawduct/learnings.md` into the new layout while there is no
+session record, the gate can call the move growth; two of the three cases behave the same on `develop`; a miss costs one
+wrong block message or one session's growth uncharged; the rework would be its own change under #1402.
+(2) "#1394: when git itself cannot answer the size query, should the learnings gate report the file as unchecked in a note (as
+built), or block?", recommended the note, with the cost stated: rules can grow unchecked in a session where git is failing,
+which includes the no-record case the owner's ruling of the same day would otherwise block.
+Landed: (1) as the accept recorded on that review finding and in the Goals of
+`.prawduct/artifacts/build-plan-untracked-learnings-base.md`; (2) as a ruling beneath "Authority fails closed" in
+`.prawduct/artifacts/architecture.md` § Direction and in that plan's disposition of the norm.
+My reading, kept apart from the words: "yes" to a choice between two options is taken as yes to the recommended one in
+each, as the owner's "Yes to all" earlier that day was. So (1) is accept the limit, with the rework left on #1402 and not
+scheduled, and (2) is the note.
+
+**2026-12-25 (the four asks on #1394 and #1398; what a gate's block must give an agent).**
+"Yes to all, making sure that the gates provide enough context for an agent to understand what to do, or to file issues if
+prawduct is wrong", answering four asks:
+(1) #1394: "Is the session-start record the right base for a file git doesn't track?", recommended yes. Ruled yes.
+(2) #1394: "Should the gate block when there is no record?", recommended block, with the cost stated: a session with no
+record and an ignored rules file over the default cap is blocked at Stop, even if it changed nothing, until a fresh session
+or `/clear`, where the reporter had asked for that case to say so without blocking. Ruled yes, it blocks.
+(3) #1398: "Build the archive of settled reviews now, or ship the parse-once fix and wait?", recommended wait, and revisit
+when a store reaches 100 MB or one parse takes half a second. Ruled wait. The design's four further decisions were not asked.
+(4) #1398: "Stop writing the record-check results onto each review fact?", recommended stop, with the loss stated: what that
+check said at an old review can no longer be asked. Ruled stop.
+Landed: (1) and (2) in the Goals of `.prawduct/artifacts/build-plan-untracked-learnings-base.md`, answering review finding
+R-4; (3) on #1398 and in `documentation/issues/1398-design.md`; (4) as Chunk 02 of
+`.prawduct/artifacts/build-plan-evidence-read-cost.md`. The condition landed as a norm in
+`.prawduct/artifacts/observability-strategy.md` § Direction and in the learnings gate's block text.
+My reading, kept apart from the words: the condition rides on all four but bears first on (2), a block an agent meets with
+nothing changed. I read "the gates" as every gate that can block, not only the learnings gate, so the norm is written for
+all of them and born in transition: the learnings gate's blocks are brought to it in this change, and the others have not
+been checked against it.
+
+**2026-12-25 (#1398, the evidence store's read cost, goes to a second delegate).**
+"Please launch another opus/high subagent to triage and address the recent incoming issue for evidence store size". Landed
+on #1398.
+My reading, kept apart from the words: the issue is #1398, the only incoming report about the store's size. "Triage and
+address" is taken in three parts, for one Opus-class delegate at high effort: check the report against the code and this
+repo's own store; build what makes a gate read less without changing anything stored; and bring back a design, marked
+proposed, for anything that changes what the store holds or where. The last part is not built without the owner, because
+every gate in every governed repo reads that file and it travels between clones.
+
 **2026-12-25 (#1394 is fixed now, by a delegate).**
 "Please launch an opus/high subagent to fix 1394", said after the triage above staged #1394 `design` and named the two
 decisions a fix needs. Landed on #1394 and in `.prawduct/artifacts/build-plan-untracked-learnings-base.md`.

@@ -391,8 +391,21 @@ STOP_BLOCK_ANSWER = (
 
 def _stop_block_opening() -> list[str]:
     """The lines every Stop block reason starts with: the heading and
-    :data:`STOP_BLOCK_ANSWER`. The one owner, so no block can leave it out."""
+    :data:`STOP_BLOCK_ANSWER`. The one owner for :func:`_stop_block_reason`, which
+    every block a gate raises goes through. The block for a crashed Stop under the
+    experimental Codex host does not: ``main`` writes its own text."""
     return ["", "BLOCKED — resolve before ending session:", STOP_BLOCK_ANSWER, ""]
+
+
+#: How to answer a gate that is itself wrong, said once in every block a gate raises, after
+#: the blockers and how to waive them. Without it an agent facing a false block has
+#: only the ask it cannot meet, and prawduct never hears of it. It grants the report
+#: by name because :data:`STOP_BLOCK_ANSWER` asks for nothing but the items.
+STOP_BLOCK_REPORTING = (
+    "  If a gate above is wrong (it misreads this repo, or what it asks cannot be done),\n"
+    "  tell the user what you saw and report it with `/prawduct:report-bug`. You may do that\n"
+    "  as well as what the items ask. Reporting does not lift the block.\n"
+)
 
 
 def _stop_advisories_in_block(advisories: list[str]) -> list[str]:
@@ -890,14 +903,16 @@ def _stop_block_reason(
     blockers: list[str], waivers: dict, advisory_lines: list[str],
     canary_findings: "list[str] | tuple" = (), *, review_pending: bool = False,
 ) -> str:
-    """A blocking Stop's whole reason, for every host: the opening, the
-    blockers, how to waive them, then what does not block (``advisory_lines``,
+    """A blocking Stop's whole reason, for every host and every gate: the opening,
+    the blockers, how to waive them, how to report a wrong one
+    (:data:`STOP_BLOCK_REPORTING`), then what does not block (``advisory_lines``,
     from :func:`_stop_advisories_in_block`)."""
     reason = _stop_block_opening()
     reason.extend(blockers)
     footer = _waiver_footer([getattr(b, "gate", None) for b in blockers], review_pending, waivers)
     if footer:
         reason.append(footer)
+    reason.append(STOP_BLOCK_REPORTING)
     reason.extend(advisory_lines)
     # Include canary findings so the model sees them alongside blockers
     if canary_findings:
@@ -1162,6 +1177,7 @@ _SESSION_GITIGNORED_PATHS = (
     ".prawduct/.session-base-tree",
     ".prawduct/.session-git-baseline",
     ".prawduct/.session-handoff.md",
+    ".prawduct/.session-learnings-base.json",
     ".prawduct/.session-reflected",
     ".prawduct/.session-start",
     ".prawduct/.subagent-briefing.md",
@@ -1196,6 +1212,8 @@ _SESSION_RESET_DELETES = (
     ".session-start",
     ".session-git-baseline",
     ".session-base-tree",
+    # A record that outlived its session would vouch for that session's sizes.
+    ".session-learnings-base.json",
     ".gates-waived",
     ".critic-review-dispatch.json",
     # The last run's report and its scope record. Deleted rather than carried,
@@ -1628,15 +1646,15 @@ def _boundary_capture_git_anchors(project_dir: Path, prawduct_dir: Path) -> None
     # Best-effort: on failure (unborn HEAD, git error) the marker stays
     # absent and the gate degrades to a HEAD-tree base at session end
     # (uncommitted-work jurisdiction), which the NOTE names.
+    base_tree = ""
     try:
         tree_proc = subprocess.run(
             ["git", "rev-parse", "HEAD^{tree}"],
             capture_output=True, encoding="utf-8", errors="surrogateescape", cwd=str(project_dir), timeout=10,
         )
         if tree_proc.returncode == 0 and tree_proc.stdout.strip():
-            _core().atomic_write_text(
-                prawduct_dir / ".session-base-tree", tree_proc.stdout.strip()
-            )
+            base_tree = tree_proc.stdout.strip()
+            _core().atomic_write_text(prawduct_dir / ".session-base-tree", base_tree)
         elif baseline is not None:
             print(
                 "NOTE: could not resolve HEAD^{tree} — the session Critic gate "
@@ -1648,6 +1666,19 @@ def _boundary_capture_git_anchors(project_dir: Path, prawduct_dir: Path) -> None
         print(
             f"NOTE: could not write .session-base-tree ({exc}) — the session "
             "Critic gate will see uncommitted work only this session",
+            file=sys.stderr,
+        )
+
+    # The same moment, for the learnings files that tree does not hold: a repo
+    # that ignores them has no other "before" for the size cap to compare with.
+    try:
+        from lib import record_lint  # noqa: PLC0415 — lazy keeps top-level cheap
+        record_lint.record_session_base(project_dir, prawduct_dir, base_tree)
+    except Exception as exc:  # prawduct:allow prawduct/broad-except -- a failed record must never block session start; the cap's gate fails closed without it
+        print(
+            f"NOTE: could not write .session-learnings-base.json ({exc}) — a learnings "
+            "file git does not track that is over its default cap will block this session even "
+            "if unedited, until a fresh session or /clear records it",
             file=sys.stderr,
         )
 
@@ -3407,7 +3438,7 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             f"HOST: {unknown}\n",
             "host",
         )
-        exit_code = host.block("".join(f"{line}\n" for line in [*_stop_block_opening(), blocker]))
+        exit_code = host.block(_stop_block_reason([blocker], {}, []))
         _record_stop_block(project_dir, [blocker])
         return exit_code
     event = host.read_event("stop", stop_input or {})
@@ -3564,16 +3595,21 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     _learnings_rules_dir = ""
     _learnings_both = ""
     _unmigrated_states: tuple[str, ...] = ()
+    _untracked_rules_owe_check = False
     try:
         _lib_root = _plugin_root()
         if _lib_root not in sys.path:
             sys.path.insert(0, _lib_root)
         from lib import learnings_files as _lf  # noqa: PLC0415 — lazy keeps top-level cheap
 
-        _learnings_state = _lf.resolve(project_dir).state
+        _learnings_layout = _lf.resolve(project_dir)
+        _learnings_state = _learnings_layout.state
         _learnings_rules_dir = _lf.RULES_DIR_REL
         _learnings_both = _lf.STATE_BOTH
         _unmigrated_states = (_lf.STATE_LEGACY, _lf.STATE_BOTH)
+        _untracked_rules_owe_check = _lf.untracked_rules_owe_check(
+            project_dir, prawduct_dir, _learnings_layout.files
+        )
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- gate check must not crash session end
         stop_advisories.append(
             f"NOTE: the learnings layout could not be read ({type(exc).__name__}: {exc}).\n"
@@ -3799,8 +3835,11 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
     # then committed into the next session's base tree, `now == base`, and it was
     # never charged again. Bypassable, permanently and silently, by the exact
     # write path the gate exists to govern.
+    #
+    # The same bypass exists for a rules file git ignores, which the span never
+    # shows, so that one has a trigger of its own (`untracked_rules_owe_check`).
     if (
-        (_judgeable_work or _rules_changed)
+        (_judgeable_work or _rules_changed or _untracked_rules_owe_check)
         and _learnings_state
         and _learnings_state not in _unmigrated_states
     ):
@@ -3875,21 +3914,40 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
             _budget_headlines = {
                 "learnings-over-budget": (
                     "LEARNINGS BUDGET (over and grown): a rules file is over its ceiling\n"
-                    "  and grew this session, so the next addition pays before it lands:\n"
+                    "  and grew this session, so the growth is paid for before it ends:\n"
                 ),
                 "learnings-budget-unreasoned": (
                     "LEARNINGS BUDGET (ceiling with no reason): a `learnings_budgets:` entry\n"
-                    "  raises a budget without saying what earned the extra room. Nothing here\n"
-                    "  is about a file's size — the fix is one `reason:` line:\n"
+                    "  declares a budget without saying what earned it. Nothing here is about a\n"
+                    "  file's size — the fix is one `reason:` line, or deleting the entry:\n"
                 ),
             }
-            _by_check: dict[str, list[dict]] = {}
+            # Only core.md's ceiling is the owner's to raise.
+            _core_over = any(
+                _f["check"] == "learnings-over-budget" and _f["path"].endswith("/core.md")
+                for _f in _budget_findings if not _f.get("no_base")
+            )
+            _budget_closings = {
+                "learnings-over-budget": "make the room in this session"
+                + (", or ask the owner" if _core_over else ""),
+                "learnings-budget-unreasoned": "add the reason, or delete the entry",
+            }
+            # `no_base` splits the check: with no record of the session's start,
+            # neither "grew this session" nor the owner's raise is true of it.
+            _by_check: dict[tuple[str, bool], list[dict]] = {}
             for _f in _budget_findings:
-                _by_check.setdefault(_f["check"], []).append(_f)
-            for _check in sorted(_by_check):
+                _by_check.setdefault((_f["check"], bool(_f.get("no_base"))), []).append(_f)
+            for _check, _no_base in sorted(_by_check):
                 _detail = "".join(
-                    f"    - {_f['path']}: {_f['detail']}\n" for _f in _by_check[_check]
+                    f"    - {_f['path']}: {_f['detail']}\n" for _f in _by_check[_check, _no_base]
                 )
+                if _no_base:
+                    blockers.append(_attributed(_check,
+                        "LEARNINGS BUDGET (over, with no record of its size at session start):\n"
+                        + _detail
+                        + "\n  There is no waiver for this gate.\n"
+                    ))
+                    continue
                 # A check this gate has no sentence for still gets a true
                 # one: naming it beats heading it with another check's.
                 _head = _budget_headlines.get(
@@ -3901,17 +3959,17 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                     _head
                     + _detail
                     + "\n"
-                    "  There is no waiver for this gate: pay in this session, or ask the\n"
-                    "  owner. core.md's cap moves only with an `owner_approved:` date.\n"
+                    "  There is no waiver for this gate: "
+                    + _budget_closings.get(_check, "resolve it in this session")
+                    + ".\n"
                 ))
 
         # Telemetry, not a gate: one `learning.written` per rule unit that is
         # new since this session's base revision (`docs/governance-telemetry.md`).
-        # It rides the budget block's own trigger and its own base marker so
-        # that ONE state answers both questions — "did the corpus grow past its
-        # ceiling" and "which rules did this session write" are the same
-        # comparison against the same base, and a second condition here would
-        # let the two disagree about whether the comparison happened.
+        # It rides the budget block's own trigger, and takes the same answer to what
+        # each file was when the session began (`learnings_files.session_starts`).
+        # They differ where that is unknown, because this one must not guess: such
+        # a file still blocks above, and records no event here.
         #
         # BEST-EFFORT, always: this measures something that already happened, so
         # nothing below may change `blockers`, `waiver_notes` or the exit code.
@@ -3959,8 +4017,33 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                     for _lt_base_text in _lt_base_texts
                     for _u in _lt_lf.rule_units(_lt_base_text)
                 }
+                _lt_record = _lt_lf.read_session_base(prawduct_dir)
+                for _lt_hashes in (_lt_record or {}).get("units", {}).values():
+                    _lt_base.update(_lt_hashes or ())
+                _lt_rels = [_p.relative_to(project_dir).as_posix() for _p in _lt_files]
+                _lt_starts, _lt_git_error = _lt_lf.session_starts(
+                    project_dir, _lt_record, _lt_rels, _budget_base,
+                )
+                _lt_unanswered = [_r for _r in _lt_rels if _r not in _lt_starts]
+                if _lt_unanswered:
+                    stop_advisories.append(_LogOnlyAdvisory(
+                        "NOTE: `learning.written` was not recorded for "
+                        f"{len(_lt_unanswered)} rules file(s): {_lt_git_error}"
+                    ))
+                _lt_unknown = [
+                    _r for _r in _lt_rels if _r in _lt_starts and _lt_starts[_r].units is None
+                ]
+                if _lt_unknown:
+                    stop_advisories.append(_LogOnlyAdvisory(
+                        f"NOTE: `learning.written` was not recorded for {len(_lt_unknown)} "
+                        "rules file(s): neither git's base tree nor the session record says "
+                        "what they held when this session began. A fresh session or /clear "
+                        "records it."
+                    ))
                 for _lt_path in _lt_files:
                     _lt_rel = _lt_path.relative_to(project_dir).as_posix()
+                    if _lt_rel in _lt_unknown or _lt_rel in _lt_unanswered:
+                        continue
                     for _lt_unit in _lt_lf.rule_units(
                         _lt_path.read_text(encoding="utf-8")
                     ):

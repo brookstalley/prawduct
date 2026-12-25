@@ -127,6 +127,12 @@ All three nest under a `learning` key, under the same envelope:
   marker there is no base to diff, and then nothing is recorded and the Stop
   hook says so on stderr; that one missing state is also why the budget check
   reports itself unchecked.
+- **The base of a file git does not hold is the session record.** The boundary
+  records the unit hashes of each rules file the base tree has no entry for, and
+  a unit found there is not new. A file neither of them can answer for gets no
+  events at all, even one staged or committed since, and neither does one git
+  failed to answer for. The Stop hook says so on stderr: guessing would log the
+  whole corpus as written.
 - **`session`** is the `.session-start` marker's mtime as UTC ISO
   (`evidence._session_epoch`) — nullable, never invented.
 - **`review_id`** is the review fact's id on `learning.fired`, and `null` on

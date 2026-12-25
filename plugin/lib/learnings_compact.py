@@ -399,8 +399,8 @@ def validate(project_dir: Path, ws: dict) -> Result:
         return res
 
     # Build the files, against the SAME ceilings the Stop gate will apply to
-    # this session (`record_lint.budget_in_force`): the session's base marker,
-    # else HEAD, so a raise not yet in the base is not counted here either.
+    # this session (`record_lint.budget_in_force`), so a raise made since it
+    # began is not counted here either.
     prawduct_dir = project_dir / ".prawduct"
     budgets = record_lint.parse_learnings_budgets(
         record_lint._read_text(prawduct_dir / "project-state.yaml") or ""
@@ -438,8 +438,11 @@ def validate(project_dir: Path, ws: dict) -> Result:
             else:
                 res.refusals.append(
                     f"{name} would be {size}B, over its {limit}B budget: move rules to "
-                    "another area file. A raise of `learnings_budgets` counts only once it "
-                    "was committed before this session began, so this session cannot use one"
+                    "another area file, or shorten, merge or drop some. A raise of "
+                    f"`learnings_budgets.{name}` counts only if it was on record when this "
+                    "session began (committed, or declared by then where git does not hold "
+                    "project-state.yaml). A later one counts after a fresh session or "
+                    "`/clear` (commit it first where git holds that file)"
                 )
                 continue
         res.outputs[_file_rel(name)] = content
