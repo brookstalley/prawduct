@@ -1662,7 +1662,7 @@ def _boundary_capture_git_anchors(project_dir: Path, prawduct_dir: Path) -> None
     except Exception as exc:  # prawduct:allow prawduct/broad-except -- a failed record must never block session start; the cap's gate fails closed without it
         print(
             f"NOTE: could not write .session-learnings-base.json ({exc}) — a learnings "
-            "file git ignores that is over its default cap will block this session even "
+            "file git does not track that is over its default cap will block this session even "
             "if unedited, until a fresh session or /clear records it",
             file=sys.stderr,
         )
@@ -3944,8 +3944,8 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
         # It rides the budget block's own trigger, and asks the same two
         # witnesses of the session's start: git's base tree for a file it holds,
         # the boundary's record for one it does not. They differ where neither
-        # can say, because this one must not guess: an ignored file with nothing
-        # recorded is still charged above, and records no event here.
+        # can say, because this one must not guess: an untracked file with nothing
+        # recorded still blocks above, and records no event here.
         #
         # BEST-EFFORT, always: this measures something that already happened, so
         # nothing below may change `blockers`, `waiver_notes` or the exit code.
@@ -3996,16 +3996,18 @@ def cmd_stop(project_dir: Path, stop_input: dict | None = None) -> int:
                 _lt_record = _lt_lf.read_session_base(prawduct_dir)
                 for _lt_hashes in (_lt_record or {}).get("units", {}).values():
                     _lt_base.update(_lt_hashes or ())
-                # A file git tracks is never one of these: `check-ignore` reads
-                # the index, and a tracked file is answered by the base tree.
-                _lt_no_base = _gitstate().git_paths_ignored(project_dir, [
+                # Files nothing answers for. One git tracks is not among them: the
+                # base tree holds it, or it arrived since and is new. When git
+                # cannot say which it tracks, every one asked about is.
+                _lt_no_base = _lt_lf.untracked(project_dir, [
                     _r for _r in (_p.relative_to(project_dir).as_posix() for _p in _lt_files)
                     if _lt_lf.at_session_start(_lt_record, _r, "units", ()) is None
+                    and _lt_lf.path_digest(_r) not in (_lt_record or {}).get("in_base_tree", ())
                 ])
                 if _lt_no_base:
                     stop_advisories.append(_LogOnlyAdvisory(
                         f"NOTE: `learning.written` was not recorded for {len(_lt_no_base)} "
-                        "rules file(s) git ignores: nothing recorded what they held when "
+                        "rules file(s) git does not track: nothing recorded what they held when "
                         "this session began. A fresh session or /clear records it."
                     ))
                 for _lt_path in _lt_files:

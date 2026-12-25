@@ -480,6 +480,8 @@ def record_session_base(project_dir: Path, prawduct_dir: Path, base_tree: str) -
 
     - ``sizes`` and ``units``: the byte size and rule hashes of each rules file it has
       no entry for, and of the legacy corpus file, which a migration moves into them.
+      That file's size is of the text the migration carries over
+      (``learnings_migrate.moved_bytes``), the one size the files it becomes can match.
     - ``in_base_tree``: the files it does hold, so Stop can tell a new file from a
       tracked one without asking git (:func:`learnings_files.untracked_rules_owe_check`).
     - ``budgets``: the ceilings declared, when it has no entry for project-state.
@@ -512,11 +514,16 @@ def record_session_base(project_dir: Path, prawduct_dir: Path, base_tree: str) -
     for rel, path in files.items():
         if rel not in absent:
             continue
-        try:
-            sizes[digest(rel)] = path.stat().st_size
-        except OSError:
-            sizes[digest(rel)] = None
         text = _read_text(path)
+        if rel == learnings_files.LEGACY_REL:
+            from . import learnings_migrate  # noqa: PLC0415 — lazy; only a repo that owes a migration pays
+
+            sizes[digest(rel)] = None if text is None else learnings_migrate.moved_bytes(text)
+        else:
+            try:
+                sizes[digest(rel)] = path.stat().st_size
+            except OSError:
+                sizes[digest(rel)] = None
         units[digest(rel)] = None if text is None else sorted(
             {learnings_files.unit_hash(unit) for unit in learnings_files.rule_units(text)}
         )
@@ -538,27 +545,6 @@ def record_session_base(project_dir: Path, prawduct_dir: Path, base_tree: str) -
             "in_base_tree": sorted(digest(rel) for rel in files if rel not in absent),
             "budgets": budgets,
         }) + "\n",
-    )
-
-
-def _migration_layout(text: str) -> int:
-    """The bytes of a migrated rules file that are ``learnings-migrate``'s layout
-    and not the corpus it moved: frontmatter, core.md's header, its banner, blank
-    lines and heading markers. Without this every migration would read as growth.
-    It errs toward not charging: the legacy file's own blank lines stay in the total
-    this is compared with."""
-    from . import learnings_migrate  # noqa: PLC0415 — lazy; only a migration session asks
-
-    body = learnings_files.parse_frontmatter(text)[1].replace(
-        learnings_files.CORE_HEADER.rstrip("\n"), "", 1
-    )
-    moved = [
-        line.lstrip("#") for line in body.split("\n")
-        if line.strip() and line != f"## {learnings_migrate.UNSORTED_HEADING}"
-    ]
-    kept = "\n".join([*moved, ""])
-    return sum(
-        sign * len(part.encode("utf-8", "surrogateescape")) for sign, part in ((1, text), (-1, kept))
     )
 
 
@@ -601,8 +587,9 @@ def _check_learnings_budget(
     **The migration session** is the one whose base holds the legacy
     ``.prawduct/learnings.md`` and no ``core.md``. The corpus moved, it did not
     grow, so ``core.md`` is judged against the corpus TOTAL at base. Where the
-    boundary's record held the legacy file, the layout the command adds is not counted
-    (:func:`_migration_layout`); a tracked one is judged on plain bytes. That applies
+    boundary's record held the legacy file, both totals are of rule text
+    (``learnings_migrate.rule_text_bytes``), because the command's own layout makes
+    the new files bigger; a tracked one is judged on plain bytes. That applies
     only to that session: a per-file credit measured against the legacy file let
     discodon's core.md grow 47KB before it registered.
 
@@ -612,8 +599,9 @@ def _check_learnings_budget(
 
     **A file the base tree has no entry for** is measured against the boundary's
     record (:func:`record_session_base`); one that record does not name is new. With
-    no record, a file git ignores has no base at all: over its ceiling it is still a
-    finding, because a gate that cannot tell must not pass, and the finding says so.
+    no record, a file git does not track, ignored or not, has no base at all: over its
+    ceiling it is still a finding, because a gate that cannot tell must not pass, and
+    the finding says so.
     """
     findings: list[dict] = []
     unchecked: list[str] = []
@@ -691,7 +679,8 @@ def _check_learnings_budget(
     record = learnings_files.read_session_base(prawduct_dir)
 
     core_rel = f"{learnings_files.RULES_DIR_REL}/{learnings_files.CORE_NAME}"
-    # The legacy corpus file's size when the interval began; None when there was none.
+    # The legacy corpus file's size when the interval began, None when there was none:
+    # its rule text where the record says it, its plain bytes where the base tree does.
     legacy_rel = learnings_files.LEGACY_REL
     legacy_base = None
     legacy_recorded = legacy_unsized = False
@@ -752,7 +741,7 @@ def _check_learnings_budget(
         and _git_text(project_dir, base_tree, state_rel) is None
     ):
         unwitnessed.append(state_rel)
-    ignored = gitstate.git_paths_ignored(project_dir, unwitnessed)
+    no_base = learnings_files.untracked(project_dir, unwitnessed)
 
     for r in rows:
         grew = r["now"] > r["base"]
@@ -761,23 +750,29 @@ def _check_learnings_budget(
         if migration and r["rel"] == core_rel:
             # The migration commit: judged on the corpus total. Area files are
             # sized as usual below.
-            legacy_now = learnings_files.LEGACY_REL
-            legacy_now_size = (project_dir / legacy_now).stat().st_size if (
-                project_dir / legacy_now
-            ).is_file() else 0
+            legacy_now = project_dir / learnings_files.LEGACY_REL
             total_base = legacy_base + sum(x["base"] for x in rows)
-            total_now = legacy_now_size + sum(x["now"] for x in rows)
             if legacy_recorded:
-                total_now -= sum(
-                    _migration_layout(_read_text(project_dir / x["rel"]) or "")
-                    for x in rows if not x["at_base"]
+                from . import learnings_migrate  # noqa: PLC0415 — lazy; only a migration session asks
+
+                # A file the record holds was not written by the move: plain bytes, as recorded.
+                total_now = learnings_migrate.moved_bytes(_read_text(legacy_now) or "") + sum(
+                    x["now"] if x["at_base"] else
+                    learnings_migrate.rule_text_bytes(_read_text(project_dir / x["rel"]) or "")
+                    for x in rows
                 )
+                since = (
+                    f"{total_base}B of rules when this session began to {total_now}B, "
+                    "counted across every rules file"
+                )
+            else:
+                total_now = sum(x["now"] for x in rows) + (
+                    legacy_now.stat().st_size if legacy_now.is_file() else 0
+                )
+                since = f"{total_base}B at the base tree"
             grew = total_now > total_base
-            since = f"{total_base}B " + (
-                "when this session began" if legacy_recorded else "at the base tree"
-            )
-        elif over and r["rel"] in ignored:
-            # `no_base` keeps the Stop hook from heading this "grew this session".
+        elif over and r["rel"] in no_base:
+            # The `no_base` key keeps the Stop hook from heading this "grew this session".
             findings.append({
                 **_finding(
                     "learnings-over-budget",
@@ -811,7 +806,7 @@ def _check_learnings_budget(
                 )
             if not r["raise_pending"]:
                 pending = ""
-            elif state_rel in ignored:
+            elif state_rel in no_base:
                 pending = (
                     f" Git does not track {_STATE_REL} and its budgets were not recorded "
                     "when this session began, so the raise in it counts only after "

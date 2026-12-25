@@ -45,6 +45,7 @@ _loader.exec_module(_hook)
 from lib import critic_consolidate as cc  # noqa: E402
 from lib import learnings_files as lf  # noqa: E402
 from lib import ledger  # noqa: E402
+from lib import record_lint  # noqa: E402
 from lib import telemetry  # noqa: E402
 from _hook_inproc import run_hook  # noqa: E402
 from conftest import scrubbed_env  # noqa: E402
@@ -105,9 +106,11 @@ def _repo(tmp_path: Path, *, rules: tuple[str, ...] = ()) -> Path:
 
 
 def _base_tree(repo: Path) -> None:
-    """Record the session base tree the way `cmd_clear` does at session start."""
+    """Record the session's base, the tree and what it does not hold, the way
+    `cmd_clear` does at session start."""
     out = _git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
     (repo / ".prawduct" / ".session-base-tree").write_text(out)
+    record_lint.record_session_base(repo, repo / ".prawduct", out)
 
 
 def _write_rules(repo: Path, *rules: str) -> None:
