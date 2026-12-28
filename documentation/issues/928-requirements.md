@@ -120,6 +120,12 @@ requirements after the contract is proven (R-14).
 
 - **R-11 (must).** A compatibility manifest records supported (Prawduct version × host version)
   pairs; an unsupported pair fails explicitly at session start.
+  **While the adapter is experimental (owner ruling 2026-12-28, `.prawduct/owner-rulings.md`; #1397).**
+  A host below the manifest's minimum, or on its excluded list, halts at session start with both
+  versions named. A host newer than the tested version does not halt: session start says so,
+  naming both versions, and the gates keep running. The host releases faster than this repo, and
+  the manifest widens only with a release, so a halt there would stop every session after a host
+  update. What a *supported* adapter does above its tested version is decided on #928 at promotion.
 - **R-12 (must).** Shared cross-host contract tests run against every adapter; CI runs the
   Claude adapter always and other adapters when their host CLI is available. A test that is
   skipped because a host is absent must say so in its output, not pass (a skip is not a pass).
@@ -166,6 +172,8 @@ Code users install or invoke Prawduct.
   shown live.** Anything short of that is labelled *experimental*. The adapter has one named
   maintainer, and it is demoted to experimental when it falls a set number of host releases
   behind without an update (the number is set at design).
+  **The number, set 2026-12-28 (owner ruling, `.prawduct/owner-rulings.md`; #1397's design).**
+  Six stable minor releases of the host. Patch releases and prereleases do not count.
 
 ## Decisions (owner, 2026-10-10): rulings on the inventory
 

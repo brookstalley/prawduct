@@ -27,6 +27,42 @@
 
      Newest first. Plain prose; nothing parses this file. -->
 
+**2026-12-28 (the Codex adapter's Phase 2 and Phase 3 designs, #1396 and #1397).**
+"yes to all recommendations", answering thirteen asks put with a status report on Codex support: the maintainer's six on
+#1396, his five on #1397, and two the agent added. Each ask carried one recommendation, and these are what was ruled.
+On #1396 (Phase 2, the Critic gate under Codex):
+(1) A missing Python 3.14 at a Codex Stop stays non-blocking, as on Claude, with SessionStart saying governance is off.
+(2) A Codex reviewer gets no model override: the dispatcher passes the builder session's model, the review fact records it,
+and there is no config key until cost shows a need.
+(3) The paired native review is off under Codex, as a host capability in `host.py` and not a `codex` test inside consolidation.
+(4) `onFailure: "block"` on the Codex Stop hook, after the stdout fix, with missing Python as the one named non-blocking case,
+and only if the live run shows how a user gets out of a Stop that keeps failing.
+(5) The area-learnings helper imports `lib/learnings_files.py`; `learnings-files --json` does not grow the globs.
+(6) The reviewer runs in a read-only sandbox and the dispatcher writes its findings file.
+On #1397 (Phase 3, install, trust and upgrade):
+(7) The plugin id is `prawduct-codex@prawduct`.
+(8) D-4's number is 6: a supported adapter that falls 6 stable Codex minors behind drops to experimental.
+(9) The canonical `plugin/` is found through Codex's marketplace snapshot, with the version lock and doctor's cross-check.
+(10) Doctor reads hook trust from Codex's experimental `app-server` `hooks/list` call, falling back to `not-verified`.
+(11) A two-line "experimental" Codex pointer goes in the root `README.md`, and Codex's forked-session start is a follow-up.
+The agent's two:
+(12) Asked: "When Codex is newer than the tested version, halt the session, or warn and keep governing?" Ruled as recommended:
+halt below the minimum or on an excluded version; above the tested version, warn at session start and keep the gates running
+while the adapter is experimental. The basis stated: the design pins one Codex minor and halts on a mismatch, Codex shipped 8
+minors in the 21 days to 2026-12-23, and the range widens only with a prawduct release. A supported adapter's rule stays on #928.
+(13) Asked: "Do these five conditions go in the replies?" Ruled yes. Before any code, a live run shows a reviewer launched from
+inside a builder session, under default sandbox settings, that starts, reaches the model and finishes a full-length review. The
+design says who writes the reviewer's started marker. The core changes land as their own small PR ahead of the adapter PR, with
+the Claude golden test. #1396's acceptance line reads "dispatched from inside the builder session". The maintainer says whether
+the `PreToolUse` hook can deliver area learnings.
+Landed: a reply on each item (#1396 comment 8156065738, #1397 comment 8156067411); both items' acceptance; #1397 at
+`stage:ready`; D-4's number and a note beneath R-11 in `documentation/issues/928-requirements.md`; the forked-session
+follow-up as #1407, assigned to the maintainer.
+My reading, kept apart from the words: the parts of both designs that no ask covered go ahead as written, because the report
+called the main choices right and he ruled on everything it raised. #1396 stays at `stage:design` until the live run is posted,
+since ruling 13 puts that run ahead of any code. Whether the manifest keeps `max_version_exclusive` is the maintainer's choice.
+One correction to the report: it said the design edits `plugin/` in five places, and the count is seven (the reply lists them).
+
 **2026-12-25 (#1398: the store-location lookup stays in PR #1406).**
 "Keep the change in 1406", answering one ask, put as a choice with a recommendation and paraphrased here: review finding R-1
 of `rev-20261225T210556Z-421ad870` said the lookup that remembers where the store is ships on a goal the plan marked
