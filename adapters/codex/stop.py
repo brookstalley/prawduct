@@ -9,7 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import _entry
 from _entry import canonical_plugin, ensure_floor, governed
+from compatibility import evaluate, read_codex_version
 
 
 def _fail(reason: str, project: Path | None = None) -> int:
@@ -28,7 +30,7 @@ def main() -> int:
 
     plugin = canonical_plugin()
     if plugin is None:
-        return _fail(UNAVAILABLE.replace("SessionStart", "Stop"))
+        return _fail(_entry.CANONICAL_PROBLEM or UNAVAILABLE.replace("SessionStart", "Stop"))
     sys.path.insert(0, str(plugin))
     from lib import host
     from lib.gitstate import resolve_project_dir
@@ -44,6 +46,15 @@ def main() -> int:
     project = resolve_project_dir(cwd, Path(cwd))
     if not (project / ".prawduct").is_dir():
         return 0
+    try:
+        manifest = (Path(__file__).resolve().parent / "compatibility.json").read_text(encoding="utf-8")
+        prawduct_version = (plugin / "VERSION").read_text(encoding="utf-8").strip()
+        compatibility = evaluate(manifest, prawduct_version, read_codex_version())
+    except (OSError, UnicodeDecodeError) as exc:
+        compatibility = {"status": "incompatible", "message":
+                         f"Prawduct compatibility data is unavailable; observed Codex unavailable ({type(exc).__name__})."}
+    if compatibility["status"] == "incompatible":
+        return _fail(compatibility["message"], project)
     env = os.environ.copy()
     env[host._CODEX_PROJECT_DIR_VAR] = str(project)
     unrecorded = record(project, event)

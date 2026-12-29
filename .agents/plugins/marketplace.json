@@ -1,0 +1,13 @@
+{
+  "name": "prawduct",
+  "plugins": [
+    {
+      "name": "prawduct-codex",
+      "description": "Prawduct governance adapter for Codex",
+      "source": {
+        "source": "local",
+        "path": "./adapters/codex"
+      }
+    }
+  ]
+}

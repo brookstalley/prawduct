@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from codex_fixtures import adapter, plugin, run_adapter, source_copy  # noqa: F401
+from codex_fixtures import adapter, codex_is_pinned, plugin, run_adapter, source_copy  # noqa: F401
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -22,6 +22,7 @@ REGISTERED = {gate["id"] for gate in
               json.loads((PLUGIN / "hooks" / "gates.json").read_text())["gates"]}
 UNCOVERED = (REGISTERED - {"host"}) | {
     "clear-verdict", "clear-reason", "close-pointer"}
+pytestmark = pytest.mark.usefixtures("codex_is_pinned")
 
 
 def _repo(tmp_path):
@@ -189,6 +190,7 @@ def _plugin_with_core(tmp_path):
         path.write_text("")
     shutil.copytree(PLUGIN / "lib", plugin / "lib", ignore=shutil.ignore_patterns("__pycache__"))
     (plugin / "bin").mkdir()
+    (plugin / "VERSION").write_text("3.14.1-dev\n")
     return plugin
 
 

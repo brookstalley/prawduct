@@ -14,7 +14,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import _entry
 from _entry import canonical_plugin, ensure_floor, governed
+from compatibility import evaluate, read_codex_version
 
 CONTEXT_LIMIT = 5000
 EXPERIMENTAL = "Prawduct experimental Codex Phase 1 SessionStart briefing."
@@ -89,7 +91,7 @@ def main() -> int:
     if plugin is None:
         # The host seam is unavailable, so fail the hook with a readable
         # diagnostic. No canonical script or state write has run.
-        return _fail(UNAVAILABLE)
+        return _fail(_entry.CANONICAL_PROBLEM or UNAVAILABLE)
     sys.path.insert(0, str(plugin))
     from lib import host
     from lib.gitstate import resolve_project_dir
@@ -112,9 +114,25 @@ def main() -> int:
         host.emit_session_context(f"{EXPERIMENTAL}\nPrawduct SessionStart refused: missing cwd.")
         return 0
 
+    prawduct_version = "unknown"
+    try:
+        prawduct_version = (plugin / "VERSION").read_text(encoding="utf-8").strip()
+        manifest = (Path(__file__).resolve().parent / "compatibility.json").read_text(encoding="utf-8")
+        compatibility = evaluate(manifest, prawduct_version, read_codex_version())
+    except (OSError, UnicodeDecodeError) as exc:
+        compatibility = {"status": "incompatible", "message":
+                         f"Prawduct {prawduct_version} compatibility data is unavailable; observed Codex unavailable ({type(exc).__name__})."}
+    if compatibility["status"] == "incompatible":
+        message = compatibility["message"]
+        print(message, file=sys.stderr)
+        print(json.dumps({"continue": False, "stopReason": message}))
+        return 0
+
     env = os.environ.copy()
     env[host._CODEX_PROJECT_DIR_VAR] = str(project)
     parts = [EXPERIMENTAL]
+    if compatibility["status"] == "warn":
+        parts.append("WARNING: " + compatibility["message"])
     for script, args in (
         (plugin / "hooks" / "banner.py", []),
         (plugin / "hooks" / "digest.py", []),

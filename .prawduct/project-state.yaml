@@ -160,6 +160,12 @@ release_version_files:
   - path: plugin/.claude-plugin/plugin.json
     format: json
     key: version
+  - path: adapters/codex/compatibility.json
+    format: json
+    key: prawduct_version
+  - path: adapters/codex/.codex-plugin/plugin.json
+    format: json
+    key: version
   - path: pyproject.toml
     format: toml
     key: project.version

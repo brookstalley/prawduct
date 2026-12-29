@@ -71,6 +71,7 @@ FORBIDDEN = [
     "plugin",                           # the curated root must not nest inside itself
     ".claude-plugin/marketplace.json",  # marketplace-level, not plugin-level
     "incoming-bugs",
+    ".agents",
 ]
 
 
@@ -190,6 +191,7 @@ NOT_DISTRIBUTED_DIRS = {
     "adapters",
     ".claude",
     ".claude-plugin",
+    ".agents",
     ".github",
     ".prawduct",
     # The stats collector: a Cloudflare Worker deployed from the owner's account.

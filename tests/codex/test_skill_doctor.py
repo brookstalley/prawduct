@@ -25,6 +25,7 @@ sys.path.insert(0, str(ADAPTER))
 sys.path.insert(0, str(PLUGIN))
 
 import doctor  # noqa: E402
+import _entry  # noqa: E402
 import observation  # noqa: E402
 from lib import host  # noqa: E402
 
@@ -130,7 +131,7 @@ def test_uninstalled_adapter_declaration_is_not_effective_registration(tmp_path,
     repo = _repo(tmp_path / "repo")
     adapter = tmp_path / "uninstalled-adapter"
     (adapter / "hooks").mkdir(parents=True)
-    for name in ("doctor.py", "observation.py"):
+    for name in ("doctor.py", "observation.py", "_entry.py", "compatibility.py"):
         (adapter / name).write_bytes((ADAPTER / name).read_bytes())
     (adapter / "hooks" / "hooks.json").write_bytes(
         (ADAPTER / "hooks" / "hooks.json").read_bytes())
@@ -141,7 +142,7 @@ def test_uninstalled_adapter_declaration_is_not_effective_registration(tmp_path,
     report = json.loads(result.stdout)
     assert report["hook_declaration"]["status"] == "ok"
     assert report["registration"]["status"] == "not-verified"
-    assert "no independent read-only Codex host registry receipt" in report["registration"]["detail"]
+    assert "Codex plugin or app-server receipt unavailable" in report["registration"]["detail"]
 
 
 def test_marker_is_bound_to_repo_session_and_boundary(tmp_path, monkeypatch):
@@ -241,11 +242,74 @@ def test_entry_points_record_real_payloads_without_inventing_trust(
     assert result["trust"]["status"] == "not-verified"
 
 
-def test_pinned_version_needs_exact_observed_binary(monkeypatch):
-    monkeypatch.setattr(doctor.subprocess, "check_output", lambda *a, **k: "codex-cli 0.156.1\n")
-    assert doctor._version()["status"] == "ok"
-    monkeypatch.setattr(doctor.subprocess, "check_output", lambda *a, **k: "codex-cli 0.157.0\n")
-    assert doctor._version()["status"] == "not-verified"
+def test_compatibility_report_uses_manifest_and_observed_codex(monkeypatch):
+    monkeypatch.setattr(doctor, "read_codex_version", lambda: "0.180.0")
+    assert doctor._compatibility(ADAPTER)["status"] == "ok"
+    monkeypatch.setattr(doctor, "read_codex_version", lambda: "0.181.0")
+    assert doctor._compatibility(ADAPTER)["status"] == "warn"
+
+
+def test_doctor_expected_handlers_follow_hooks_json(tmp_path):
+    adapter = tmp_path / "adapter"
+    (adapter / "hooks").mkdir(parents=True)
+    hooks = json.loads((ADAPTER / "hooks" / "hooks.json").read_text())
+    hooks["hooks"]["PreToolUse"] = [{"hooks": [{"type": "command",
+        "command": 'python3 "${PLUGIN_ROOT}/pre_tool.py"'}]}]
+    (adapter / "hooks" / "hooks.json").write_text(json.dumps(hooks))
+    expected = doctor._hook_declaration(adapter)["expected"]
+    assert {item["event"] for item in expected} == {"sessionStart", "stop", "preToolUse"}
+
+
+def test_doctor_reports_registration_and_trust_from_independent_receipts(tmp_path, monkeypatch):
+    adapter = tmp_path / "adapter"
+    (adapter / "hooks").mkdir(parents=True)
+    (adapter / "hooks" / "hooks.json").write_bytes((ADAPTER / "hooks" / "hooks.json").read_bytes())
+    marketplace_root = tmp_path / "marketplace"
+    source_path = marketplace_root / "adapters" / "codex"
+    cache = tmp_path / "codex-home" / "plugins" / "cache"
+    hook_path = cache / "prawduct" / "prawduct-codex" / "3.14.1-dev" / "hooks" / "hooks.json"
+    monkeypatch.setenv("CODEX_HOME", str(cache.parent.parent))
+    monkeypatch.setattr(doctor, "_json_command", lambda args: (
+        {"installed": [{"id": "prawduct-codex@prawduct", "installed": True,
+                        "enabled": True, "source": {"path": str(source_path)}}]}
+        if args[:2] == ["plugin", "list"] else
+        {"marketplaces": [{"name": "prawduct", "root": str(marketplace_root)}]}))
+    declaration = doctor._hook_declaration(adapter)["expected"]
+    monkeypatch.setattr(doctor, "_app_server_hooks", lambda project: {
+        "hooks": [{"event": item["event"], "pluginId": "prawduct-codex@prawduct",
+                   "sourcePath": str(hook_path), "enabled": True,
+                   "trustStatus": "trusted"} for item in declaration]})
+    registration, trust = doctor._host_state(adapter, tmp_path / "repo")
+    assert registration["status"] == "observed"
+    assert registration["source_path"] == str(source_path)
+    assert registration["hook_source_paths"] == [str(hook_path)] * len(declaration)
+    assert trust["status"] == "observed"
+
+
+def test_canonical_plugin_resolves_and_version_locks_marketplace_snapshot(tmp_path, monkeypatch):
+    home = tmp_path / "codex-home"
+    adapter = home / "plugins" / "cache" / "prawduct" / "prawduct-codex" / "3.14.1-dev"
+    adapter.mkdir(parents=True)
+    plugin = tmp_path / "marketplace" / "plugin"
+    for name in _entry.REQUIRED_FILES:
+        path = plugin / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture\n")
+    (plugin / "VERSION").write_text("3.14.1-dev\n")
+    metadata = adapter / ".codex-plugin" / "plugin.json"
+    metadata.parent.mkdir(parents=True)
+    metadata.write_text(json.dumps({"version": "3.14.1-dev"}))
+    (home / "config.toml").write_text(
+        f'[marketplaces.prawduct]\nsource_type = "local"\nsource = "{tmp_path / "marketplace"}"\n')
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.delenv("PRAWDUCT_CANONICAL_PLUGIN_ROOT", raising=False)
+    monkeypatch.setattr(_entry, "__file__", str(adapter / "_entry.py"))
+    assert _entry.canonical_plugin() == plugin
+    metadata.write_text(json.dumps({"version": "3.14.0"}))
+    assert _entry.canonical_plugin() is None
+    assert "3.14.0" in _entry.CANONICAL_PROBLEM
+    assert "3.14.1-dev" in _entry.CANONICAL_PROBLEM
+    assert "codex plugin marketplace upgrade prawduct" in _entry.CANONICAL_PROBLEM
 
 
 def test_actual_session_start_overflow_reaches_doctor(
