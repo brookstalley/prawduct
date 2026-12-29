@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import selectors
+import shlex
 import subprocess
 import time
 from datetime import datetime, timedelta
@@ -15,8 +16,12 @@ from pathlib import Path
 from compatibility import codex_bin, evaluate, read_codex_version
 from observation import MAX_RECEIPT_AGE, marker_path, now, read_marker, unavailable_reason
 
+PLUGIN_ID = "prawduct-codex@prawduct"
+MARKETPLACE_NAME = "prawduct"
+
+
 def _hook_declaration(adapter: Path) -> dict:
-    """Return the expected Codex event names from the active declaration."""
+    """Return the expected Codex event names and scripts from the active declaration."""
     try:
         hooks = json.loads((adapter / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
         expected = []
@@ -56,6 +61,20 @@ def _compatibility(adapter: Path) -> dict:
     observed = read_codex_version()
     result = evaluate(manifest, product_version, observed)
     return {**result, "observed_codex": observed, "prawduct_version": product_version}
+
+
+def _project_state(project: Path) -> dict:
+    """Report whether the repository's ``.prawduct/project-state.yaml`` is readable."""
+    state_file = project / ".prawduct" / "project-state.yaml"
+    if not state_file.is_file():
+        return {"status": "not-verified", "detail": f"missing {state_file}"}
+    try:
+        text = state_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return {"status": "not-verified", "detail": f"unreadable {state_file}: {type(exc).__name__}"}
+    if not text.strip():
+        return {"status": "not-verified", "detail": f"empty {state_file}"}
+    return {"status": "observed", "detail": str(state_file)}
 
 
 def _json_command(args: list[str]) -> dict | None:
@@ -132,8 +151,47 @@ def _app_server_hooks(project: Path) -> dict | None:
                 pass
 
 
+def _extract_hooks_entry(hooks_result: dict, project: Path) -> tuple[list[dict], list] | None:
+    """Extract ``(hooks, errors)`` for ``project`` from real ``hooks/list`` JSON."""
+    data = hooks_result.get("data")
+    if not isinstance(data, list):
+        return None
+    target = project.expanduser().resolve()
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        raw_cwd = entry.get("cwd")
+        if not isinstance(raw_cwd, str):
+            continue
+        try:
+            if Path(raw_cwd).expanduser().resolve() != target:
+                continue
+        except (OSError, ValueError):
+            continue
+        hooks = entry.get("hooks")
+        errors = entry.get("errors", [])
+        if isinstance(hooks, list) and isinstance(errors, list):
+            return hooks, errors
+        return None
+    return None
+
+
+def _command_matches_script(command: object, script: str) -> bool:
+    """Whether a Codex ``hooks/list`` handler command invokes ``script``."""
+    if not isinstance(command, str) or not command.strip():
+        return False
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        tokens = command.split()
+    suffix = "/" + script
+    return any(tok == script or tok.endswith(suffix) for tok in tokens)
+
+
 def _host_state(adapter: Path, project: Path) -> tuple[dict, dict]:
     """Return registration and trust only from independent Codex host receipts."""
+    import _entry
+
     declaration = _hook_declaration(adapter)
     if declaration["status"] != "ok":
         unavailable = {"status": "not-verified", "detail": declaration["detail"]}
@@ -141,60 +199,152 @@ def _host_state(adapter: Path, project: Path) -> tuple[dict, dict]:
     plugins = _json_command(["plugin", "list", "--json"])
     marketplaces = _json_command(["plugin", "marketplace", "list", "--json"])
     hooks_result = _app_server_hooks(project)
-    if not (plugins and marketplaces and hooks_result):
+    if not (isinstance(plugins, dict) and isinstance(marketplaces, dict) and isinstance(hooks_result, dict)):
         unavailable = {"status": "not-verified", "detail": "Codex plugin or app-server receipt unavailable"}
         return unavailable, unavailable
-    installed = plugins.get("installed", [])
-    market_list = marketplaces.get("marketplaces", [])
-    plugin_record = next((item for item in installed if isinstance(item, dict)
-                          and item.get("id", item.get("name")) == "prawduct-codex@prawduct"), None)
-    market_record = next((item for item in market_list if isinstance(item, dict)
-                          and item.get("name") == "prawduct"), None)
-    handlers = hooks_result.get("hooks", [])
-    if not isinstance(handlers, list):
-        handlers = []
+    extracted = _extract_hooks_entry(hooks_result, project)
+    if extracted is None:
+        unavailable = {"status": "not-verified", "detail": "Codex hooks/list response missing matching cwd entry"}
+        return unavailable, unavailable
+    handlers, hook_errors = extracted
+
+    installed = plugins.get("installed")
+    market_list = marketplaces.get("marketplaces")
+    if not isinstance(installed, list) or not isinstance(market_list, list):
+        unavailable = {"status": "not-verified", "detail": "Codex plugin or marketplace list schema unexpected"}
+        return unavailable, unavailable
+
+    plugin_record = next(
+        (item for item in installed if isinstance(item, dict)
+         and item.get("pluginId") == PLUGIN_ID),
+        None,
+    )
+    market_record = next(
+        (item for item in market_list if isinstance(item, dict)
+         and item.get("name") == MARKETPLACE_NAME),
+        None,
+    )
+    prawduct_handlers = [
+        item for item in handlers
+        if isinstance(item, dict) and item.get("pluginId") == PLUGIN_ID
+    ]
+
+    if plugin_record is None and not prawduct_handlers and not hook_errors:
+        return (
+            {"status": "not-registered", "detail": f"{PLUGIN_ID} is not installed in Codex"},
+            {"status": "not-verified", "detail": f"{PLUGIN_ID} is not registered in Codex"},
+        )
+
     expected = declaration["expected"]
-    matched = []
+    matched: list[dict] = []
+    specs_exact = True
     for spec in expected:
-        choices = [item for item in handlers if isinstance(item, dict)
-                   and item.get("event", item.get("eventName", item.get("hookEvent"))) == spec["event"]
-                   and item.get("pluginId") == "prawduct-codex@prawduct"]
+        choices = [
+            item for item in prawduct_handlers
+            if item.get("eventName") == spec["event"]
+            and _command_matches_script(item.get("command"), spec["script"])
+        ]
+        if len(choices) != 1:
+            specs_exact = False
         matched.extend(choices)
+    if len(matched) != len(expected) or len(prawduct_handlers) != len(expected):
+        specs_exact = False
+
     source = plugin_record.get("source") if isinstance(plugin_record, dict) else None
     source_path = source.get("path") if isinstance(source, dict) else None
     marketplace_root = market_record.get("root") if isinstance(market_record, dict) else None
     try:
-        source_ok = (Path(source_path).expanduser().resolve() ==
-                     (Path(marketplace_root).expanduser().resolve() / "adapters" / "codex"))
+        resolved_market = Path(marketplace_root).expanduser().resolve()
+        source_ok = Path(source_path).expanduser().resolve() == (resolved_market / "adapters" / "codex")
     except (OSError, TypeError, ValueError):
+        resolved_market = None
         source_ok = False
+
+    # Brooks Ruling #3: cross-check Tier 3's resolved canonical plugin root
+    # against Codex's reported marketplace root.
+    canonical_ok = True
+    tier3 = _entry.is_marketplace_install(adapter)
+    if tier3 is not None and os.environ.get(_entry.CANONICAL_ROOT_VAR) is None:
+        resolved_canonical = _entry.canonical_plugin()
+        canonical_ok = (
+            resolved_market is not None
+            and resolved_canonical is not None
+            and resolved_canonical.resolve() == (resolved_market / "plugin").resolve()
+        )
+
     hook_paths = [item.get("sourcePath") for item in matched]
     cache_root = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).expanduser().resolve() / "plugins" / "cache"
+    plugin_version = plugin_record.get("version") if isinstance(plugin_record, dict) else None
     try:
-        hook_paths_ok = (len(hook_paths) == len(expected)
-                         and all(path and Path(path).expanduser().resolve().is_relative_to(cache_root)
-                                 and Path(path).name == "hooks.json" for path in hook_paths))
+        if tier3 is not None:
+            expected_hook_file = (adapter.expanduser().resolve() / "hooks" / "hooks.json")
+        elif isinstance(plugin_version, str) and plugin_version.strip():
+            expected_hook_file = (
+                cache_root / MARKETPLACE_NAME / "prawduct-codex" / plugin_version.strip() / "hooks" / "hooks.json"
+            ).resolve()
+        else:
+            expected_hook_file = None
+        hook_paths_ok = (
+            expected_hook_file is not None
+            and len(hook_paths) == len(expected)
+            and all(
+                isinstance(path, str) and path
+                and Path(path).expanduser().resolve() == expected_hook_file
+                and Path(path).expanduser().resolve().is_relative_to(cache_root)
+                for path in hook_paths
+            )
+        )
     except (OSError, TypeError, ValueError):
         hook_paths_ok = False
-    complete = (plugin_record is not None and market_record is not None
-                and plugin_record.get("installed", True) is True
-                and plugin_record.get("enabled", True) is True
-                and len(matched) == len(expected)
-                and all(item.get("enabled") is True for item in matched)
-                and source_ok and hook_paths_ok)
-    if complete:
-        registration = {"status": "observed", "detail": "Codex reports the plugin and every declared handler",
-                        "source_path": source_path, "marketplace_root": marketplace_root,
-                        "hook_source_paths": hook_paths}
-    else:
-        registration = {"status": "not-verified", "detail": "Codex receipts do not match every declared adapter handler"}
-    trusted = bool(matched) and len(matched) == len(expected) and all(
-        item.get("trustStatus") in {"trusted", "managed"} for item in matched)
-    trust = {"status": "observed" if trusted else "not-verified",
-             "detail": "all declared handlers are trusted or managed" if trusted
-             else "use Codex /hooks to review untrusted or modified handlers"}
-    return registration, trust
 
+    complete = (
+        plugin_record is not None
+        and market_record is not None
+        and plugin_record.get("installed") is True
+        and plugin_record.get("enabled") is True
+        and not hook_errors
+        and specs_exact
+        and all(item.get("enabled") is True for item in matched)
+        and source_ok
+        and canonical_ok
+        and hook_paths_ok
+    )
+
+    if complete:
+        registration = {
+            "status": "observed",
+            "detail": "Codex reports the plugin and every declared handler",
+            "source_path": source_path,
+            "marketplace_root": marketplace_root,
+            "hook_source_paths": hook_paths,
+        }
+    else:
+        reasons = []
+        if hook_errors:
+            reasons.append("hooks/list reported errors")
+        if not canonical_ok:
+            reasons.append("Tier 3 canonical plugin root disagrees with marketplace root")
+        if not reasons:
+            reasons.append("Codex receipts do not match every declared adapter handler")
+        registration = {"status": "not-verified", "detail": "; ".join(reasons)}
+
+    if not complete:
+        trust = {
+            "status": "not-verified",
+            "detail": "cannot verify hook trust until registration and hooks/list are clean",
+        }
+    else:
+        statuses = {item.get("trustStatus") for item in matched}
+        if statuses <= {"trusted", "managed"}:
+            trust = {"status": "observed", "detail": "all declared handlers are trusted or managed"}
+        elif "modified" in statuses:
+            trust = {"status": "modified", "detail": "handler bundle changed; review and re-approve in Codex /hooks"}
+        elif "untrusted" in statuses:
+            trust = {"status": "untrusted", "detail": "handlers are untrusted; review and approve in Codex /hooks"}
+        else:
+            trust = {"status": "not-verified", "detail": "unexpected trustStatus from Codex hooks/list"}
+
+    return registration, trust
 
 
 def _fresh_events(marker: dict | None) -> list[dict]:
@@ -248,6 +398,7 @@ def diagnose(project: Path, session_id: str | None, adapter: Path) -> dict:
     return {
         "experimental": True,
         "compatibility": _compatibility(adapter),
+        "project_state": _project_state(project),
         "session_identity": {"status": "not-verified",
                              "detail": "caller-supplied ID is not independent current-session evidence"
                              if session_id else "supply --session-id to inspect receipts"},

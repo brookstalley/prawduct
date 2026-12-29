@@ -359,3 +359,21 @@ def test_schema_file_is_not_shipped_in_the_adapter():
     """The schema is a test artifact. A copy under the adapter is a packaging leak."""
     leaked = list(ADAPTER_DIR.rglob("compatibility.schema.json"))
     assert leaked == []
+
+
+def test_schema_version_boolean_and_manifest_leading_v_are_rejected():
+    """Python True == 1 must not pass schema_version, and manifest bounds reject leading 'v'."""
+    bad_bool = _manifest_text(schema_version=True)
+    assert _evaluate("0.180.0", text=bad_bool)["status"] == "incompatible"
+    bad_bound = _manifest_text(codex={"min_version": "v0.180.0"})
+    assert _evaluate("0.180.0", text=bad_bound)["status"] == "incompatible"
+
+
+def test_read_codex_version_uses_first_nonempty_line(monkeypatch):
+    """Multi-line notices after the version line must not corrupt the version token."""
+    class _Done:
+        returncode = 0
+        stdout = "\ncodex-cli 0.180.0\nnotice: update available 0.185.0\n"
+
+    monkeypatch.setattr(compatibility.subprocess, "run", lambda *a, **k: _Done())
+    assert compatibility.read_codex_version() == "0.180.0"

@@ -6,8 +6,9 @@ resolves: hooks start under a bare `python3`, before the floor check has run.
 
 from __future__ import annotations
 
-import os
 import json
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -17,6 +18,107 @@ REQUIRED_FILES = (
     "bin/prawduct-hook", "methodology/session-digest.md",
 )
 CANONICAL_PROBLEM = ""
+
+_SECTION_RE = re.compile(r"^\[(.+)\]$")
+_KV_RE = re.compile(r'^([A-Za-z0-9_-]+)\s*=\s*(.+)$')
+
+
+def _strip_toml_comment(line: str) -> str:
+    """Drop an unquoted trailing '#' comment from one TOML line."""
+    in_quote = ""
+    escaped = False
+    for index, char in enumerate(line):
+        if escaped:
+            escaped = False
+            continue
+        if in_quote == '"' and char == "\\":
+            escaped = True
+            continue
+        if char in ('"', "'"):
+            if not in_quote:
+                in_quote = char
+            elif in_quote == char:
+                in_quote = ""
+            continue
+        if char == "#" and not in_quote:
+            return line[:index].strip()
+    return line.strip()
+
+
+def _parse_toml_string(raw: str) -> str | None:
+    """Decode one basic or literal TOML string scalar."""
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == "'" and value[-1] == "'" and "'" not in value[1:-1]:
+        return value[1:-1]
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        try:
+            decoded = json.loads(value)
+        except ValueError:
+            return None
+        return decoded if isinstance(decoded, str) else None
+    return None
+
+
+def _read_marketplace_entry(config_path: Path, marketplace: str) -> dict[str, str] | None:
+    """Read ``[marketplaces.<marketplace>]`` from ``config.toml``.
+
+    Uses stdlib ``tomllib`` on Python >= 3.11 and falls back to a strict
+    line-oriented reader on Python 3.9/3.10 so ``ensure_floor()`` can locate
+    the canonical ``plugin/bin/_python_floor.py`` before re-execing into 3.14.
+    """
+    try:
+        import tomllib
+    except ImportError:
+        tomllib = None
+    if tomllib is not None:
+        with config_path.open("rb") as handle:
+            config = tomllib.load(handle)
+        marketplaces = config.get("marketplaces")
+        if not isinstance(marketplaces, dict):
+            return None
+        entry = marketplaces.get(marketplace)
+        return entry if isinstance(entry, dict) else None
+
+    targets = {
+        f"marketplaces.{marketplace}",
+        f'marketplaces."{marketplace}"',
+        f"marketplaces.'{marketplace}'",
+    }
+    in_section = False
+    found: dict[str, str] = {}
+    for raw_line in config_path.read_text(encoding="utf-8").splitlines():
+        line = _strip_toml_comment(raw_line)
+        if not line:
+            continue
+        section = _SECTION_RE.match(line)
+        if section:
+            in_section = section.group(1).strip() in targets
+            continue
+        if not in_section:
+            continue
+        pair = _KV_RE.match(line)
+        if not pair:
+            continue
+        key, raw_value = pair.group(1), pair.group(2)
+        if key in {"source_type", "source"}:
+            parsed = _parse_toml_string(raw_value)
+            if parsed is not None:
+                found[key] = parsed
+    return found or None
+
+
+def is_marketplace_install(adapter: Path | None = None) -> tuple[str, Path] | None:
+    """Return ``(marketplace_name, cache_root)`` if ``adapter`` runs from Codex's plugin cache."""
+    target = (adapter or Path(__file__).resolve().parent).expanduser().resolve()
+    home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).expanduser().resolve()
+    cache = home / "plugins" / "cache"
+    try:
+        relative = target.relative_to(cache)
+    except ValueError:
+        return None
+    if len(relative.parts) < 3:
+        return None
+    return relative.parts[0], cache
 
 
 def canonical_plugin() -> Path | None:
@@ -40,8 +142,6 @@ def canonical_plugin() -> Path | None:
     if configured is not None:
         CANONICAL_PROBLEM = f"Prawduct configured canonical plugin root is unavailable or incomplete: {candidate}; no session state changed."
         return None
-    if candidate.is_dir() and all((candidate / name).is_file() for name in REQUIRED_FILES):
-        return candidate.resolve()
     return _marketplace_plugin()
 
 
@@ -61,19 +161,27 @@ def _marketplace_plugin() -> Path | None:
         return None
     marketplace = relative.parts[0]
     try:
-        import tomllib
-        with (home / "config.toml").open("rb") as handle:
-            config = tomllib.load(handle)
-        entry = config["marketplaces"][marketplace]
+        entry = _read_marketplace_entry(home / "config.toml", marketplace)
+        if not isinstance(entry, dict):
+            raise KeyError(marketplace)
         if entry.get("source_type") == "local":
-            root = Path(entry["source"]).expanduser()
+            raw_source = entry["source"]
+            if not isinstance(raw_source, str) or not raw_source.strip():
+                raise ValueError("empty local marketplace source")
+            source_root = Path(raw_source).expanduser()
+            if not source_root.is_absolute():
+                raise ValueError("local marketplace source must be absolute")
+            root = source_root
         else:
             root = home / ".tmp" / "marketplaces" / marketplace
         root = root.resolve(strict=True) / "plugin"
-        installed = json.loads((adapter / ".codex-plugin" / "plugin.json").read_text())
+        installed = json.loads((adapter / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8"))
         canonical_version = (root / "VERSION").read_text(encoding="utf-8").strip()
-        installed_version = installed["version"]
-    except (ImportError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        installed_version = installed.get("version")
+        if not isinstance(installed_version, str) or not installed_version.strip() or not canonical_version:
+            raise ValueError("missing version metadata")
+        installed_version = installed_version.strip()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         CANONICAL_PROBLEM = "Installed Codex marketplace snapshot or version metadata is unavailable."
         return None
     if installed_version != canonical_version:

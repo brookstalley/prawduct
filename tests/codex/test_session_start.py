@@ -77,6 +77,30 @@ def test_incompatible_session_start_stops_before_session_state_changes(
     assert not (repo / ".prawduct" / ".session-start").exists()
 
 
+def test_newer_codex_warns_and_keeps_governing_session_start(
+        tmp_path, run_adapter, adapter, plugin):
+    repo = _repo(tmp_path)
+    manifest_path = adapter / "compatibility.json"
+    original = manifest_path.read_text()
+    data = json.loads(original)
+    data["codex"]["min_version"] = "0.179.0"
+    data["codex"]["max_tested_version"] = "0.179.0"
+    manifest_path.write_text(json.dumps(data))
+    try:
+        output = _fire(run_adapter, adapter / "session_start.py", repo, tmp_path, "startup",
+                       canonical_root=plugin)
+    finally:
+        manifest_path.write_text(original)
+    assert isinstance(output, str)
+    assert "WARNING:" in output
+    assert "Prawduct 3.14.1-dev" in output
+    assert "0.179.0" in output
+    assert "0.180.0" in output
+    assert "gates keep running" in output
+    assert "== SESSION BRIEFING ==" in output
+    assert (repo / ".prawduct" / ".session-start").is_file()
+
+
 def _repo(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()

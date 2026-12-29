@@ -261,6 +261,8 @@ def test_doctor_expected_handlers_follow_hooks_json(tmp_path):
 
 
 def test_doctor_reports_registration_and_trust_from_independent_receipts(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
     adapter = tmp_path / "adapter"
     (adapter / "hooks").mkdir(parents=True)
     (adapter / "hooks" / "hooks.json").write_bytes((ADAPTER / "hooks" / "hooks.json").read_bytes())
@@ -270,20 +272,211 @@ def test_doctor_reports_registration_and_trust_from_independent_receipts(tmp_pat
     hook_path = cache / "prawduct" / "prawduct-codex" / "3.14.1-dev" / "hooks" / "hooks.json"
     monkeypatch.setenv("CODEX_HOME", str(cache.parent.parent))
     monkeypatch.setattr(doctor, "_json_command", lambda args: (
-        {"installed": [{"id": "prawduct-codex@prawduct", "installed": True,
-                        "enabled": True, "source": {"path": str(source_path)}}]}
+        {"installed": [{"pluginId": "prawduct-codex@prawduct", "name": "prawduct-codex",
+                        "version": "3.14.1-dev", "installed": True,
+                        "enabled": True, "source": {"source": "local", "path": str(source_path)}}]}
         if args[:2] == ["plugin", "list"] else
         {"marketplaces": [{"name": "prawduct", "root": str(marketplace_root)}]}))
     declaration = doctor._hook_declaration(adapter)["expected"]
     monkeypatch.setattr(doctor, "_app_server_hooks", lambda project: {
-        "hooks": [{"event": item["event"], "pluginId": "prawduct-codex@prawduct",
-                   "sourcePath": str(hook_path), "enabled": True,
-                   "trustStatus": "trusted"} for item in declaration]})
-    registration, trust = doctor._host_state(adapter, tmp_path / "repo")
+        "data": [{
+            "cwd": str(repo),
+            "hooks": [{
+                "eventName": item["event"],
+                "pluginId": "prawduct-codex@prawduct",
+                "command": f'python3 "{hook_path.parent.parent}/{item["script"]}"',
+                "sourcePath": str(hook_path),
+                "enabled": True,
+                "trustStatus": "trusted",
+            } for item in declaration],
+            "warnings": [],
+            "errors": [],
+        }]
+    })
+    registration, trust = doctor._host_state(adapter, repo)
     assert registration["status"] == "observed"
     assert registration["source_path"] == str(source_path)
     assert registration["hook_source_paths"] == [str(hook_path)] * len(declaration)
     assert trust["status"] == "observed"
+
+
+def test_doctor_host_state_negative_and_post_removal_cases(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    (repo / ".prawduct").mkdir(parents=True)
+    (repo / ".prawduct" / "project-state.yaml").write_text("name: Fixture\n", encoding="utf-8")
+    adapter = tmp_path / "adapter"
+    (adapter / "hooks").mkdir(parents=True)
+    (adapter / "hooks" / "hooks.json").write_bytes((ADAPTER / "hooks" / "hooks.json").read_bytes())
+    marketplace_root = tmp_path / "marketplace"
+    source_path = marketplace_root / "adapters" / "codex"
+    cache = tmp_path / "codex-home" / "plugins" / "cache"
+    hook_path = cache / "prawduct" / "prawduct-codex" / "3.14.1-dev" / "hooks" / "hooks.json"
+    monkeypatch.setenv("CODEX_HOME", str(cache.parent.parent))
+    declaration = doctor._hook_declaration(adapter)["expected"]
+
+    def stub(installed, hooks, errors=None):
+        monkeypatch.setattr(doctor, "_json_command", lambda args: (
+            {"installed": installed} if args[:2] == ["plugin", "list"] else
+            {"marketplaces": [{"name": "prawduct", "root": str(marketplace_root)}]}
+        ))
+        monkeypatch.setattr(doctor, "_app_server_hooks", lambda project: {
+            "data": [{"cwd": str(repo), "hooks": hooks, "warnings": [], "errors": errors or []}]
+        })
+
+    base_plugin = {
+        "pluginId": "prawduct-codex@prawduct", "name": "prawduct-codex",
+        "version": "3.14.1-dev", "installed": True, "enabled": True,
+        "source": {"source": "local", "path": str(source_path)},
+    }
+
+    def make_hooks(trust_status="trusted", *, override=None):
+        items = [{
+            "eventName": item["event"],
+            "pluginId": "prawduct-codex@prawduct",
+            "command": f'python3 "{hook_path.parent.parent}/{item["script"]}"',
+            "sourcePath": str(hook_path),
+            "enabled": True,
+            "trustStatus": trust_status,
+        } for item in declaration]
+        return override(items) if override else items
+
+    # Post-removal clean absence reports not-registered (not not-verified).
+    stub([], [])
+    reg, trust = doctor._host_state(adapter, repo)
+    assert reg["status"] == "not-registered"
+    assert trust["status"] == "not-verified"
+
+    # Untrusted and modified report distinct actionable statuses while registration stays observed.
+    stub([base_plugin], make_hooks("untrusted"))
+    reg, trust = doctor._host_state(adapter, repo)
+    assert reg["status"] == "observed"
+    assert trust["status"] == "untrusted"
+
+    stub([base_plugin], make_hooks("modified"))
+    reg, trust = doctor._host_state(adapter, repo)
+    assert reg["status"] == "observed"
+    assert trust["status"] == "modified"
+
+    # hooks/list errors fail closed on both registration and trust even if handlers claim trusted.
+    stub([base_plugin], make_hooks("trusted"), errors=["load failed"])
+    reg, trust = doctor._host_state(adapter, repo)
+    assert reg["status"] == "not-verified"
+    assert trust["status"] == "not-verified"
+
+    # Duplicate sessionStart + missing stop cannot pass registration.
+    stub([base_plugin], make_hooks("trusted", override=lambda items: [items[0], dict(items[0])]))
+    reg, trust = doctor._host_state(adapter, repo)
+    assert reg["status"] == "not-verified"
+    assert trust["status"] == "not-verified"
+
+    # Missing installed/enabled keys never fail open to True.
+    stripped = {k: v for k, v in base_plugin.items() if k != "enabled"}
+    stub([stripped], make_hooks("trusted"))
+    reg, trust = doctor._host_state(adapter, repo)
+    assert reg["status"] == "not-verified"
+    assert trust["status"] == "not-verified"
+
+    # Stale cache version in sourcePath fails registration.
+    stale = str(cache / "prawduct" / "prawduct-codex" / "3.14.0" / "hooks" / "hooks.json")
+    stub([base_plugin], make_hooks("trusted", override=lambda items: [{**i, "sourcePath": stale} for i in items]))
+    reg, trust = doctor._host_state(adapter, repo)
+    assert reg["status"] == "not-verified"
+
+    # R-10 project_state check reports observed when readable, not-verified when absent.
+    assert doctor._project_state(repo)["status"] == "observed"
+    assert doctor._project_state(tmp_path / "ungoverned")["status"] == "not-verified"
+
+
+def test_doctor_crosschecks_tier3_canonical_plugin_against_marketplace_root(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    home = tmp_path / "codex-home"
+    adapter = home / "plugins" / "cache" / "prawduct" / "prawduct-codex" / "3.14.1-dev"
+    (adapter / "hooks").mkdir(parents=True)
+    (adapter / "hooks" / "hooks.json").write_bytes((ADAPTER / "hooks" / "hooks.json").read_bytes())
+    (adapter / ".codex-plugin").mkdir(parents=True)
+    (adapter / ".codex-plugin" / "plugin.json").write_text(json.dumps({"version": "3.14.1-dev"}))
+    market_a = tmp_path / "market-a"
+    market_b = tmp_path / "market-b"
+    for name in _entry.REQUIRED_FILES:
+        path = market_a / "plugin" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture\n")
+    (market_a / "plugin" / "VERSION").write_text("3.14.1-dev\n")
+    (home / "config.toml").write_text(
+        f'[marketplaces.prawduct]\nsource_type = "local"\nsource = "{market_a}"\n'
+    )
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.delenv("PRAWDUCT_CANONICAL_PLUGIN_ROOT", raising=False)
+    monkeypatch.setattr(_entry, "__file__", str(adapter / "_entry.py"))
+    declaration = doctor._hook_declaration(adapter)["expected"]
+    hook_path = adapter / "hooks" / "hooks.json"
+
+    def set_market(root: Path):
+        monkeypatch.setattr(doctor, "_json_command", lambda args: (
+            {"installed": [{"pluginId": "prawduct-codex@prawduct", "name": "prawduct-codex",
+                            "version": "3.14.1-dev", "installed": True, "enabled": True,
+                            "source": {"source": "local", "path": str(root / "adapters" / "codex")}}]}
+            if args[:2] == ["plugin", "list"] else
+            {"marketplaces": [{"name": "prawduct", "root": str(root)}]}
+        ))
+        monkeypatch.setattr(doctor, "_app_server_hooks", lambda project: {
+            "data": [{"cwd": str(repo), "warnings": [], "errors": [], "hooks": [{
+                "eventName": item["event"], "pluginId": "prawduct-codex@prawduct",
+                "command": f'python3 "{adapter}/{item["script"]}"',
+                "sourcePath": str(hook_path), "enabled": True, "trustStatus": "trusted",
+            } for item in declaration]}]
+        })
+
+    # Matching marketplace root passes.
+    set_market(market_a)
+    reg, trust = doctor._host_state(adapter, repo)
+    assert reg["status"] == "observed"
+    assert trust["status"] == "observed"
+
+    # Drifted marketplace root fails closed with explicit detail.
+    set_market(market_b)
+    reg, trust = doctor._host_state(adapter, repo)
+    assert reg["status"] == "not-verified"
+    assert "Tier 3 canonical plugin root disagrees" in reg["detail"]
+    assert trust["status"] == "not-verified"
+
+
+def test_entry_reads_marketplace_config_without_tomllib_and_rejects_relative_source(tmp_path, monkeypatch):
+    """Tier 3 bootstrap must work under Python 3.9/3.10 before ensure_floor re-execs to 3.14."""
+    import builtins
+
+    home = tmp_path / "codex-home"
+    adapter = home / "plugins" / "cache" / "prawduct" / "prawduct-codex" / "3.14.1-dev"
+    adapter.mkdir(parents=True)
+    plugin = tmp_path / "marketplace" / "plugin"
+    for name in _entry.REQUIRED_FILES:
+        path = plugin / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture\n")
+    (plugin / "VERSION").write_text("3.14.1-dev\n")
+    (adapter / ".codex-plugin").mkdir(parents=True)
+    (adapter / ".codex-plugin" / "plugin.json").write_text(json.dumps({"version": "3.14.1-dev"}))
+    (home / "config.toml").write_text(
+        f'[marketplaces.prawduct]\nsource_type = "local" # inline comment\nsource = "{tmp_path / "marketplace"}"\n'
+    )
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    monkeypatch.delenv("PRAWDUCT_CANONICAL_PLUGIN_ROOT", raising=False)
+    monkeypatch.setattr(_entry, "__file__", str(adapter / "_entry.py"))
+
+    real_import = builtins.__import__
+
+    def no_tomllib(name, *args, **kwargs):
+        if name == "tomllib":
+            raise ImportError("simulated python 3.9")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", no_tomllib)
+    assert _entry.canonical_plugin() == plugin
+
+    # Relative local source is refused fail-closed.
+    (home / "config.toml").write_text('[marketplaces.prawduct]\nsource_type = "local"\nsource = "relative/path"\n')
+    assert _entry.canonical_plugin() is None
 
 
 def test_canonical_plugin_resolves_and_version_locks_marketplace_snapshot(tmp_path, monkeypatch):

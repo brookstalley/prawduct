@@ -73,10 +73,11 @@ or a schema change is `not-verified`, never `observed` built from `config.toml`.
 
 A repo that already has `.prawduct/` and `AGENTS.md` needs no second copy of
 those files for Codex. A Codex-only repo runs the canonical plugin's product
-scaffold:
+scaffold from `<marketplace-root>/plugin/bin/prawduct-hook` (find
+`<marketplace-root>` with `codex plugin marketplace list --json`):
 
 ```bash
-prawduct-hook init-product <target> --name '<name>' --apply
+"<marketplace-root>/plugin/bin/prawduct-hook" init-product <target> --name '<name>' --apply
 ```
 
 Do not shorten that to `prawduct-hook init`. SessionStart of `startup` and
