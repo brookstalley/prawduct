@@ -107,18 +107,29 @@ def _read_marketplace_entry(config_path: Path, marketplace: str) -> dict[str, st
     return found or None
 
 
+def _cache_location(adapter: Path | None = None) -> tuple[str, Path, Path] | None:
+    """Return ``(marketplace, cache_root, codex_home)`` when ``adapter`` runs from Codex's cache.
+
+    Derived structurally from ``<codex_home>/plugins/cache/<marketplace>/<plugin>/<version>``
+    so this bootstrap module never reads host environment variables outside ``plugin/lib/host.py``.
+    """
+    target = (adapter or Path(__file__).resolve().parent).expanduser().resolve()
+    if len(target.parents) < 5:
+        return None
+    if target.parents[2].name != "cache" or target.parents[3].name != "plugins":
+        return None
+    marketplace = target.parents[1].name
+    if not marketplace:
+        return None
+    return marketplace, target.parents[2], target.parents[4]
+
+
 def is_marketplace_install(adapter: Path | None = None) -> tuple[str, Path] | None:
     """Return ``(marketplace_name, cache_root)`` if ``adapter`` runs from Codex's plugin cache."""
-    target = (adapter or Path(__file__).resolve().parent).expanduser().resolve()
-    home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).expanduser().resolve()
-    cache = home / "plugins" / "cache"
-    try:
-        relative = target.relative_to(cache)
-    except ValueError:
+    located = _cache_location(adapter)
+    if located is None:
         return None
-    if len(relative.parts) < 3:
-        return None
-    return relative.parts[0], cache
+    return located[0], located[1]
 
 
 def canonical_plugin() -> Path | None:
@@ -149,17 +160,11 @@ def _marketplace_plugin() -> Path | None:
     """Resolve and version-lock the marketplace snapshot for an installed adapter."""
     global CANONICAL_PROBLEM
     adapter = Path(__file__).resolve().parent
-    home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).expanduser().resolve()
-    cache = home / "plugins" / "cache"
-    try:
-        relative = adapter.relative_to(cache)
-    except ValueError:
+    located = _cache_location(adapter)
+    if located is None:
         CANONICAL_PROBLEM = "Prawduct Codex plugin root unavailable: no adjacent or installed marketplace root was found; no session state changed."
         return None
-    if len(relative.parts) < 3:
-        CANONICAL_PROBLEM = "Installed Codex adapter path does not identify a marketplace."
-        return None
-    marketplace = relative.parts[0]
+    marketplace, _cache, home = located
     try:
         entry = _read_marketplace_entry(home / "config.toml", marketplace)
         if not isinstance(entry, dict):

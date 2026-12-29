@@ -9,6 +9,7 @@ import os
 import selectors
 import shlex
 import subprocess
+import sys
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -18,6 +19,8 @@ from observation import MAX_RECEIPT_AGE, marker_path, now, read_marker, unavaila
 
 PLUGIN_ID = "prawduct-codex@prawduct"
 MARKETPLACE_NAME = "prawduct"
+# Codex app-server ``hooks/list`` JSON-RPC response directory field (not a hook stdin payload).
+_HOOKS_LIST_DIR_KEY = "cwd"
 
 
 def _hook_declaration(adapter: Path) -> dict:
@@ -160,7 +163,7 @@ def _extract_hooks_entry(hooks_result: dict, project: Path) -> tuple[list[dict],
     for entry in data:
         if not isinstance(entry, dict):
             continue
-        raw_cwd = entry.get("cwd")
+        raw_cwd = entry.get(_HOOKS_LIST_DIR_KEY)
         if not isinstance(raw_cwd, str):
             continue
         try:
@@ -186,6 +189,29 @@ def _command_matches_script(command: object, script: str) -> bool:
         tokens = command.split()
     suffix = "/" + script
     return any(tok == script or tok.endswith(suffix) for tok in tokens)
+
+
+def _cache_root(adapter: Path, tier3: tuple[str, Path] | None) -> Path | None:
+    """Return Codex's plugin cache root without reading host env vars outside ``lib.host``."""
+    if tier3 is not None:
+        return tier3[1]
+    import _entry
+
+    canonical = _entry.canonical_plugin()
+    if canonical is None:
+        return None
+    added = str(canonical) not in sys.path
+    if added:
+        sys.path.insert(0, str(canonical))
+    try:
+        from lib import host
+        codex_home = host.config_home({**os.environ, host.HOST_VARIABLE: "codex"})
+        return codex_home.expanduser().resolve() / "plugins" / "cache"
+    except (ImportError, OSError, RuntimeError, ValueError):
+        return None
+    finally:
+        if added and str(canonical) in sys.path:
+            sys.path.remove(str(canonical))
 
 
 def _host_state(adapter: Path, project: Path) -> tuple[dict, dict]:
@@ -273,10 +299,12 @@ def _host_state(adapter: Path, project: Path) -> tuple[dict, dict]:
         )
 
     hook_paths = [item.get("sourcePath") for item in matched]
-    cache_root = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).expanduser().resolve() / "plugins" / "cache"
+    cache_root = _cache_root(adapter, tier3)
     plugin_version = plugin_record.get("version") if isinstance(plugin_record, dict) else None
     try:
-        if tier3 is not None:
+        if cache_root is None:
+            expected_hook_file = None
+        elif tier3 is not None:
             expected_hook_file = (adapter.expanduser().resolve() / "hooks" / "hooks.json")
         elif isinstance(plugin_version, str) and plugin_version.strip():
             expected_hook_file = (
@@ -285,7 +313,8 @@ def _host_state(adapter: Path, project: Path) -> tuple[dict, dict]:
         else:
             expected_hook_file = None
         hook_paths_ok = (
-            expected_hook_file is not None
+            cache_root is not None
+            and expected_hook_file is not None
             and len(hook_paths) == len(expected)
             and all(
                 isinstance(path, str) and path
