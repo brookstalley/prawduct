@@ -222,7 +222,7 @@ def _host_state(adapter: Path, project: Path) -> tuple[dict, dict]:
     if declaration["status"] != "ok":
         unavailable = {"status": "not-verified", "detail": declaration["detail"]}
         return unavailable, unavailable
-    plugins = _json_command(["plugin", "list", "--json"])
+    plugins = _json_command(["plugin", "list", "--marketplace", MARKETPLACE_NAME, "--json"])
     marketplaces = _json_command(["plugin", "marketplace", "list", "--json"])
     hooks_result = _app_server_hooks(project)
     if not (isinstance(plugins, dict) and isinstance(marketplaces, dict) and isinstance(hooks_result, dict)):
