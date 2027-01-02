@@ -1,6 +1,6 @@
 {
-  "name": "prawduct-codex-experimental",
-  "version": "0.1.0",
+  "name": "prawduct-codex",
+  "version": "3.14.1-dev",
   "description": "Experimental Codex SessionStart adapter for Prawduct",
   "hooks": "./hooks/hooks.json",
   "skills": "./skills/"

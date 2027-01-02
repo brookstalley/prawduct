@@ -6,6 +6,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from _entry import ensure_floor  # noqa: E402
+
+ensure_floor(__file__)
+
 from doctor import main  # noqa: E402
 
 

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from codex_fixtures import adapter, plugin, run_adapter, source_copy  # noqa: F401
+from codex_fixtures import adapter, codex_is_pinned, plugin, run_adapter, source_copy  # noqa: F401
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -22,6 +22,7 @@ REGISTERED = {gate["id"] for gate in
               json.loads((PLUGIN / "hooks" / "gates.json").read_text())["gates"]}
 UNCOVERED = (REGISTERED - {"host"}) | {
     "clear-verdict", "clear-reason", "close-pointer"}
+pytestmark = pytest.mark.usefixtures("codex_is_pinned")
 
 
 def _repo(tmp_path):
@@ -189,6 +190,7 @@ def _plugin_with_core(tmp_path):
         path.write_text("")
     shutil.copytree(PLUGIN / "lib", plugin / "lib", ignore=shutil.ignore_patterns("__pycache__"))
     (plugin / "bin").mkdir()
+    (plugin / "VERSION").write_text("3.14.1-dev\n")
     return plugin
 
 
@@ -240,3 +242,36 @@ def test_core_floor_attributes_an_error_in_the_seam_itself(monkeypatch, capsys):
     monkeypatch.setattr(module, "_dispatch", broken)
     assert module.main() == 1
     assert "error: stop: RuntimeError: seam failure" in capsys.readouterr().err
+
+
+def test_stop_blocks_below_min_and_continues_above_tested_while_experimental(
+        tmp_path, run_adapter, adapter, plugin):
+    repo = _repo(tmp_path)
+    manifest_path = adapter / "compatibility.json"
+    original = manifest_path.read_text()
+    env = {**os.environ, "PRAWDUCT_CANONICAL_PLUGIN_ROOT": str(plugin),
+           "PYTHONDONTWRITEBYTECODE": "1"}
+    try:
+        # Below min_version -> exit 2 naming both versions on stderr.
+        below = json.loads(original)
+        below["codex"]["min_version"] = "0.181.0"
+        below["codex"]["max_tested_version"] = "0.181.0"
+        below["codex"]["max_version_exclusive"] = "0.182.0"
+        manifest_path.write_text(json.dumps(below))
+        blocked = run_adapter(adapter / "stop.py", input=json.dumps({"cwd": str(repo)}),
+                              cwd=repo, env=env)
+        assert blocked.returncode == 2
+        assert "Prawduct 3.14.1-dev" in blocked.stderr
+        assert "0.180.0" in blocked.stderr
+
+        # Above max_tested_version while experimental -> gates keep running (exit 0).
+        newer = json.loads(original)
+        newer["codex"]["min_version"] = "0.179.0"
+        newer["codex"]["max_tested_version"] = "0.179.0"
+        manifest_path.write_text(json.dumps(newer))
+        warned = run_adapter(adapter / "stop.py", input=json.dumps({"cwd": str(repo)}),
+                             cwd=repo, env=env)
+        assert warned.returncode == 0, warned.stderr
+        _assert_uncovered(json.loads(warned.stdout)["systemMessage"])
+    finally:
+        manifest_path.write_text(original)

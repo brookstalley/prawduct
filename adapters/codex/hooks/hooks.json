@@ -8,6 +8,7 @@
             "type": "command",
             "command": "python3 \"${PLUGIN_ROOT}/session_start.py\"",
             "statusMessage": "Prawduct: experimental session briefing",
+            "onFailure": "block",
             "additionalContextLimit": 5000
           }
         ]

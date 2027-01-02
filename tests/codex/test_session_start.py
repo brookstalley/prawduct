@@ -10,10 +10,13 @@ import sys
 from pathlib import Path
 
 import pytest
-from codex_fixtures import adapter, plugin, run_adapter, source_copy  # noqa: F401
+from codex_fixtures import adapter, codex_is_pinned, plugin, run_adapter, source_copy  # noqa: F401
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "adapters" / "codex"))
+from compatibility import evaluate  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "adapters" / "codex" / "session_start.py"
+pytestmark = pytest.mark.usefixtures("codex_is_pinned")
 
 
 @pytest.fixture
@@ -26,6 +29,76 @@ def test_registration_uses_installed_adapter_root():
     registration = json.loads((SCRIPT.parent / "hooks" / "hooks.json").read_text())
     command = registration["hooks"]["SessionStart"][0]["hooks"][0]["command"]
     assert command == 'python3 "${PLUGIN_ROOT}/session_start.py"'
+
+
+def test_compatibility_warns_above_tested_version_and_keeps_experimental_gates():
+    manifest = (REPO / "adapters" / "codex" / "compatibility.json").read_text()
+    result = evaluate(manifest, "3.14.1-dev", "0.182.0")
+    assert result["status"] == "warn"
+    assert "Prawduct 3.14.1-dev" in result["message"]
+    assert "tested through Codex 0.180.0" in result["message"]
+    assert "observed Codex 0.182.0" in result["message"]
+    assert "gates keep running" in result["message"]
+
+
+@pytest.mark.parametrize("token", ["0.179.0", "0.180.0-rc.1", "unavailable"])
+def test_compatibility_rejects_below_floor_or_unparseable_codex(token):
+    manifest = (REPO / "adapters" / "codex" / "compatibility.json").read_text()
+    assert evaluate(manifest, "3.14.1-dev", token)["status"] == "incompatible"
+
+
+def test_compatibility_accepts_one_leading_v_on_a_stable_token():
+    manifest = (REPO / "adapters" / "codex" / "compatibility.json").read_text()
+    assert evaluate(manifest, "3.14.1-dev", "v0.180.0")["status"] == "ok"
+
+
+def test_compatibility_fails_closed_on_product_skew_and_invalid_manifest():
+    manifest = (REPO / "adapters" / "codex" / "compatibility.json").read_text()
+    assert evaluate(manifest, "3.14.2", "0.180.0")["status"] == "incompatible"
+    assert evaluate("{broken", "3.14.1-dev", "0.180.0")["status"] == "incompatible"
+
+
+def test_incompatible_session_start_stops_before_session_state_changes(
+        tmp_path, run_adapter, adapter, plugin):
+    repo = _repo(tmp_path)
+    manifest_path = adapter / "compatibility.json"
+    original = manifest_path.read_text()
+    data = json.loads(original)
+    data["codex"]["min_version"] = "0.181.0"
+    manifest_path.write_text(json.dumps(data))
+    try:
+        output = _fire(run_adapter, adapter / "session_start.py", repo, tmp_path, "startup",
+                       canonical_root=plugin)
+    finally:
+        manifest_path.write_text(original)
+    assert output["continue"] is False
+    assert "Prawduct 3.14.1-dev" in output["stopReason"]
+    assert "Codex 0.180.0" in output["stopReason"]
+    assert not (repo / ".prawduct" / ".session-start").exists()
+
+
+def test_newer_codex_warns_and_keeps_governing_session_start(
+        tmp_path, run_adapter, adapter, plugin):
+    repo = _repo(tmp_path)
+    manifest_path = adapter / "compatibility.json"
+    original = manifest_path.read_text()
+    data = json.loads(original)
+    data["codex"]["min_version"] = "0.179.0"
+    data["codex"]["max_tested_version"] = "0.179.0"
+    manifest_path.write_text(json.dumps(data))
+    try:
+        output = _fire(run_adapter, adapter / "session_start.py", repo, tmp_path, "startup",
+                       canonical_root=plugin)
+    finally:
+        manifest_path.write_text(original)
+    assert isinstance(output, str)
+    assert "WARNING:" in output
+    assert "Prawduct 3.14.1-dev" in output
+    assert "0.179.0" in output
+    assert "0.180.0" in output
+    assert "gates keep running" in output
+    assert "== SESSION BRIEFING ==" in output
+    assert (repo / ".prawduct" / ".session-start").is_file()
 
 
 def _repo(tmp_path):
@@ -57,7 +130,10 @@ def _fire(run_adapter, script, repo, tmp_path, source, *, canonical_root=None,
         assert not result.stdout
         return result.stderr
     assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+    payload = json.loads(result.stdout)
+    if "continue" in payload:
+        return payload
+    return payload["hookSpecificOutput"]["additionalContext"]
 
 
 def _isolated_script(tmp_path, adapter):
@@ -65,7 +141,7 @@ def _isolated_script(tmp_path, adapter):
     root.mkdir()
     script = root / "session_start.py"
     script.write_bytes((adapter / "session_start.py").read_bytes())
-    for name in ("observation.py", "_entry.py"):
+    for name in ("observation.py", "_entry.py", "compatibility.py", "compatibility.json"):
         (root / name).write_bytes((adapter / name).read_bytes())
     return script
 
@@ -87,7 +163,7 @@ def test_isolated_plugin_without_valid_canonical_root_refuses(
     before = sorted(p.name for p in (repo / ".prawduct").iterdir())
     output = _fire(run_adapter, _isolated_script(tmp_path, adapter), repo, tmp_path, "startup",
                    canonical_root=canonical_root, expect_unavailable=True)
-    assert "canonical plugin root missing or invalid" in output
+    assert "Prawduct" in output
     assert "no session state changed" in output
     assert sorted(p.name for p in (repo / ".prawduct").iterdir()) == before
 

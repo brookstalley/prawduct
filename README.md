@@ -63,6 +63,9 @@ Other commands you may need:
   `/prawduct:migrate` ([MIGRATION](documentation/MIGRATION.md)). `/prawduct:onboard` routes you
   there.
 
+Codex support is experimental and installs separately.
+See [adapters/codex/README.md](adapters/codex/README.md).
+
 ## How it works
 
 Each piece of work goes through discovery, planning, building, review, and reflection. How much of

@@ -318,9 +318,16 @@ class TestDeclarationReading:
         """
         state_file = Path(__file__).resolve().parent.parent / ".prawduct" / "project-state.yaml"
         parsed = rv._read_declaration(state_file.read_text(encoding="utf-8"))
-        assert parsed == list(rv._FALLBACK_VERSION_FILES), (
-            "this repo's declared version files drifted from the layout the "
-            "fallback assumes for it — one of the two was edited alone"
+        expected = [
+            rv._FALLBACK_VERSION_FILES[0],
+            rv._FALLBACK_VERSION_FILES[1],
+            rv.VersionFile("adapters/codex/compatibility.json", "json", "prawduct_version"),
+            rv.VersionFile("adapters/codex/.codex-plugin/plugin.json", "json", "version"),
+            rv._FALLBACK_VERSION_FILES[2],
+        ]
+        assert parsed == expected, (
+            "this repo's declared version files drifted from the expected layout "
+            "(the fallback entries plus the Codex adapter release carriers)"
         )
 
     def test_the_shipped_template_declares_nothing(self):

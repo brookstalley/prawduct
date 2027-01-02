@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "adapter": "codex",
+  "prawduct_version": "3.14.1-dev",
+  "status": "experimental",
+  "maintainer": "Jason-Vaughan",
+  "codex": {
+    "min_version": "0.180.0",
+    "max_tested_version": "0.180.0",
+    "max_version_exclusive": "0.181.0",
+    "excluded_versions": [],
+    "staleness_drop_back_releases": 6
+  }
+}

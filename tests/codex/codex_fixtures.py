@@ -56,5 +56,5 @@ def run_adapter():
 
 @pytest.fixture
 def codex_is_pinned(monkeypatch):
-    """`codex --version` answers the pinned version: no test here is about the real binary."""
-    stub_children(monkeypatch, {"codex": lambda argv, stdin: (0, "codex-cli 0.156.1\n", "")})
+    """`codex --version` answers the tested adapter version, not the real binary."""
+    stub_children(monkeypatch, {"codex": lambda argv, stdin: (0, "codex-cli 0.180.0\n", "")})
